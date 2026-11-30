@@ -4,7 +4,9 @@
 //! (not Velopack-installed), UpdateManager::new fails and everything here
 //! quietly reports "no update".
 
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Mutex;
+use std::time::Duration;
 use velopack::{sources, UpdateCheck, UpdateInfo, UpdateManager};
 
 /// The company repository. Source and releases live together there; the
@@ -19,9 +21,165 @@ pub const REPO_URL: &str = "https://github.com/hsenidBiz/phr-tcm";
 /// The `latest/download/` mirror. Kept only as a fallback - see `sources`.
 pub const RELEASES_URL: &str = "https://github.com/hsenidBiz/phr-tcm/releases/latest/download/";
 
+/// How long one feed check may take before it counts as failed. A working
+/// GitHub answered in about 7 s at worst while this was being diagnosed, so
+/// 30 s leaves a wide margin without letting a dead connection hang forever
+/// (Velopack's own timeout is "never" and `GithubSource` cannot change it).
+pub const RECHECK_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long a download may go without reporting progress before it is
+/// abandoned. Deliberately NOT a whole-download limit: the delta route
+/// reports only once per finished delta, and once more after the deltas are
+/// applied, while a full package reports in 5% steps. A slow but healthy
+/// connection can therefore go quiet for well over a minute.
+pub const STALL_LIMIT: Duration = Duration::from_secs(180);
+
+/// What a bounded call did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Within<T> {
+    Done(T),
+    TimedOut,
+    Panicked,
+}
+
+/// Runs `f` on its own thread and waits at most `limit` for its result.
+///
+/// A timed-out thread cannot be cancelled; it is left to finish on its own
+/// and its result is dropped. A panic is reported as `Panicked`, not as a
+/// timeout, because the closure died rather than stalled.
+pub fn within<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Within<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    match rx.recv_timeout(limit) {
+        Ok(v) => Within::Done(v),
+        Err(RecvTimeoutError::Timeout) => Within::TimedOut,
+        Err(RecvTimeoutError::Disconnected) => Within::Panicked,
+    }
+}
+
+/// The slowest connection the delta route is expected to survive, in bytes
+/// per second.
+pub const MIN_RATE_BYTES_PER_SEC: u64 = 20_000;
+
+/// Shown instead of starting a second download while an abandoned one is
+/// still alive and holding Velopack's packages lock.
+pub const STUCK_DOWNLOAD: &str = "The last update download is still stuck. Close the app completely (including from the system tray) and open it again, then restart to update.";
+
+/// How long a download may stay silent, given what it will fetch.
+///
+/// # Why it scales
+///
+/// A full package reports in 5% steps, so `STALL_LIMIT` is enough. The
+/// delta route reports nothing until a WHOLE delta has downloaded and been
+/// hashed, so the silence before the first percent is the time to fetch the
+/// largest delta. That is allowed at `MIN_RATE_BYTES_PER_SEC`, never less
+/// than `STALL_LIMIT`.
+pub fn stall_limit(deltas: &[u64]) -> Duration {
+    let largest = deltas.iter().copied().max().unwrap_or(0);
+    STALL_LIMIT.max(Duration::from_secs(largest / MIN_RATE_BYTES_PER_SEC))
+}
+
+/// Tracks one download thread against the shared "abandoned" flag.
+///
+/// `abandoned` is shared by every download (it lives in `UpdateState`);
+/// `done` is fresh for each. The thread holds a `DownloadGuard` whose drop
+/// sets `done` and then clears `abandoned`, panic or not. `declare_stall`
+/// sets `abandoned` and then reads `done`.
+///
+/// # Why SeqCst closes the race
+///
+/// Both sides store then load, so in the single total order of SeqCst
+/// operations either main sees `done == true` (and clears the flag itself)
+/// or main read `done == false`, meaning the thread's drop comes later and
+/// its `abandoned.store(false)` lands after main's `store(true)`. Either
+/// way the flag cannot stay set once the thread has ended.
+#[derive(Default, Clone)]
+pub struct DownloadWatch {
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Held by the download thread for its whole life.
+pub struct DownloadGuard {
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for DownloadGuard {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.done.store(true, SeqCst);
+        self.abandoned.store(false, SeqCst);
+    }
+}
+
+impl DownloadWatch {
+    /// A watch for a new download: a fresh `done`, the given shared `abandoned`.
+    pub fn around(abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Self {
+        DownloadWatch { done: Default::default(), abandoned }
+    }
+
+    /// Create inside the download thread, before the download starts.
+    pub fn guard(&self) -> DownloadGuard {
+        DownloadGuard { done: self.done.clone(), abandoned: self.abandoned.clone() }
+    }
+
+    /// The download went silent and is being left behind.
+    pub fn declare_stall(&self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.abandoned.store(true, SeqCst);
+        if self.done.load(SeqCst) {
+            self.abandoned.store(false, SeqCst);
+        }
+    }
+
+    pub fn is_abandoned(&self) -> bool {
+        self.abandoned.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// `stall_limit` for the plan in hand: the deltas count only while patching.
+pub fn stall_limit_for(plan: &ProgressPlan) -> Duration {
+    if plan.patching() {
+        stall_limit(&plan.deltas)
+    } else {
+        STALL_LIMIT
+    }
+}
+
+/// How a progress stream ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PumpEnd {
+    /// The sender was dropped: the download call returned.
+    Finished,
+    /// Nothing arrived for the whole stall limit while the sender lived.
+    Stalled,
+}
+
+/// Feeds each percent from `rx` to `on_percent` until the sender drops or
+/// `stall` passes with no value. Every value restarts the clock.
+///
+/// The download runs on its own thread with an unbounded channel, so slow
+/// reporting here never throttles Velopack's read loop.
+pub fn pump_until_stall(rx: Receiver<i16>, stall: Duration, mut on_percent: impl FnMut(i16)) -> PumpEnd {
+    loop {
+        match rx.recv_timeout(stall) {
+            Ok(p) => on_percent(p),
+            Err(RecvTimeoutError::Disconnected) => return PumpEnd::Finished,
+            Err(RecvTimeoutError::Timeout) => return PumpEnd::Stalled,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct UpdateState {
     pub pending: Mutex<Option<UpdateInfo>>,
+    /// Set while a download abandoned after a stall is still running. That
+    /// thread holds Velopack's packages lock, so a retry would only fail on
+    /// the lock; it clears itself when the thread finally ends.
+    pub abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Where to look for releases, in the order they are tried.
@@ -209,7 +367,18 @@ pub fn attempt_from(name: &str, r: Result<UpdateCheck, velopack::Error>) -> Atte
 pub fn check(state: &UpdateState, beta: bool) -> UpdateStatus {
     let mut attempts = Vec::new();
     for (name, um) in managers(beta) {
-        let a = attempt_from(name, um.check_for_updates());
+        let probe = um.clone();
+        let a = match within(RECHECK_LIMIT, move || probe.check_for_updates()) {
+            Within::Done(r) => attempt_from(name, r),
+            Within::TimedOut => {
+                crate::applog::warn(format!("update check timed out via {name}"));
+                Attempt::Failed(FEED_UNREACHABLE.into())
+            }
+            Within::Panicked => {
+                crate::applog::warn(format!("update check panicked via {name}"));
+                Attempt::Failed(FEED_UNREACHABLE.into())
+            }
+        };
         let stop = !matches!(a, Attempt::Failed(_));
         attempts.push((name, a));
         if stop {
@@ -361,21 +530,34 @@ pub fn bytes_at(percent: i16, total: u64) -> u64 {
 /// that started all this. Trying the next source with the same
 /// `UpdateInfo` costs one more request and turns that into a download that
 /// works, because the two sources resolve the same filename differently.
+///
+/// # Limits
+///
+/// Velopack never times a request out, so this does: the re-check gives up
+/// after `RECHECK_LIMIT`, and a download that reports no progress for
+/// `STALL_LIMIT` is abandoned. A stalled download ends the whole attempt
+/// instead of moving to the next source, because the abandoned one may
+/// still be writing into the same packages folder.
 pub fn download_and_apply(
     state: &UpdateState,
     data_dir: Option<std::path::PathBuf>,
     beta: bool,
     on_progress: impl Fn(Progress) + Send + Sync + 'static,
 ) -> Result<(), String> {
+    if state.abandoned.load(std::sync::atomic::Ordering::SeqCst) {
+        crate::applog::warn("update: refused, an abandoned download is still running");
+        return Err(STUCK_DOWNLOAD.into());
+    }
     let mans = managers(beta);
     if mans.is_empty() {
         return Err("not a Velopack install".into());
     }
 
+    crate::applog::info(format!("update: starting ({} sources, beta={beta})", mans.len()));
     let report = std::sync::Arc::new(on_progress);
     let mut last = String::new();
     for (name, um) in mans {
-        match try_source(&um, state, data_dir.as_deref(), &report) {
+        match try_source(name, &um, state, data_dir.as_deref(), &report) {
             Ok(()) => return Ok(()), // never returns: the app restarts
             Err(Refusal::UpToDate) => {
                 *state.pending.lock().unwrap() = None;
@@ -385,6 +567,7 @@ pub fn download_and_apply(
                 crate::applog::warn(format!("update via {name} failed: {e}"));
                 last = e;
             }
+            Err(Refusal::Stalled(e)) => return Err(e),
         }
     }
     Err(last)
@@ -396,16 +579,24 @@ enum Refusal {
     /// same, so this stops the loop instead of continuing it.
     UpToDate,
     Failed(String),
+    /// The download went silent and was abandoned. Ends the whole attempt:
+    /// the abandoned download may still be writing into the packages
+    /// folder, so another source must not start beside it.
+    Stalled(String),
 }
 
 fn try_source(
+    name: &str,
     um: &UpdateManager,
     state: &UpdateState,
     data_dir: Option<&std::path::Path>,
     report: &std::sync::Arc<impl Fn(Progress) + Send + Sync + 'static>,
 ) -> Result<(), Refusal> {
-    let info = match um.check_for_updates() {
-        Ok(UpdateCheck::UpdateAvailable(fresh)) => {
+    crate::applog::info(format!("update: re-checking via {name}"));
+    let could_not_start = || Refusal::Failed("the update could not be started - check for updates again.".into());
+    let probe = um.clone();
+    let info = match within(RECHECK_LIMIT, move || probe.check_for_updates()) {
+        Within::Done(Ok(UpdateCheck::UpdateAvailable(fresh))) => {
             let fresh = *fresh;
             *state.pending.lock().unwrap() = Some(fresh.clone());
             fresh
@@ -413,22 +604,26 @@ fn try_source(
         // Already current - someone updated this install another way, or
         // the release was pulled. Saying so is better than downloading
         // nothing and calling it a failure.
-        Ok(_) => return Err(Refusal::UpToDate),
+        Within::Done(Ok(_)) => return Err(Refusal::UpToDate),
         // A re-check that could not run is not itself a reason to refuse.
         // Fall back to what the banner was built from and let the download
         // report its own problem.
-        Err(e) => {
+        Within::Done(Err(e)) => {
             crate::applog::warn(format!("re-check before update failed: {e}"));
-            state
-                .pending
-                .lock()
-                .unwrap()
-                .clone()
-                .ok_or_else(|| {
-                    Refusal::Failed(
-                        "the update could not be started - check for updates again.".into(),
-                    )
-                })?
+            state.pending.lock().unwrap().clone().ok_or_else(could_not_start)?
+        }
+        Within::TimedOut => {
+            crate::applog::warn(format!(
+                "update: re-check via {name} timed out after {} s; using the release the banner found",
+                RECHECK_LIMIT.as_secs()
+            ));
+            state.pending.lock().unwrap().clone().ok_or_else(could_not_start)?
+        }
+        Within::Panicked => {
+            crate::applog::warn(format!(
+                "update: re-check via {name} panicked; using the release the banner found"
+            ));
+            state.pending.lock().unwrap().clone().ok_or_else(could_not_start)?
         }
     };
 
@@ -439,33 +634,57 @@ fn try_source(
     let plan = std::sync::Arc::new(std::sync::Mutex::new(ProgressPlan::for_update(&info)));
     let total = plan.lock().unwrap().total();
 
+    let stall = stall_limit_for(&plan.lock().unwrap());
+    crate::applog::info(format!(
+        "update: downloading {version} via {name} ({total} bytes, stall limit {} s)",
+        stall.as_secs()
+    ));
     report(Progress { percent: 0, downloaded: 0, total });
 
     // Velopack sends percentages synchronously from inside the read loop, so
     // anything slow on the receiving end would throttle the download itself.
-    // Draining on our own thread keeps the two apart.
+    // The download therefore runs on its own thread, owning the sender, and
+    // this thread drains the (unbounded) channel and watches for a stall.
     let (tx, rx) = std::sync::mpsc::channel::<i16>();
-    let pump = {
-        let report = std::sync::Arc::clone(&report);
-        let plan = std::sync::Arc::clone(&plan);
+    let watch = DownloadWatch::around(std::sync::Arc::clone(&state.abandoned));
+    let download = {
+        let um = um.clone();
+        let info = info.clone();
+        let guard = watch.guard();
         std::thread::spawn(move || {
-            for percent in rx {
-                let progress = plan.lock().unwrap().at(percent);
-                report(progress);
-            }
+            // Dropped when the thread ends, however it ends.
+            let _guard = guard;
+            um.download_updates(&info, Some(tx))
         })
     };
-
-    // `download_updates` owns the sender and drops it on return, which ends
-    // the loop above - so the join cannot outlive the download.
-    let downloaded = um.download_updates(&info, Some(tx));
-    let _ = pump.join();
-    downloaded.map_err(|e| {
-        crate::applog::warn(format!("downloading {version} failed: {e}"));
-        Refusal::Failed(format!(
-            "version {version} could not be downloaded. Check your internet connection and try again. Settings → Logs has the details."
-        ))
-    })?;
+    let end = pump_until_stall(rx, stall, |percent| {
+        let progress = plan.lock().unwrap().at(percent);
+        report(progress);
+    });
+    let message = format!(
+        "version {version} could not be downloaded. Check your internet connection and try again. Settings → Logs has the details."
+    );
+    if end == PumpEnd::Stalled {
+        // Not joined: it is stuck, and cannot be cancelled.
+        watch.declare_stall();
+        crate::applog::warn(format!(
+            "update: no download progress for {} s on {version} via {name}; giving up",
+            stall.as_secs()
+        ));
+        return Err(Refusal::Stalled(message));
+    }
+    match download.join() {
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => {
+            crate::applog::warn(format!("downloading {version} failed: {e}"));
+            return Err(Refusal::Failed(message));
+        }
+        Err(_) => {
+            crate::applog::warn(format!("downloading {version} failed: the download thread panicked"));
+            return Err(Refusal::Failed(message));
+        }
+    }
+    crate::applog::info(format!("update: downloaded {version}"));
 
     let total = plan.lock().unwrap().total();
     report(Progress { percent: 100, downloaded: total, total });
@@ -482,6 +701,7 @@ fn try_source(
     // next source could fix - but it is still reported as one failure among
     // the sources rather than specially, because the caller's job is only to
     // say what went wrong.
+    crate::applog::info(format!("update: applying {version}"));
     um.apply_updates_and_restart(&info.TargetFullRelease)
         .map_err(|e| {
             crate::applog::warn(format!("applying {version} failed: {e}"));
