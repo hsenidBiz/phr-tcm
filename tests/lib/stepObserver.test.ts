@@ -253,6 +253,23 @@ test("stopping disconnects the observers and leaves nothing on the window", () =
   expect(read().texts).toContain("Next step");
 });
 
+test("stopping forgets what the step still held and removes its pagehide flush", () => {
+  const flushed = vi.fn();
+  (window as unknown as Record<string, unknown>).__tcmSeenFlush = flushed;
+  add(`<div class="toast">Step A's last toast</div>`);
+  stop();
+  // The next watched step arms the same document again, and the page unloads.
+  arm();
+  add(`<p>Step B text</p>`);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(flushed).toHaveBeenCalledTimes(1);
+  const payload = JSON.parse(flushed.mock.calls[0][0] as string) as Seen;
+  expect(JSON.stringify(payload)).not.toContain("Step A");
+  expect(payload.texts).toContain("Step B text");
+  expect(JSON.stringify(read())).not.toContain("Step A");
+  delete (window as unknown as Record<string, unknown>).__tcmSeenFlush;
+});
+
 test("the observer leaves no enumerable mark on the window", () => {
   expect(Object.keys(window)).not.toContain("__tcmSeen");
 });

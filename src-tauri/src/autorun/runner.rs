@@ -1307,7 +1307,7 @@ async fn run_expanded<D: Driver>(
         // action's own read already did; this one matters right after a check.
         // The documents also flush on their way out: `step_observer::begin`.)
         if let (true, Some(watch)) = (replaces_the_page(action), shown.as_mut()) {
-            step_observer::observe(d, &mut watch.seen).await;
+            step_observer::observe_watch(d, watch, run.cancel).await;
         }
         // The step's own `api_request` fetches: never the page's doing.
         let mut own: Vec<String> = Vec::new();
@@ -1471,7 +1471,7 @@ async fn run_expanded<D: Driver>(
         // action or a navigation can take it. A browser that stopped
         // answering has nothing to read.
         if let (false, false, Some(watch)) = (action.is_check(), outcome.harness, shown.as_mut()) {
-            step_observer::observe(d, &mut watch.seen).await;
+            step_observer::observe_watch(d, watch, run.cancel).await;
         }
         // A timed `expect_response` later in the step measures from the action that sent the
         // request: when it began, and when its act was done. An action that sent input is done when the

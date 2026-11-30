@@ -195,6 +195,57 @@ async fn a_flush_that_nobody_was_waiting_for_is_dropped_at_the_end() {
 }
 
 #[tokio::test]
+async fn a_flush_left_by_an_earlier_step_is_not_this_steps() {
+    // The earlier step's tail is still queued when this one begins.
+    let (mut d, _) = browser(Script::default());
+    d.events.push_back(flushed(&["Earlier step's toast"]));
+    let out = run(&mut d, vec![text_seen("Earlier step's toast", false)]).await;
+    assert!(!out[0].ok, "{:?}", out[0]);
+}
+
+#[tokio::test]
+async fn a_page_that_flushes_without_end_does_not_hold_the_step() {
+    let (mut d, _) = browser(Script { on_page: true, ..Script::default() });
+    for i in 0..1000 {
+        d.events.push_back(flushed(&[&format!("spam {i}")]));
+    }
+    d.on_call_events.push(("Input.dispatchMouseEvent".into(), flushed(&["from the click"])));
+    let out = run(&mut d, vec![click(), text_seen("x", true)]).await;
+    assert!(out[0].ok && out[1].ok, "{out:?}");
+}
+
+#[tokio::test]
+async fn a_watched_step_that_switches_tabs_leaves_nothing_armed_on_the_first() {
+    let (mut d, _) = browser(Script { on_page: true, ..Script::default() });
+    d.tabs.open.push("second".to_string());
+    let out = run(
+        &mut d,
+        vec![action(json!({ "kind": "switch_tab", "name": "second" })), click(), text_seen("x", true)],
+    )
+    .await;
+    assert!(out.iter().all(|o| o.ok), "{out:?}");
+    let on = |tab: &str, method: &str| d.tabs.calls.iter().filter(|(t, m)| t == tab && m == method).count();
+    // Armed in each tab it was in, and taken away from each, where it was.
+    for tab in ["main", "second"] {
+        assert_eq!(on(tab, "Page.addScriptToEvaluateOnNewDocument"), 1, "{tab}: {:?}", d.tabs.calls);
+        assert_eq!(on(tab, "Page.removeScriptToEvaluateOnNewDocument"), 1, "{tab}");
+        assert_eq!(on(tab, "Runtime.removeBinding"), 1, "{tab}");
+    }
+    // The first tab was stopped (its observers disconnected) before the step ended in the second.
+    let stops = d
+        .calls
+        .iter()
+        .zip(d.tabs.calls.iter())
+        .filter(|((m, p), (_, _))| m == "Runtime.evaluate" && p["expression"] == STOP_JS)
+        .map(|(_, (tab, _))| tab.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(stops.len(), 2, "{stops:?}");
+    assert!(stops.contains(&"main".to_string()) && stops.contains(&"second".to_string()), "{stops:?}");
+    // The step ends in the tab it was in.
+    assert_eq!(d.tabs.now(), "second");
+}
+
+#[tokio::test]
 async fn text_seen_names_an_element_for_the_page_now() {
     // Seen nothing, but the named element reads that text now.
     let (mut d, _) = browser(Script { texts: vec!["Saved"], ..Script::default() });

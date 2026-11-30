@@ -211,6 +211,10 @@
       const held = win && win[KEY];
       if (!held) return;
       held.observer.disconnect();
+      // What it still holds is the step's, not the next one's; and the
+      // window must not flush it later through a binding a later step adds.
+      take(held.state);
+      win.removeEventListener('pagehide', held.onHide);
       delete win[KEY];
     });
     return true;
@@ -223,9 +227,10 @@
       const s = newState();
       const observer = new win.MutationObserver((records) => handle(s, records));
       observer.observe(doc, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['value'] });
-      const held = { state: s, observer };
+      const held = { state: s, observer, onHide: null };
+      held.onHide = () => flush(win, held);
       Object.defineProperty(win, KEY, { value: held, enumerable: false, configurable: true });
-      win.addEventListener('pagehide', () => flush(win, held));
+      win.addEventListener('pagehide', held.onHide);
     });
     return true;
   }

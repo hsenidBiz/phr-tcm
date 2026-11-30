@@ -76,6 +76,10 @@ pub const STOP_JS: &str = concat!(
     "\n})()"
 );
 
+/// The most flushes one look takes from the browser: a page that calls the
+/// binding without end cannot hold the step in it.
+pub const MAX_FLUSHES: usize = 200;
+
 /// The binding a document flushes its record to when it goes
 /// (`step_observer.js` names the same one).
 pub const BINDING: &str = "__tcmSeenFlush";
@@ -180,7 +184,8 @@ pub async fn read<D: Driver>(d: &mut D) -> Seen {
 pub struct Watch {
     pub seen: Seen,
     pub baseline: Vec<PageMessage>,
-    script: Option<String>,
+    /// Each tab the step armed (by name), with the script it seeded there.
+    tabs: Vec<(String, Option<String>)>,
 }
 
 /// Start of a step that holds an observing check. The binding and a script
@@ -190,6 +195,21 @@ pub struct Watch {
 /// showed before the step is dropped. A part that fails is logged and left
 /// out: the observer then works from the runner's reads alone.
 pub async fn begin<D: Driver>(d: &mut D) -> Watch {
+    let mut watch = Watch::default();
+    arm_tab(d, &mut watch).await;
+    watch.baseline = read_page_messages(d).await.messages;
+    watch
+}
+
+/// Put the watch in the tab now current, once: flushes left in its queue by
+/// an earlier step are dropped first, then the binding and the seeded script
+/// are added, the page is armed and what it showed before is forgotten.
+async fn arm_tab<D: Driver>(d: &mut D, watch: &mut Watch) {
+    let tab = d.tab_name();
+    if watch.tabs.iter().any(|(t, _)| *t == tab) {
+        return;
+    }
+    drain_flushed(d).await;
     if let Err(e) = d.call("Runtime.addBinding", json!({ "name": BINDING })).await {
         crate::applog::debug(format!("Auto Test could not add the step observer's binding: {e}"));
     }
@@ -200,27 +220,50 @@ pub async fn begin<D: Driver>(d: &mut D) -> Watch {
             None
         }
     };
+    watch.tabs.push((tab, script));
     arm(d).await;
     read(d).await;
-    let baseline = read_page_messages(d).await.messages;
-    Watch { seen: Seen::default(), baseline, script }
+}
+
+/// Throw away the flushes waiting in the current tab's queue.
+async fn drain_flushed<D: Driver>(d: &mut D) {
+    for _ in 0..MAX_FLUSHES {
+        if d.wait_event("Runtime.bindingCalled", Duration::from_millis(1)).await.is_err() {
+            break;
+        }
+    }
 }
 
 /// The step is over, however it ended: the seeded script and the binding are
 /// taken away, and the observers of the page now showing are disconnected.
 pub async fn end<D: Driver>(d: &mut D, watch: Watch) {
-    if let Some(id) = watch.script {
-        let _ = d.call("Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": id })).await;
+    let home = d.tab_name();
+    for (tab, script) in watch.tabs {
+        // Each tab the step armed is cleaned where it is. One that has gone
+        // since (a tab the step closed) has nothing left to clean.
+        if d.tab_name() != tab && d.switch_tab(&tab).await.is_err() {
+            continue;
+        }
+        if let Some(id) = script {
+            let _ = d.call("Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": id })).await;
+        }
+        let _ = d.call("Runtime.removeBinding", json!({ "name": BINDING })).await;
+        let _ = page::eval_value(d, STOP_JS).await;
+        // A flush that arrived after the last look is nobody's now.
+        drain_flushed(d).await;
     }
-    let _ = d.call("Runtime.removeBinding", json!({ "name": BINDING })).await;
-    let _ = page::eval_value(d, STOP_JS).await;
-    // A flush that arrived after the last look is nobody's now.
-    while d.wait_event("Runtime.bindingCalled", Duration::from_millis(1)).await.is_ok() {}
+    if d.tab_name() != home {
+        let _ = d.switch_tab(&home).await;
+    }
 }
 
 /// What documents flushed on their way out, merged into `seen`.
-async fn collect_flushed<D: Driver>(d: &mut D, seen: &mut Seen) {
-    while let Ok(ev) = d.wait_event("Runtime.bindingCalled", Duration::from_millis(2)).await {
+async fn collect_flushed<D: Driver>(d: &mut D, seen: &mut Seen, cancel: Option<&AtomicBool>) {
+    for _ in 0..MAX_FLUSHES {
+        if stopped(cancel) {
+            break;
+        }
+        let Ok(ev) = d.wait_event("Runtime.bindingCalled", Duration::from_millis(2)).await else { break };
         if ev.params["name"].as_str() != Some(BINDING) {
             continue;
         }
@@ -233,11 +276,18 @@ async fn collect_flushed<D: Driver>(d: &mut D, seen: &mut Seen) {
 /// Take what has been shown since the last look into `seen`: what the
 /// documents flushed as they went, and what the page now showing holds. Then
 /// arm again - a document the seeded script missed has no observer until this.
-pub async fn observe<D: Driver>(d: &mut D, seen: &mut Seen) {
-    collect_flushed(d, seen).await;
+pub async fn observe<D: Driver>(d: &mut D, seen: &mut Seen, cancel: Option<&AtomicBool>) {
+    collect_flushed(d, seen, cancel).await;
     let now = read(d).await;
     merge(seen, now);
     arm(d).await;
+}
+
+/// `observe` for a watched step, which first puts the watch in the tab now
+/// current when the step has moved to one it has not armed.
+pub async fn observe_watch<D: Driver>(d: &mut D, watch: &mut Watch, cancel: Option<&AtomicBool>) {
+    arm_tab(d, watch).await;
+    observe(d, &mut watch.seen, cancel).await;
 }
 
 /// Does this action (or one it holds) need the step watched?
@@ -296,7 +346,7 @@ pub async fn expect_text_seen<D: Driver>(
     let want = collapsed(value);
     let deadline = Instant::now() + Duration::from_millis(timeout_ms.map(u64::from).unwrap_or(timing.expect_ms));
     loop {
-        observe(d, seen).await;
+        observe(d, seen, cancel).await;
         if seen_has(seen, &want, *contains) {
             return ActionOutcome::passed(format!("\"{value}\" was seen during the step"));
         }
@@ -338,7 +388,7 @@ pub async fn expect_no_message<D: Driver>(
     let within = within_ms.unwrap_or(NO_MESSAGE_MS).min(MAX_NO_MESSAGE_MS);
     let deadline = Instant::now() + Duration::from_millis(u64::from(within));
     loop {
-        observe(d, seen).await;
+        observe(d, seen, cancel).await;
         // A message shown by a style, class or hidden change leaves no
         // mutation to record: the page's own message read, against what it
         // showed when the step began, finds it.
