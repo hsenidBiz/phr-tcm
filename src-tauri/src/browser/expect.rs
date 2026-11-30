@@ -332,8 +332,9 @@ fn only(handles: &[Handle]) -> Result<&Handle, String> {
 /// What a settling check read besides its sentence: a pass is only the same
 /// pass if this is the same too. For `expect_order` the texts of every item
 /// (a list re-sorted during the hold is a new list); for `expect_position`
-/// the two boxes, which may differ by `position::TOLERANCE_PX` from where
-/// the hold began (a box still moving is not at rest).
+/// the two boxes, which may differ by `position::TOLERANCE_PX` from the
+/// look before (a box still moving is not at rest; one settling slowly, a
+/// fraction of a pixel a look, is).
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Read {
     items: String,
@@ -672,7 +673,7 @@ async fn look_reading<D: Driver>(
                 match placed {
                     Err(why) => Err(format!("{CANNOT_BE_PLACED}{reference} {why}")),
                     Ok(other) => {
-                        let (a, b) = (super::position::read_box(d, h).await?, super::position::read_box(d, &other).await?);
+                        let (a, b) = super::position::read_boxes(d, h, &other).await?;
                         match (a, b) {
                             // A box of no size (`display: none`, `display:
                             // contents`) is nowhere: `right_of` and `below`
@@ -770,10 +771,13 @@ async fn keep_looking<D: Driver>(
                     return ActionOutcome::passed(detail);
                 }
                 looked = true;
-                // The hold goes on only while this look matches the one it
-                // began with: the same sentence and the same reading.
+                // The hold goes on only while this look matches the one
+                // before it: the same sentence and the same reading. It is
+                // compared with the look before, not with the first of the
+                // hold, so a page easing into place a fraction of a pixel a
+                // look is at rest, where a fixed anchor would restart.
                 let (read, since) = match &held {
-                    Some((before, began, t)) if *before == detail && began.same(&read) => (began.clone(), *t),
+                    Some((before, last_read, t)) if *before == detail && last_read.same(&read) => (read, *t),
                     _ => (read, Instant::now()),
                 };
                 if since.elapsed() >= Duration::from_millis(super::table::SETTLE_MS) {

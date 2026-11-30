@@ -964,7 +964,7 @@ test("a clean-up step is shown as the Clean-up, not as a step of the case", asyn
   const view = await screen.findByRole("region", { name: "Action script" });
   const tidy = await within(view).findByRole("region", { name: "Clean-up" });
   expect(within(tidy).getByRole("heading")).toHaveTextContent(/^Clean-up$/);
-  expect(tidy).toHaveTextContent("Not checked");
+  expect(tidy).not.toHaveTextContent("Not checked");
   expect(tidy).toHaveTextContent("removes the record step 1 made");
   expect(within(view).queryByRole("region", { name: "Step 2" })).not.toBeInTheDocument();
 });
@@ -1367,4 +1367,38 @@ test("script editor shows the SQL of a database check", async () => {
   expect(text.tagName).toBe("PRE");
   expect(text).toHaveClass("font-mono", "whitespace-pre-wrap");
   expect(screen.getByText("Check the database: status is 'Approved'")).toBeInTheDocument();
+});
+
+test("script editor tag reads Clean-up", async () => {
+  const script = {
+    case_id: 7,
+    title: "t",
+    steps: [
+      { step_number: 1, actions: [{ kind: "check_text", value: "Saved" }] },
+      { step_number: 2, actions: [{ kind: "click", selector: "#delete" }], unchecked: "removes the record step 1 made", cleanup: true },
+    ],
+  };
+  mountWith(script, ACCOUNTS, [], [{ action: "Save the record", expected: "Saved" }]);
+  const view = await screen.findByRole("region", { name: "Action script" });
+  const tidy = await within(view).findByRole("region", { name: "Clean-up" });
+  // The heading and the note's own tag.
+  expect(within(tidy).getAllByText("Clean-up")).toHaveLength(2);
+  expect(within(tidy).queryByText("Not checked")).not.toBeInTheDocument();
+});
+
+test("script editor tag reads Covered by the area walk for a step the area does", async () => {
+  const script = {
+    case_id: 7,
+    title: "t",
+    steps: [
+      { step_number: 1, actions: [], unchecked: "The run's area does this navigation before step 1, so the script starts past it." },
+      { step_number: 2, actions: [{ kind: "check_text", value: "Saved" }], unchecked: "a person checks the colour" },
+    ],
+  };
+  mountWith(script, ACCOUNTS, [], [{ action: "Open the module", expected: "It opens" }, { action: "Save", expected: "Saved" }]);
+  const view = await screen.findByRole("region", { name: "Action script" });
+  const one = await within(view).findByRole("region", { name: "Step 1" });
+  expect(within(one).getByText("Covered by the area walk")).toBeInTheDocument();
+  expect(within(one).queryByText("Not checked")).not.toBeInTheDocument();
+  expect(within(within(view).getByRole("region", { name: "Step 2" })).getByText("Not checked")).toBeInTheDocument();
 });

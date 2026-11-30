@@ -163,6 +163,19 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         within_ms: Option<u32>,
     },
+    /// Move the page: with `selector`, bring that one element to the middle
+    /// of the window; with `to`, take the page - or `within`'s one match, a
+    /// scrollable box - to its `top` or `bottom`. Exactly one of the two, and
+    /// `within` only with `to`. Waited for as a click waits. A box with
+    /// nothing to scroll passes. Not a check.
+    Scroll {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selector: Option<Target>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<super::scroll::ScrollTo>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<Target>,
+    },
     Fill {
         selector: Target,
         value: String,
@@ -343,7 +356,9 @@ pub enum Action {
     },
     /// The one element's computed style `property` (`getComputedStyle`,
     /// written as CSS writes it) is `equals`, holds `contains`, or is
-    /// anything but `not_equals` - exactly one of the three. A colour is
+    /// anything but `not_equals`, or - for a colour property - reads as the
+    /// colour family `colour` (`style::FAMILIES`) - exactly one of the four.
+    /// A colour is
     /// compared as the `rgb()`/`rgba()` the browser reports, however it is
     /// written; any other value trimmed and, unless quoted, ignoring case
     /// (`style`). Retried like `expect_text`, and a transition or a finite
@@ -358,6 +373,8 @@ pub enum Action {
         contains: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         not_equals: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colour: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timeout_ms: Option<u32>,
     },
@@ -564,6 +581,9 @@ pub enum Action {
         within_ms: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheet: Option<String>,
+        /// How many sheets the workbook has (a CSV has one).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sheet_count: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         headers: Option<HeadersSpec>,
         /// `None` when left out; an empty list is refused, not ignored.
@@ -578,6 +598,32 @@ pub enum Action {
         #[serde(flatten)]
         #[specta(skip)]
         stray: Stray,
+    },
+    /// Text the page showed at any moment of this step, even if it has gone
+    /// again (a toast that faded, a banner that was replaced). `value` is
+    /// the whole text, or - with `contains` - a part of it; white space is
+    /// collapsed and capitals matter.
+    /// What the step's page showed is watched from the step's start
+    /// (`step_observer`); text that is on the page now counts too. `selector`
+    /// narrows only that "on the page now" part: a text the step recorded is
+    /// matched wherever on the page it was shown. Carried out by the runner,
+    /// which alone watches the step. Not a page-changing action.
+    ExpectTextSeen {
+        value: String,
+        #[serde(default)]
+        contains: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selector: Option<Target>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_ms: Option<u32>,
+    },
+    /// The page showed no message (a toast, an alert, a field error) at any
+    /// moment of this step, and shows none within `within_ms` more
+    /// (`step_observer::NO_MESSAGE_MS` when left out, at most
+    /// `step_observer::MAX_NO_MESSAGE_MS`). Carried out by the runner.
+    ExpectNoMessage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within_ms: Option<u32>,
     },
     /// Wait for a tab the page opened since the previous step began (a
     /// `target=_blank` link, `window.open`), within `within_ms`
@@ -949,6 +995,7 @@ fn check_download(
     name: &str,
     within_ms: &Option<u32>,
     sheet: &Option<String>,
+    sheet_count: &Option<u32>,
     headers: &Option<HeadersSpec>,
     cells: &Option<Vec<CellSpec>>,
     contains_text: &Option<Vec<String>>,
@@ -958,7 +1005,7 @@ fn check_download(
     if let Some(key) = stray.keys().next() {
         let shown: String = key.chars().take(40).collect();
         return Err(format!(
-            "expect_download has no \"{shown}\" - it takes name, within_ms, sheet, headers, cells, contains_text and pdf"
+            "expect_download has no \"{shown}\" - it takes name, within_ms, sheet, sheet_count, headers, cells, contains_text and pdf"
         ));
     }
     if name.trim().is_empty() {
@@ -972,7 +1019,7 @@ fn check_download(
         _ => {}
     }
     if let Some(pdf) = pdf {
-        if sheet.is_some() || headers.is_some() || cells.is_some() {
+        if sheet.is_some() || sheet_count.is_some() || headers.is_some() || cells.is_some() {
             return Err("a download check is either a PDF check or a spreadsheet check".to_string());
         }
         if !name.trim().to_lowercase().ends_with(".pdf") {
@@ -982,6 +1029,12 @@ fn check_download(
     }
     if sheet.is_some() {
         needs_type("sheet", name, SHEET_TYPES)?;
+    }
+    if sheet_count.is_some() {
+        needs_type("sheet_count", name, SHEET_TYPES)?;
+        if *sheet_count == Some(0) {
+            return Err("expect_download sheet_count is 0 - a workbook has at least one sheet".to_string());
+        }
     }
     if headers.is_some() {
         needs_type("headers", name, SHEET_TYPES)?;
@@ -1633,6 +1686,15 @@ impl Action {
                     _ => Ok(()),
                 }
             }
+            Action::Scroll { selector, to, within } => {
+                if selector.is_some() == to.is_some() {
+                    return Err(super::scroll::NEEDS_ONE.to_string());
+                }
+                if within.is_some() && to.is_none() {
+                    return Err(super::scroll::WITHIN_NEEDS_TO.to_string());
+                }
+                selector.iter().chain(within.iter()).try_for_each(Target::validate)
+            }
             Action::SelectOption { selector, label, value, within_ms } => {
                 selector.validate()?;
                 if label.is_some() == value.is_some() {
@@ -1719,12 +1781,20 @@ impl Action {
                     None => Ok(()),
                 }
             }
-            Action::ExpectStyle { selector, property, equals, contains, not_equals, .. } => {
+            Action::ExpectStyle { selector, property, equals, contains, not_equals, colour, .. } => {
                 if let Some(why) = super::style::property_problem(property) {
                     return Err(why);
                 }
-                if [equals.is_some(), contains.is_some(), not_equals.is_some()].iter().filter(|g| **g).count() != 1 {
+                if [equals.is_some(), contains.is_some(), not_equals.is_some(), colour.is_some()].iter().filter(|g| **g).count() != 1 {
                     return Err(STYLE_NEEDS_ONE.to_string());
+                }
+                if let Some(c) = colour {
+                    if super::style::family_name(c).is_none() {
+                        return Err(format!("expect_style: \"{}\" is not a colour name this knows - use one of {}", c.trim(), super::style::FAMILIES.join(", ")));
+                    }
+                    if !super::style::colour_property(property) {
+                        return Err(format!("expect_style: \"colour\" names a colour, and {} is not a colour property (color, any -color, fill or stroke)", property.trim()));
+                    }
                 }
                 if [equals, contains, not_equals].into_iter().flatten().any(|v| super::style::names_current_colour(v)) {
                     return Err(STYLE_CURRENTCOLOR.to_string());
@@ -1982,9 +2052,22 @@ impl Action {
                 }
             }
             Action::ExpectFocused { selector, .. } => selector.validate(),
-            Action::ExpectDownload { name, within_ms, sheet, headers, cells, contains_text, pdf, stray } => {
-                check_download(name, within_ms, sheet, headers, cells, contains_text, pdf, stray)
+            Action::ExpectDownload { name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, stray } => {
+                check_download(name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, stray)
             }
+            Action::ExpectTextSeen { value, selector, .. } => {
+                if value.trim().is_empty() {
+                    return Err("expect_text_seen has an empty value".to_string());
+                }
+                selector.iter().try_for_each(Target::validate)
+            }
+            Action::ExpectNoMessage { within_ms } => match within_ms {
+                Some(ms) if *ms > super::step_observer::MAX_NO_MESSAGE_MS => Err(format!(
+                    "expect_no_message within_ms is {ms} - at most {} (it waits that long after the step's last action)",
+                    super::step_observer::MAX_NO_MESSAGE_MS
+                )),
+                _ => Ok(()),
+            },
             Action::ExpectTab { name, url_contains, within_ms } => {
                 check_tab_name("expect_tab", name)?;
                 if name == MAIN_TAB {
@@ -2130,6 +2213,8 @@ impl Action {
             | Action::ExpectFocused { selector, .. } => vec![selector],
             Action::ExpectEach { selector, child, .. } => std::iter::once(selector).chain(child.as_ref()).collect(),
             Action::ExpectOrder { selector, .. } => vec![selector],
+            Action::Scroll { selector, within, .. } => selector.iter().chain(within.iter()).collect(),
+            Action::ExpectTextSeen { selector, .. } => selector.iter().collect(),
             Action::ExpectPosition { selector, relative_to, .. } => vec![selector, relative_to],
             Action::ExpectNoChange { selector, region, .. } => std::iter::once(selector).chain(region.as_ref()).collect(),
             Action::PageUntil { next, until, until_all, .. } => std::iter::once(next).chain(page_goals(until, until_all)).collect(),
@@ -2157,6 +2242,7 @@ impl Action {
             | Action::ReturnToArea { .. }
             | Action::PressKey { .. }
             | Action::ExpectDownload { .. }
+            | Action::ExpectNoMessage { .. }
             | Action::ExpectTab { .. }
             | Action::OpenTab { .. }
             | Action::SwitchTab { .. }
@@ -2191,6 +2277,8 @@ impl Action {
             | Action::ExpectFocused { selector, .. } => vec![selector],
             Action::ExpectEach { selector, child, .. } => std::iter::once(selector).chain(child.as_mut()).collect(),
             Action::ExpectOrder { selector, .. } => vec![selector],
+            Action::Scroll { selector, within, .. } => selector.iter_mut().chain(within.iter_mut()).collect(),
+            Action::ExpectTextSeen { selector, .. } => selector.iter_mut().collect(),
             Action::ExpectPosition { selector, relative_to, .. } => vec![selector, relative_to],
             Action::ExpectNoChange { selector, region, .. } => std::iter::once(selector).chain(region.as_mut()).collect(),
             Action::PageUntil { next, until, until_all, .. } => {
@@ -2220,6 +2308,7 @@ impl Action {
             | Action::ReturnToArea { .. }
             | Action::PressKey { .. }
             | Action::ExpectDownload { .. }
+            | Action::ExpectNoMessage { .. }
             | Action::ExpectTab { .. }
             | Action::OpenTab { .. }
             | Action::SwitchTab { .. }
@@ -2270,6 +2359,8 @@ impl Action {
                 | Action::ExpectResponse { .. }
                 | Action::ApiRequest { .. }
                 | Action::ExpectDownload { .. }
+                | Action::ExpectTextSeen { .. }
+                | Action::ExpectNoMessage { .. }
                 | Action::ExpectTab { .. }
                 | Action::ExpectTabClosed { .. }
                 | Action::ExpectDialog { .. }
@@ -2347,7 +2438,7 @@ pub const COUNT_NEEDS_ONE: &str = "expect_count takes one of equals, at_least or
 pub const STYLE_CURRENTCOLOR: &str = "expect_style cannot compare currentcolor: the computed value is always the actual colour - write that colour instead.";
 /// `expect_style` given none, or more than one, of its comparisons.
 pub const STYLE_NEEDS_ONE: &str =
-    "expect_style takes exactly one of \"equals\", \"contains\" or \"not_equals\"";
+    "expect_style takes exactly one of \"equals\", \"contains\", \"not_equals\" or \"colour\"";
 
 /// What `navigate`, and `open_tab` after it, say about an address that is
 /// not one a browser can be sent to.
@@ -2927,6 +3018,15 @@ async fn run<D: Driver>(
             }
         }
         Action::Hover { selector, within_ms } => hover(d, selector, *within_ms, timing, &Say::of(action), drew).await,
+        Action::Scroll { selector: Some(selector), .. } => {
+            settle(d, timing).await;
+            super::scroll::into_view(d, selector, timing).await
+        }
+        Action::Scroll { selector: None, to: Some(to), within } => {
+            settle(d, timing).await;
+            super::scroll::to_end(d, *to, within.as_ref(), timing).await
+        }
+        Action::Scroll { .. } => ActionOutcome::failed(super::scroll::NEEDS_ONE),
         Action::Fill { selector, value, .. } => {
             settle(d, timing).await;
             let ready = match input::wait_ready(d, selector, true, timing).await {
@@ -3056,12 +3156,13 @@ async fn run<D: Driver>(
             };
             expect::expect(d, selector, check, wait(timeout_ms, timing), timing.poll_ms).await
         }
-        Action::ExpectStyle { selector, property, equals, contains, not_equals, timeout_ms } => {
-            // `validate` holds the three to exactly one.
-            let want = match (equals, contains, not_equals) {
-                (Some(w), _, _) => super::style::Want::Equals(w),
-                (_, Some(w), _) => super::style::Want::Contains(w),
-                (_, _, Some(w)) => super::style::Want::NotEquals(w),
+        Action::ExpectStyle { selector, property, equals, contains, not_equals, colour, timeout_ms } => {
+            // `validate` holds the four to exactly one.
+            let want = match (equals, contains, not_equals, colour) {
+                (Some(w), ..) => super::style::Want::Equals(w),
+                (_, Some(w), ..) => super::style::Want::Contains(w),
+                (_, _, Some(w), _) => super::style::Want::NotEquals(w),
+                (_, _, _, Some(w)) => super::style::Want::Colour(w),
                 _ => return ActionOutcome::failed(STYLE_NEEDS_ONE),
             };
             let check = Check::Style { property: property.trim(), want };
@@ -3186,6 +3287,8 @@ async fn run<D: Driver>(
         // Only the runner knows where the step began, and so which
         // download is the step's.
         Action::ExpectDownload { .. } => ActionOutcome::failed("expect_download is carried out by the runner"),
+        Action::ExpectTextSeen { .. } => ActionOutcome::failed("expect_text_seen is carried out by the runner"),
+        Action::ExpectNoMessage { .. } => ActionOutcome::failed("expect_no_message is carried out by the runner"),
         Action::ExpectTab { name, url_contains, within_ms } => {
             let within = Duration::from_millis(u64::from(within_ms.unwrap_or(TAB_WAIT_MS)));
             match d.expect_tab(name, url_contains.as_deref().map(str::trim), within).await {

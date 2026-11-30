@@ -1026,6 +1026,10 @@ fn the_refusal_names_the_kind_of_value() {
         json!({ "kind": "expect_style", "selector": "p", "property": "color", "equals": "rgb(1, 2, 3)" }),
         "step 1: the style value \"rgb(1, 2, 3)\" is not in the case",
     );
+    starts(
+        json!({ "kind": "expect_style", "selector": "p", "property": "color", "colour": "green" }),
+        "step 1: the colour \"green\" is not in the case",
+    );
     let state = starts(checked(true), "step 1: the state \"true\" is not in the case");
     assert!(state.contains("a step holds true with: checked, ticked, selected"), "{state}");
     let state = starts(checked(false), "step 1: the state \"false\" is not in the case");
@@ -2385,4 +2389,35 @@ fn a_timing_moved_to_another_field_loses_the_field() {
     let r = search_repair(&old, &moved, &[]);
     assert_eq!(r.len(), 1, "{r:?}");
     assert!(r[0].contains("removes not_before_ms"), "{r:?}");
+}
+
+/// `gray` and `grey` are one word to a check naming a colour.
+#[test]
+fn gray_and_grey_are_one_colour_word() {
+    let colour = |name: &str| {
+        script(json!([{ "step_number": 1, "actions": [
+            { "kind": "expect_style", "selector": "p", "property": "color", "colour": name },
+        ] }]))
+    };
+    for (case_says, stored) in [("gray", "grey"), ("grey", "gray"), ("grey", "grey"), ("gray", "gray")] {
+        let case = case_of(9, "Case", &[("Look", format!("The status is {case_says}").as_str())], "");
+        let r = check(&case, &colour(stored), None);
+        assert!(r.refusals.is_empty(), "case says {case_says}, stored {stored}: {:?}", r.refusals);
+    }
+    let case = case_of(9, "Case", &[("Look", "The status is green")], "");
+    assert_eq!(check(&case, &colour("grey"), None).refusals.len(), 1);
+}
+
+/// `expect_text_seen`'s `value` is a literal checked against the case, whole
+/// or (with `contains`) as a part, like `expect_text` and `expect_contains_text`.
+#[test]
+fn case_values_checks_text_seen_value() {
+    let seen = |value: &str, contains: bool| json!({ "kind": "expect_text_seen", "value": value, "contains": contains });
+    assert!(saved_against("Save the form", "The message \"Saved successfully\" shows briefly", seen("Saved successfully", false)));
+    assert!(saved_against("Save the form", "A toast saying saved successfully shows", seen("saved", true)));
+    assert!(!saved_against("Save the form", "The form is saved", seen("Welcome back", false)));
+    assert!(!saved_against("Save the form", "The form is saved", seen("Welcome back", true)));
+    // No value to hold: nothing for the case to say.
+    let none = json!({ "kind": "expect_no_message" });
+    assert!(saved_against("Save the form", "No error shows", none));
 }

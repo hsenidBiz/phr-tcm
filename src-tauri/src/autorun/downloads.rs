@@ -49,6 +49,8 @@ pub struct DownloadCheck {
     /// The sheet to read, by name; the first when absent. A CSV has one
     /// sheet and ignores it.
     pub sheet: Option<String>,
+    /// How many sheets the workbook has. A CSV has one.
+    pub sheet_count: Option<u32>,
     /// The first row.
     pub headers: Option<HeaderCheck>,
     pub cells: Vec<CellCheck>,
@@ -167,8 +169,9 @@ pub fn check_file(path: &Path, shown_name: &str, check: &DownloadCheck) -> Resul
     };
 
     let wants_sheet = check.headers.is_some() || !check.cells.is_empty();
+    let wants_count = check.sheet_count.is_some();
     let wants_text = !check.contains_text.is_empty();
-    if !wants_sheet && !wants_text && check.pdf.is_none() {
+    if !wants_sheet && !wants_count && !wants_text && check.pdf.is_none() {
         return Ok(sentence);
     }
     if let Some(pdf) = &check.pdf {
@@ -179,7 +182,7 @@ pub fn check_file(path: &Path, shown_name: &str, check: &DownloadCheck) -> Resul
         })?;
         sentence.push_str(&check_pdf(&pages, pdf)?);
     }
-    if !wants_sheet && !wants_text {
+    if !wants_sheet && !wants_count && !wants_text {
         return Ok(sentence);
     }
     if size > MAX_CHECK_BYTES {
@@ -187,6 +190,17 @@ pub fn check_file(path: &Path, shown_name: &str, check: &DownloadCheck) -> Resul
     }
 
     let kind = Kind::of(shown_name);
+    if let Some(want) = check.sheet_count {
+        let names = read_sheet_names(path, shown_name, kind)?;
+        if names.len() != want as usize {
+            return Err(format!(
+                "has {} ({}), expected {want}",
+                plural_sheets(names.len()),
+                clip(&names.join(", "))
+            ));
+        }
+        sentence.push_str(&format!(", has {}", plural_sheets(names.len())));
+    }
     if wants_sheet {
         let grid = read_grid(path, shown_name, kind, check.sheet.as_deref())?;
         if let Some(headers) = &check.headers {
@@ -278,6 +292,40 @@ fn not_a_sheet(shown_name: &str, reason: &str) -> String {
 
 fn read_bytes(path: &Path, shown_name: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("\"{shown_name}\" could not be read: {}", clip(&e.to_string())))
+}
+
+fn plural_sheets(n: usize) -> String {
+    if n == 1 {
+        "1 sheet".to_string()
+    } else {
+        format!("{n} sheets")
+    }
+}
+
+/// The names of a workbook's sheets, in order. A CSV is one sheet, named
+/// for the file.
+fn read_sheet_names(path: &Path, shown_name: &str, kind: Kind) -> Result<Vec<String>, String> {
+    match kind {
+        Kind::Xlsx | Kind::Xls => {
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Vec<String>, String> {
+                if kind == Kind::Xls {
+                    let book: Xls<_> =
+                        open_workbook(path).map_err(|e: calamine::XlsError| not_a_sheet(shown_name, &e.to_string()))?;
+                    return Ok(book.sheet_names());
+                }
+                let book: Xlsx<_> =
+                    open_workbook(path).map_err(|e: calamine::XlsxError| not_a_sheet(shown_name, &e.to_string()))?;
+                Ok(book.sheet_names())
+            }));
+            read.unwrap_or_else(|_| Err(not_a_sheet(shown_name, "the file is damaged")))
+        }
+        Kind::Csv => {
+            std::fs::File::open(path)
+                .map_err(|e| format!("\"{shown_name}\" could not be read: {}", clip(&e.to_string())))?;
+            Ok(vec![shown_name.rsplit_once('.').map_or(shown_name, |(stem, _)| stem).to_string()])
+        }
+        Kind::Txt | Kind::Other => Err(not_a_sheet(shown_name, "it is not an .xlsx, .xls or .csv file")),
+    }
 }
 
 fn read_grid(path: &Path, shown_name: &str, kind: Kind, sheet: Option<&str>) -> Result<Grid, String> {

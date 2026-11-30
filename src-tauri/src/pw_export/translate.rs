@@ -103,6 +103,12 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             child.as_ref().map_or(Ok(()), check_target)
         }
         Action::ExpectOrder { selector, .. } => check_target(selector),
+        Action::Scroll { selector, within, .. } => {
+            selector.iter().chain(within.iter()).try_for_each(check_target)
+        }
+        Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be exported"),
+        Action::ExpectTextSeen { .. } => no("expect_text_seen cannot be exported"),
+        Action::ExpectNoMessage { .. } => no("expect_no_message cannot be exported"),
         Action::ExpectPosition { selector, relative_to, .. } => {
             check_target(selector)?;
             check_target(relative_to)
@@ -166,9 +172,11 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             }
             Ok(())
         }
-        Action::ExpectDownload { sheet, headers, cells, contains_text, pdf, .. } => {
+        Action::ExpectDownload { sheet, sheet_count, headers, cells, contains_text, pdf, .. } => {
             let field = if sheet.is_some() {
                 Some("sheet")
+            } else if sheet_count.is_some() {
+                Some("sheet_count")
             } else if headers.is_some() {
                 Some("headers")
             } else if cells.is_some() {
@@ -328,6 +336,7 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
     }
     let mut prev_mark: Option<String> = None;
     let unchecked = crate::autorun::unchecked::expectations(input.script);
+    let notes = crate::autorun::unchecked::labelled_notes(input.script);
     for (i, step) in input.script.case_steps().enumerate() {
         if cleanup.is_none() || i > 0 {
             em.out.push('\n');
@@ -340,6 +349,9 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
         for e in unchecked.iter().filter(|e| e.step == n) {
             em.line(at, &one_line(&crate::autorun::unchecked::todo_line(e)));
         }
+        for note in notes.iter().filter(|x| x.step == n && x.kind != crate::autorun::unchecked::NoteKind::CleanUp) {
+            em.line(at, &one_line(&crate::autorun::unchecked::note_comment(note)));
+        }
         if tabs {
             let mark = format!("mark{n}");
             em.line(at, &format!("const {mark} = opened.length;"));
@@ -351,8 +363,9 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
     if let Some(step) = cleanup {
         let n = step.step_number;
         em.line(4, "} finally {");
-        match step.unchecked.as_ref().and_then(crate::autorun::Unchecked::reason) {
-            Some(why) => em.line(6, &format!("// Clean-up: {}", one_line(why))),
+        // The note as the report words it, a list's entries too.
+        match notes.iter().find(|x| x.kind == crate::autorun::unchecked::NoteKind::CleanUp) {
+            Some(note) => em.line(6, &one_line(&crate::autorun::unchecked::note_comment(note))),
             None => em.line(6, "// Clean-up"),
         }
         if tabs {
@@ -524,9 +537,12 @@ pub fn read_box_ts(indent: usize) -> Vec<String> {
 /// `browser::expect` - one element each (none and several are different
 /// failures), a box of no size is nowhere, a pixel of give (`t`), and a
 /// corner is being inside with the centre in that quarter, a centre within
-/// a pixel of a midline counting for both halves. Answers why not, or what
-/// it read: both boxes, which must stay within a pixel of where the hold
-/// began (`settle`). Needs `readBox` above it.
+/// a pixel of a midline counting for both halves; the centred relations
+/// give two pixels and the aligned ones a pixel. Answers why not, or what
+/// it read: both boxes, which `settle` holds against the look before it
+/// (a box more than a pixel off it restarts the hold). `CENTRE_TOL` stands
+/// for `position::CENTRE_TOLERANCE_PX`, written in when the spec is
+/// emitted. Needs `readBox` above it.
 pub const PLACED_TS: &str = r#"const placed = async (a: ReturnType<typeof page.locator>, b: ReturnType<typeof page.locator>, relation: string): Promise<string | { read: string; boxes: number[] }> => {
   const found: { x: number; y: number; w: number; h: number }[] = [];
   for (const [who, loc] of [['the element', a], ['the reference element', b]] as const) {
@@ -572,6 +588,21 @@ pub const PLACED_TS: &str = r#"const placed = async (a: ReturnType<typeof page.l
       break;
     case 'in_bottom_right':
       ok = inside && cx >= mx - t && cy >= my - t;
+      break;
+    case 'centred_in':
+      ok = Math.abs(cx - mx) <= CENTRE_TOL;
+      break;
+    case 'centred_vertically_in':
+      ok = Math.abs(cy - my) <= CENTRE_TOL;
+      break;
+    case 'left_aligned_with':
+      ok = Math.abs(p.x - q.x) <= t;
+      break;
+    case 'right_aligned_with':
+      ok = Math.abs(p.x + p.w - (q.x + q.w)) <= t;
+      break;
+    case 'top_aligned_with':
+      ok = Math.abs(p.y - q.y) <= t;
       break;
   }
   if (!ok) {
@@ -993,8 +1024,8 @@ impl Em<'_> {
     /// the same pass has held for `SETTLE_MS` (`expect::keep_looking`), so
     /// they are not a poll: `settle` looks every `SETTLE_POLL_MS`, a look
     /// that fails (or throws, an item re-rendered under it) starts the hold
-    /// over, a look that differs from the one the hold began with - the
-    /// item count, the texts read, a box more than a pixel off - restarts
+    /// over, a look that differs from the look before it - the
+    /// item count, the texts read, a box more than a pixel off it - restarts
     /// it too, and a pass still held at the deadline passes - also when the
     /// look that reached the deadline was cut off by it, as the app's loop
     /// keeps a pass through a look that ran out of time. It answers why not,
@@ -1030,10 +1061,8 @@ impl Em<'_> {
             "      const before = was?.boxes ?? [];",
             "      const boxes = got.boxes ?? [];",
             "      const same = was !== null && was.read === got.read && before.length === boxes.length && before.every((v, i) => Math.abs(v - boxes[i]) <= 1);",
-            "      if (!same) {",
-            "        held = got;",
-            "        since = Date.now();",
-            "      }",
+            "      held = got;",
+            "      if (!same) since = Date.now();",
             "      if (Date.now() - since >= SETTLE) return null;",
             "    }",
             "    if (Date.now() >= end) return held === null ? last : null;",
@@ -1063,8 +1092,9 @@ impl Em<'_> {
             self.out.push_str(&l);
             self.out.push('\n');
         }
+        let tolerance = crate::browser::position::CENTRE_TOLERANCE_PX.to_string();
         for l in PLACED_TS.lines() {
-            self.line(4, l);
+            self.line(4, &l.replace("CENTRE_TOL", &tolerance));
         }
     }
 
@@ -1577,6 +1607,25 @@ impl Em<'_> {
             Action::Navigate { url } => self.line(indent, &format!("await cur.goto({});", lit(&goto_target("navigate", url, self.input.origins)?))),
             Action::Click { selector } => self.line(indent, &format!("await {}.click();", one(selector))),
             Action::Hover { selector, .. } => self.line(indent, &format!("await {}.hover();", one(selector))),
+            Action::Scroll { selector: Some(selector), .. } => {
+                self.line(indent, &format!("await {}.scrollIntoViewIfNeeded();", one(selector)))
+            }
+            Action::Scroll { to: Some(to), within, .. } => {
+                let bottom = *to == crate::browser::scroll::ScrollTo::Bottom;
+                match within {
+                    Some(within) => self.line(
+                        indent,
+                        &format!("await {}.evaluate((el, bottom) => el.scrollTo(0, bottom ? el.scrollHeight : 0), {bottom});", one(within)),
+                    ),
+                    None => self.line(
+                        indent,
+                        &format!("await cur.evaluate((bottom) => {{ const el = document.scrollingElement; el.scrollTo(0, bottom ? el.scrollHeight : 0); }}, {bottom});"),
+                    ),
+                }
+            }
+            Action::Scroll { .. } => return no("scroll names neither a selector nor to"),
+            Action::ExpectTextSeen { .. } => return no("expect_text_seen cannot be exported"),
+            Action::ExpectNoMessage { .. } => return no("expect_no_message cannot be exported"),
             Action::Fill { selector, value, .. } => {
                 self.line(indent, &format!("await {}.fill({});", one(selector), lit(value)))
             }
@@ -1782,7 +1831,7 @@ impl Em<'_> {
                 indent,
                 &format!("await expect({}).not.{};", one(selector), call("toHaveAttribute", &[lit(name)], *timeout_ms)),
             ),
-            Action::ExpectStyle { selector, property, equals, contains, not_equals, timeout_ms } => {
+            Action::ExpectStyle { selector, property, equals, contains, not_equals, timeout_ms, .. } => {
                 // `validate` holds the three to exactly one.
                 let picked = match (equals, contains, not_equals) {
                     (Some(w), _, _) => Some(("", css_value(w, true))),

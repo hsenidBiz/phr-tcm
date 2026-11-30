@@ -21,6 +21,7 @@ pub const ACTION_KINDS: &[&str] = &[
     "fill",
     "select_option",
     "hover",
+    "scroll",
     "wait_for",
     "check_text",
     "check_url",
@@ -60,6 +61,8 @@ pub const ACTION_KINDS: &[&str] = &[
     "expect_each",
     "expect_order",
     "expect_position",
+    "expect_text_seen",
+    "expect_no_message",
     "page_until",
     "use_component",
 ];
@@ -176,7 +179,7 @@ Not covered here: call `get_guide` (topic `autorun`) with a `section`, or `full`
   `save_autorun_component`, then save it unchanged from the draft that worked.
 - A step is either `unchecked` (no checks at all, and the reason) or
   checked, never both. A checked step lists what its checks leave out in an `unchecked` list of { item, why }. Check a ticked box with `expect_checked`, and any
-  other state with `expect_attribute`, never by adding a state to its selector. `expect_text` reads an input's current value, so check a typed value at its own step with `expect_text` `equals`, never leave it Not checked.
+  other state with `expect_attribute`, never by adding a state to its selector. `expect_text` reads an input's current value, so check a typed value at its own step with `expect_text` `equals`, never leave it Not checked. Say where something sits with `expect_position` (placement, and centred or aligned too), and a colour by name with `expect_style` `colour`, not a shade.
 - A `{{fixture.*}}` or `{{setup.*}}` placeholder may stand in a name or a
   text, in a quoted attribute value, or next to fixed text in an id or
   class. `{{prefix}}` and `{{now:...}}` are refused.
@@ -289,6 +292,7 @@ no script step for it, and do not renumber the steps that come after it.
   range field directly
 - `{ "kind": "select_option", "selector": ..., "label": "Numeric" }` - chooses an option in a native list (`<select>`), by its visible text (`label`) or by its `value`, one of them. Prefer it to `fill` on a native list: it reads the list again a moment after the choice and fails if the page's own script put the old one back, and a refusal names the options the list has. Not for a custom dropdown (click it, then click its option)
 - `{ "kind": "hover", "selector": ... }` - moves the pointer onto the element (waited for and scrolled into view as a click is) and gives what it reveals 300 ms to show; presses nothing, and `within_ms` is how long the element is waited for. It is not a check: a later check in the same step proves the reveal (`expect_visible` of the tooltip or menu)
+- `{ "kind": "scroll", "selector": ... }` - brings that one element to the middle of the window, found and waited for as a click's is. Or `{ "kind": "scroll", "to": "bottom" }` (`"top"` too) to take the page to its end, with `"within": ...` to scroll one box on the page instead; give exactly one of `selector` or `to`, and `within` only with `to`. A box with nothing to scroll passes. It is not a check: scroll first, then check what the end of the list shows
 - `{ "kind": "wait_for", "selector": ..., "timeout_ms": 5000 }`
 - `{ "kind": "expect_visible", "selector": ... }`
 - `{ "kind": "expect_hidden", "selector": ... }` - gone counts as hidden
@@ -297,7 +301,7 @@ no script step for it, and do not renumber the steps that come after it.
 - `{ "kind": "expect_contains_text", "selector": ..., "value": "..." }`
 - `{ "kind": "expect_count", "selector": ..., "equals": 3 }` - or `at_least` / `at_most` in its place (`at_most` passes only once the count has held still for a moment, so give it a `timeout_ms` of at least 1500)
 - `{ "kind": "expect_attribute", "selector": ..., "name": "aria-checked", "equals": "true" }` - with `"absent": true` in place of `equals`, the element has no such attribute; with `"matches": "^View "` (a pattern) in place of `equals`, the value must match it
-- `{ "kind": "expect_style", "selector": ..., "property": "color", "equals": "red" }` - the element's computed style (what the browser draws after every stylesheet), with exactly one of `equals`, `contains` or `not_equals`. A colour is compared as the rgb() the browser reports, however it is written (`red`, `#f00`, `rgb(255 0 0)`, `hsl(0, 100%, 50%)`); any other value ignores case and surrounding spaces (not inside quotes). Write the property as CSS does (`background-color`, never `backgroundColor`). A transition or animation still changing that property is waited out. `contains` reads a colour word as a colour (`"contains": "black"` matches `rgb(0, 0, 0) 0px 1px 2px`). A `not_equals` on a property that is always animating can pass by chance. `currentcolor` cannot be compared: write the colour itself
+- `{ "kind": "expect_style", "selector": ..., "property": "color", "equals": "red" }` - the element's computed style (what the browser draws after every stylesheet), with exactly one of `equals`, `contains`, `not_equals` or `colour`. `colour` (on `color`, a `-color` property, `fill` or `stroke`) names a family - red, orange, yellow, green, blue, purple, pink, brown, grey, black or white - so a check can say "the status is green" without a shade; a transparent colour is none of them. A colour is compared as the rgb() the browser reports, however it is written (`red`, `#f00`, `rgb(255 0 0)`, `hsl(0, 100%, 50%)`); any other value ignores case and surrounding spaces (not inside quotes). Write the property as CSS does (`background-color`, never `backgroundColor`). A transition or animation still changing that property is waited out. `contains` reads a colour word as a colour (`"contains": "black"` matches `rgb(0, 0, 0) 0px 1px 2px`). A `not_equals` on a property that is always animating can pass by chance. `currentcolor` cannot be compared: write the colour itself
 - `{ "kind": "expect_enabled", "selector": ... }` - the element can be used
 - `{ "kind": "expect_checked", "selector": ..., "checked": true }` - the checkbox or radio is ticked (`"checked": false`: it is not), read from its live state, which follows clicks; any other element answers by its `aria-checked`, and a partly ticked box (`mixed`) is neither. An element that is none of these but holds exactly one checkbox or radio input (else exactly one `aria-checked` element) is a switch drawn as a wrapper: that one's live state is read, and the outcome says "(read the switch inside <target>)". A container holding two or more is refused, saying how many - point at one. `checked` is true when left out
 - `{ "kind": "expect_disabled", "selector": ... }` - the element is disabled: its `disabled` property is set, it or an element around it has `aria-disabled="true"`, or it is a form control (button, input, select, textarea) a disabled fieldset holds outside that fieldset's first legend; a link in a disabled fieldset is not disabled. A click waits out the same rule
@@ -324,7 +328,9 @@ no script step for it, and do not renumber the steps that come after it.
 - `{ "kind": "expect_row_count", "table": ..., "at_least": 1 }` - the table has that many rows (`equals`, `at_least` or `at_most`)
 - `{ "kind": "expect_each", "selector": { "css": "div[data-cycle-id]" }, "child": { "css": "h3" }, "matches": "^AUTOTEST " }` - every match of the selector (a list) passes one check: `"visible": true` (needs `child`), `equals`, `contains`, `matches` or `"not_empty": true`; with `child`, the check reads the one element `child` finds inside each item, and with `attribute`, that attribute instead of the text; `min` (default 1) is the fewest items there may be; at most 200 items are read, and the list must hold still for 750 ms before it passes, so a `timeout_ms` is at least 1500 (see "Checking thoroughly")
 - `{ "kind": "expect_order", "selector": { "role": "option" }, "texts": ["All", "Draft", "Published"] }` - the matches, in page order, contain these texts in this order (others may sit between); case matters, and an item only has to contain a text, so write enough of it to tell items apart (`All (`, not `All`); 2 to 50 texts, and the list must hold still for 750 ms before it passes, so a `timeout_ms` is at least 1500 (see "Checking thoroughly")
-- `{ "kind": "expect_position", "selector": ..., "relative_to": ..., "relation": "right_of" }` - where one element sits against another: `left_of`, `right_of`, `above`, `below`, `inside`, `in_top_left`, `in_top_right`, `in_bottom_left` or `in_bottom_right`; no pixel sizes. A corner means the centre of the element is in that quarter of `relative_to`, and a centre on a midline (within 1 px) counts for both halves, so a button centred up the middle of a bar is in its top-right when it is in the right half; both elements must hold still for 750 ms before it passes, so a `timeout_ms` is at least 1500 (see "Checking thoroughly")
+- `{ "kind": "expect_position", "selector": ..., "relative_to": ..., "relation": "right_of" }` - where one element sits against another: `left_of`, `right_of`, `above`, `below`, `inside`, `in_top_left`, `in_top_right`, `in_bottom_left`, `in_bottom_right`, `centred_in` (horizontal centres within 2 px; for "centred on the page" use the page's main container as `relative_to`), `centred_vertically_in`, `left_aligned_with`, `right_aligned_with` or `top_aligned_with` (edges within 1 px); no pixel sizes. A corner means the centre of the element is in that quarter of `relative_to`, and a centre on a midline (within 1 px) counts for both halves, so a button centred up the middle of a bar is in its top-right when it is in the right half; both elements must hold still for 750 ms before it passes, so a `timeout_ms` is at least 1500 (see "Checking thoroughly")
+- `{ "kind": "expect_text_seen", "value": "Saved successfully" }` - text the page showed at some moment of this step, even if it has gone again by the time this check runs (a toast that faded, a banner that was replaced). `value` is a whole text as the page wrote it (white space collapsed, capitals matter), or with `"contains": true` a part of one; the check also passes when the text is on the page now; `selector` narrows only that "on the page now" part (to the element it names), and a text the step recorded is matched wherever on the page it was shown. It looks for `timeout_ms` (the usual check wait). Put it after the action that makes the text appear, in the same step: the page is watched from the step's start, so text from an earlier step does not count. It reads only text the page shows, never what is typed into a field or a password, and nothing inside an editable area
+- `{ "kind": "expect_no_message" }` - the page showed no message (a toast, an alert, a field error) at any moment of this step, and shows none within `within_ms` more (default 1500, at most 10000). Put it last in the step that should stay quiet. A message the page was already showing when the step began does not count. For a case that says nothing is shown; to check one message you can name, use `expect_text_seen`
 - `{ "kind": "page_until", "next": ..., "until": ..., "max_pages": 40 }` - click `next` page by page until the `until` target has been seen on a page; it fails, naming the pages walked, when `max_pages` pages were looked at, when `next` is gone or disabled first (its disabled property, `aria-disabled="true"` or a class `disabled`), or when `next` did not turn the page ("Next did not turn the page (page 3)."). `until` is ONE target: a locator, or a chain written as a list of locator objects, outermost first (`"until": [ { "role": "article", "name": "Annual Review" }, { "css": "i.fa-lock" } ]` is the lock icon inside that card, on one page). For several targets, each seen on any page, give `"until_all": [ <target>, ... ]` (up to 10, each a locator or a chain) in place of `until`. Give exactly one of `until` and `until_all`.
 - `{ "kind": "drag", "from": ..., "to": ..., "position": "before" }` - pick `from` up and drop it on `to`: `before` it, `after` it, or `onto` it (the default); `within_ms` (default 10000) is optional (see "Dragging to reorder")
 - `{ "kind": "use_component", "component": "pick-date", "inputs": { "day": "5" } }` - runs a saved component with its inputs (see "Components")
@@ -374,7 +380,7 @@ A step whose checks leave out part of its expected result lists each part in `un
 A check that only stands in for the item stays in the step, and the item names its kind: `"stand_in": "expect_hidden"`.
 Each item shows on the case card and in the run report ("1 expectation unchecked" on a pass), and Export to Playwright writes each as a `// TODO unchecked` line.
 
-A step whose whole expected result is what Auto Test does itself before step 1 (launching the app, signing in, reaching the area) is written `{ "step_number": 1, "actions": [], "by_auto_run": true }`: no actions, no `unchecked`, no check. Only the opening steps can be, one after another from step 1; a marked step after an unmarked one, or with actions, is refused at save. Such a step is not counted as unchecked on the card, the run report or the Playwright export.
+A step whose whole expected result is what Auto Test does itself before step 1 (launching the app, signing in, reaching the area) is written `{ "step_number": 1, "actions": [], "by_auto_run": true }`: no actions, no `unchecked`, no check. Only the opening steps can be, one after another from step 1; a marked step after an unmarked one, or with actions, is refused at save. Such a step is not counted as unchecked on the card, the run report or the Playwright export. The area walk's arrival is covered by `by_auto_run`: the card shows such a step as "Done by Auto Test", so leave no Not checked note for it. "Covered by the area walk" is what a note shows when it says the area walk does that step. A note that admits something is not checked stays Not checked.
 
 A script may end with one clean-up step that removes what the case made:
 `{ "step_number": <the case's last step + 1>, "cleanup": true, "unchecked": "<what it removes>", "actions": [ ... ] }`.
@@ -397,6 +403,9 @@ leaves behind, so the next run does not fail on it. A delete that only
 tidies up what the case made goes in the clean-up step, never after a check
 in a case step. The save notes a delete that comes after a check, and a
 delete moved to the clean-up while its step lost a check.
+
+A clean-up step's note shows as "Clean-up", not Not checked, so do not
+add an `unchecked` item to a case step for it.
 
 Every `expect_` action, and `check_url`, looks again until it holds, for up to 10 seconds
 (add `"timeout_ms"` to change that), and a failure says what it actually
@@ -908,10 +917,12 @@ number), and the words the case's expected result names.
   accepted when the type is known before the file arrives.
 - `within_ms` is how long to wait for the download to start and finish:
   15000 when left out, at most 120000.
-- `sheet`, `headers` and `cells` are only for a name ending in
+- `sheet`, `sheet_count`, `headers` and `cells` are only for a name ending in
   .xlsx, .xls or .csv.
   - `sheet` is the sheet by its name; the first sheet when left out. A
     CSV has one sheet and ignores it.
+  - `sheet_count` is how many sheets the workbook has, a whole number of
+    1 or more (a CSV has one). It reads no cells, so it needs no `sheet`.
   - `headers` is the first row: `{ "exact": [...] }` (exactly these, in
     this order) or `{ "contains": [...] }` (each of these, in any order).
   - `cells` is a list of `{ "ref": "B2", "text": "...", "match": "exact" }`.
@@ -1784,7 +1795,33 @@ apart. Give it a `timeout_ms` of at least 1500. When the case gives the whole li
 top", "below the title"), use `expect_position` with a relation. Relations
 only, no pixel sizes or distances: a layout moves a few pixels without being
 wrong. A corner puts the element's centre in that quarter of the other element.
-Give it a `timeout_ms` of at least 1500.
+Give it a `timeout_ms` of at least 1500. When the case says "centred" or
+"aligned", use `centred_in`, `centred_vertically_in`, `left_aligned_with`,
+`right_aligned_with` or `top_aligned_with`. "Centred on the page" means
+centred in the page's main container, so name that container in
+`relative_to`. An element still moving less than 1 px per look counts as at
+rest.
+
+**A colour.** When the case names a colour ("the status is green"), use
+`expect_style` with `"colour": "green"` on `color`, a `-color` property,
+`fill` or `stroke`, not an `equals` on one shade. `gray` is accepted for
+`grey`.
+
+**Scrolling.** To reach something below the fold, or to end of a list, use
+`{ "kind": "scroll" }` with a `selector`, or with `"to": "bottom"` (or
+`"top"`), and `within` (only together with `to`) to scroll one box. It works on a disabled or covered
+target. It checks nothing: check what the end of the list shows after it.
+
+**A message that comes and goes.** When the case says a message or label shows
+while something happens (a toast, "Saving...", a submit button's caption
+while a request runs), use `expect_text_seen` with the text, after the action
+that causes it, in the same step. The step is watched from its start, so it
+catches text that came and went, across a page load too. When the case says
+nothing is shown, put `expect_no_message` after the action: it fails on a
+toast that appeared and left. Use `within_ms` for a longer quiet wait (default 1500, at most 10000). Both stay in saved scripts and run in a replay or a run, but they watch a whole step, so a lone `try_autorun_action` or discovery action refuses them: prove them by replaying the step (`replay_autorun_to_step`).
+
+**A workbook's sheets.** To check how many sheets a downloaded file has, use
+`sheet_count` in `expect_download`; a CSV counts as 1.
 
 **A list that pages.** When the case says a list shows something ("All shows every status") and the list is newest first, the cards may be pages in. Walk to them with `page_until` rather than narrowing the list with a search the case does not make: a search proves less than the case says. A thing inside a card is a chain in `until` (the card, then the thing), never two separate targets.
 

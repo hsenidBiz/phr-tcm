@@ -64,6 +64,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("expect_checked", r##"{"kind":"expect_checked","selector":{"css":"#agree"},"checked":true}"##),
     ("expect_no_change", r##"{"kind":"expect_no_change","selector":{"css":"#save"},"within_ms":1000}"##),
     ("hover", r##"{"kind":"hover","selector":{"css":"#help"}}"##),
+    ("scroll", r##"{"kind":"scroll","to":"bottom","within":{"css":"#results"}}"##),
     ("sign_in", r#"{"kind":"sign_in","account":"hr.supervisor"}"#),
     ("upload", r##"{"kind":"upload","selector":{"css":"input[type=file]","visible":false},"file":"form.pdf"}"##),
     (
@@ -131,6 +132,8 @@ const EXAMPLES: &[(&str, &str)] = &[
         "expect_position",
         r##"{"kind":"expect_position","selector":{"css":"#a"},"relative_to":{"css":"#b"},"relation":"right_of"}"##,
     ),
+    ("expect_text_seen", r#"{"kind":"expect_text_seen","value":"Saved successfully","contains":true}"#),
+    ("expect_no_message", r#"{"kind":"expect_no_message","within_ms":1500}"#),
     (
         "page_until",
         r##"{"kind":"page_until","next":{"css":"#next"},"until":{"text":"Annual Review"},"max_pages":40}"##,

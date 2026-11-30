@@ -271,6 +271,17 @@ const RELATIONS: Record<string, string | undefined> = {
   in_top_right: "in the top-right of",
   in_bottom_left: "in the bottom-left of",
   in_bottom_right: "in the bottom-right of",
+  centred_in: "centred in",
+  centred_vertically_in: "centred vertically in",
+  left_aligned_with: "left-aligned with",
+  right_aligned_with: "right-aligned with",
+  top_aligned_with: "top-aligned with",
+};
+
+/** A colour family as the outcome says it: lower case, `gray` as `grey`. */
+const colourName = (v: string): string => {
+  const s = v.trim().toLowerCase();
+  return s === "gray" ? "grey" : s;
 };
 
 /** The details an `expect_download` reads in the file, as a clause each. */
@@ -278,6 +289,8 @@ function downloadDetails(a: Extract<Action, { kind: "expect_download" }>): strin
   const parts: string[] = [];
   const sheet = optStr(a.sheet);
   if (sheet) parts.push(`on the sheet "${sheet}"`);
+  const sheetCount = optNum(a.sheet_count);
+  if (sheetCount !== undefined) parts.push(`with ${sheetCount} ${sheetCount === 1 ? "sheet" : "sheets"}`);
   if (a.headers != null) {
     if (!isRecord(a.headers)) throw new Unreadable();
     if (a.headers.exact != null) parts.push(`with the headers ${quoted(strList(a.headers.exact))}`);
@@ -400,6 +413,13 @@ function describeKnown(a: Action): Sentence {
       return [words("Click "), ...describeTarget(a.selector)];
     case "hover":
       return [words("Hover over "), ...describeTarget(a.selector)];
+    case "scroll": {
+      if (a.selector != null) return [words("Scroll "), ...describeTarget(a.selector), words(" into view")];
+      const to = str(a.to);
+      if (to !== "top" && to !== "bottom") throw new Unreadable();
+      if (a.within != null) return [words(`Scroll to the ${to} of `), ...describeTarget(a.within)];
+      return [words(`Scroll to the ${to} of the page`)];
+    }
     case "fill": {
       const into = describeTarget(a.selector);
       str(a.value);
@@ -503,9 +523,17 @@ function describeKnown(a: Action): Sentence {
         ["has", optStr(a.equals), ""],
         ["has", optStr(a.contains), " containing"],
         ["does not have", optStr(a.not_equals), ""],
+        ["has", optStr(a.colour), " colour"],
       ].filter(([, v]) => v !== undefined) as [string, string, string][];
       if (given.length !== 1 || property === "") throw new Unreadable();
       const [has, value, how] = given[0];
+      if (how === " colour") {
+        return [
+          words("Check "),
+          ...describeTarget(a.selector),
+          words(` has ${property} that is ${colourName(value)}${upTo(a.timeout_ms)}`),
+        ];
+      }
       return [
         words("Check "),
         ...describeTarget(a.selector),
@@ -702,6 +730,17 @@ function describeKnown(a: Action): Sentence {
     case "expect_download": {
       const named = str(a.name).includes("*") ? `named like "${a.name}"` : `named "${a.name}"`;
       return [words(`Check a file ${named} downloads${upTo(a.within_ms)}${downloadDetails(a)}`)];
+    }
+    case "expect_text_seen": {
+      const how = a.contains === true ? "text containing" : "the text";
+      const said = words(`Check the page showed ${how} "${str(a.value)}" during the step`);
+      if (a.selector != null) return [said, words(" or shows it in "), ...describeTarget(a.selector), words(upTo(a.timeout_ms))];
+      return [said, words(upTo(a.timeout_ms))];
+    }
+    case "expect_no_message": {
+      // A quiet period after the step's last action, not a timeout.
+      const more = optNum(a.within_ms);
+      return [words(`Check the page showed no message during the step${more === undefined ? "" : ` and for ${seconds(more)} s more`}`)];
     }
     case "expect_tab":
       return [words(`Wait for a new tab and call it "${str(a.name)}"${tabAddress(a.url_contains)}`)];

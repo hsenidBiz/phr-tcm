@@ -619,6 +619,10 @@ pub fn action_target(action: &Action) -> Option<String> {
         | Action::WhenVisible { selector, .. }
         | Action::WhenHidden { selector, .. }
         | Action::RepeatWhileVisible { selector, .. } => Some(selector.describe()),
+        // The element, or the box it scrolls (the page when it names none).
+        Action::Scroll { selector, within, .. } => {
+            Some(selector.as_ref().or(within.as_ref()).map_or_else(|| "the page".to_string(), crate::browser::locator::Target::describe))
+        }
         // Each acts on the page as a whole; a key is pressed on whatever
         // has the focus.
         Action::UseComponent { component, .. } => Some(format!("the component \"{}\"", component.trim())),
@@ -640,6 +644,11 @@ pub fn action_target(action: &Action) -> Option<String> {
         // The control that pages: a walk that cannot go on is about it.
         Action::PageUntil { next, .. } => Some(next.describe()),
         Action::ExpectDownload { name, .. } => Some(format!("the download \"{}\"", name.trim())),
+        // The element it reads, or the page's own text and messages.
+        Action::ExpectTextSeen { selector, .. } => {
+            Some(selector.as_ref().map_or_else(|| "the page text".to_string(), crate::browser::locator::Target::describe))
+        }
+        Action::ExpectNoMessage { .. } => Some("the page's messages".to_string()),
         // A tab by the name the script gave it.
         Action::ExpectTab { name, .. }
         | Action::OpenTab { name, .. }

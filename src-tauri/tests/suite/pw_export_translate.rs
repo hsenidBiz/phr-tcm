@@ -1229,6 +1229,30 @@ fn a_style_check_translates_to_to_have_css() {
     assert!(got.contains("await expect(cur.locator('#s').first()).toHaveCSS('content', '\"Hi\"', { timeout: 10000 });"), "{got}");
 }
 
+/// A colour check has no Playwright form.
+#[test]
+fn a_style_colour_check_cannot_be_exported() {
+    let err = one_step(json!([{ "kind": "expect_style", "selector": "#s", "property": "color", "colour": "green" }])).run().unwrap_err();
+    assert!(err.contains("expect_style colour cannot be exported"), "{err}");
+}
+
+/// The centred and aligned relations export: the placed switch carries
+/// them, with the app's two-pixel centre tolerance written in.
+#[test]
+fn centred_and_aligned_relations_export() {
+    let got = one_step(json!([
+        { "kind": "expect_position", "selector": { "css": "#a" }, "relative_to": { "css": "#b" }, "relation": "centred_in" },
+        { "kind": "expect_position", "selector": { "css": "#a" }, "relative_to": { "css": "#b" }, "relation": "left_aligned_with" }
+    ]))
+    .run()
+    .unwrap();
+    for want in ["case 'centred_in':", "case 'left_aligned_with':", "Math.abs(cx - mx) <= 2;"] {
+        assert!(got.contains(want), "missing {want}
+{got}");
+    }
+    assert!(!got.contains("CENTRE_TOL"), "{got}");
+}
+
 /// Auto Test makes runs of spaces one and writes a comma as `, `: the
 /// exported pattern takes any run of spaces, and any spaces around a comma.
 #[test]
@@ -2069,4 +2093,68 @@ fn export_hides_secret_value_and_keeps_sql_on_comment_lines() {
     for l in got.lines().filter(|l| l.contains("DROP TABLE x")) {
         assert!(l.trim_start().starts_with("//"), "{l}");
     }
+}
+
+#[test]
+fn export_scroll_selector() {
+    let got = one_step(json!([
+        { "kind": "scroll", "selector": { "css": "#row" } },
+        { "kind": "scroll", "to": "bottom" },
+        { "kind": "scroll", "to": "top", "within": { "css": "#box" } }
+    ]))
+    .run()
+    .unwrap();
+    for want in [
+        "await cur.locator('#row').filter({ visible: true }).first().scrollIntoViewIfNeeded();",
+        "await cur.evaluate((bottom) => { const el = document.scrollingElement; el.scrollTo(0, bottom ? el.scrollHeight : 0); }, true);",
+        "await cur.locator('#box').filter({ visible: true }).first().evaluate((el, bottom) => el.scrollTo(0, bottom ? el.scrollHeight : 0), false);",
+    ] {
+        assert!(got.contains(want), "missing {want}
+{got}");
+    }
+}
+
+#[test]
+fn export_refuses_a_sheet_count() {
+    let why = one_step(json!([{ "kind": "expect_download", "name": "r*.xlsx", "sheet_count": 2 }])).run().unwrap_err();
+    assert!(why.contains("sheet_count"), "{why}");
+}
+
+#[test]
+fn export_refuses_the_step_observer_checks() {
+    let why = one_step(json!([{ "kind": "expect_text_seen", "value": "Saved" }])).run().unwrap_err();
+    assert!(why.contains("expect_text_seen cannot be exported"), "{why}");
+    let why = one_step(json!([{ "kind": "expect_no_message" }])).run().unwrap_err();
+    assert!(why.contains("expect_no_message cannot be exported"), "{why}");
+}
+
+#[test]
+fn export_writes_cleanup_comment() {
+    let fx = Fx::new(script(json!([
+        { "step_number": 1, "actions": [], "unchecked": "The run's area does this navigation before step 1, so the script starts past it." },
+        { "step_number": 2, "actions": [{ "kind": "click", "selector": "#save" }] },
+        { "step_number": 3, "actions": [{ "kind": "click", "selector": "#delete" }],
+          "cleanup": true, "unchecked": "removes what step 2 made" }
+    ])));
+    let got = fx.run().unwrap();
+    assert!(got.contains("// Clean-up: removes what step 2 made"), "{got}");
+    assert!(
+        got.contains("// Covered by the area walk: The run's area does this navigation before step 1, so the script starts past it."),
+        "{got}"
+    );
+    assert!(!got.contains("TODO unchecked"), "{got}");
+}
+
+#[test]
+fn export_writes_a_cleanup_lists_items() {
+    let fx = Fx::new(script(json!([
+        { "step_number": 1, "actions": [{ "kind": "click", "selector": "#save" }] },
+        { "step_number": 2, "actions": [{ "kind": "click", "selector": "#delete" }], "cleanup": true,
+          "unchecked": [{ "item": "the row is gone", "why": "no check reads the grid" }, { "item": "the file is gone", "why": "no check reads disk" }] }
+    ])));
+    let got = fx.run().unwrap();
+    assert!(
+        got.contains("// Clean-up: the row is gone - no check reads the grid; the file is gone - no check reads disk"),
+        "{got}"
+    );
 }

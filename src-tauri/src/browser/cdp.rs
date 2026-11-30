@@ -61,6 +61,11 @@ pub const MIN_CALL_TIMEOUT: Duration = Duration::from_millis(250);
 /// thousands, and only the recent ones can still matter.
 const MAX_BUFFERED_EVENTS: usize = 256;
 
+/// A step observer's flush: a document calling the binding as it goes.
+fn is_observer_flush(e: &Event) -> bool {
+    e.method == "Runtime.bindingCalled" && e.params["name"].as_str() == Some(super::step_observer::BINDING)
+}
+
 /// Dialogs remembered for the caller to read back. Bounded the same way:
 /// a page stuck in an alert loop during one long wait must not grow this
 /// forever, and only the most recent dialogs are worth reporting.
@@ -2572,7 +2577,16 @@ impl<T: Transport> Cdp<T> {
             return Ok(());
         }
         if tab.events.len() >= MAX_BUFFERED_EVENTS {
-            tab.events.pop_front();
+            // The oldest event goes, but never an uncollected flush while
+            // anything else could go instead.
+            match tab.events.iter().position(|e| !is_observer_flush(e)) {
+                Some(p) => {
+                    tab.events.remove(p);
+                }
+                None => {
+                    tab.events.pop_front();
+                }
+            }
         }
         tab.events.push_back(ev);
         Ok(())
@@ -2636,10 +2650,13 @@ impl<T: Transport> Cdp<T> {
     /// Drop the current tab's buffered events. Called before a navigation,
     /// so the load event waited for afterwards is that navigation's and not
     /// an older one. The network record is left alone: a step's requests
-    /// survive a navigation or an upload made in that same step.
+    /// survive a navigation or an upload made in that same step. The step
+    /// observer's flush (a document telling the runner what it showed as it
+    /// went) is kept: nobody may have collected it yet, and it is not a load
+    /// event the wait could mistake.
     pub fn forget_events(&mut self) {
         if let Some(i) = self.current_index() {
-            self.tabs[i].events.clear();
+            self.tabs[i].events.retain(is_observer_flush);
         }
     }
 

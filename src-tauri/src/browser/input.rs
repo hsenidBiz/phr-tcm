@@ -634,7 +634,7 @@ async fn keep_looking<D: Driver>(
 /// anything else (a dead socket, a timeout, a failed send) is the
 /// browser connection's. Used wherever a `CdpError` needs to become a
 /// `Blocked`.
-fn blame(e: CdpError) -> Blocked {
+pub(crate) fn blame(e: CdpError) -> Blocked {
     match e {
         CdpError::Protocol { message, .. } => Blocked::Page(format!("{PAGE_REFUSED}{message}")),
         CdpError::Tab(sentence) => Blocked::Page(sentence),

@@ -827,3 +827,54 @@ test("a case with no script still shows a ruling and its Undo", () => {
   expect(screen.getByText("Four levels, as the case says")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Undo the ruling on #7 step 2" })).toBeInTheDocument();
 });
+
+/** Step 1 is the area's, step 2 leaves one thing unchecked, step 3 is the clean-up. */
+const WITH_WALK_AND_CLEANUP = {
+  case_id: 5003,
+  title: "Open the cycle",
+  steps: [
+    { step_number: 1, actions: [], unchecked: "The run's area does this navigation before step 1, so the script starts past it." },
+    { step_number: 2, actions: [], unchecked: [{ item: "the colour", why: "no check reads a colour" }] },
+    { step_number: 3, actions: [], cleanup: true, unchecked: "removes what step 2 made" },
+  ],
+} as CaseScript;
+
+test("case card shows Clean-up instead of Not checked", () => {
+  mockIPC(() => null);
+  renderCard({ c: { ...CASE, id: 5003 }, script: WITH_WALK_AND_CLEANUP, result: "Failed", open: true });
+  fireEvent.click(screen.getByRole("button", { name: "Show step 3 of #5003" }));
+  const steps = within(screen.getByRole("list", { name: "Script steps of #5003" }));
+  expect(steps.getByText("Clean-up")).toBeInTheDocument();
+  expect(steps.getByText("removes what step 2 made")).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Not checked in step 3" })).not.toBeInTheDocument();
+});
+
+test("case card shows Covered by the area walk", () => {
+  mockIPC(() => null);
+  // Step 1 is Auto Test's own (marked); step 2 says the run's area opens the module.
+  const script = {
+    case_id: 5004,
+    title: "Open the cycle",
+    steps: [
+      { step_number: 1, actions: [], by_auto_run: true },
+      { step_number: 2, actions: [], unchecked: "The run's area does this navigation before step 1, so the script starts past it." },
+      { step_number: 3, actions: [{ kind: "navigate", url: "https://app.example/x" }] },
+    ],
+  } as CaseScript;
+  renderCard({ c: { ...CASE, id: 5004 }, script, result: "Failed", open: true });
+  fireEvent.click(screen.getByRole("button", { name: "Show step 2 of #5004" }));
+  expect(screen.getByText("Covered by the area walk")).toBeInTheDocument();
+  expect(screen.getByText(/does this navigation before step 1/)).toBeInTheDocument();
+  expect(screen.queryByRole("group", { name: "Not checked in step 2" })).not.toBeInTheDocument();
+});
+
+test("unchecked count leaves out clean-up and area walk", () => {
+  mockIPC(() => null);
+  renderCard({ c: { ...CASE, id: 5003 }, script: WITH_WALK_AND_CLEANUP, result: "Passed", open: true });
+  // Only step 2's one expectation counts.
+  expect(screen.getByText("1 expectation unchecked")).toBeInTheDocument();
+  const rows = within(screen.getByRole("list", { name: "Script steps of #5003" })).getAllByRole("listitem");
+  expect(rows[0]).not.toHaveTextContent("unchecked");
+  expect(rows[1]).toHaveTextContent("1 unchecked");
+  expect(rows[2]).not.toHaveTextContent("unchecked");
+});

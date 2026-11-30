@@ -14,6 +14,8 @@ pub enum Want<'a> {
     Equals(&'a str),
     Contains(&'a str),
     NotEquals(&'a str),
+    /// A colour family, by name (one of [`FAMILIES`]).
+    Colour(&'a str),
 }
 
 /// Between the value seen and the one wanted, in every failure:
@@ -183,6 +185,72 @@ pub const NAMED_COLOURS: &[(&str, [u8; 3])] = &[
     ("yellowgreen", [154, 205, 50]),
 ];
 
+/// The colour families `expect_style`'s `colour` takes, by name.
+pub const FAMILIES: [&str; 11] = ["red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "grey", "black", "white"];
+
+/// A family name as it is kept: trimmed, lower case, `gray` as `grey`.
+/// `None` when it is not one of [`FAMILIES`].
+pub fn family_name(s: &str) -> Option<&'static str> {
+    let s = s.trim().to_ascii_lowercase();
+    let s = if s == "gray" { "grey" } else { s.as_str() };
+    FAMILIES.iter().copied().find(|f| *f == s)
+}
+
+/// Is `p` a property that holds a colour: `color`, any `...-color`, `fill`
+/// or `stroke`?
+pub fn colour_property(p: &str) -> bool {
+    let p = p.trim();
+    p == "color" || p == "fill" || p == "stroke" || p.ends_with("-color")
+}
+
+/// The family a colour reads as, or `None` when it is too transparent to
+/// see. Black and white by lightness, grey by low saturation, brown as a
+/// dark orange or a dull dark red, pink as a pale red; every other colour by its hue.
+pub fn family((r, g, b, alpha): (u8, u8, u8, f32)) -> Option<&'static str> {
+    if alpha < 0.1 {
+        return None;
+    }
+    let (r, g, b) = (f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0);
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (l, delta) = ((max + min) / 2.0, max - min);
+    if l <= 0.12 {
+        return Some("black");
+    }
+    if l >= 0.94 {
+        return Some("white");
+    }
+    let s = if delta == 0.0 { 0.0 } else { delta / (1.0 - (2.0 * l - 1.0).abs()) };
+    if s < 0.15 {
+        return Some("grey");
+    }
+    let h = if max == r {
+        60.0 * ((g - b) / delta).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / delta + 2.0)
+    } else {
+        60.0 * ((r - g) / delta + 4.0)
+    };
+    // A hue on a boundary (Bootstrap's warning yellow is exactly 45) must not
+    // land either side of it by floating-point noise.
+    let h = (h * 1000.0).round() / 1000.0;
+    Some(match h {
+        h if (15.0..45.0).contains(&h) && l < 0.45 => "brown",
+        // A pale red is pink (CSS `pink`, hue 350), and a dull dark red-orange
+        // is brown (CSS `brown`): a strongly saturated or very dark red (error reds)
+        // stays red.
+        h if !(15.0..345.0).contains(&h) && l > 0.75 && s >= 0.9 => "pink",
+        h if !(45.0..345.0).contains(&h) && (0.38..0.45).contains(&l) && s < 0.62 => "brown",
+        h if !(15.0..345.0).contains(&h) => "red",
+        h if h < 45.0 => "orange",
+        h if h < 70.0 => "yellow",
+        h if h < 170.0 => "green",
+        h if h < 260.0 => "blue",
+        // Pure magenta sits on 300, which reads as purple.
+        h if h < 310.0 => "purple",
+        _ => "pink",
+    })
+}
+
 /// `s` as the browser writes a computed colour - `rgb(255, 0, 0)`, or
 /// `rgba(255, 0, 0, 0.5)` when it is not opaque - or `None` when it is not
 /// a colour this reads: a name in [`NAMED_COLOURS`] or `transparent`, `#rgb`, `#rgba`,
@@ -347,6 +415,19 @@ fn holds(got: &str, want: &str) -> bool {
     }
 }
 
+/// `got` against a colour family wanted by name.
+fn judge_colour(property: &str, got: &str, seen: &str, name: &str) -> Result<String, String> {
+    let name = family_name(name).unwrap_or(name);
+    let Some([r, g, b, a]) = parse(got) else {
+        return Err(format!("{property} is {seen} (not a colour){EXPECTED}{name}"));
+    };
+    match family((r, g, b, f32::from(a) / 255.0)) {
+        Some(f) if f == name => Ok(format!("has {property} {seen} ({f})")),
+        Some(f) => Err(format!("{property} is {seen} ({f}){EXPECTED}{name}")),
+        None => Err(format!("{property} is {seen} (transparent){EXPECTED}{name}")),
+    }
+}
+
 /// `got` (the computed value of `property`) against what is wanted.
 /// `Ok` is the passed clause (`has color rgb(255, 0, 0)`), `Err` the
 /// failure (`color is rgb(0, 0, 0), expected rgb(255, 0, 0)`).
@@ -370,6 +451,7 @@ pub fn judge(property: &str, got: &str, want: Want<'_>) -> Result<String, String
                 Err(format!("{property} is {seen}{EXPECTED}{TO_CONTAIN}{w}"))
             }
         }
+        Want::Colour(name) => judge_colour(property, got, &seen, name),
         Want::NotEquals(w) => {
             let w = normal(w);
             if same(&g, &w) {

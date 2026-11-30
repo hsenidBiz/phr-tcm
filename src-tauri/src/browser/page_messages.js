@@ -1,34 +1,15 @@
-(() => {
   const MAX_FRAME_DEPTH = 5;
   const MAX_RETURNED = 200;
   const MAX_SCANNED = 1000;
   const MAX_CHARS = 1000;
   const MAX_STEP_CHARS = 200;
-  const MESSAGE_CLASS = /toast|alert|notif|snackbar|swal|bootbox|invalid|error|feedback|validation|message/i;
   const URGENT_CLASS = /toast|alert|notif|snackbar|swal|bootbox/i;
   const STEP_CLASS = /step|wizard/i;
-  const SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, OPTION: 1, BUTTON: 1 };
-
-  const collapse = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const classOf = (el) => (typeof el.className === 'string' ? el.className : el.getAttribute('class') || '');
-
-  // Hidden by what the page itself says, so it reads the same in a browser
-  // and in a document with no layout: the hidden attribute, display none,
-  // opacity 0 (a toast waiting in the markup to fade in is not shown yet),
-  // or - on the element itself, since it is inherited - visibility hidden.
-  // A fixed element has no offsetParent and is still on screen, which is
-  // why offsetParent is not asked.
-  function hiddenSelf(el, view, withVisibility) {
-    if (el.getAttribute('hidden') !== null) return true;
-    const cs = view.getComputedStyle(el);
-    if (cs.display === 'none' || parseFloat(cs.opacity) === 0) return true;
-    return withVisibility && (cs.visibility === 'hidden' || cs.visibility === 'collapse');
-  }
 
   function shown(el) {
     const view = el.ownerDocument.defaultView;
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-      if (hiddenSelf(n, view, n === el)) return false;
+      if (hiddenSelf(n, view, n === el, true)) return false;
     }
     return true;
   }
@@ -43,7 +24,7 @@
     (function walk(n) {
       for (let c = n.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) out += c.nodeValue;
-        else if (c.nodeType === 1 && !SKIP_TAGS[c.tagName] && !(noLabels && c.tagName === 'LABEL') && !hiddenSelf(c, view, true)) {
+        else if (c.nodeType === 1 && !SKIP_TAGS[c.tagName] && !(noLabels && c.tagName === 'LABEL') && !hiddenSelf(c, view, true, true)) {
           out += ' ';
           walk(c);
           out += ' ';
@@ -51,32 +32,6 @@
       }
     })(el);
     return collapse(out).slice(0, MAX_CHARS);
-  }
-
-  // What an invalid field points at as its message: the element its
-  // aria-describedby names, and the element right after it.
-  function relatedTo(doc) {
-    const out = new Set();
-    doc.querySelectorAll('[aria-invalid="true"]').forEach((f) => {
-      (f.getAttribute('aria-describedby') || '').split(/\s+/).forEach((id) => {
-        const t = id ? doc.getElementById(id) : null;
-        if (t) out.add(t);
-      });
-      const next = f.nextElementSibling;
-      if (next && !SKIP_TAGS[next.tagName] && next.tagName !== 'LABEL' && collapse(next.textContent) !== '') out.add(next);
-    });
-    return out;
-  }
-
-  function isMessage(el, related) {
-    if (SKIP_TAGS[el.tagName] || el === el.ownerDocument.body || el === el.ownerDocument.documentElement) return false;
-    const live = el.getAttribute('aria-live');
-    return (
-      el.matches('[role="alert"],[role="status"]') ||
-      (live !== null && live !== 'off') ||
-      MESSAGE_CLASS.test(classOf(el)) ||
-      related.has(el)
-    );
   }
 
   function isUrgent(el) {
@@ -195,4 +150,3 @@
   // The page's path only - never its host, query or fragment - so what it
   // answered is filed under the page it was shown on.
   return { messages, step, path: location.pathname };
-})()

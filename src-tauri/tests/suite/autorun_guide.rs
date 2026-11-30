@@ -29,6 +29,7 @@ fn the_guide_names_every_action_the_executor_can_run() {
         Action::Fill { selector: "s".into(), value: "v".into(), sensitive: false },
         serde_json::from_value(serde_json::json!({ "kind": "select_option", "selector": "s", "label": "v" })).unwrap(),
         Action::Hover { selector: "s".into(), within_ms: None },
+        serde_json::from_value(serde_json::json!({ "kind": "scroll", "to": "bottom" })).unwrap(),
         Action::WaitFor { selector: "s".into(), timeout_ms: 1 },
         Action::CheckText { value: "v".into(), sensitive: false },
         Action::CheckUrl { contains: "c".into(), equals: None, same_as: None, timeout_ms: None },
@@ -57,6 +58,7 @@ fn the_guide_names_every_action_the_executor_can_run() {
             name: "a.csv".into(),
             within_ms: None,
             sheet: None,
+            sheet_count: None,
             headers: None,
             cells: None,
             contains_text: None,
@@ -77,6 +79,8 @@ fn the_guide_names_every_action_the_executor_can_run() {
         serde_json::from_value(serde_json::json!({ "kind": "expect_each", "selector": "s", "not_empty": true })).unwrap(),
         serde_json::from_value(serde_json::json!({ "kind": "expect_order", "selector": "s", "texts": ["a", "b"] })).unwrap(),
         serde_json::from_value(serde_json::json!({ "kind": "expect_position", "selector": "s", "relative_to": "t", "relation": "inside" })).unwrap(),
+        serde_json::from_value(serde_json::json!({ "kind": "expect_text_seen", "value": "v" })).unwrap(),
+        serde_json::from_value(serde_json::json!({ "kind": "expect_no_message" })).unwrap(),
         serde_json::from_value(serde_json::json!({ "kind": "page_until", "next": "n", "until": "u", "max_pages": 2 })).unwrap(),
         serde_json::from_value(serde_json::json!({ "kind": "use_component", "component": "c" })).unwrap(),
     ];
@@ -2953,4 +2957,54 @@ fn the_quick_rules_say_expect_text_reads_an_inputs_value() {
         quick.contains("`expect_text` reads an input's current value, so check a typed value at its own step with `expect_text` `equals`, never leave it Not checked."),
         "{quick}"
     );
+}
+
+#[test]
+fn quick_rules_name_position_and_style() {
+    let quick = flat_guide(&v2_lib::autorun::guide::quick_rules());
+    assert!(quick.contains("`expect_position`"), "{quick}");
+    assert!(quick.contains("centred or aligned"), "{quick}");
+    assert!(quick.contains("`expect_style`"), "{quick}");
+    assert!(quick.contains("`colour`"), "{quick}");
+    assert!(v2_lib::autorun::guide::quick_rules().lines().count() <= 45);
+}
+
+#[test]
+fn guide_states_the_review_round_rules() {
+    let g = flat_guide(&autorun_guide());
+    for sentence in [
+        "prove them by replaying the step (`replay_autorun_to_step`)",
+        "default 1500, at most 10000",
+        "`within` (only together with `to`)",
+        "narrows only that \"on the page now\" part",
+        "the card shows such a step as \"Done by Auto Test\"",
+        "\"Covered by the area walk\" is what a note shows",
+    ] {
+        assert!(g.contains(sentence), "the guide never says {sentence:?}");
+    }
+}
+
+#[test]
+fn guide_describes_new_checks() {
+    let g = flat_guide(&autorun_guide());
+    for word in [
+        "expect_text_seen",
+        "expect_no_message",
+        "\"scroll\"",
+        "sheet_count",
+        "\"colour\"",
+        "centred_in",
+        "less than 1 px",
+        "came and went",
+        "after the action",
+    ] {
+        assert!(g.contains(word), "the guide never says {word:?}");
+    }
+}
+
+#[test]
+fn guide_says_cleanup_shows_as_cleanup() {
+    let g = flat_guide(&autorun_guide());
+    assert!(g.contains("shows as \"Clean-up\", not Not checked"), "{g}");
+    assert!(g.contains("area walk's arrival is covered by `by_auto_run`"), "{g}");
 }

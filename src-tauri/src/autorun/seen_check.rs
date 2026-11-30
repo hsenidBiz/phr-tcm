@@ -392,6 +392,7 @@ pub fn takes_many(action: &Action) -> bool {
         | Action::RepeatWhileVisible { .. } => true,
         Action::Click { .. }
         | Action::Hover { .. }
+        | Action::Scroll { .. }
         | Action::Fill { .. }
         | Action::SelectOption { .. }
         | Action::Upload { .. }
@@ -412,6 +413,8 @@ pub fn takes_many(action: &Action) -> bool {
         | Action::ExpectNoChange { .. }
         | Action::ExpectFocused { .. }
         | Action::ExpectPosition { .. }
+        | Action::ExpectTextSeen { .. }
+        | Action::ExpectNoMessage { .. }
         | Action::ExpectRow { .. }
         | Action::ExpectNoRow { .. }
         | Action::ExpectSorted { .. }

@@ -28,7 +28,7 @@ use super::replay::{MODULE_STEP, SIGN_IN_STEP};
 use super::divergences::{Divergence, DivergenceStatus, RuledBy, Ruling};
 use super::report_smart::{self, Cluster, Failure};
 use super::report_view::{self, CaseView, Counts};
-use super::unchecked::{count_words, expectations, line as unchecked_line};
+use super::unchecked::{count_words, expectations, labelled_notes, line as unchecked_line, note_line};
 use super::{CaseRecord, CaseScript, LocalRun, ResetRecord, StepRecord};
 use crate::browser::actions::{Action, ActionOutcome, DialogAnswer};
 use crate::html_escape::esc_attr;
@@ -108,6 +108,13 @@ pub fn action_words(action: &Action) -> String {
         Action::Navigate { url } => format!("go to {}", without_query(url)),
         Action::Click { selector } => format!("click {}", selector.describe()),
         Action::Hover { selector, .. } => format!("hover over {}", selector.describe()),
+        Action::Scroll { selector: Some(selector), .. } => format!("scroll {} into view", selector.describe()),
+        Action::Scroll { to: Some(to), within, .. } => format!(
+            "scroll to the {} of {}",
+            to.word(),
+            within.as_ref().map_or_else(|| "the page".to_string(), |w| w.describe())
+        ),
+        Action::Scroll { .. } => "scroll".to_string(),
         Action::Fill { selector, .. } => format!("fill in {}", selector.describe()),
         Action::SelectOption { selector, .. } => format!("choose an option in {}", selector.describe()),
         Action::WaitFor { selector, .. } => format!("wait for {}", selector.describe()),
@@ -159,11 +166,12 @@ pub fn action_words(action: &Action) -> String {
         Action::ExpectAttribute { selector, name, equals: None, .. } => {
             format!("expect {} to have no {name}", selector.describe())
         }
-        Action::ExpectStyle { selector, property, equals, contains, not_equals, .. } => {
-            let how = match (equals, contains, not_equals) {
-                (Some(v), _, _) => format!("to be \"{v}\""),
-                (_, Some(v), _) => format!("to contain \"{v}\""),
-                (_, _, Some(v)) => format!("not to be \"{v}\""),
+        Action::ExpectStyle { selector, property, equals, contains, not_equals, colour, .. } => {
+            let how = match (equals, contains, not_equals, colour) {
+                (Some(v), ..) => format!("to be \"{v}\""),
+                (_, Some(v), ..) => format!("to contain \"{v}\""),
+                (_, _, Some(v), _) => format!("not to be \"{v}\""),
+                (_, _, _, Some(v)) => format!("to be {}", crate::browser::style::family_name(v).map_or_else(|| v.trim().to_ascii_lowercase(), str::to_string)),
                 _ => "to be checked".to_string(),
             };
             format!("expect {}'s {} {how}", selector.describe(), property.trim())
@@ -316,6 +324,11 @@ pub fn action_words(action: &Action) -> String {
         ),
         Action::ExpectFocused { selector, .. } => format!("expect {} to have the focus", selector.describe()),
         Action::ExpectDownload { name, .. } => format!("expect a download named \"{}\"", name.trim()),
+        Action::ExpectTextSeen { value, contains, .. } => {
+            let how = if *contains { "text containing" } else { "the text" };
+            format!("expect the page to have shown {how} \"{value}\" during the step")
+        }
+        Action::ExpectNoMessage { .. } => "expect the page to show no message".to_string(),
         Action::ExpectTab { name, .. } => format!("wait for a new tab and call it \"{name}\""),
         Action::OpenTab { name, url } => {
             format!("open a new tab \"{name}\" at {}", crate::browser::actions::path_only(url))
@@ -572,6 +585,10 @@ fn case_notes(
     // What the script's checks leave out, whatever the case's own verdict.
     for e in &script.map(expectations).unwrap_or_default() {
         h.push_str(&format!("<p><strong>Unchecked:</strong> {}</p>", esc_attr(&unchecked_line(e))));
+    }
+    // What the area walk covers and what the clean-up is for, said as that.
+    for n in &script.map(labelled_notes).unwrap_or_default() {
+        h.push_str(&format!("<p><strong>{}:</strong> {}</p>", n.kind.label(), esc_attr(&note_line(n))));
     }
     // A clean-up that failed, whatever the case's own verdict.
     if let Some(line) = case.cleanup_line() {

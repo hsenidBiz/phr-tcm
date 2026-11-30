@@ -692,6 +692,12 @@ struct ListPage {
     /// From this look on, `moved` replaces where an element is drawn.
     moves_at: usize,
     moved: std::collections::HashMap<String, (f64, f64, f64, f64)>,
+    /// Every document read moves an element's x by this much more: a box
+    /// easing into place.
+    drift: std::collections::HashMap<String, f64>,
+    /// At exactly this many document reads every box is answered at no size
+    /// (a target gone for one look).
+    blank_at: usize,
     /// Elements that are a `<select>`: shown by the option chosen (their
     /// text), where a text field is shown by its name.
     selects: std::collections::HashSet<String>,
@@ -738,7 +744,7 @@ impl ListPage {
         use v2_lib::browser::expect::{READ_ATTR_JS, READ_TEXT_JS};
         use v2_lib::browser::input::SHOWN_JS;
         use v2_lib::browser::locator::{FRAME_JS, VISIBLE_JS};
-        use v2_lib::browser::position::READ_BOX_JS;
+        use v2_lib::browser::position::{READ_BOXES_JS, READ_BOX_JS};
         common::ScriptedDriver::new(move |method, params| {
             let f = params["functionDeclaration"].as_str().unwrap_or("");
             let id = params["objectId"].as_str().unwrap_or("").to_string();
@@ -759,6 +765,21 @@ impl ListPage {
                 }
                 "Runtime.callFunctionOn" if f == IS_FIELD_JS => {
                     json!({ "result": { "value": self.fields.contains(&id) } })
+                }
+                "Runtime.callFunctionOn" if f == READ_BOXES_JS => {
+                    let n = looks.load(Ordering::SeqCst);
+                    let other = params["arguments"][0]["objectId"].as_str().unwrap_or("").to_string();
+                    let read = |id: &String| {
+                        if n == self.blank_at {
+                            return json!({ "x": 0.0, "y": 0.0, "w": 0.0, "h": 0.0 });
+                        }
+                        let moved = n >= self.moves_at;
+                        let there = if moved { self.moved.get(id) } else { None };
+                        let (x, y, w, h) = there.or_else(|| self.boxes.get(id)).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
+                        let x = x + self.drift.get(id).copied().unwrap_or(0.0) * n as f64;
+                        json!({ "x": x, "y": y, "w": w, "h": h })
+                    };
+                    json!({ "result": { "value": { "a": read(&id), "b": read(&other) } } })
                 }
                 "Runtime.callFunctionOn" if f == READ_BOX_JS => {
                     let moved = looks.load(Ordering::SeqCst) >= self.moves_at;
@@ -1623,6 +1644,104 @@ async fn position_passes_only_once_both_boxes_are_at_rest() {
     let out = execute_with(&mut page.driver(Arc::default()), &timed("in_top_right"), &quick()).await;
     assert!(out.ok, "{}", out.detail);
     assert!(started.elapsed() < Duration::from_millis(1100), "a half pixel restarted the hold: {:?}", started.elapsed());
+}
+
+/// Each look is compared with the look before it: a box easing into place
+/// half a pixel a look is at rest, where a fixed anchor (1.5 px off by the
+/// fourth look) would have kept restarting until the deadline.
+#[tokio::test]
+async fn rolling_hold_passes_slow_settle() {
+    let mut page = bar_page();
+    // Two document reads a look: a quarter pixel each, half a pixel a look.
+    page.drift.insert("a".to_string(), 0.25);
+    let started = std::time::Instant::now();
+    let out = execute_with(&mut page.driver(Arc::default()), &timed("in_top_right"), &quick()).await;
+    assert!(out.ok, "{}", out.detail);
+    assert!(started.elapsed() >= Duration::from_millis(700), "passed after {:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_millis(2000), "kept restarting: {:?}", started.elapsed());
+}
+
+/// A look where a target is gone restarts the hold but does not end the
+/// wait: the pass that follows is held afresh and passes before the timeout.
+#[tokio::test]
+async fn brief_miss_restarts_hold_but_keeps_waiting() {
+    let mut page = bar_page();
+    page.blank_at = 4; // the second look
+    let started = std::time::Instant::now();
+    let out = execute_with(&mut page.driver(Arc::default()), &timed("in_top_right"), &quick()).await;
+    assert!(out.ok, "{}", out.detail);
+    // The hold began again at the third look: a full settle after it.
+    assert!(started.elapsed() >= Duration::from_millis(1200), "passed after {:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_millis(2900), "waited to the deadline: {:?}", started.elapsed());
+}
+
+#[test]
+fn centred_in_holds_within_two_px() {
+    use v2_lib::browser::position::{holds, Relation::CentredIn};
+    let inner = rect(100.0, 10.0, 200.0, 20.0); // centre 200
+    assert!(holds(CentredIn, inner, rect(0.0, 0.0, 401.0, 100.0))); // centre 200.5
+    assert!(holds(CentredIn, inner, rect(0.0, 0.0, 404.0, 100.0))); // centre 202: on the line
+    assert!(!holds(CentredIn, inner, rect(0.0, 0.0, 406.0, 100.0))); // centre 203
+    // Only the horizontal centre counts.
+    assert!(holds(CentredIn, inner, rect(0.0, 500.0, 400.0, 10.0)));
+}
+
+#[test]
+fn centred_vertically_in_holds() {
+    use v2_lib::browser::position::{holds, Relation::CentredVerticallyIn};
+    let inner = rect(10.0, 40.0, 20.0, 20.0); // centre 50
+    assert!(holds(CentredVerticallyIn, inner, rect(500.0, 0.0, 10.0, 101.0)));
+    assert!(holds(CentredVerticallyIn, inner, rect(500.0, 0.0, 10.0, 104.0)));
+    assert!(!holds(CentredVerticallyIn, inner, rect(500.0, 0.0, 10.0, 106.0)));
+}
+
+#[test]
+fn left_aligned_with_holds_within_one_px() {
+    use v2_lib::browser::position::{holds, Relation::LeftAlignedWith};
+    let b = rect(10.8, 200.0, 50.0, 50.0);
+    assert!(holds(LeftAlignedWith, rect(10.0, 0.0, 99.0, 10.0), b));
+    assert!(!holds(LeftAlignedWith, rect(10.0, 0.0, 99.0, 10.0), rect(12.0, 200.0, 50.0, 50.0)));
+}
+
+#[test]
+fn right_aligned_with_holds() {
+    use v2_lib::browser::position::{holds, Relation::RightAlignedWith};
+    let b = rect(0.0, 0.0, 300.0, 50.0); // right edge 300
+    assert!(holds(RightAlignedWith, rect(200.0, 90.0, 100.5, 10.0), b));
+    assert!(!holds(RightAlignedWith, rect(200.0, 90.0, 102.0, 10.0), b));
+    assert!(!holds(RightAlignedWith, rect(0.0, 90.0, 100.0, 10.0), b)); // left edges meet, right edges do not
+}
+
+#[test]
+fn top_aligned_with_holds() {
+    use v2_lib::browser::position::{holds, Relation::TopAlignedWith};
+    let b = rect(0.0, 40.0, 50.0, 50.0);
+    assert!(holds(TopAlignedWith, rect(500.0, 40.9, 5.0, 5.0), b));
+    assert!(!holds(TopAlignedWith, rect(500.0, 42.0, 5.0, 5.0), b));
+}
+
+#[tokio::test]
+async fn failure_text_names_the_new_relation() {
+    for (relation, words) in [
+        ("centred_in", "centred in"),
+        ("centred_vertically_in", "centred vertically in"),
+        ("left_aligned_with", "left-aligned with"),
+        ("right_aligned_with", "right-aligned with"),
+        ("top_aligned_with", "top-aligned with"),
+    ] {
+        // #a at x 300, y 10, 80x30 in #bar at 0,0 400x60: centre 340 against 200; edges apart.
+        let out = execute_with(&mut bar_page().driver(Arc::default()), &position(relation), &quick()).await;
+        assert!(!out.ok, "{relation}: {}", out.detail);
+        assert!(out.detail.contains(&format!("is not {words} #bar: it is at (300, 10) 80x30, and #bar at (0, 0) 400x60")), "{}", out.detail);
+        assert_eq!(
+            v2_lib::autorun::patterns::classify(&out.detail, Some("#a")),
+            v2_lib::autorun::patterns::classify(
+                "waited 250ms: #a is not left of #bar: it is at (300, 10) 80x30, and #bar at (0, 0) 400x60",
+                Some("#a")
+            ),
+            "{relation}"
+        );
+    }
 }
 
 /// A list re-sorted during the hold is a new list: the hold starts again.

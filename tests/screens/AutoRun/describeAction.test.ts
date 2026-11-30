@@ -13,6 +13,7 @@ describe("a sentence for every action kind", () => {
     [{ kind: "navigate", url: "https://hr.example.test/hr/home/index?tab=2#top" }, "Go to /hr/home/index"],
     [{ kind: "click", selector: SAVE }, 'Click the "Save & Continue" button'],
     [{ kind: "hover", selector: SAVE }, 'Hover over the "Save & Continue" button'],
+    [{ kind: "scroll", selector: SAVE }, 'Scroll the "Save & Continue" button into view'],
     [
       { kind: "fill", selector: { role: "textbox", name: "Reason" }, value: "Family event" },
       'Type "Family event" into the "Reason" field',
@@ -201,6 +202,11 @@ describe("a sentence for every action kind", () => {
       "Check each match of the row: the heading in it is not empty (at least 3) (up to 2.5 s)",
     ],
     [
+      { kind: "expect_text_seen", value: "Saved successfully" },
+      'Check the page showed the text "Saved successfully" during the step',
+    ],
+    [{ kind: "expect_no_message" }, "Check the page showed no message during the step"],
+    [
       { kind: "expect_order", selector: { role: "option" }, texts: ["All", "Draft", "Published"] },
       'Check the option lists "All", "Draft", "Published" in that order',
     ],
@@ -248,6 +254,14 @@ describe("a sentence for every action kind", () => {
     [
       { kind: "expect_position", selector: { css: "#a" }, relative_to: { css: "#b" }, relation: "in_bottom_right" },
       "Check the element #a is in the bottom-right of the element #b",
+    ],
+    [
+      { kind: "expect_position", selector: { css: "#a" }, relative_to: { css: "#b" }, relation: "centred_in" },
+      "Check the element #a is centred in the element #b",
+    ],
+    [
+      { kind: "expect_position", selector: { css: "#a" }, relative_to: { css: "#b" }, relation: "left_aligned_with" },
+      "Check the element #a is left-aligned with the element #b",
     ],
     [
       { kind: "page_until", next: { role: "button", name: "Next" }, until: { text: "Published" }, max_pages: 40 },
@@ -430,13 +444,13 @@ describe("a sentence for every action kind", () => {
     const kinds = new Set(cases.map(([a]) => a.kind));
     expect([...kinds].sort()).toEqual(
       [
-        "navigate", "click", "hover", "fill", "select_option", "wait_for", "check_text", "check_url", "remember_url", "remember_text", "expect_visible", "expect_hidden",
+        "navigate", "click", "hover", "scroll", "fill", "select_option", "wait_for", "check_text", "check_url", "remember_url", "remember_text", "expect_visible", "expect_hidden",
         "expect_text", "expect_text_moved", "expect_contains_text", "expect_count", "expect_attribute", "expect_style", "expect_enabled", "expect_disabled",
         "expect_checked", "expect_no_change", "sign_in", "upload",
         "expect_response", "api_request", "when_visible", "when_hidden", "reload", "expire_session", "return_to_area",
         "press_key", "expect_focused", "expect_download", "expect_tab", "open_tab", "switch_tab", "close_tab",
         "expect_tab_closed", "drag", "expect_dialog", "expect_row", "expect_no_row", "expect_sorted", "expect_row_count",
-        "expect_each", "expect_order", "expect_position", "page_until",
+        "expect_each", "expect_order", "expect_position", "expect_text_seen", "expect_no_message", "page_until",
       ].sort(),
     );
   });
@@ -686,6 +700,54 @@ describe("no host or query string in any sentence", () => {
     expect(
       say({ kind: "expect_style", selector: { role: "banner" }, property: "background-image", contains: "https://cdn.example.test/a.png?t=1" }),
     ).toBe('Check the banner has background-image containing "/a.png"');
+  });
+
+  test("describes expect_style colour", () => {
+    expect(say({ kind: "expect_style", selector: { role: "banner" }, property: "color", colour: "Green", timeout_ms: 2000 })).toBe(
+      "Check the banner has color that is green (up to 2 s)",
+    );
+  });
+
+  test("describes scroll", () => {
+    expect(say({ kind: "scroll", to: "bottom" })).toBe("Scroll to the bottom of the page");
+    expect(say({ kind: "scroll", to: "top", within: { css: "#results" } })).toMatch(/^Scroll to the top of /);
+    expect(() => describeAction({ kind: "scroll", to: "middle" } as unknown as Action)).not.toThrow();
+    expect(say({ kind: "scroll", to: "middle" } as unknown as Action)).toBe(UNREADABLE);
+  });
+
+  test("describes expect_text_seen", () => {
+    expect(say({ kind: "expect_text_seen", value: "Saved successfully" })).toBe(
+      'Check the page showed the text "Saved successfully" during the step',
+    );
+    expect(say({ kind: "expect_text_seen", value: "Saved", contains: true, timeout_ms: 2000 })).toBe(
+      'Check the page showed text containing "Saved" during the step (up to 2 s)',
+    );
+    expect(say({ kind: "expect_text_seen", value: "Saved", selector: { css: "#toast" } })).toMatch(
+      /^Check the page showed the text "Saved" during the step or shows it in /,
+    );
+    expect(say({ kind: "expect_text_seen", value: 3 } as unknown as Action)).toBe(UNREADABLE);
+  });
+
+  test("describes expect_no_message", () => {
+    expect(say({ kind: "expect_no_message" })).toBe("Check the page showed no message during the step");
+    expect(say({ kind: "expect_no_message", within_ms: 3000 })).toBe(
+      "Check the page showed no message during the step and for 3 s more",
+    );
+  });
+
+  test("describes sheet_count", () => {
+    expect(say({ kind: "expect_download", name: "Report*.xlsx", sheet_count: 2 })).toBe(
+      'Check a file named like "Report*.xlsx" downloads, with 2 sheets',
+    );
+    expect(say({ kind: "expect_download", name: "Report*.xlsx", sheet_count: 1 })).toBe(
+      'Check a file named like "Report*.xlsx" downloads, with 1 sheet',
+    );
+  });
+
+  test("a stored gray reads as grey, as the outcome says it", () => {
+    expect(say({ kind: "expect_style", selector: { role: "banner" }, property: "color", colour: "gray" })).toBe(
+      "Check the banner has color that is grey",
+    );
   });
 
   test("check_url: a host followed by a path, a query, and a handler", () => {

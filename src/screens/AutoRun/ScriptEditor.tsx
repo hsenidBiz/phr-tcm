@@ -41,7 +41,7 @@ import { cn } from "../../lib/cn";
 import { plural } from "../../lib/plural";
 import { sameAreaName } from "../../lib/areaName";
 import { floorOf, type CheckState } from "./floor";
-import { uncheckedExpectations, uncheckedParts } from "./unchecked";
+import { noteKind, noteTag, uncheckedExpectations, uncheckedParts } from "./unchecked";
 import CopyCaseDialog from "./CopyCaseDialog";
 import SetupSection from "./SetupSection";
 import { canPutBack, preconditionText, putBackPreconditions, repairText } from "./preconditionRepairs";
@@ -759,8 +759,10 @@ function groupUnreadable(g: StepScript): boolean {
 }
 
 /** One script step's actions, as sentences, and what it leaves unchecked
- * under them, each part behind the warning tag "Not checked". */
-function ActionsCell({ g }: { g: StepScript }) {
+ * under them, each part behind the warning tag "Not checked" - or, for the
+ * area walk's and the clean-up's notes, the neutral tag that says what they are. */
+function ActionsCell({ g, tag = "Not checked" }: { g: StepScript; tag?: string }) {
+  const labelled = tag !== "Not checked";
   const actions: unknown[] | null = Array.isArray(g.actions) ? g.actions : null;
   const parts = uncheckedParts(g.unchecked);
   return (
@@ -776,8 +778,13 @@ function ActionsCell({ g }: { g: StepScript }) {
         <ul className="mt-1 space-y-0.5">
           {parts.map((p, i) => (
             <li key={i} className="flex flex-wrap items-baseline gap-x-1.5 text-muted">
-              <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
-                <span className="label-trim">Not checked</span>
+              <span
+                className={cn(
+                  "rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                  labelled ? "bg-surface-2 text-muted" : "bg-warning/15 text-warning",
+                )}
+              >
+                <span className="label-trim">{tag}</span>
               </span>
               <span className="min-w-0 break-words">{p}</span>
             </li>
@@ -790,7 +797,7 @@ function ActionsCell({ g }: { g: StepScript }) {
 
 /** A script step that belongs to no step of the case (the clean-up, or a
  * number the case does not have): its own heading, then its actions. */
-function ExtraGroup({ g }: { g: StepScript }) {
+function ExtraGroup({ g, tag }: { g: StepScript; tag: string }) {
   const label = g.cleanup === true ? "Clean-up" : `Step ${g.step_number}`;
   return (
     <section aria-label={label} className="space-y-1">
@@ -798,7 +805,7 @@ function ExtraGroup({ g }: { g: StepScript }) {
         <span className="text-faint">{label}</span>
       </h3>
       <div className="pl-3">
-        <ActionsCell g={g} />
+        <ActionsCell g={g} tag={tag} />
       </div>
     </section>
   );
@@ -858,6 +865,16 @@ function StepsPanel({
       typeof s === "object" && s !== null && Number.isInteger((s as { step_number?: unknown }).step_number),
   );
   const skipped = script.length - groups.length;
+  // The tag a step's note carries: "Not checked" for an expectation its checks
+  // leave out, the area walk's or the clean-up's own word for the others.
+  const safe = new Map(groups.map((g) => [g, { ...g, actions: Array.isArray(g.actions) ? g.actions : [] }]));
+  const safeScript = { steps: [...safe.values()] } as unknown as CaseScript;
+  const safeCase = safeScript.steps.filter((x) => !x.cleanup);
+  const tagOf = (g: StepScript): string => {
+    const sg = safe.get(g)!;
+    const kind = noteKind(sg, safeCase.indexOf(sg), safeScript);
+    return kind === "unchecked" ? "Not checked" : noteTag(kind);
+  };
   const ofCase = (g: StepScript) => g.cleanup !== true && g.step_number >= 1 && g.step_number <= steps.length;
   // Before the first step, as a sign-in step has always been shown; after
   // the last, the clean-up and anything numbered beyond the case.
@@ -896,7 +913,7 @@ function StepsPanel({
             <p className="text-muted">No actions yet. Press Edit script to write them.</p>
           )}
           {before.map((g, i) => (
-            <ExtraGroup key={`before-${i}-${g.step_number}`} g={g} />
+            <ExtraGroup key={`before-${i}-${g.step_number}`} g={g} tag={tagOf(g)} />
           ))}
           {rows.length > 0 && (
             <ol className="divide-y divide-border/60">
@@ -930,7 +947,7 @@ function StepsPanel({
                       {own.length === 0 ? (
                         <p className="text-faint">Nothing scripted</p>
                       ) : (
-                        own.map((g, i) => <ActionsCell key={i} g={g} />)
+                        own.map((g, i) => <ActionsCell key={i} g={g} tag={tagOf(g)} />)
                       )}
                     </div>
                   </section>
@@ -945,7 +962,7 @@ function StepsPanel({
             </Button>
           )}
           {after.map((g, i) => (
-            <ExtraGroup key={`after-${i}-${g.step_number}`} g={g} />
+            <ExtraGroup key={`after-${i}-${g.step_number}`} g={g} tag={tagOf(g)} />
           ))}
           {skipped > 0 && (
             <p className="text-muted">

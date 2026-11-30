@@ -105,29 +105,6 @@
     </ul>
   </div>
   <div class="item">
-    <div class="head"><span class="title">From a review of every Not checked note (added 30 November 2026)</span><span class="status todo">Proposed, yours to pick</span></div>
-    <p>All 412 Not checked notes in the 576 QA Automation scripts were read. Writers often said a check did not exist when it did, and some notes show real gaps. The scripts that only missed an existing check were sent for repair the same day.</p>
-    <p><b>Writers miss checks that exist</b></p>
-    <ul>
-      <li><b>Name expect_position and expect_style in the quick rules.</b> Writers wrote "left or right placement has no check", "no check reads a corner" and "no check compares the page position" (145698, 151303, 147583, 154137) although <code>expect_position</code> has existed since 2.2.3-beta.19.</li>
-      <li><b>expect_position "not seen to hold reliably in this layout"</b> (151713, 151733, 151826). Find out whether the 750 ms hold-still rule or the relation itself fails on these PeoplesHR layouts.</li>
-    </ul>
-    <p><b>Real gaps</b></p>
-    <ul>
-      <li><b>Colour by name.</b> <code>expect_style</code> compares an exact rgb() value, but cases say "green", "grey" or "orange", so writers cannot use it (134990, 145664 twice, 145809, 146458, 148331, 151740, 136474 twice). A colour-family match ("is green") would let these be checked.</li>
-      <li><b>"No message appeared."</b> No check proves that no toast or validation message showed during a step without knowing its locator first (135152, 135165, 160144, 160137, 147567 twice, 135025, 135033, 135005, 144587, 145694). For example, a check that no alert, toast or field error appeared since the step began. Related to "Absence checks have no positive control at run time" above.</li>
-      <li><b>No position relation for centred or aligned</b> (154154 "centred on the page", 144086 "column and left-margin alignment").</li>
-      <li><b>No scroll action</b> (135076 "scrolling below the step rows").</li>
-      <li><b>expect_download cannot count a workbook's sheets</b> (135288 "One sheet").</li>
-      <li><b>A label shown only while a request runs</b> ("Saving &amp; Continuing...") is gone before a check reads it (135039). A check that the text was seen at any point during the step would cover it.</li>
-    </ul>
-    <p><b>Noise that hides the real notes</b></p>
-    <ul>
-      <li><b>Area walk.</b> 115 notes on 105 cases say the area walk opens the module or page before step 1. That is by design, yet it shows as Not checked. Show it as "covered by the area walk", or let the walk's own arrival count as step 1's check.</li>
-      <li><b>Clean-up steps.</b> 84 notes are clean-up steps, because the guide tells writers to put what a clean-up step removes in its <code>unchecked</code> field. Give clean-up steps their own label (for example "Clean-up: removes the group this case made") instead of Not checked.</li>
-    </ul>
-  </div>
-  <div class="item">
     <div class="head"><span class="title">Pull Requests: your completed pull requests</span><span class="status todo">Proposed, yours to pick</span></div>
     <ul>
       <li>The 25 are picked by when they were created, not when they closed: one opened long ago and merged today is left out when 25 newer ones exist. Azure DevOps can be asked by close date instead (the board's completed chips pick the same way).</li>
@@ -250,6 +227,7 @@
   <p class="done">Built 26 November 2026 for 2.4.8-beta.10: Add accounts from the database has a plain Select all that ticks every unsaved login in the database (first 200 when the list is cut short), not just the rows a search shows; ticks survive a search, with an "N selected" count. Hand check owed: Select all on a real test environment with more logins than one search shows.</p>
   <p class="done">Built 27 November 2026 for 2.4.8-beta.11: discovery recordings (an assistant records its checks when you ask for evidence; a Recordings card in Past runs with Play, Save and Remove; End discovery keeps the video), page-size videos, declared account changes in the script editor with the healer kept out of a script's account, the Playwright reading rule, account search in every picker, Stop replay, the step-by-step case card, the run case panel alignment, the before-batch checklist, and a run report row that closes again. Hand checks owed: a recording on a real discovery shows the step highlight box and label and no secret in a label; a recording at a 1920 x 1080 page; End discovery while recording keeps the video; Play, Save and Remove on the card; a writer's declared account change in the script editor.</p>
   <p class="done">Built 30 November 2026 for 2.5.1-beta.2: the page an assistant reads while scripting shows the current value of number, date, time, range and unnamed inputs as well as text boxes and selects (password, passcode, PIN and other secret-named fields never show a value), and the quick rules say expect_text reads an input's value so a typed value is checked at its own step. Hand check owed: a number and a date input's value on a real PeoplesHR page.</p>
+  <p class="done">Built 30 November 2026 for 2.5.1-beta.3 (from the review of every Not checked note): the quick rules name expect_position and expect_style; expect_position holds on pages that settle slowly and gains centred and aligned relations; expect_style checks a colour by name (eleven families, error reds stay red); a scroll action; expect_download counts a workbook&#39;s sheets; expect_text_seen (text shown at any point in a step, kept across a page load) and expect_no_message (no toast, alert or field error, even one that came and went), both proved by replaying the step; area-walk notes show as &quot;Covered by the area walk&quot; and clean-up steps as &quot;Clean-up&quot;, while a note that admits something is not checked stays Not checked. Hand checks owed: cases 151713, 151733 and 151826 hold on PeoplesHR; a toast that comes and goes is caught; a save that reloads mid-step keeps the seen texts; a step that switches tabs. Small leftovers: writer.md does not name expect_position or colour (its 4200-character cap; the quick rules do); the expect_text_seen selector narrows only what is on the page now; sheet_count counts hidden sheets; a dark brownish red such as #9f3a38 reads brown; a watched step whose own tab closed itself leaves its watcher in its other tabs; cleaning up other tabs brings each to the front for a moment; the step-1-with-actions area-walk shape is not recognised.</p>
   <p class="open">Diagram backlog (owner, 26 Nov): 6. orthogonal connectors with spread attach points and no passing behind boxes on both flow views; 7. an overview/detail split for flows over 12 stages.</p>
   <h2>To investigate</h2>
   <div class="item"><div class="head"><span class="title">Live test: a second response check in one step read "not run: an earlier action in this step failed" against a real page</span><span class="status todo">To investigate</span></div><p>Did not reproduce on 17 November 2026; probably a load flake (the page answers slowly on first load).</p></div>

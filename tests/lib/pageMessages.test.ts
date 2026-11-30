@@ -9,7 +9,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(resolve(here, "../../src-tauri/src/browser/page_messages.js"), "utf8");
+const browser = resolve(here, "../../src-tauri/src/browser");
+// The Rust side joins the shared message rule and this read inside one function.
+const src = `(() => {
+${readFileSync(resolve(browser, "message_rules.js"), "utf8")}${readFileSync(resolve(browser, "page_messages.js"), "utf8")}
+})()`;
 
 type Read = { messages: { text: string; where: string }[]; step: string | null; path: string };
 const read = (): Read => new Function("return " + src)() as Read;

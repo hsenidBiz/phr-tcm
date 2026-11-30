@@ -295,7 +295,10 @@ fn values_of_action(step: i32, action: &Action, out: &mut Vec<CheckValue>) {
                 out.push(pattern(step, p, s));
             }
         }
-        Action::ExpectStyle { equals, contains, not_equals, .. } => {
+        Action::ExpectStyle { equals, contains, not_equals, colour, .. } => {
+            if let Some(v) = colour {
+                out.push(loose(step, ValueKind::Text, v, true, "the colour", s));
+            }
             if let Some(v) = equals {
                 out.push(loose(step, ValueKind::Text, v, true, "the style value", s));
             }
@@ -311,6 +314,8 @@ fn values_of_action(step: i32, action: &Action, out: &mut Vec<CheckValue>) {
         }
         Action::ExpectVisible { selector, .. } => visible_values(step, selector, out, s),
         Action::ExpectContainsText { value, .. } => out.push(text(step, value, false, s)),
+        // The text the step must have shown: whole, or a part of one.
+        Action::ExpectTextSeen { value, contains, .. } => out.push(text(step, value, !*contains, s)),
         Action::ExpectResponse { not_before_ms, started_within_ms, same_document, .. } => {
             for ms in [not_before_ms, started_within_ms].into_iter().flatten() {
                 out.push(response_value(step, ValueKind::Timing, ms.to_string(), "the timing", s));
@@ -321,7 +326,10 @@ fn values_of_action(step: i32, action: &Action, out: &mut Vec<CheckValue>) {
         }
         // What a downloaded file must hold. The file's name and its sheet say where to look, not what
         // is there, so they are not values.
-        Action::ExpectDownload { headers, cells, contains_text, pdf, .. } => {
+        Action::ExpectDownload { sheet_count, headers, cells, contains_text, pdf, .. } => {
+            if let Some(n) = sheet_count {
+                out.push(count(step, *n, Rel::Equal, s));
+            }
             let mut said: Vec<(String, bool)> = contains_text.iter().flatten().map(|v| (v.clone(), false)).collect();
             if let Some(HeadersSpec::Exact(list) | HeadersSpec::Contains(list)) = headers {
                 let exact = matches!(headers, Some(HeadersSpec::Exact(_)));
@@ -672,6 +680,19 @@ pub fn held_by_case(v: &CheckValue, case: &CaseText) -> bool {
     held_with(v, case, &case.case_numbers())
 }
 
+/// A colour name written the other way: `gray` for `grey` and `grey` for
+/// `gray`, so a case saying either holds a check storing the other.
+fn other_spelling(v: &CheckValue) -> Option<String> {
+    if v.what != "the colour" {
+        return None;
+    }
+    match v.value.trim().to_ascii_lowercase().as_str() {
+        "grey" => Some("gray".to_string()),
+        "gray" => Some("grey".to_string()),
+        _ => None,
+    }
+}
+
 fn held_with(v: &CheckValue, case: &CaseText, numbers: &BTreeSet<u32>) -> bool {
     let by_step = || match v.value.as_str() {
         "0" => step_says_none(&case.step_folded(v.step)),
@@ -681,7 +702,7 @@ fn held_with(v: &CheckValue, case: &CaseText, numbers: &BTreeSet<u32>) -> bool {
     match v.kind {
         ValueKind::Count if v.strict => v.value.parse::<u32>().is_ok_and(|c| numbers.contains(&c)),
         ValueKind::Count => by_step(),
-        ValueKind::Text => by_step() || case.holds(&v.value),
+        ValueKind::Text => by_step() || case.holds(&v.value) || other_spelling(v).is_some_and(|alt| case.holds(&alt)),
         ValueKind::Pattern => {
             let words = literal_word_forms(&v.value);
             !words.is_empty() && words.iter().all(|alts| alts.iter().any(|w| case.holds(w)))

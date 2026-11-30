@@ -24,6 +24,7 @@ use crate::browser::actions::{
 use super::refusals::{self, app_refused_line, refused_with_ids, RefusedRequest};
 use crate::browser::cdp::{Driver, MAIN_TAB};
 use crate::browser::page;
+use crate::browser::step_observer;
 use crate::browser::page_messages::{new_messages, read_page_messages, PageMessage, MAX_MESSAGES};
 use crate::browser::timing::{wall_ms, Timing, SHOT_TIMEOUT_MS};
 use crate::browser::downloads::{DownloadEntry, DownloadState};
@@ -356,6 +357,8 @@ pub fn changes_the_page(action: &Action) -> bool {
             | Action::ExpectDatabase { .. }
             | Action::ExpectFocused { .. }
             | Action::ExpectDownload { .. }
+            | Action::ExpectTextSeen { .. }
+            | Action::ExpectNoMessage { .. }
             | Action::ExpectTab { .. }
             | Action::ExpectTabClosed { .. }
             | Action::ExpectDialog { .. }
@@ -1159,6 +1162,13 @@ async fn run_expanded<D: Driver>(
             book.document = api_checks::main_document(d).await;
         }
     }
+    // A step that holds `expect_text_seen` or `expect_no_message` watches
+    // what its page shows from here. Only a run or a try gets here:
+    // discovery's page reads never arm it.
+    let mut shown: Option<step_observer::Watch> = None;
+    if step.actions.iter().any(step_observer::needs_observer) {
+        shown = Some(step_observer::begin(d).await);
+    }
     let began = Instant::now();
     run.began = Some(began);
     run.tab = None;
@@ -1292,6 +1302,13 @@ async fn run_expanded<D: Driver>(
         } else {
             None
         };
+        // A document that is about to be replaced takes its observer with it:
+        // what it showed is read first. (After a non-check the previous
+        // action's own read already did; this one matters right after a check.
+        // The documents also flush on their way out: `step_observer::begin`.)
+        if let (true, Some(watch)) = (replaces_the_page(action), shown.as_mut()) {
+            step_observer::observe_watch(d, watch, run.cancel).await;
+        }
         // The step's own `api_request` fetches: never the page's doing.
         let mut own: Vec<String> = Vec::new();
         let began_ms = wall_ms();
@@ -1355,6 +1372,22 @@ async fn run_expanded<D: Driver>(
             Action::ExpectResponse { .. } => {
                 let book = requests.get_or_insert_with(|| api_checks::StepRequests::new(mark, Vec::new()));
                 api_checks::expect_response(d, action, book, timing).await
+            }
+            // Only the runner watches the step's page.
+            Action::ExpectTextSeen { .. } | Action::ExpectNoMessage { .. } => {
+                let watch = shown.get_or_insert_with(step_observer::Watch::default);
+                let step_observer::Watch { seen, baseline, .. } = watch;
+                let outcome = match action {
+                    Action::ExpectNoMessage { .. } => {
+                        let said: Vec<String> = out.iter().flat_map(|o: &ActionOutcome| o.page_said.iter().map(|m| m.text.clone())).collect();
+                        step_observer::expect_no_message(d, action, seen, baseline, &said, timing, run.cancel).await
+                    }
+                    _ => step_observer::expect_text_seen(d, action, seen, timing, run.cancel).await,
+                };
+                if outcome.detail == AFTER_STOP {
+                    blocked = Some(AFTER_STOP);
+                }
+                outcome
             }
             // Only the runner holds the run's database and the values the
             // case has noted.
@@ -1434,6 +1467,12 @@ async fn run_expanded<D: Driver>(
                 outcome
             }
         };
+        // What the page showed while the action ran, read before the next
+        // action or a navigation can take it. A browser that stopped
+        // answering has nothing to read.
+        if let (false, false, Some(watch)) = (action.is_check(), outcome.harness, shown.as_mut()) {
+            step_observer::observe_watch(d, watch, run.cancel).await;
+        }
         // A timed `expect_response` later in the step measures from the action that sent the
         // request: when it began, and when its act was done. An action that sent input is done when the
         // browser answered the last of it; one that sent none (a script-set `fill`, a `navigate`, a guard
@@ -1673,6 +1712,11 @@ async fn run_expanded<D: Driver>(
     }
     let ended_in = d.tab_name();
     run.tab = if ended_in != MAIN_TAB { Some(ended_in) } else { ran_in };
+    // The watch ends with the step, however it ended: the seeded script and
+    // the binding come away, and no observer is left in the page.
+    if let Some(watch) = shown.take() {
+        step_observer::end(d, watch).await;
+    }
     // The step's own mark is done with, and so is the last action's when
     // nothing carries it on to the next step.
     d.net_unmark(mark);
@@ -2270,7 +2314,7 @@ async fn expect_download<D: Driver>(
     if let Err(why) = action.validate() {
         return ActionOutcome::failed(format!("{CANNOT_RUN}{why}"));
     }
-    let Action::ExpectDownload { name, within_ms, sheet, headers, cells, contains_text, pdf, .. } = action else {
+    let Action::ExpectDownload { name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, .. } = action else {
         return ActionOutcome::failed(format!("{CANNOT_RUN}this is not an expect_download"));
     };
     let asked = within_ms.unwrap_or(DOWNLOAD_WAIT_MS);
@@ -2310,6 +2354,7 @@ async fn expect_download<D: Driver>(
     let check = DownloadCheck {
         name: name.trim().to_string(),
         sheet: sheet.clone(),
+        sheet_count: *sheet_count,
         headers: headers.as_ref().map(|h| match h {
             HeadersSpec::Exact(v) => HeaderCheck::Exact(v.clone()),
             HeadersSpec::Contains(v) => HeaderCheck::Contains(v.clone()),

@@ -105,6 +105,15 @@ pub fn describe_action(action: &crate::browser::actions::Action) -> String {
         | Action::RepeatWhileVisible { selector, .. } => selector.describe(),
         // The control that pages: what the walk is about.
         Action::PageUntil { next, .. } => next.describe(),
+        Action::Scroll { selector: Some(selector), .. } => selector.describe(),
+        Action::Scroll { to: Some(to), within, .. } => match within {
+            Some(within) => format!("to the {} of {}", to.word(), within.describe()),
+            None => format!("to the {} of the page", to.word()),
+        },
+        Action::Scroll { .. } => String::new(),
+        // The words it looks for are the script's, never a secret.
+        Action::ExpectTextSeen { value, .. } => value.trim().to_string(),
+        Action::ExpectNoMessage { .. } => String::new(),
     };
     let target = if what.is_empty() { String::new() } else { format!(" {what}") };
     format!("{kind}{target}")
@@ -786,6 +795,17 @@ pub(crate) async fn try_action<D: crate::browser::cdp::Driver>(
             "{}{}",
             crate::browser::actions::CANNOT_RUN,
             crate::autorun::api_checks::TRY_IN_ITS_STEP
+        ));
+        let answered = vec![(describe_action(action), outcome.clone())];
+        return Ok(Tried { outcome, dialog: None, steps: Vec::new(), answered });
+    }
+    // A check that watches a whole step (`expect_no_message`, `expect_text_seen`) is tried as its own
+    // one-action step here, so it would watch only from itself and disagree with a run.
+    if crate::autorun::api_checks::watches_a_step(action) {
+        let outcome = crate::browser::actions::ActionOutcome::failed(format!(
+            "{}{}",
+            crate::browser::actions::CANNOT_RUN,
+            crate::autorun::api_checks::WATCHES_A_STEP
         ));
         let answered = vec![(describe_action(action), outcome.clone())];
         return Ok(Tried { outcome, dialog: None, steps: Vec::new(), answered });
