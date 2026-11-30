@@ -22,6 +22,13 @@ pub enum Relation {
     InTopRight,
     InBottomLeft,
     InBottomRight,
+    /// Horizontal centres within `CENTRE_TOLERANCE_PX`.
+    CentredIn,
+    /// Vertical centres within `CENTRE_TOLERANCE_PX`.
+    CentredVerticallyIn,
+    LeftAlignedWith,
+    RightAlignedWith,
+    TopAlignedWith,
 }
 
 impl Relation {
@@ -37,6 +44,11 @@ impl Relation {
             Relation::InTopRight => "in the top-right of",
             Relation::InBottomLeft => "in the bottom-left of",
             Relation::InBottomRight => "in the bottom-right of",
+            Relation::CentredIn => "centred in",
+            Relation::CentredVerticallyIn => "centred vertically in",
+            Relation::LeftAlignedWith => "left-aligned with",
+            Relation::RightAlignedWith => "right-aligned with",
+            Relation::TopAlignedWith => "top-aligned with",
         }
     }
 }
@@ -53,14 +65,13 @@ pub struct Rect {
 /// How far a relation may be off by: borders, and rounding.
 pub const TOLERANCE_PX: f64 = 1.0;
 
-/// `this` is the element. `{ x, y, w, h }`: its `getBoundingClientRect()`
-/// moved into the top window's frame by adding each frame element's own
-/// left and top, its border and its padding, up the `parent` chain. A parent
-/// from another site cannot be asked: the walk stops there, silently, with
-/// what it has. A CSS transform (a scaled or rotated frame or ancestor) is
-/// not undone: the box is the one the page draws, measured by the browser,
-/// which is right for a scale but is the bounding box of a rotation.
-pub const READ_BOX_JS: &str = r#"function() {
+/// How far two centres may be apart and still be one centre: a box whose
+/// width is odd cannot be centred to the pixel in a box whose width is even.
+pub const CENTRE_TOLERANCE_PX: f64 = 2.0;
+
+macro_rules! read_box_body {
+    () => {
+        r#"
   const r = this.getBoundingClientRect();
   let x = r.left, y = r.top;
   try {
@@ -76,7 +87,27 @@ pub const READ_BOX_JS: &str = r#"function() {
     }
   } catch (_) {}
   return { x: x, y: y, w: r.width, h: r.height };
-}"#;
+"#
+    };
+}
+
+/// `this` is the element. `{ x, y, w, h }`: its `getBoundingClientRect()`
+/// moved into the top window's frame by adding each frame element's own
+/// left and top, its border and its padding, up the `parent` chain. A parent
+/// from another site cannot be asked: the walk stops there, silently, with
+/// what it has. A CSS transform (a scaled or rotated frame or ancestor) is
+/// not undone: the box is the one the page draws, measured by the browser,
+/// which is right for a scale but is the bounding box of a rotation.
+pub const READ_BOX_JS: &str = concat!("function() {", read_box_body!(), "}");
+
+/// [`READ_BOX_JS`] for two elements in one evaluation: `this` and the
+/// `other` handed in. Both boxes are read in the same instant, so a page
+/// moving between two reads cannot tear one pair of boxes in two.
+pub const READ_BOXES_JS: &str = concat!(
+    "function(other) { const read = function() {",
+    read_box_body!(),
+    "}; return { a: read.call(this), b: read.call(other) }; }"
+);
 
 /// Does `rel` hold of `a` against `b`? A corner is being inside `b` with
 /// the centre of `a` in that quarter of `b`; a centre within
@@ -98,6 +129,11 @@ pub fn holds(rel: Relation, a: Rect, b: Rect) -> bool {
         Relation::InTopRight => inside && cx >= mx - t && cy <= my + t,
         Relation::InBottomLeft => inside && cx <= mx + t && cy >= my - t,
         Relation::InBottomRight => inside && cx >= mx - t && cy >= my - t,
+        Relation::CentredIn => (cx - mx).abs() <= CENTRE_TOLERANCE_PX,
+        Relation::CentredVerticallyIn => (cy - my).abs() <= CENTRE_TOLERANCE_PX,
+        Relation::LeftAlignedWith => (a.x - b.x).abs() <= t,
+        Relation::RightAlignedWith => ((a.x + a.w) - (b.x + b.w)).abs() <= t,
+        Relation::TopAlignedWith => (a.y - b.y).abs() <= t,
     }
 }
 
@@ -106,13 +142,22 @@ pub fn shown(r: &Rect) -> String {
     format!("({}, {}) {}x{}", r.x.round() as i64, r.y.round() as i64, r.w.round() as i64, r.h.round() as i64)
 }
 
-/// The element's box in the top window, or `None` when the page did not
-/// answer with one.
-pub(crate) async fn read_box<D: Driver>(d: &mut D, h: &Handle) -> Result<Option<Rect>, CdpError> {
-    let v = page::call_value(d, h, READ_BOX_JS, &[]).await?;
+fn rect_of(v: &serde_json::Value) -> Option<Rect> {
     let n = |k: &str| v.get(k).and_then(serde_json::Value::as_f64);
-    Ok(match (n("x"), n("y"), n("w"), n("h")) {
+    match (n("x"), n("y"), n("w"), n("h")) {
         (Some(x), Some(y), Some(w), Some(h)) => Some(Rect { x, y, w, h }),
         _ => None,
-    })
+    }
+}
+
+/// The boxes of the element and of the one it is placed against, in the top
+/// window, both from one evaluation of the page. A `None` is a box the page
+/// did not answer with.
+pub(crate) async fn read_boxes<D: Driver>(
+    d: &mut D,
+    h: &Handle,
+    other: &Handle,
+) -> Result<(Option<Rect>, Option<Rect>), CdpError> {
+    let v = page::call_value_with_handles(d, h, READ_BOXES_JS, std::slice::from_ref(other)).await?;
+    Ok((v.get("a").and_then(rect_of), v.get("b").and_then(rect_of)))
 }

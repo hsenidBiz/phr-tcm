@@ -7539,7 +7539,11 @@ export type RefusedRequest_Serialize = {
 };
 
 /**  Where the first element sits against the second. */
-export type Relation = "left_of" | "right_of" | "above" | "below" | "inside" | "in_top_left" | "in_top_right" | "in_bottom_left" | "in_bottom_right";
+export type Relation = "left_of" | "right_of" | "above" | "below" | "inside" | "in_top_left" | "in_top_right" | "in_bottom_left" | "in_bottom_right" | 
+/**  Horizontal centres within `CENTRE_TOLERANCE_PX`. */
+"centred_in" | 
+/**  Vertical centres within `CENTRE_TOLERANCE_PX`. */
+"centred_vertically_in" | "left_aligned_with" | "right_aligned_with" | "top_aligned_with";
 
 /**
  *  One test case's fate after a relink attempt - same shape as

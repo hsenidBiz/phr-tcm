@@ -250,6 +250,14 @@ describe("a sentence for every action kind", () => {
       "Check the element #a is in the bottom-right of the element #b",
     ],
     [
+      { kind: "expect_position", selector: { css: "#a" }, relative_to: { css: "#b" }, relation: "centred_in" },
+      "Check the element #a is centred in the element #b",
+    ],
+    [
+      { kind: "expect_position", selector: { css: "#a" }, relative_to: { css: "#b" }, relation: "left_aligned_with" },
+      "Check the element #a is left-aligned with the element #b",
+    ],
+    [
       { kind: "page_until", next: { role: "button", name: "Next" }, until: { text: "Published" }, max_pages: 40 },
       'Click the "Next" button page by page until the text "Published" show, at most 40 pages',
     ],

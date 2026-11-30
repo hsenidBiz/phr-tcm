@@ -524,7 +524,8 @@ pub fn read_box_ts(indent: usize) -> Vec<String> {
 /// `browser::expect` - one element each (none and several are different
 /// failures), a box of no size is nowhere, a pixel of give (`t`), and a
 /// corner is being inside with the centre in that quarter, a centre within
-/// a pixel of a midline counting for both halves. Answers why not, or what
+/// a pixel of a midline counting for both halves; the centred relations
+/// give two pixels and the aligned ones a pixel. Answers why not, or what
 /// it read: both boxes, which must stay within a pixel of where the hold
 /// began (`settle`). Needs `readBox` above it.
 pub const PLACED_TS: &str = r#"const placed = async (a: ReturnType<typeof page.locator>, b: ReturnType<typeof page.locator>, relation: string): Promise<string | { read: string; boxes: number[] }> => {
@@ -572,6 +573,21 @@ pub const PLACED_TS: &str = r#"const placed = async (a: ReturnType<typeof page.l
       break;
     case 'in_bottom_right':
       ok = inside && cx >= mx - t && cy >= my - t;
+      break;
+    case 'centred_in':
+      ok = Math.abs(cx - mx) <= 2;
+      break;
+    case 'centred_vertically_in':
+      ok = Math.abs(cy - my) <= 2;
+      break;
+    case 'left_aligned_with':
+      ok = Math.abs(p.x - q.x) <= t;
+      break;
+    case 'right_aligned_with':
+      ok = Math.abs(p.x + p.w - (q.x + q.w)) <= t;
+      break;
+    case 'top_aligned_with':
+      ok = Math.abs(p.y - q.y) <= t;
       break;
   }
   if (!ok) {
@@ -993,8 +1009,8 @@ impl Em<'_> {
     /// the same pass has held for `SETTLE_MS` (`expect::keep_looking`), so
     /// they are not a poll: `settle` looks every `SETTLE_POLL_MS`, a look
     /// that fails (or throws, an item re-rendered under it) starts the hold
-    /// over, a look that differs from the one the hold began with - the
-    /// item count, the texts read, a box more than a pixel off - restarts
+    /// over, a look that differs from the look before it - the
+    /// item count, the texts read, a box more than a pixel off it - restarts
     /// it too, and a pass still held at the deadline passes - also when the
     /// look that reached the deadline was cut off by it, as the app's loop
     /// keeps a pass through a look that ran out of time. It answers why not,
@@ -1030,10 +1046,8 @@ impl Em<'_> {
             "      const before = was?.boxes ?? [];",
             "      const boxes = got.boxes ?? [];",
             "      const same = was !== null && was.read === got.read && before.length === boxes.length && before.every((v, i) => Math.abs(v - boxes[i]) <= 1);",
-            "      if (!same) {",
-            "        held = got;",
-            "        since = Date.now();",
-            "      }",
+            "      held = got;",
+            "      if (!same) since = Date.now();",
             "      if (Date.now() - since >= SETTLE) return null;",
             "    }",
             "    if (Date.now() >= end) return held === null ? last : null;",

@@ -271,6 +271,11 @@ const RELATIONS: Record<string, string | undefined> = {
   in_top_right: "in the top-right of",
   in_bottom_left: "in the bottom-left of",
   in_bottom_right: "in the bottom-right of",
+  centred_in: "centred in",
+  centred_vertically_in: "centred vertically in",
+  left_aligned_with: "left-aligned with",
+  right_aligned_with: "right-aligned with",
+  top_aligned_with: "top-aligned with",
 };
 
 /** The details an `expect_download` reads in the file, as a clause each. */
