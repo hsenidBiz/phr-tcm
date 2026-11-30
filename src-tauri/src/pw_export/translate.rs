@@ -363,8 +363,9 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
     if let Some(step) = cleanup {
         let n = step.step_number;
         em.line(4, "} finally {");
-        match step.unchecked.as_ref().and_then(crate::autorun::Unchecked::reason) {
-            Some(why) => em.line(6, &format!("// Clean-up: {}", one_line(why))),
+        // The note as the report words it, a list's entries too.
+        match notes.iter().find(|x| x.kind == crate::autorun::unchecked::NoteKind::CleanUp) {
+            Some(note) => em.line(6, &one_line(&crate::autorun::unchecked::note_comment(note))),
             None => em.line(6, "// Clean-up"),
         }
         if tabs {

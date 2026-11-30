@@ -2144,3 +2144,17 @@ fn export_writes_cleanup_comment() {
     );
     assert!(!got.contains("TODO unchecked"), "{got}");
 }
+
+#[test]
+fn export_writes_a_cleanup_lists_items() {
+    let fx = Fx::new(script(json!([
+        { "step_number": 1, "actions": [{ "kind": "click", "selector": "#save" }] },
+        { "step_number": 2, "actions": [{ "kind": "click", "selector": "#delete" }], "cleanup": true,
+          "unchecked": [{ "item": "the row is gone", "why": "no check reads the grid" }, { "item": "the file is gone", "why": "no check reads disk" }] }
+    ])));
+    let got = fx.run().unwrap();
+    assert!(
+        got.contains("// Clean-up: the row is gone - no check reads the grid; the file is gone - no check reads disk"),
+        "{got}"
+    );
+}

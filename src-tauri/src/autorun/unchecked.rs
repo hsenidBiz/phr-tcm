@@ -53,11 +53,30 @@ pub const AREA_WALK_PHRASES: &[&[&str]] = &[
     &["done by the run's", "not by the script"],
 ];
 
-/// Whether a whole-step sentence says the run's area does what the step expects.
+/// Words by which a sentence admits something is not checked. Such a
+/// sentence stays an unchecked expectation: the area walk covers the
+/// navigation, not what the sentence concedes. The bare word "assert" does
+/// not count ("nothing further to do or assert here").
+pub const CONCESSIONS: &[&str] = &["cannot be asserted", "not asserted", "cannot be checked", "not checked", "unasserted"];
+
+/// Whether `t` holds `phrase` as whole words (not "before step 10" for "before step 1").
+fn has_phrase(t: &str, phrase: &str) -> bool {
+    t.match_indices(phrase).any(|(i, _)| !t[i + phrase.len()..].chars().next().is_some_and(char::is_alphanumeric))
+}
+
+/// Whether a sentence admits something is not checked (`CONCESSIONS`).
+pub fn concedes(sentence: &str) -> bool {
+    let t = collapsed(&sentence.to_lowercase().replace('\u{2019}', "'"));
+    CONCESSIONS.iter().any(|c| t.contains(c))
+}
+
+/// Whether a whole-step sentence says the run's area does what the step
+/// expects, and admits nothing else is left unchecked.
 pub fn is_area_walk_sentence(sentence: &str) -> bool {
     let t = collapsed(&sentence.to_lowercase().replace('\u{2019}', "'"));
     t.split(|c: char| !c.is_alphanumeric()).any(|w| w == AREA_WORD)
-        && AREA_WALK_PHRASES.iter().any(|all| all.iter().all(|p| t.contains(p)))
+        && !CONCESSIONS.iter().any(|c| t.contains(c))
+        && AREA_WALK_PHRASES.iter().any(|all| all.iter().all(|p| has_phrase(&t, p)))
 }
 
 /// What the step at `index_in_case` (its place among `script.case_steps()`;
@@ -69,13 +88,27 @@ pub fn note_kind(step: &StepScript, index_in_case: usize, script: &CaseScript) -
     if step.cleanup {
         return NoteKind::CleanUp;
     }
-    if done_by_auto_run(script).contains(&step.step_number) {
+    // A step only inferred to be Auto Test's own (no mark) whose sentence
+    // admits something is not checked keeps that as an unchecked expectation.
+    let admits = !step.by_auto_run && matches!(&step.unchecked, Some(Unchecked::Step(s)) if concedes(s));
+    if done_by_auto_run(script).contains(&step.step_number) && !admits {
         return NoteKind::AreaWalk;
     }
     let opening = step.actions.is_empty() && script.case_steps().take(index_in_case).all(|s| s.actions.is_empty());
     match &step.unchecked {
         Some(Unchecked::Step(s)) if opening && is_area_walk_sentence(s) => NoteKind::AreaWalk,
         _ => NoteKind::Unchecked,
+    }
+}
+
+impl NoteKind {
+    /// The tag a note of this kind carries (`Unchecked` has none of its own).
+    pub fn label(self) -> &'static str {
+        match self {
+            NoteKind::CleanUp => "Clean-up",
+            NoteKind::AreaWalk => "Covered by the area walk",
+            NoteKind::Unchecked => "Not checked",
+        }
     }
 }
 
@@ -107,8 +140,8 @@ pub fn labelled_notes(script: &CaseScript) -> Vec<LabelledNote> {
             Some(Unchecked::Step(s)) => collapsed(s),
             Some(Unchecked::Items(items)) => items
                 .iter()
-                .map(|e| format!("{} - {}", collapsed(&e.item), collapsed(&e.why)))
-                .filter(|l| l != " - ")
+                .filter(|e| !collapsed(&e.item).is_empty())
+                .map(|e| format!("{} - {}", collapsed(&e.item), collapsed(&e.why)).trim().to_string())
                 .collect::<Vec<_>>()
                 .join("; "),
             None => String::new(),
@@ -128,8 +161,7 @@ pub fn note_line(n: &LabelledNote) -> String {
 /// "// Covered by the area walk: why" / "// Clean-up: why": the line Export
 /// to Playwright writes in place of "// TODO unchecked:".
 pub fn note_comment(n: &LabelledNote) -> String {
-    let label = if n.kind == NoteKind::CleanUp { "Clean-up" } else { "Covered by the area walk" };
-    format!("// {label}: {}", n.text)
+    format!("// {}: {}", n.kind.label(), n.text)
 }
 
 /// Every expectation the script leaves unchecked, case steps in run order,

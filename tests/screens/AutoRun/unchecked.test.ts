@@ -66,7 +66,6 @@ describe("uncheckedText", () => {
 // The same phrasings `autorun_unchecked.rs` pins (`AREA_PHRASES`, `NOT_AREA_PHRASES`).
 const AREA_PHRASES = [
   "The run's recorded Definition Wizard area does this navigation before step 1, so the script starts past it.",
-  "The run's area does this navigation before step 1; the setup resumes on Rating Methods, so the Welcome page cannot be asserted.",
   "The run\u2019s recorded Definition Wizard area opens Performance Management > Setup & Configuration and the menu item before step 1, so the script starts past it.",
   "The recorded Common Configurator area performs this navigation before step 1, so there is nothing further to do or assert here.",
   "The menu panel belongs to the host shell, whose markup is not driven by a script; the run's recorded Definition Wizard area opens it before step 1 and a run that cannot find it is stopped there.",
@@ -74,6 +73,13 @@ const AREA_PHRASES = [
   "Finding the Definition Wizard menu item is done by the run's recorded area, not by the script; the script checks the page that menu item opens in step 4.",
 ];
 const NOT_AREA_PHRASES = [
+  // Admits something is not checked: stays unchecked.
+  "The run's area does this navigation before step 1; the setup resumes on Rating Methods, so the Welcome page cannot be asserted.",
+  "The area opens the module before step 1, but the banner is not asserted.",
+  "The area does this before step 1; the heading cannot be checked.",
+  "The area does this before step 1; the heading is not checked.",
+  "The area does this before step 1, leaving the chart unasserted.",
+  "The area does this navigation before step 10, so the script starts past it.",
   "Not walked: the shared draft is opened directly on step 3 (see step 3).",
   "No recorded area reaches another Performance Management page (only Definition Wizard and Manage Cycle exist, and a script can only return to its own area), so leaving the wizard cannot be asserted.",
   "The landing page shows only until the shared setup's landing is completed, so the card clicks are guarded.",
@@ -116,5 +122,28 @@ describe("noteKind", () => {
       { step_number: 2, actions: [{ kind: "click", selector: "#a" }] },
     ]);
     expect(noteKind(s.steps[0], 0, s)).toBe("area_walk");
+  });
+});
+
+describe("labelledNotes lists", () => {
+  it("words a list note as the Rust side does: blank items dropped, entries trimmed", () => {
+    const s = {
+      case_id: 1,
+      title: "t",
+      steps: [
+        { step_number: 1, actions: [{ kind: "click", selector: "#a" }] },
+        {
+          step_number: 2,
+          actions: [],
+          cleanup: true,
+          unchecked: [
+            { item: "  ", why: "dropped" },
+            { item: "the row", why: "" },
+            { item: "a   b", why: "c" },
+          ],
+        },
+      ],
+    } as unknown as CaseScript;
+    expect(labelledNotes(s)[0].text).toBe("the row -; a b - c");
   });
 });

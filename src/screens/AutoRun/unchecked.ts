@@ -39,11 +39,38 @@ export const AREA_WALK_PHRASES: readonly (readonly string[])[] = [
   ["done by the run's", "not by the script"],
 ];
 
-/** Whether a whole-step sentence says the run's area does what the step expects. */
+/** Mirror of `CONCESSIONS`: a sentence that also admits something is not
+ * checked stays an unchecked expectation. The bare word "assert" does not count. */
+export const CONCESSIONS: readonly string[] = [
+  "cannot be asserted",
+  "not asserted",
+  "cannot be checked",
+  "not checked",
+  "unasserted",
+];
+
+/** Whether `t` holds `phrase` as whole words (not "before step 10" for "before step 1"). */
+function hasPhrase(t: string, phrase: string): boolean {
+  for (let i = t.indexOf(phrase); i >= 0; i = t.indexOf(phrase, i + 1)) {
+    if (!/^[\p{L}\p{N}]/u.test(t.slice(i + phrase.length))) return true;
+  }
+  return false;
+}
+
+/** Mirror of `concedes`: whether a sentence admits something is not checked. */
+export function concedes(sentence: string): boolean {
+  const t = collapsed(sentence.toLowerCase().replace(/\u2019/g, "'"));
+  return CONCESSIONS.some((c) => t.includes(c));
+}
+
+/** Whether a whole-step sentence says the run's area does what the step
+ * expects, and admits nothing else is left unchecked. */
 export function isAreaWalkSentence(sentence: string): boolean {
   const t = collapsed(sentence.toLowerCase().replace(/\u2019/g, "'"));
   return (
-    t.split(/[^\p{L}\p{N}]+/u).includes(AREA_WORD) && AREA_WALK_PHRASES.some((all) => all.every((p) => t.includes(p)))
+    t.split(/[^\p{L}\p{N}]+/u).includes(AREA_WORD) &&
+    !CONCESSIONS.some((c) => t.includes(c)) &&
+    AREA_WALK_PHRASES.some((all) => all.every((p) => hasPhrase(t, p)))
   );
 }
 
@@ -53,7 +80,10 @@ export function isAreaWalkSentence(sentence: string): boolean {
  * among the case steps (any for the clean-up). */
 export function noteKind(step: StepScript, index: number, script: CaseScript): NoteKind {
   if (step.cleanup) return "clean_up";
-  if (doneByAutoRun(script).has(step.step_number)) return "area_walk";
+  // A step only inferred to be Auto Test's own (no mark) whose sentence admits
+  // something is not checked keeps that as an unchecked expectation.
+  const admits = step.by_auto_run !== true && typeof step.unchecked === "string" && concedes(step.unchecked);
+  if (doneByAutoRun(script).has(step.step_number) && !admits) return "area_walk";
   const caseSteps = script.steps.filter((s) => !s.cleanup);
   const opening = step.actions.length === 0 && caseSteps.slice(0, index).every((s) => s.actions.length === 0);
   return opening && typeof step.unchecked === "string" && isAreaWalkSentence(step.unchecked) ? "area_walk" : "unchecked";
@@ -72,7 +102,7 @@ export function labelledNotes(script: CaseScript): LabelledNote[] {
     if (kind === "unchecked") continue;
     // What Auto Test does before step 1 needs no line of its own; only a note that says the area walk does it.
     if (kind === "area_walk" && !(typeof step.unchecked === "string" && isAreaWalkSentence(step.unchecked))) continue;
-    const text = uncheckedParts(step.unchecked).map(collapsed).join("; ");
+    const text = uncheckedParts(step.unchecked).map(collapsed).join("; ").trim();
     if (text) out.push({ step: step.step_number, kind, text });
   }
   return out;

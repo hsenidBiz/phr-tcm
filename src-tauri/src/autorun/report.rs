@@ -28,7 +28,7 @@ use super::replay::{MODULE_STEP, SIGN_IN_STEP};
 use super::divergences::{Divergence, DivergenceStatus, RuledBy, Ruling};
 use super::report_smart::{self, Cluster, Failure};
 use super::report_view::{self, CaseView, Counts};
-use super::unchecked::{count_words, expectations, labelled_notes, line as unchecked_line, note_line, NoteKind};
+use super::unchecked::{count_words, expectations, labelled_notes, line as unchecked_line, note_line};
 use super::{CaseRecord, CaseScript, LocalRun, ResetRecord, StepRecord};
 use crate::browser::actions::{Action, ActionOutcome, DialogAnswer};
 use crate::html_escape::esc_attr;
@@ -588,8 +588,7 @@ fn case_notes(
     }
     // What the area walk covers and what the clean-up is for, said as that.
     for n in &script.map(labelled_notes).unwrap_or_default() {
-        let label = if n.kind == NoteKind::CleanUp { "Clean-up" } else { "Covered by the area walk" };
-        h.push_str(&format!("<p><strong>{label}:</strong> {}</p>", esc_attr(&note_line(n))));
+        h.push_str(&format!("<p><strong>{}:</strong> {}</p>", n.kind.label(), esc_attr(&note_line(n))));
     }
     // A clean-up that failed, whatever the case's own verdict.
     if let Some(line) = case.cleanup_line() {

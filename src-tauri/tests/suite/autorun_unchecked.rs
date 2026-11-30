@@ -135,7 +135,6 @@ fn by_auto_run_is_area_walk() {
 /// The phrasings real scripts use for "the run's area does this before step 1".
 const AREA_PHRASES: &[&str] = &[
     "The run's recorded Definition Wizard area does this navigation before step 1, so the script starts past it.",
-    "The run's area does this navigation before step 1; the setup resumes on Rating Methods, so the Welcome page cannot be asserted.",
     "The run\u{2019}s recorded Definition Wizard area opens Performance Management > Setup & Configuration and the menu item before step 1, so the script starts past it.",
     "The recorded Common Configurator area performs this navigation before step 1, so there is nothing further to do or assert here.",
     "The menu panel belongs to the host shell, whose markup is not driven by a script; the run's recorded Definition Wizard area opens it before step 1 and a run that cannot find it is stopped there.",
@@ -145,6 +144,13 @@ const AREA_PHRASES: &[&str] = &[
 
 /// Sentences from the same scripts that are real unchecked expectations.
 const NOT_AREA_PHRASES: &[&str] = &[
+    // Admits something is not checked: stays unchecked.
+    "The run's area does this navigation before step 1; the setup resumes on Rating Methods, so the Welcome page cannot be asserted.",
+    "The area opens the module before step 1, but the banner is not asserted.",
+    "The area does this before step 1; the heading cannot be checked.",
+    "The area does this before step 1; the heading is not checked.",
+    "The area does this before step 1, leaving the chart unasserted.",
+    "The area does this navigation before step 10, so the script starts past it.",
     "Not walked: the shared draft is opened directly on step 3 (see step 3).",
     "No recorded area reaches another Performance Management page (only Definition Wizard and Manage Cycle exist, and a script can only return to its own area), so leaving the wizard cannot be asserted.",
     "The landing page shows only until the shared setup's landing is completed, so the card clicks are guarded.",
@@ -179,11 +185,33 @@ fn phrase_note_on_step_one_is_area_walk() {
     assert_eq!(kinds(&s)[0], NoteKind::Unchecked);
     // Two opening no-action steps are both the area walk.
     let s = script_of(serde_json::json!([
-        { "step_number": 1, "actions": [], "unchecked": AREA_PHRASES[5] },
-        { "step_number": 2, "actions": [], "unchecked": AREA_PHRASES[6] },
+        { "step_number": 1, "actions": [], "unchecked": AREA_PHRASES[4] },
+        { "step_number": 2, "actions": [], "unchecked": AREA_PHRASES[5] },
         { "step_number": 3, "actions": [{ "kind": "click", "selector": "#a" }] }
     ]));
     assert_eq!(kinds(&s)[..2], [NoteKind::AreaWalk, NoteKind::AreaWalk]);
+}
+
+#[test]
+fn a_sentence_that_admits_something_unchecked_stays_unchecked() {
+    let s = script_of(serde_json::json!([
+        { "step_number": 1, "actions": [], "unchecked": NOT_AREA_PHRASES[0] },
+        { "step_number": 2, "actions": [{ "kind": "click", "selector": "#a" }] }
+    ]));
+    assert_eq!(kinds(&s)[0], NoteKind::Unchecked);
+    assert_eq!(expectations(&s).len(), 1);
+    // "or assert here" is no admission.
+    assert!(is_area_walk_sentence(AREA_PHRASES[2]));
+}
+
+#[test]
+fn a_list_note_is_worded_alike_by_every_reader() {
+    let s = script_of(serde_json::json!([
+        { "step_number": 1, "actions": [{ "kind": "click", "selector": "#a" }] },
+        { "step_number": 2, "actions": [], "cleanup": true,
+          "unchecked": [{ "item": "  ", "why": "dropped" }, { "item": "the row", "why": "" }, { "item": "a   b", "why": "c" }] }
+    ]));
+    assert_eq!(labelled_notes(&s)[0].text, "the row -; a b - c");
 }
 
 #[test]
