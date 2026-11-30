@@ -508,9 +508,17 @@ function describeKnown(a: Action): Sentence {
         ["has", optStr(a.equals), ""],
         ["has", optStr(a.contains), " containing"],
         ["does not have", optStr(a.not_equals), ""],
+        ["has", optStr(a.colour), " colour"],
       ].filter(([, v]) => v !== undefined) as [string, string, string][];
       if (given.length !== 1 || property === "") throw new Unreadable();
       const [has, value, how] = given[0];
+      if (how === " colour") {
+        return [
+          words("Check "),
+          ...describeTarget(a.selector),
+          words(` has ${property} that is ${value.trim().toLowerCase()}${upTo(a.timeout_ms)}`),
+        ];
+      }
       return [
         words("Check "),
         ...describeTarget(a.selector),

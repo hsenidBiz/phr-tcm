@@ -295,7 +295,10 @@ fn values_of_action(step: i32, action: &Action, out: &mut Vec<CheckValue>) {
                 out.push(pattern(step, p, s));
             }
         }
-        Action::ExpectStyle { equals, contains, not_equals, .. } => {
+        Action::ExpectStyle { equals, contains, not_equals, colour, .. } => {
+            if let Some(v) = colour {
+                out.push(loose(step, ValueKind::Text, v, true, "the colour", s));
+            }
             if let Some(v) = equals {
                 out.push(loose(step, ValueKind::Text, v, true, "the style value", s));
             }

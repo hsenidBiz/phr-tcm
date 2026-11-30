@@ -103,6 +103,7 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             child.as_ref().map_or(Ok(()), check_target)
         }
         Action::ExpectOrder { selector, .. } => check_target(selector),
+        Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be exported"),
         Action::ExpectPosition { selector, relative_to, .. } => {
             check_target(selector)?;
             check_target(relative_to)
@@ -526,8 +527,10 @@ pub fn read_box_ts(indent: usize) -> Vec<String> {
 /// corner is being inside with the centre in that quarter, a centre within
 /// a pixel of a midline counting for both halves; the centred relations
 /// give two pixels and the aligned ones a pixel. Answers why not, or what
-/// it read: both boxes, which must stay within a pixel of where the hold
-/// began (`settle`). Needs `readBox` above it.
+/// it read: both boxes, which `settle` holds against the look before it
+/// (a box more than a pixel off it restarts the hold). `CENTRE_TOL` stands
+/// for `position::CENTRE_TOLERANCE_PX`, written in when the spec is
+/// emitted. Needs `readBox` above it.
 pub const PLACED_TS: &str = r#"const placed = async (a: ReturnType<typeof page.locator>, b: ReturnType<typeof page.locator>, relation: string): Promise<string | { read: string; boxes: number[] }> => {
   const found: { x: number; y: number; w: number; h: number }[] = [];
   for (const [who, loc] of [['the element', a], ['the reference element', b]] as const) {
@@ -575,10 +578,10 @@ pub const PLACED_TS: &str = r#"const placed = async (a: ReturnType<typeof page.l
       ok = inside && cx >= mx - t && cy >= my - t;
       break;
     case 'centred_in':
-      ok = Math.abs(cx - mx) <= 2;
+      ok = Math.abs(cx - mx) <= CENTRE_TOL;
       break;
     case 'centred_vertically_in':
-      ok = Math.abs(cy - my) <= 2;
+      ok = Math.abs(cy - my) <= CENTRE_TOL;
       break;
     case 'left_aligned_with':
       ok = Math.abs(p.x - q.x) <= t;
@@ -1077,8 +1080,9 @@ impl Em<'_> {
             self.out.push_str(&l);
             self.out.push('\n');
         }
+        let tolerance = crate::browser::position::CENTRE_TOLERANCE_PX.to_string();
         for l in PLACED_TS.lines() {
-            self.line(4, l);
+            self.line(4, &l.replace("CENTRE_TOL", &tolerance));
         }
     }
 
@@ -1796,7 +1800,7 @@ impl Em<'_> {
                 indent,
                 &format!("await expect({}).not.{};", one(selector), call("toHaveAttribute", &[lit(name)], *timeout_ms)),
             ),
-            Action::ExpectStyle { selector, property, equals, contains, not_equals, timeout_ms } => {
+            Action::ExpectStyle { selector, property, equals, contains, not_equals, timeout_ms, .. } => {
                 // `validate` holds the three to exactly one.
                 let picked = match (equals, contains, not_equals) {
                     (Some(w), _, _) => Some(("", css_value(w, true))),

@@ -159,11 +159,12 @@ pub fn action_words(action: &Action) -> String {
         Action::ExpectAttribute { selector, name, equals: None, .. } => {
             format!("expect {} to have no {name}", selector.describe())
         }
-        Action::ExpectStyle { selector, property, equals, contains, not_equals, .. } => {
-            let how = match (equals, contains, not_equals) {
-                (Some(v), _, _) => format!("to be \"{v}\""),
-                (_, Some(v), _) => format!("to contain \"{v}\""),
-                (_, _, Some(v)) => format!("not to be \"{v}\""),
+        Action::ExpectStyle { selector, property, equals, contains, not_equals, colour, .. } => {
+            let how = match (equals, contains, not_equals, colour) {
+                (Some(v), ..) => format!("to be \"{v}\""),
+                (_, Some(v), ..) => format!("to contain \"{v}\""),
+                (_, _, Some(v), _) => format!("not to be \"{v}\""),
+                (_, _, _, Some(v)) => format!("to be {}", v.trim().to_ascii_lowercase()),
                 _ => "to be checked".to_string(),
             };
             format!("expect {}'s {} {how}", selector.describe(), property.trim())

@@ -1026,6 +1026,10 @@ fn the_refusal_names_the_kind_of_value() {
         json!({ "kind": "expect_style", "selector": "p", "property": "color", "equals": "rgb(1, 2, 3)" }),
         "step 1: the style value \"rgb(1, 2, 3)\" is not in the case",
     );
+    starts(
+        json!({ "kind": "expect_style", "selector": "p", "property": "color", "colour": "green" }),
+        "step 1: the colour \"green\" is not in the case",
+    );
     let state = starts(checked(true), "step 1: the state \"true\" is not in the case");
     assert!(state.contains("a step holds true with: checked, ticked, selected"), "{state}");
     let state = starts(checked(false), "step 1: the state \"false\" is not in the case");

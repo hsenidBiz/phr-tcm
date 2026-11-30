@@ -696,6 +696,12 @@ describe("no host or query string in any sentence", () => {
     ).toBe('Check the banner has background-image containing "/a.png"');
   });
 
+  test("describes expect_style colour", () => {
+    expect(say({ kind: "expect_style", selector: { role: "banner" }, property: "color", colour: "Green", timeout_ms: 2000 })).toBe(
+      "Check the banner has color that is green (up to 2 s)",
+    );
+  });
+
   test("check_url: a host followed by a path, a query, and a handler", () => {
     expect(say({ kind: "check_url", contains: "hr.example.test/hr/home?x=1" })).toBe('Check the address contains "/hr/home"');
     expect(say({ kind: "check_url", contains: "PerformanceCycle?mode=Create" })).toBe(

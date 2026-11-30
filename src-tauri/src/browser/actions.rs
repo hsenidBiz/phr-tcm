@@ -343,7 +343,9 @@ pub enum Action {
     },
     /// The one element's computed style `property` (`getComputedStyle`,
     /// written as CSS writes it) is `equals`, holds `contains`, or is
-    /// anything but `not_equals` - exactly one of the three. A colour is
+    /// anything but `not_equals`, or - for a colour property - reads as the
+    /// colour family `colour` (`style::FAMILIES`) - exactly one of the four.
+    /// A colour is
     /// compared as the `rgb()`/`rgba()` the browser reports, however it is
     /// written; any other value trimmed and, unless quoted, ignoring case
     /// (`style`). Retried like `expect_text`, and a transition or a finite
@@ -358,6 +360,8 @@ pub enum Action {
         contains: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         not_equals: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colour: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timeout_ms: Option<u32>,
     },
@@ -1719,12 +1723,20 @@ impl Action {
                     None => Ok(()),
                 }
             }
-            Action::ExpectStyle { selector, property, equals, contains, not_equals, .. } => {
+            Action::ExpectStyle { selector, property, equals, contains, not_equals, colour, .. } => {
                 if let Some(why) = super::style::property_problem(property) {
                     return Err(why);
                 }
-                if [equals.is_some(), contains.is_some(), not_equals.is_some()].iter().filter(|g| **g).count() != 1 {
+                if [equals.is_some(), contains.is_some(), not_equals.is_some(), colour.is_some()].iter().filter(|g| **g).count() != 1 {
                     return Err(STYLE_NEEDS_ONE.to_string());
+                }
+                if let Some(c) = colour {
+                    if super::style::family_name(c).is_none() {
+                        return Err(format!("expect_style: \"{}\" is not a colour name this knows - use one of {}", c.trim(), super::style::FAMILIES.join(", ")));
+                    }
+                    if !super::style::colour_property(property) {
+                        return Err(format!("expect_style: \"colour\" names a colour, and {} is not a colour property (color, any -color, fill or stroke)", property.trim()));
+                    }
                 }
                 if [equals, contains, not_equals].into_iter().flatten().any(|v| super::style::names_current_colour(v)) {
                     return Err(STYLE_CURRENTCOLOR.to_string());
@@ -2347,7 +2359,7 @@ pub const COUNT_NEEDS_ONE: &str = "expect_count takes one of equals, at_least or
 pub const STYLE_CURRENTCOLOR: &str = "expect_style cannot compare currentcolor: the computed value is always the actual colour - write that colour instead.";
 /// `expect_style` given none, or more than one, of its comparisons.
 pub const STYLE_NEEDS_ONE: &str =
-    "expect_style takes exactly one of \"equals\", \"contains\" or \"not_equals\"";
+    "expect_style takes exactly one of \"equals\", \"contains\", \"not_equals\" or \"colour\"";
 
 /// What `navigate`, and `open_tab` after it, say about an address that is
 /// not one a browser can be sent to.
@@ -3056,12 +3068,13 @@ async fn run<D: Driver>(
             };
             expect::expect(d, selector, check, wait(timeout_ms, timing), timing.poll_ms).await
         }
-        Action::ExpectStyle { selector, property, equals, contains, not_equals, timeout_ms } => {
-            // `validate` holds the three to exactly one.
-            let want = match (equals, contains, not_equals) {
-                (Some(w), _, _) => super::style::Want::Equals(w),
-                (_, Some(w), _) => super::style::Want::Contains(w),
-                (_, _, Some(w)) => super::style::Want::NotEquals(w),
+        Action::ExpectStyle { selector, property, equals, contains, not_equals, colour, timeout_ms } => {
+            // `validate` holds the four to exactly one.
+            let want = match (equals, contains, not_equals, colour) {
+                (Some(w), ..) => super::style::Want::Equals(w),
+                (_, Some(w), ..) => super::style::Want::Contains(w),
+                (_, _, Some(w), _) => super::style::Want::NotEquals(w),
+                (_, _, _, Some(w)) => super::style::Want::Colour(w),
                 _ => return ActionOutcome::failed(STYLE_NEEDS_ONE),
             };
             let check = Check::Style { property: property.trim(), want };

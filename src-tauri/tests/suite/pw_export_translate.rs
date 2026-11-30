@@ -1229,6 +1229,30 @@ fn a_style_check_translates_to_to_have_css() {
     assert!(got.contains("await expect(cur.locator('#s').first()).toHaveCSS('content', '\"Hi\"', { timeout: 10000 });"), "{got}");
 }
 
+/// A colour check has no Playwright form.
+#[test]
+fn a_style_colour_check_cannot_be_exported() {
+    let err = one_step(json!([{ "kind": "expect_style", "selector": "#s", "property": "color", "colour": "green" }])).run().unwrap_err();
+    assert!(err.contains("expect_style colour cannot be exported"), "{err}");
+}
+
+/// The centred and aligned relations export: the placed switch carries
+/// them, with the app's two-pixel centre tolerance written in.
+#[test]
+fn centred_and_aligned_relations_export() {
+    let got = one_step(json!([
+        { "kind": "expect_position", "selector": { "css": "#a" }, "relative_to": { "css": "#b" }, "relation": "centred_in" },
+        { "kind": "expect_position", "selector": { "css": "#a" }, "relative_to": { "css": "#b" }, "relation": "left_aligned_with" }
+    ]))
+    .run()
+    .unwrap();
+    for want in ["case 'centred_in':", "case 'left_aligned_with':", "Math.abs(cx - mx) <= 2;"] {
+        assert!(got.contains(want), "missing {want}
+{got}");
+    }
+    assert!(!got.contains("CENTRE_TOL"), "{got}");
+}
+
 /// Auto Test makes runs of spaces one and writes a comma as `, `: the
 /// exported pattern takes any run of spaces, and any spaces around a comma.
 #[test]
