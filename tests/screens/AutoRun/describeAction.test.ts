@@ -731,7 +731,7 @@ describe("no host or query string in any sentence", () => {
   test("describes expect_no_message", () => {
     expect(say({ kind: "expect_no_message" })).toBe("Check the page showed no message during the step");
     expect(say({ kind: "expect_no_message", within_ms: 3000 })).toBe(
-      "Check the page showed no message during the step (up to 3 s)",
+      "Check the page showed no message during the step and for 3 s more",
     );
   });
 

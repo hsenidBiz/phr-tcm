@@ -10,17 +10,19 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const browser = resolve(here, "../../src-tauri/src/browser");
 const rules = readFileSync(resolve(browser, "message_rules.js"), "utf8");
 const body = readFileSync(resolve(browser, "step_observer.js"), "utf8");
-const join = (drain: boolean) => `(() => {\nconst DRAIN = ${drain};\n${rules}${body}\n})()`;
+const join = (drain: boolean, stop = false) =>
+  `(() => {\nconst DRAIN = ${drain};\nconst STOP = ${stop};\n${rules}${body}\n})()`;
 
 type Seen = { texts: string[]; messages: string[]; truncated: boolean };
 const arm = (): boolean => new Function("return " + join(false))() as boolean;
 const read = (): Seen => new Function("return " + join(true))() as Seen;
+const stop = (): boolean => new Function("return " + join(false, true))() as boolean;
 
 const flush = () => Promise.resolve();
 
@@ -164,6 +166,91 @@ test("a long text is cut to 300 characters", () => {
   add(`<p>${"x".repeat(700)}</p>`);
   const got = read();
   expect(Math.max(...got.texts.map((t) => t.length))).toBe(300);
+});
+
+test("the label of a submit, button or reset input is page text, and a change to it is seen", () => {
+  add(`<input type="submit" id="go" value="Save & Continue"><input type="button" value="Next"><input type="reset" value="Clear">`);
+  expect(read().texts).toEqual(expect.arrayContaining(["Save & Continue", "Next", "Clear"]));
+  const go = document.getElementById("go") as HTMLInputElement;
+  go.value = "Saving & Continuing...";
+  expect(read().texts).toContain("Saving & Continuing...");
+  go.setAttribute("value", "Done");
+  expect(read().texts).toContain("Done");
+});
+
+test("every other input's value stays unrecorded, however it changes", () => {
+  add(`<input id="t" type="text" value="a"><input id="h" type="hidden" value="tok3n"><input id="c" type="checkbox" value="on">`);
+  for (const id of ["t", "h", "c"]) document.getElementById(id)!.setAttribute("value", "changed-" + id);
+  const got = JSON.stringify(read());
+  expect(got).not.toContain("changed-");
+  expect(got).not.toContain("tok3n");
+});
+
+test("an editable or password input's label-looking value is not recorded", () => {
+  add(`<div contenteditable="true"><input type="submit" value="Secret label"></div><input type="password" value="x">`);
+  expect(JSON.stringify(read())).not.toContain("Secret label");
+});
+
+test("a text change that is not itself a message does not make a form a message", () => {
+  document.body.innerHTML = `<form class="needs-validation"><label>Name <input id="n"></label><span id="counter">0 of 50</span></form>`;
+  arm();
+  read();
+  document.getElementById("counter")!.firstChild!.textContent = "12 of 50";
+  const got = read();
+  expect(got.texts).toContain("12 of 50");
+  expect(got.messages).toEqual([]);
+});
+
+test("a message inside a form is still a message, and only its own words", () => {
+  document.body.innerHTML = `<form class="needs-validation"><input id="n"><div class="invalid-feedback" id="f"></div></form>`;
+  arm();
+  read();
+  add(`<span>Name is required</span>`, document.getElementById("f")!);
+  expect(read().messages).toEqual(["Name is required"]);
+});
+
+test("an added form is not a message but a message in it is", () => {
+  add(`<form class="validation-form"><label>Qty <input></label><p class="alert">Out of stock</p></form>`);
+  expect(read().messages).toEqual(["Out of stock"]);
+});
+
+test("a change inside a hidden element, or a hidden child of a shown one, is not text the page shows", () => {
+  add(`<div id="h" style="display:none"><p id="p">hidden before</p></div><div id="s"><span style="display:none">hidden child</span>shown</div>`);
+  read();
+  document.getElementById("p")!.firstChild!.textContent = "hidden after";
+  const got = JSON.stringify(read());
+  expect(got).not.toContain("hidden after");
+  add(`<div><span style="display:none">tucked away</span>visible words</div>`);
+  const added = JSON.stringify(read());
+  expect(added).not.toContain("tucked away");
+  expect(added).toContain("visible words");
+});
+
+test("the record is flushed to the binding when the document goes", () => {
+  const flushed = vi.fn();
+  (window as unknown as Record<string, unknown>).__tcmSeenFlush = flushed;
+  add(`<div class="toast">Saving & Continuing...</div>`);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(flushed).toHaveBeenCalledTimes(1);
+  const payload = JSON.parse(flushed.mock.calls[0][0] as string) as Seen;
+  expect(payload.texts).toContain("Saving & Continuing...");
+  expect(payload.messages).toContain("Saving & Continuing...");
+  // What was flushed is not read twice.
+  expect(read().texts).toEqual([]);
+  // A document with nothing to say does not call it.
+  window.dispatchEvent(new Event("pagehide"));
+  expect(flushed).toHaveBeenCalledTimes(1);
+  delete (window as unknown as Record<string, unknown>).__tcmSeenFlush;
+});
+
+test("stopping disconnects the observers and leaves nothing on the window", () => {
+  expect(stop()).toBe(true);
+  add(`<p>After the step</p>`);
+  expect(read().texts).toEqual([]);
+  // A later step arms again.
+  arm();
+  add(`<p>Next step</p>`);
+  expect(read().texts).toContain("Next step");
 });
 
 test("the observer leaves no enumerable mark on the window", () => {

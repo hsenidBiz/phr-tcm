@@ -601,7 +601,8 @@ pub enum Action {
     },
     /// Text the page showed at any moment of this step, even if it has gone
     /// again (a toast that faded, a banner that was replaced). `value` is
-    /// the whole text, ignoring case, or - with `contains` - a part of it.
+    /// the whole text, or - with `contains` - a part of it; white space is
+    /// collapsed and capitals matter.
     /// What the step's page showed is watched from the step's start
     /// (`step_observer`); text that is on the page now counts too, within
     /// `selector` when one is named. Carried out by the runner, which alone

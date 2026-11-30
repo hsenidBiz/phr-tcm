@@ -737,8 +737,11 @@ function describeKnown(a: Action): Sentence {
       if (a.selector != null) return [said, words(" or shows it in "), ...describeTarget(a.selector), words(upTo(a.timeout_ms))];
       return [said, words(upTo(a.timeout_ms))];
     }
-    case "expect_no_message":
-      return [words(`Check the page showed no message during the step${upTo(a.within_ms)}`)];
+    case "expect_no_message": {
+      // A quiet period after the step's last action, not a timeout.
+      const more = optNum(a.within_ms);
+      return [words(`Check the page showed no message during the step${more === undefined ? "" : ` and for ${seconds(more)} s more`}`)];
+    }
     case "expect_tab":
       return [words(`Wait for a new tab and call it "${str(a.name)}"${tabAddress(a.url_contains)}`)];
     case "open_tab":

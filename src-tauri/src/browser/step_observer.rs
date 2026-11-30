@@ -28,6 +28,7 @@ use super::cdp::Driver;
 use super::expect::{self, Check};
 use super::locator::Target;
 use super::page;
+use super::page_messages::{new_messages, read_page_messages, PageMessage};
 use super::timing::Timing;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,15 +47,38 @@ pub const MAX_NO_MESSAGE_MS: u32 = 10_000;
 pub const MAX_SHOWN_CHARS: usize = 300;
 
 /// Installs the observer on the page and its same-origin frames, once each
-/// (a window that has one keeps it). Evaluates to `true`.
-pub const OBSERVER_JS: &str =
-    concat!("(() => {\nconst DRAIN = false;\n", include_str!("message_rules.js"), include_str!("step_observer.js"), "\n})()");
+/// (a window that has one keeps it). Evaluates to `true`. The same text is
+/// seeded into every new document of a watched step, where it also flushes
+/// the record to `BINDING` when the document goes.
+pub const OBSERVER_JS: &str = concat!(
+    "(() => {\nconst DRAIN = false;\nconst STOP = false;\n",
+    include_str!("message_rules.js"),
+    include_str!("step_observer.js"),
+    "\n})()"
+);
 
 /// Hands over what every observer has recorded, and clears it:
 /// `{ texts, messages, truncated }`. The message rule is
 /// `page_messages`' own (`message_rules.js`).
-pub const READ_JS: &str =
-    concat!("(() => {\nconst DRAIN = true;\n", include_str!("message_rules.js"), include_str!("step_observer.js"), "\n})()");
+pub const READ_JS: &str = concat!(
+    "(() => {\nconst DRAIN = true;\nconst STOP = false;\n",
+    include_str!("message_rules.js"),
+    include_str!("step_observer.js"),
+    "\n})()"
+);
+
+/// Disconnects every observer of the page and its frames, so a step that
+/// is over leaves nothing running in the document.
+pub const STOP_JS: &str = concat!(
+    "(() => {\nconst DRAIN = false;\nconst STOP = true;\n",
+    include_str!("message_rules.js"),
+    include_str!("step_observer.js"),
+    "\n})()"
+);
+
+/// The binding a document flushes its record to when it goes
+/// (`step_observer.js` names the same one).
+pub const BINDING: &str = "__tcmSeenFlush";
 
 /// `this` is a document. Whether the page shows `want` now: with `contains`
 /// anywhere in its text, else as a whole line of it (one element's own
@@ -149,16 +173,68 @@ pub async fn read<D: Driver>(d: &mut D) -> Seen {
     }
 }
 
-/// Start of a step that holds an observing check: arm, and drop what the
-/// page showed before the step began.
-pub async fn begin<D: Driver>(d: &mut D) {
-    arm(d).await;
-    read(d).await;
+/// A watched step: what it has shown (`seen`), the messages the page
+/// already showed when it began (`baseline`, for `expect_no_message` to
+/// tell new from old), and the script seeded into its new documents.
+#[derive(Debug, Default)]
+pub struct Watch {
+    pub seen: Seen,
+    pub baseline: Vec<PageMessage>,
+    script: Option<String>,
 }
 
-/// Take what has been shown since the last look into `seen`, and arm again
-/// - a page that loaded a new document has no observer until this.
+/// Start of a step that holds an observing check. The binding and a script
+/// for every new document are put in place (so a page that loads a document
+/// mid-step has the observer from its first script, and tells the runner
+/// what it showed as it goes), the page now showing is armed, and what it
+/// showed before the step is dropped. A part that fails is logged and left
+/// out: the observer then works from the runner's reads alone.
+pub async fn begin<D: Driver>(d: &mut D) -> Watch {
+    if let Err(e) = d.call("Runtime.addBinding", json!({ "name": BINDING })).await {
+        crate::applog::debug(format!("Auto Test could not add the step observer's binding: {e}"));
+    }
+    let script = match d.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": OBSERVER_JS })).await {
+        Ok(r) => r["identifier"].as_str().map(str::to_string),
+        Err(e) => {
+            crate::applog::debug(format!("Auto Test could not seed the step observer: {e}"));
+            None
+        }
+    };
+    arm(d).await;
+    read(d).await;
+    let baseline = read_page_messages(d).await.messages;
+    Watch { seen: Seen::default(), baseline, script }
+}
+
+/// The step is over, however it ended: the seeded script and the binding are
+/// taken away, and the observers of the page now showing are disconnected.
+pub async fn end<D: Driver>(d: &mut D, watch: Watch) {
+    if let Some(id) = watch.script {
+        let _ = d.call("Page.removeScriptToEvaluateOnNewDocument", json!({ "identifier": id })).await;
+    }
+    let _ = d.call("Runtime.removeBinding", json!({ "name": BINDING })).await;
+    let _ = page::eval_value(d, STOP_JS).await;
+    // A flush that arrived after the last look is nobody's now.
+    while d.wait_event("Runtime.bindingCalled", Duration::from_millis(1)).await.is_ok() {}
+}
+
+/// What documents flushed on their way out, merged into `seen`.
+async fn collect_flushed<D: Driver>(d: &mut D, seen: &mut Seen) {
+    while let Ok(ev) = d.wait_event("Runtime.bindingCalled", Duration::from_millis(2)).await {
+        if ev.params["name"].as_str() != Some(BINDING) {
+            continue;
+        }
+        if let Ok(flushed) = serde_json::from_str::<Seen>(ev.params["payload"].as_str().unwrap_or("")) {
+            merge(seen, flushed);
+        }
+    }
+}
+
+/// Take what has been shown since the last look into `seen`: what the
+/// documents flushed as they went, and what the page now showing holds. Then
+/// arm again - a document the seeded script missed has no observer until this.
 pub async fn observe<D: Driver>(d: &mut D, seen: &mut Seen) {
+    collect_flushed(d, seen).await;
     let now = read(d).await;
     merge(seen, now);
     arm(d).await;
@@ -251,6 +327,7 @@ pub async fn expect_no_message<D: Driver>(
     d: &mut D,
     action: &Action,
     seen: &mut Seen,
+    baseline: &[PageMessage],
     said: &[String],
     timing: &Timing,
     cancel: Option<&AtomicBool>,
@@ -262,7 +339,13 @@ pub async fn expect_no_message<D: Driver>(
     let deadline = Instant::now() + Duration::from_millis(u64::from(within));
     loop {
         observe(d, seen).await;
-        if let Some(text) = said.iter().chain(seen.messages.iter()).find(|t| !t.trim().is_empty()) {
+        // A message shown by a style, class or hidden change leaves no
+        // mutation to record: the page's own message read, against what it
+        // showed when the step began, finds it.
+        let now = new_messages(baseline, &read_page_messages(d).await.messages);
+        let appeared =
+            said.iter().chain(seen.messages.iter()).chain(now.iter().map(|m| &m.text)).find(|t| !t.trim().is_empty());
+        if let Some(text) = appeared {
             return ActionOutcome::failed(format!("a message appeared: \"{}\"", shown(text)));
         }
         if stopped(cancel) {

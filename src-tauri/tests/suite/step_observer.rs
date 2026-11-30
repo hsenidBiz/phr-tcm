@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex};
 use v2_lib::autorun::runner::run_step;
 use v2_lib::autorun::StepScript;
 use v2_lib::browser::actions::{Action, ActionOutcome};
-use v2_lib::browser::step_observer::{merge, Seen, MAX_NO_MESSAGE_MS, MAX_SEEN, MAX_SEEN_CHARS, OBSERVER_JS, READ_JS};
+use v2_lib::browser::step_observer::{
+    merge, Seen, BINDING, MAX_NO_MESSAGE_MS, MAX_SEEN, MAX_SEEN_CHARS, OBSERVER_JS, READ_JS, STOP_JS,
+};
 
 fn action(v: Value) -> Action {
     serde_json::from_value(v).unwrap()
@@ -34,6 +36,8 @@ struct Script {
     messages: VecDeque<Vec<&'static str>>,
     /// Whether the page shows the text now (`ON_PAGE_NOW_JS`).
     on_page: bool,
+    /// What an element reads, for a check that names a selector.
+    texts: Vec<&'static str>,
 }
 
 type Shared = Arc<Mutex<Script>>;
@@ -45,10 +49,15 @@ fn seen(texts: &[&str], messages: &[&str]) -> Value {
 fn browser(script: Script) -> (ScriptedDriver, Shared) {
     let shared: Shared = Arc::new(Mutex::new(script));
     let inner = shared.clone();
-    let page = FakePage::default();
+    let page = if shared.lock().unwrap().texts.is_empty() {
+        FakePage::default()
+    } else {
+        FakePage { texts: shared.lock().unwrap().texts.clone(), ..FakePage::default() }
+    };
     let d = ScriptedDriver::new(move |method, params| {
         let mut s = inner.lock().unwrap();
         match method {
+            "Page.addScriptToEvaluateOnNewDocument" => Ok(json!({ "identifier": "S1" })),
             "Runtime.evaluate" if params["expression"] == OBSERVER_JS => {
                 s.log.push('a');
                 Ok(json!({ "result": { "value": true } }))
@@ -134,6 +143,69 @@ async fn text_seen_contains() {
     assert!(!out[1].ok, "{:?}", out[1]);
 }
 
+fn flushed(texts: &[&str]) -> v2_lib::browser::cdp::Event {
+    v2_lib::browser::cdp::Event {
+        method: "Runtime.bindingCalled".into(),
+        params: json!({ "name": BINDING, "payload": seen(texts, &[]).to_string() }),
+    }
+}
+
+#[tokio::test]
+async fn a_click_that_loads_a_new_document_keeps_the_old_tail_and_the_new_head() {
+    // The old document flushed what it showed on its way out; the new one,
+    // seeded with the observer, holds what its scripts added first.
+    let (mut d, _) = browser(Script {
+        reads: VecDeque::from([seen(&[], &[]), seen(&["Welcome to step 2"], &[])]),
+        ..Script::default()
+    });
+    d.on_call_events.push(("Input.dispatchMouseEvent".into(), flushed(&["Saving & Continuing..."])));
+    let out = run(&mut d, vec![click(), text_seen("Saving & Continuing...", false), text_seen("Welcome to step 2", false)]).await;
+    assert!(out.iter().all(|o| o.ok), "{out:?}");
+}
+
+#[tokio::test]
+async fn the_watch_seeds_new_documents_and_is_taken_away_when_the_step_passes() {
+    let (mut d, _) = browser(Script { on_page: true, ..Script::default() });
+    run(&mut d, vec![text_seen("x", true)]).await;
+    assert_eq!(d.calls_to("Runtime.addBinding"), vec![json!({ "name": BINDING })]);
+    assert_eq!(d.calls_to("Page.addScriptToEvaluateOnNewDocument"), vec![json!({ "source": OBSERVER_JS })]);
+    assert_eq!(d.calls_to("Page.removeScriptToEvaluateOnNewDocument"), vec![json!({ "identifier": "S1" })]);
+    assert_eq!(d.calls_to("Runtime.removeBinding"), vec![json!({ "name": BINDING })]);
+    // The page's observers are disconnected, and nothing is read after that.
+    let last = d.calls_to("Runtime.evaluate").pop().unwrap();
+    assert_eq!(last["expression"], STOP_JS);
+}
+
+#[tokio::test]
+async fn the_watch_is_taken_away_when_the_step_fails() {
+    let (mut d, _) = browser(Script::default());
+    let out = run(&mut d, vec![click(), text_seen("never shown", false), click()]).await;
+    assert!(!out[1].ok && !out[2].ok, "{out:?}");
+    assert_eq!(d.calls_to("Page.removeScriptToEvaluateOnNewDocument"), vec![json!({ "identifier": "S1" })]);
+    assert_eq!(d.calls_to("Runtime.removeBinding").len(), 1);
+    assert_eq!(d.calls_to("Runtime.evaluate").pop().unwrap()["expression"], STOP_JS);
+}
+
+#[tokio::test]
+async fn a_flush_that_nobody_was_waiting_for_is_dropped_at_the_end() {
+    let (mut d, _) = browser(Script { on_page: true, ..Script::default() });
+    d.events.push_back(flushed(&["late"]));
+    run(&mut d, vec![text_seen("x", true)]).await;
+    assert!(d.events.iter().all(|e| e.method != "Runtime.bindingCalled"), "{:?}", d.events);
+}
+
+#[tokio::test]
+async fn text_seen_names_an_element_for_the_page_now() {
+    // Seen nothing, but the named element reads that text now.
+    let (mut d, _) = browser(Script { texts: vec!["Saved"], ..Script::default() });
+    let ok = run(&mut d, vec![action(json!({ "kind": "expect_text_seen", "value": "Saved", "selector": { "css": "#toast" } }))]).await;
+    assert!(ok[0].ok, "{:?}", ok[0]);
+    assert_eq!(ok[0].detail, "\"Saved\" is on the page");
+    let (mut d, _) = browser(Script { texts: vec!["Saved"], ..Script::default() });
+    let no = run(&mut d, vec![action(json!({ "kind": "expect_text_seen", "value": "Other", "selector": { "css": "#toast" } }))]).await;
+    assert!(!no[0].ok, "{:?}", no[0]);
+}
+
 #[tokio::test]
 async fn text_seen_passes_for_text_on_the_page_now() {
     let (mut d, _) = browser(Script { on_page: true, ..Script::default() });
@@ -217,7 +289,11 @@ async fn no_message_passes_when_quiet() {
 async fn no_message_names_what_an_action_reported() {
     // The observer saw nothing; the click's own before-and-after read found a
     // message the page now shows, which is the step's too.
-    let (mut d, _) = browser(Script { messages: VecDeque::from([vec![], vec!["Weightage must total 100."]]), ..Script::default() });
+    // The first read is the step's baseline, then the click's before and after.
+    let (mut d, _) = browser(Script {
+        messages: VecDeque::from([vec![], vec![], vec!["Weightage must total 100."]]),
+        ..Script::default()
+    });
     let out = run(&mut d, vec![click(), no_message(30)]).await;
     assert!(!out[1].ok, "{:?}", out[1]);
     assert!(out[1].detail.contains("Weightage must total 100."), "{}", out[1].detail);
@@ -243,6 +319,29 @@ async fn no_message_sees_one_that_appears_within_the_wait() {
     let out = run(&mut d, vec![no_message(200)]).await;
     assert!(!out[0].ok, "{:?}", out[0]);
     assert!(out[0].detail.contains("Session expiring"), "{}", out[0].detail);
+}
+
+#[tokio::test]
+async fn no_message_fails_on_a_message_shown_by_a_style_change_alone() {
+    // No node was added, so the observer has nothing; the page's own read,
+    // against what it showed when the step began, finds the message.
+    let (mut d, _) = browser(Script {
+        messages: VecDeque::from([vec![], vec![], vec![], vec!["Session expiring"]]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![no_message(200)]).await;
+    assert!(!out[0].ok, "{:?}", out[0]);
+    assert!(out[0].detail.starts_with("a message appeared: \"Session expiring\""), "{}", out[0].detail);
+}
+
+#[tokio::test]
+async fn no_message_ignores_a_message_the_page_showed_before_the_step() {
+    let (mut d, _) = browser(Script {
+        messages: VecDeque::from([vec!["Welcome back"], vec!["Welcome back"], vec!["Welcome back"]]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![no_message(30)]).await;
+    assert!(out[0].ok, "{:?}", out[0]);
 }
 
 #[test]
@@ -289,11 +388,15 @@ async fn a_step_without_the_checks_never_arms_the_observer() {
 
 #[test]
 fn observer_js_never_reads_input_values() {
-    for js in [OBSERVER_JS, READ_JS] {
+    for js in [OBSERVER_JS, READ_JS, STOP_JS] {
         // No value of a control is read, and no text of one either.
-        for banned in [".value", "innerText", "innerHTML", "outerHTML", "getAttribute('value')", "valueAsNumber", "selectedOptions"] {
+        for banned in [".value", "innerText", "innerHTML", "outerHTML", "valueAsNumber", "selectedOptions"] {
             assert!(!js.contains(banned), "the observer reads {banned}");
         }
+        // The one value read is the label of a button an input draws.
+        assert_eq!(js.matches("getAttribute('value')").count(), 1, "a value is read in more than one place");
+        assert!(js.contains("/^(submit|button|reset)$/i.test"), "the label read is not limited to buttons");
+        assert!(js.contains(&format!("'{BINDING}'")), "the script and the runner name different bindings");
         for skipped in ["INPUT: 1", "TEXTAREA: 1", "SELECT: 1", "OPTION: 1", "contenteditable", "password"] {
             assert!(js.contains(skipped), "the observer does not skip {skipped}");
         }

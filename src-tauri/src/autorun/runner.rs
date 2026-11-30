@@ -1165,9 +1165,9 @@ async fn run_expanded<D: Driver>(
     // A step that holds `expect_text_seen` or `expect_no_message` watches
     // what its page shows from here. Only a run or a try gets here:
     // discovery's page reads never arm it.
-    let mut shown: Option<step_observer::Seen> = step.actions.iter().any(step_observer::needs_observer).then(step_observer::Seen::default);
-    if shown.is_some() {
-        step_observer::begin(d).await;
+    let mut shown: Option<step_observer::Watch> = None;
+    if step.actions.iter().any(step_observer::needs_observer) {
+        shown = Some(step_observer::begin(d).await);
     }
     let began = Instant::now();
     run.began = Some(began);
@@ -1303,9 +1303,11 @@ async fn run_expanded<D: Driver>(
             None
         };
         // A document that is about to be replaced takes its observer with it:
-        // what it showed is read first.
-        if let (true, Some(record)) = (replaces_the_page(action), shown.as_mut()) {
-            step_observer::observe(d, record).await;
+        // what it showed is read first. (After a non-check the previous
+        // action's own read already did; this one matters right after a check.
+        // The documents also flush on their way out: `step_observer::begin`.)
+        if let (true, Some(watch)) = (replaces_the_page(action), shown.as_mut()) {
+            step_observer::observe(d, &mut watch.seen).await;
         }
         // The step's own `api_request` fetches: never the page's doing.
         let mut own: Vec<String> = Vec::new();
@@ -1373,13 +1375,14 @@ async fn run_expanded<D: Driver>(
             }
             // Only the runner watches the step's page.
             Action::ExpectTextSeen { .. } | Action::ExpectNoMessage { .. } => {
-                let record = shown.get_or_insert_with(step_observer::Seen::default);
+                let watch = shown.get_or_insert_with(step_observer::Watch::default);
+                let step_observer::Watch { seen, baseline, .. } = watch;
                 let outcome = match action {
                     Action::ExpectNoMessage { .. } => {
                         let said: Vec<String> = out.iter().flat_map(|o: &ActionOutcome| o.page_said.iter().map(|m| m.text.clone())).collect();
-                        step_observer::expect_no_message(d, action, record, &said, timing, run.cancel).await
+                        step_observer::expect_no_message(d, action, seen, baseline, &said, timing, run.cancel).await
                     }
-                    _ => step_observer::expect_text_seen(d, action, record, timing, run.cancel).await,
+                    _ => step_observer::expect_text_seen(d, action, seen, timing, run.cancel).await,
                 };
                 if outcome.detail == AFTER_STOP {
                     blocked = Some(AFTER_STOP);
@@ -1467,8 +1470,8 @@ async fn run_expanded<D: Driver>(
         // What the page showed while the action ran, read before the next
         // action or a navigation can take it. A browser that stopped
         // answering has nothing to read.
-        if let (false, false, Some(record)) = (action.is_check(), outcome.harness, shown.as_mut()) {
-            step_observer::observe(d, record).await;
+        if let (false, false, Some(watch)) = (action.is_check(), outcome.harness, shown.as_mut()) {
+            step_observer::observe(d, &mut watch.seen).await;
         }
         // A timed `expect_response` later in the step measures from the action that sent the
         // request: when it began, and when its act was done. An action that sent input is done when the
@@ -1709,6 +1712,11 @@ async fn run_expanded<D: Driver>(
     }
     let ended_in = d.tab_name();
     run.tab = if ended_in != MAIN_TAB { Some(ended_in) } else { ran_in };
+    // The watch ends with the step, however it ended: the seeded script and
+    // the binding come away, and no observer is left in the page.
+    if let Some(watch) = shown.take() {
+        step_observer::end(d, watch).await;
+    }
     // The step's own mark is done with, and so is the last action's when
     // nothing carries it on to the next step.
     d.net_unmark(mark);

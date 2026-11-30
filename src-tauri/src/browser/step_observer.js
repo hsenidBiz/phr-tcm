@@ -1,24 +1,36 @@
   // The step observer (step_observer.rs). Declarations only: the Rust side
-  // puts `const DRAIN = ...;` and the shared message rule (message_rules.js)
-  // in front, and the whole thing inside one function.
+  // puts `const DRAIN = ...; const STOP = ...;` and the shared message rule
+  // (message_rules.js) in front, and the whole thing inside one function.
   //
-  // DRAIN false installs one MutationObserver on the page and on every
+  // Neither flag: install one MutationObserver on the page and on every
   // same-origin frame of it (once: a window that already has one keeps it).
-  // DRAIN true hands over what each has recorded and clears it.
+  // DRAIN: hand over what each has recorded and clear it. STOP: disconnect
+  // every observer and forget it.
   //
   // What it records is TEXT THE PAGE SHOWS, nothing else. It never reads a
   // control's value (input, textarea, select, option are not entered), and
   // nothing inside a password field or an editable region (contenteditable)
   // is ever read, because what a person types there is theirs, not the
-  // page's. Nothing recorded leaves the browser unless a check names it.
+  // page's. The one exception is the label of a button drawn by an input
+  // (type submit, button or reset): its value attribute is the words on the
+  // button, not data anyone entered. Nothing recorded leaves the browser
+  // unless a check names it.
+  //
+  // The runner also seeds this script into every new document of the step,
+  // so the observer is there before the page's own scripts run; on pagehide
+  // the record is flushed to the runner through a binding, so what a
+  // document showed before it was replaced is not lost.
   const KEY = '__tcmSeen';
+  const BINDING = '__tcmSeenFlush';
   const MAX_SEEN = 500;
   const MAX_SEEN_CHARS = 300;
   const MAX_FRAME_DEPTH = 5;
   const MAX_SCANNED = 1000;
+  const MAX_CLIMB = 8;
   // Text nodes inside these are not page text.
   const SKIP_TEXT = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1, OPTION: 1 };
   const PRIVATE = '[type="password" i],[contenteditable]:not([contenteditable="false" i])';
+  const FIELDS = 'input:not([type="hidden" i]):not([type="button" i]):not([type="submit" i]):not([type="reset" i]),select,textarea';
 
   // Inside a password field or an editable region (or is one).
   function privateEl(el) {
@@ -31,12 +43,34 @@
     return !!view && view.getComputedStyle(el).display === 'none';
   }
 
-  // The text nodes under n that the page shows, in order. `skip` names the
-  // tags that are not entered.
-  function textsOf(n, skip, out) {
-    for (let c = n.firstChild; c; c = c.nextSibling) {
+  // Hidden itself or by anything around it: where a change starts, the
+  // whole way up is asked (the walk below it asks each child once).
+  function hiddenWithin(el) {
+    for (let p = el; p && p.nodeType === 1; p = p.parentElement) {
+      if (hiddenEl(p)) return true;
+    }
+    return false;
+  }
+
+  // The words on a button an input draws (submit, button, reset), or null.
+  function buttonLabel(el) {
+    if (el.tagName !== 'INPUT' || !/^(submit|button|reset)$/i.test(el.getAttribute('type') || '')) return null;
+    return el.getAttribute('value');
+  }
+
+  // The text nodes under n that the page shows, in order, and the labels of
+  // the buttons among them. `skip` names the tags that are not entered; the
+  // walk looks at no more than MAX_SCANNED nodes.
+  function textsOf(n, skip, out, budget) {
+    const left = budget || { n: MAX_SCANNED };
+    for (let c = n.firstChild; c && left.n > 0; c = c.nextSibling) {
+      left.n--;
       if (c.nodeType === 3) out.push(c.data);
-      else if (c.nodeType === 1 && !skip[c.tagName] && c.getAttribute('hidden') === null && !privateEl(c)) textsOf(c, skip, out);
+      else if (c.nodeType === 1 && !privateEl(c) && !hiddenEl(c)) {
+        const label = skip === SKIP_TEXT ? buttonLabel(c) : null;
+        if (label !== null) out.push(label);
+        else if (!skip[c.tagName]) textsOf(c, skip, out, left);
+      }
     }
     return out;
   }
@@ -62,13 +96,21 @@
     if (note(s.messages, s.messageKeys, text)) s.truncated = true;
   }
 
-  // The outermost message element around (or at) el, as the message rule says.
+  // A wrapper is not a message: a form, or anything that holds a field (a
+  // form group, a needs-validation form). Its words are its fields' and
+  // labels', and only a message inside it speaks.
+  function wrapper(el) {
+    return el.tagName === 'FORM' || el.querySelector(FIELDS) !== null;
+  }
+
+  // The innermost message element at or around el, as the message rule says,
+  // within a few levels.
   function messageAround(el, related) {
-    let found = null;
-    for (let p = el; p && p.nodeType === 1; p = p.parentElement) {
-      if (isMessage(p, related)) found = p;
+    let p = el;
+    for (let i = 0; p && p.nodeType === 1 && i < MAX_CLIMB; i++, p = p.parentElement) {
+      if (isMessage(p, related) && !wrapper(p)) return p;
     }
-    return found;
+    return null;
   }
 
   function recordNode(s, node) {
@@ -76,13 +118,19 @@
     if (!doc) return;
     if (node.nodeType === 3) {
       const parent = node.parentElement;
-      if (!parent || SKIP_TEXT[parent.tagName] || privateEl(parent)) return;
+      if (!parent || SKIP_TEXT[parent.tagName] || privateEl(parent) || hiddenWithin(parent)) return;
       addText(s, node.data);
       const m = messageAround(parent, relatedTo(doc));
-      if (m && !privateEl(m) && !hiddenEl(m)) addMessage(s, textsOf(m, SKIP_TAGS, []).join(' '));
+      if (m && !privateEl(m) && !hiddenWithin(m)) addMessage(s, textsOf(m, SKIP_TAGS, []).join(' '));
       return;
     }
-    if (node.nodeType !== 1 || SKIP_TEXT[node.tagName] || privateEl(node) || hiddenEl(node)) return;
+    if (node.nodeType !== 1 || privateEl(node) || hiddenWithin(node)) return;
+    const own = buttonLabel(node);
+    if (own !== null) {
+      addText(s, own);
+      return;
+    }
+    if (SKIP_TEXT[node.tagName]) return;
     const parts = textsOf(node, SKIP_TEXT, []);
     parts.forEach((p) => addText(s, p));
     if (parts.length > 1) addText(s, parts.join(' '));
@@ -90,7 +138,7 @@
     const taken = [];
     const all = [node].concat(Array.from(node.querySelectorAll('*')).slice(0, MAX_SCANNED));
     all.forEach((el) => {
-      if (taken.some((t) => t.contains(el)) || !isMessage(el, related) || hiddenEl(el)) return;
+      if (taken.some((t) => t.contains(el)) || !isMessage(el, related) || wrapper(el) || hiddenWithin(el)) return;
       taken.push(el);
       addMessage(s, textsOf(el, SKIP_TAGS, []).join(' '));
     });
@@ -98,7 +146,7 @@
     // gains a toast): the new node's own text is the message.
     if (taken.length === 0 && node.parentElement) {
       const m = messageAround(node.parentElement, related);
-      if (m && !privateEl(m) && !hiddenEl(m)) addMessage(s, parts.join(' '));
+      if (m && !privateEl(m) && !hiddenWithin(m)) addMessage(s, parts.join(' '));
     }
   }
 
@@ -106,7 +154,10 @@
     try {
       records.forEach((r) => {
         if (r.type === 'characterData') recordNode(s, r.target);
-        else r.addedNodes.forEach((n) => recordNode(s, n));
+        else if (r.type === 'attributes') {
+          const label = r.target.nodeType === 1 && !privateEl(r.target) && !hiddenWithin(r.target) ? buttonLabel(r.target) : null;
+          if (label !== null) addText(s, label);
+        } else r.addedNodes.forEach((n) => recordNode(s, n));
       });
     } catch (e) {
       // The page is never the observer's problem.
@@ -127,8 +178,43 @@
     });
   }
 
+  // What the state holds, as the payload the runner reads; the state forgets it.
+  function take(s) {
+    const out = { texts: s.texts.slice(), messages: s.messages.slice(), truncated: s.truncated };
+    s.texts.length = 0;
+    s.messages.length = 0;
+    s.textKeys.clear();
+    s.messageKeys.clear();
+    s.truncated = false;
+    return out;
+  }
+
+  // The window is going away: what its observer holds goes to the runner.
+  function flush(win, held) {
+    try {
+      handle(held.state, held.observer.takeRecords());
+      const payload = take(held.state);
+      if (typeof win[BINDING] === 'function' && (payload.texts.length > 0 || payload.messages.length > 0)) {
+        win[BINDING](JSON.stringify(payload));
+      }
+    } catch (e) {
+      // Nothing to flush to.
+    }
+  }
+
   const docs = [];
   documents(document, 0, docs);
+
+  if (STOP) {
+    docs.forEach((doc) => {
+      const win = doc.defaultView;
+      const held = win && win[KEY];
+      if (!held) return;
+      held.observer.disconnect();
+      delete win[KEY];
+    });
+    return true;
+  }
 
   if (!DRAIN) {
     docs.forEach((doc) => {
@@ -136,8 +222,10 @@
       if (!win || win[KEY]) return;
       const s = newState();
       const observer = new win.MutationObserver((records) => handle(s, records));
-      observer.observe(doc, { childList: true, subtree: true, characterData: true });
-      Object.defineProperty(win, KEY, { value: { state: s, observer }, enumerable: false, configurable: true });
+      observer.observe(doc, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['value'] });
+      const held = { state: s, observer };
+      Object.defineProperty(win, KEY, { value: held, enumerable: false, configurable: true });
+      win.addEventListener('pagehide', () => flush(win, held));
     });
     return true;
   }
@@ -148,14 +236,9 @@
     const held = win && win[KEY];
     if (!held) return;
     handle(held.state, held.observer.takeRecords());
-    const s = held.state;
-    s.texts.forEach((t) => out.texts.length < MAX_SEEN ? out.texts.push(t) : (out.truncated = true));
-    s.messages.forEach((t) => out.messages.length < MAX_SEEN ? out.messages.push(t) : (out.truncated = true));
-    if (s.truncated) out.truncated = true;
-    s.texts.length = 0;
-    s.messages.length = 0;
-    s.textKeys.clear();
-    s.messageKeys.clear();
-    s.truncated = false;
+    const got = take(held.state);
+    got.texts.forEach((t) => (out.texts.length < MAX_SEEN ? out.texts.push(t) : (out.truncated = true)));
+    got.messages.forEach((t) => (out.messages.length < MAX_SEEN ? out.messages.push(t) : (out.truncated = true)));
+    if (got.truncated) out.truncated = true;
   });
   return out;
