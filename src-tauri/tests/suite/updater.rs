@@ -472,7 +472,7 @@ mod stall_limits {
     use std::time::{Duration, Instant};
     use v2_lib::updater::{
         download_and_apply, pump_until_stall, stall_limit, within, PumpEnd, UpdateState, Within, RECHECK_LIMIT,
-        STALL_LIMIT, STUCK_DOWNLOAD,
+        STALL_LIMIT, STUCK_DOWNLOAD, DownloadWatch,
     };
 
     #[test]
@@ -540,10 +540,10 @@ mod stall_limits {
 
     #[test]
     fn the_stall_limit_scales_with_the_largest_delta() {
-        assert_eq!(stall_limit(15_000_000, &[]), Duration::from_secs(180));
-        assert_eq!(stall_limit(15_000_000, &[4_000_000]), Duration::from_secs(200));
-        assert_eq!(stall_limit(15_000_000, &[1_000_000]), Duration::from_secs(180));
-        assert_eq!(stall_limit(15_000_000, &[20_000_000, 5_000_000]), Duration::from_secs(1000));
+        assert_eq!(stall_limit(&[]), Duration::from_secs(180));
+        assert_eq!(stall_limit(&[4_000_000]), Duration::from_secs(200));
+        assert_eq!(stall_limit(&[1_000_000]), Duration::from_secs(180));
+        assert_eq!(stall_limit(&[20_000_000, 5_000_000]), Duration::from_secs(1000));
     }
 
     #[test]
@@ -552,5 +552,36 @@ mod stall_limits {
         state.abandoned.store(true, std::sync::atomic::Ordering::SeqCst);
         let r = download_and_apply(&state, None, false, |_| {});
         assert_eq!(r, Err(STUCK_DOWNLOAD.to_string()));
+    }
+
+    #[test]
+    fn a_stall_declared_after_the_download_ended_leaves_nothing_abandoned() {
+        let w = DownloadWatch::default();
+        drop(w.guard());
+        w.declare_stall();
+        assert!(!w.is_abandoned());
+    }
+
+    #[test]
+    fn a_stall_while_the_download_lives_is_cleared_when_it_ends() {
+        let w = DownloadWatch::default();
+        let g = w.guard();
+        w.declare_stall();
+        assert!(w.is_abandoned());
+        drop(g);
+        assert!(!w.is_abandoned());
+    }
+
+    #[test]
+    fn a_panicking_download_still_clears_the_flag() {
+        let w = DownloadWatch::default();
+        let g = w.guard();
+        w.declare_stall();
+        let t = std::thread::spawn(move || {
+            let _g = g;
+            panic!("boom");
+        });
+        assert!(t.join().is_err());
+        assert!(!w.is_abandoned());
     }
 }

@@ -76,15 +76,74 @@ pub const STUCK_DOWNLOAD: &str = "The last update download is still stuck. Close
 /// hashed, so the silence before the first percent is the time to fetch the
 /// largest delta. That is allowed at `MIN_RATE_BYTES_PER_SEC`, never less
 /// than `STALL_LIMIT`.
-pub fn stall_limit(_full: u64, deltas: &[u64]) -> Duration {
+pub fn stall_limit(deltas: &[u64]) -> Duration {
     let largest = deltas.iter().copied().max().unwrap_or(0);
     STALL_LIMIT.max(Duration::from_secs(largest / MIN_RATE_BYTES_PER_SEC))
+}
+
+/// Tracks one download thread against the shared "abandoned" flag.
+///
+/// `abandoned` is shared by every download (it lives in `UpdateState`);
+/// `done` is fresh for each. The thread holds a `DownloadGuard` whose drop
+/// sets `done` and then clears `abandoned`, panic or not. `declare_stall`
+/// sets `abandoned` and then reads `done`.
+///
+/// # Why SeqCst closes the race
+///
+/// Both sides store then load, so in the single total order of SeqCst
+/// operations either main sees `done == true` (and clears the flag itself)
+/// or main read `done == false`, meaning the thread's drop comes later and
+/// its `abandoned.store(false)` lands after main's `store(true)`. Either
+/// way the flag cannot stay set once the thread has ended.
+#[derive(Default, Clone)]
+pub struct DownloadWatch {
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Held by the download thread for its whole life.
+pub struct DownloadGuard {
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for DownloadGuard {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.done.store(true, SeqCst);
+        self.abandoned.store(false, SeqCst);
+    }
+}
+
+impl DownloadWatch {
+    /// A watch for a new download: a fresh `done`, the given shared `abandoned`.
+    pub fn around(abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Self {
+        DownloadWatch { done: Default::default(), abandoned }
+    }
+
+    /// Create inside the download thread, before the download starts.
+    pub fn guard(&self) -> DownloadGuard {
+        DownloadGuard { done: self.done.clone(), abandoned: self.abandoned.clone() }
+    }
+
+    /// The download went silent and is being left behind.
+    pub fn declare_stall(&self) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.abandoned.store(true, SeqCst);
+        if self.done.load(SeqCst) {
+            self.abandoned.store(false, SeqCst);
+        }
+    }
+
+    pub fn is_abandoned(&self) -> bool {
+        self.abandoned.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 /// `stall_limit` for the plan in hand: the deltas count only while patching.
 pub fn stall_limit_for(plan: &ProgressPlan) -> Duration {
     if plan.patching() {
-        stall_limit(plan.full, &plan.deltas)
+        stall_limit(&plan.deltas)
     } else {
         STALL_LIMIT
     }
@@ -587,15 +646,15 @@ fn try_source(
     // The download therefore runs on its own thread, owning the sender, and
     // this thread drains the (unbounded) channel and watches for a stall.
     let (tx, rx) = std::sync::mpsc::channel::<i16>();
+    let watch = DownloadWatch::around(std::sync::Arc::clone(&state.abandoned));
     let download = {
         let um = um.clone();
         let info = info.clone();
-        let abandoned = std::sync::Arc::clone(&state.abandoned);
+        let guard = watch.guard();
         std::thread::spawn(move || {
-            let r = um.download_updates(&info, Some(tx));
-            // Whatever the result: if this thread was abandoned, it is over.
-            abandoned.store(false, std::sync::atomic::Ordering::SeqCst);
-            r
+            // Dropped when the thread ends, however it ends.
+            let _guard = guard;
+            um.download_updates(&info, Some(tx))
         })
     };
     let end = pump_until_stall(rx, stall, |percent| {
@@ -607,12 +666,7 @@ fn try_source(
     );
     if end == PumpEnd::Stalled {
         // Not joined: it is stuck, and cannot be cancelled.
-        state.abandoned.store(true, std::sync::atomic::Ordering::SeqCst);
-        // The thread may have ended between the stall and this line; then
-        // nobody is left to clear the flag.
-        if download.is_finished() {
-            state.abandoned.store(false, std::sync::atomic::Ordering::SeqCst);
-        }
+        watch.declare_stall();
         crate::applog::warn(format!(
             "update: no download progress for {} s on {version} via {name}; giving up",
             stall.as_secs()
