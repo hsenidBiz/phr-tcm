@@ -292,7 +292,7 @@ no script step for it, and do not renumber the steps that come after it.
 - `{ "kind": "wait_for", "selector": ..., "timeout_ms": 5000 }`
 - `{ "kind": "expect_visible", "selector": ... }`
 - `{ "kind": "expect_hidden", "selector": ... }` - gone counts as hidden
-- `{ "kind": "expect_text", "selector": ..., "equals": "..." }` - or `"matches": "^Showing 1-10 of \\d+$"` (a pattern) or `"same_as": "counts"` (the text `remember_text` noted as counts) in place of `equals`; exactly one of the three.
+- `{ "kind": "expect_text", "selector": ..., "equals": "..." }` - or `"matches": "^Showing 1-10 of \\d+$"` (a pattern) or `"same_as": "counts"` (the text `remember_text` noted as counts) in place of `equals`; exactly one of the three. On an input it reads the field's current value (a number or a date too), so a typed value is checked right where it is typed.
 - `{ "kind": "expect_text_moved", "selector": ..., "same_as": "counts", "by": 1 }` - a count that moved: the first whole number in the text now is the first whole number in the text `remember_text` noted as counts, plus `by` (`-1`, or any whole number but 0: `"by": 1` passes 3 items -> 4 items, `-1` passes 10 -> 9). A number is an optional minus and its digits, so thousands separators are not read (`1,000` is 1); a text with no number fails, and it needs `same_as`, an earlier `remember_text` of that name. A noted password field is never counted
 - `{ "kind": "expect_contains_text", "selector": ..., "value": "..." }`
 - `{ "kind": "expect_count", "selector": ..., "equals": 3 }` - or `at_least` / `at_most` in its place (`at_most` passes only once the count has held still for a moment, so give it a `timeout_ms` of at least 1500)

@@ -65,8 +65,29 @@ const MAX_TEXT_LINE: usize = 200;
 /// the line of the field itself shows or, for a password, never shows.
 const FIELD_ROLES: [&str; 6] = ["textbox", "searchbox", "combobox", "spinbutton", "listbox", "slider"];
 
-/// Roles whose current value is worth showing on the line.
-const VALUE_ROLES: [&str; 3] = ["textbox", "combobox", "searchbox"];
+/// Roles whose current value is worth showing on the line: a typed value,
+/// a number, a date or time, a slider's position, a select's picked option.
+/// Chromium names the date and time inputs `date`, `dateTime` and
+/// `inputTime` (and `week`/`month` style ones alike); matched without case.
+const VALUE_ROLES: [&str; 13] = [
+    "textbox", "combobox", "searchbox", "spinbutton", "slider", "listbox", "date", "datetime", "datetime-local",
+    "inputtime", "time", "week", "month",
+];
+
+fn is_value_role(role: &str) -> bool {
+    VALUE_ROLES.iter().any(|r| r.eq_ignore_ascii_case(role))
+}
+
+/// Whether a field's value must never be printed because of what it is
+/// called: a password, anything `secret_name` knows (an API key, a
+/// one-time code, a token), a PIN or a passcode.
+fn secret_field_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.contains("password")
+        || lower.contains("passcode")
+        || crate::autorun::capture_redact::secret_name(name)
+        || lower.split(|c: char| !c.is_alphanumeric()).any(|w| w == "pin")
+}
 
 /// One node of the accessibility tree, flattened out of Chrome's own
 /// `nodeId`/`childIds` shape. `value` is already `None` for anything this
@@ -156,8 +177,7 @@ pub fn parse_nodes(v: &Value) -> Vec<AxNode> {
             // real cases: a site that never sets the `protected` property
             // but names its field "Password", and a `protected` field
             // this app has no other way to recognise.
-            let protected = (role.eq_ignore_ascii_case("textbox") && property_bool(raw, "protected"))
-                || (role.eq_ignore_ascii_case("textbox") && name.to_lowercase().contains("password"));
+            let protected = is_value_role(&role) && (property_bool(raw, "protected") || secret_field_name(&name));
             let value = if protected {
                 None
             } else {
@@ -284,11 +304,11 @@ fn format_line(node: &AxNode, depth: usize, frames: &[Value], reachable: bool) -
     // A password never leaves this module: the name check runs here too,
     // not only in `parse_nodes`, so a hand-built node reaches the same
     // outcome as one this module actually read off a real page. A blank
-    // name is refused outright - a value with nothing to label it is not
-    // something a locator could ever ask for by name.
-    if VALUE_ROLES.contains(&node.role.as_str()) && !name.is_empty() {
+    // name no longer stops a value: the field's line already carries its
+    // role locator, and the value is what a check reads.
+    if is_value_role(&node.role) {
         if let Some(value) = &node.value {
-            if !name.to_lowercase().contains("password") {
+            if !node.protected && !secret_field_name(&full_name) {
                 line.push_str(&format!(" = \"{}\"", sanitize(value)));
             }
         }
