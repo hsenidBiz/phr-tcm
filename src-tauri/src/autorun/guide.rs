@@ -179,7 +179,7 @@ Not covered here: call `get_guide` (topic `autorun`) with a `section`, or `full`
   `save_autorun_component`, then save it unchanged from the draft that worked.
 - A step is either `unchecked` (no checks at all, and the reason) or
   checked, never both. A checked step lists what its checks leave out in an `unchecked` list of { item, why }. Check a ticked box with `expect_checked`, and any
-  other state with `expect_attribute`, never by adding a state to its selector. `expect_text` reads an input's current value, so check a typed value at its own step with `expect_text` `equals`, never leave it Not checked.
+  other state with `expect_attribute`, never by adding a state to its selector. `expect_text` reads an input's current value, so check a typed value at its own step with `expect_text` `equals`, never leave it Not checked. Say where something sits with `expect_position` (placement, and centred or aligned too), and a colour by name with `expect_style` `colour`, not a shade.
 - A `{{fixture.*}}` or `{{setup.*}}` placeholder may stand in a name or a
   text, in a quoted attribute value, or next to fixed text in an id or
   class. `{{prefix}}` and `{{now:...}}` are refused.
@@ -380,7 +380,7 @@ A step whose checks leave out part of its expected result lists each part in `un
 A check that only stands in for the item stays in the step, and the item names its kind: `"stand_in": "expect_hidden"`.
 Each item shows on the case card and in the run report ("1 expectation unchecked" on a pass), and Export to Playwright writes each as a `// TODO unchecked` line.
 
-A step whose whole expected result is what Auto Test does itself before step 1 (launching the app, signing in, reaching the area) is written `{ "step_number": 1, "actions": [], "by_auto_run": true }`: no actions, no `unchecked`, no check. Only the opening steps can be, one after another from step 1; a marked step after an unmarked one, or with actions, is refused at save. Such a step is not counted as unchecked on the card, the run report or the Playwright export.
+A step whose whole expected result is what Auto Test does itself before step 1 (launching the app, signing in, reaching the area) is written `{ "step_number": 1, "actions": [], "by_auto_run": true }`: no actions, no `unchecked`, no check. Only the opening steps can be, one after another from step 1; a marked step after an unmarked one, or with actions, is refused at save. Such a step is not counted as unchecked on the card, the run report or the Playwright export. The area walk's arrival is covered by `by_auto_run`: it shows as "Covered by the area walk", so leave no Not checked note for it. A note that admits something is not checked stays Not checked.
 
 A script may end with one clean-up step that removes what the case made:
 `{ "step_number": <the case's last step + 1>, "cleanup": true, "unchecked": "<what it removes>", "actions": [ ... ] }`.
@@ -403,6 +403,9 @@ leaves behind, so the next run does not fail on it. A delete that only
 tidies up what the case made goes in the clean-up step, never after a check
 in a case step. The save notes a delete that comes after a check, and a
 delete moved to the clean-up while its step lost a check.
+
+A clean-up step's note shows as "Clean-up", not Not checked, so do not
+add an `unchecked` item to a case step for it.
 
 Every `expect_` action, and `check_url`, looks again until it holds, for up to 10 seconds
 (add `"timeout_ms"` to change that), and a failure says what it actually
@@ -1792,7 +1795,33 @@ apart. Give it a `timeout_ms` of at least 1500. When the case gives the whole li
 top", "below the title"), use `expect_position` with a relation. Relations
 only, no pixel sizes or distances: a layout moves a few pixels without being
 wrong. A corner puts the element's centre in that quarter of the other element.
-Give it a `timeout_ms` of at least 1500.
+Give it a `timeout_ms` of at least 1500. When the case says "centred" or
+"aligned", use `centred_in`, `centred_vertically_in`, `left_aligned_with`,
+`right_aligned_with` or `top_aligned_with`. "Centred on the page" means
+centred in the page's main container, so name that container in
+`relative_to`. An element still moving less than 1 px per look counts as at
+rest.
+
+**A colour.** When the case names a colour ("the status is green"), use
+`expect_style` with `"colour": "green"` on `color`, a `-color` property,
+`fill` or `stroke`, not an `equals` on one shade. `gray` is accepted for
+`grey`.
+
+**Scrolling.** To reach something below the fold, or to end of a list, use
+`{ "kind": "scroll" }` with a `selector`, or with `"to": "bottom"` (or
+`"top"`), and `within` to scroll one box. It works on a disabled or covered
+target. It checks nothing: check what the end of the list shows after it.
+
+**A message that comes and goes.** When the case says a message or label shows
+while something happens (a toast, "Saving...", a submit button's caption
+while a request runs), use `expect_text_seen` with the text, after the action
+that causes it, in the same step. The step is watched from its start, so it
+catches text that came and went, across a page load too. When the case says
+nothing is shown, put `expect_no_message` after the action: it fails on a
+toast that appeared and left. Use `within_ms` for a longer quiet wait.
+
+**A workbook's sheets.** To check how many sheets a downloaded file has, use
+`sheet_count` in `expect_download`; a CSV counts as 1.
 
 **A list that pages.** When the case says a list shows something ("All shows every status") and the list is newest first, the cards may be pages in. Walk to them with `page_until` rather than narrowing the list with a search the case does not make: a search proves less than the case says. A thing inside a card is a chain in `until` (the card, then the thing), never two separate targets.
 

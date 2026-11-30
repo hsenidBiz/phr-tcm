@@ -2958,3 +2958,38 @@ fn the_quick_rules_say_expect_text_reads_an_inputs_value() {
         "{quick}"
     );
 }
+
+#[test]
+fn quick_rules_name_position_and_style() {
+    let quick = flat_guide(&v2_lib::autorun::guide::quick_rules());
+    assert!(quick.contains("`expect_position`"), "{quick}");
+    assert!(quick.contains("centred or aligned"), "{quick}");
+    assert!(quick.contains("`expect_style`"), "{quick}");
+    assert!(quick.contains("`colour`"), "{quick}");
+    assert!(v2_lib::autorun::guide::quick_rules().lines().count() <= 45);
+}
+
+#[test]
+fn guide_describes_new_checks() {
+    let g = flat_guide(&autorun_guide());
+    for word in [
+        "expect_text_seen",
+        "expect_no_message",
+        "\"scroll\"",
+        "sheet_count",
+        "\"colour\"",
+        "centred_in",
+        "less than 1 px",
+        "came and went",
+        "after the action",
+    ] {
+        assert!(g.contains(word), "the guide never says {word:?}");
+    }
+}
+
+#[test]
+fn guide_says_cleanup_shows_as_cleanup() {
+    let g = flat_guide(&autorun_guide());
+    assert!(g.contains("shows as \"Clean-up\", not Not checked"), "{g}");
+    assert!(g.contains("area walk's arrival is covered by `by_auto_run`"), "{g}");
+}
