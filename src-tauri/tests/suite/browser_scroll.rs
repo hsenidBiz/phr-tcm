@@ -2,7 +2,7 @@
 //! to its top or bottom. Against the scripted fake page; nothing here opens
 //! a browser.
 
-use crate::common::{FakePage, ScriptedDriver};
+use crate::common::{ready_probe, FakePage, ScriptedDriver};
 use serde_json::{json, Value};
 use v2_lib::browser::actions::{execute_with, Action};
 use v2_lib::browser::scroll::{INTO_VIEW_JS, NEEDS_ONE, NOTHING_TO_SCROLL, SCROLL_TO_JS, WITHIN_NEEDS_TO};
@@ -107,4 +107,37 @@ async fn scroll_selector_no_match_fails_like_click() {
     assert!(!out.ok && out.detail.contains("not found") && out.detail.contains("#nope"), "{}", out.detail);
     assert_eq!(out.detail, clicked.detail, "the click's own words");
     assert!(!functions(&d).iter().any(|f| f == INTO_VIEW_JS));
+}
+
+/// Scrolling touches nothing: a disabled or covered element, or a box in a
+/// disabled fieldset, is brought into view all the same.
+#[tokio::test]
+async fn scroll_works_on_a_disabled_or_covered_target() {
+    let mut disabled = ready_probe();
+    disabled["enabled"] = json!(false);
+    let mut covered = ready_probe();
+    covered["hit"] = json!(false);
+    covered["covered_by"] = json!("div.modal-backdrop");
+    for probe in [disabled, covered] {
+        let mut d = driver(FakePage { probes: vec![probe], ..FakePage::default() }, true);
+        let out = execute_with(&mut d, &scroll(json!({ "selector": { "css": "#approve" } })), &quick()).await;
+        assert!(out.ok && out.detail == "scrolled #approve into view", "{}", out.detail);
+        assert!(functions(&d).iter().any(|f| f == INTO_VIEW_JS));
+    }
+    let mut disabled = ready_probe();
+    disabled["enabled"] = json!(false);
+    let mut d = driver(FakePage { probes: vec![disabled], ..FakePage::default() }, true);
+    let out = execute_with(&mut d, &scroll(json!({ "to": "bottom", "within": { "css": "#list" } })), &quick()).await;
+    assert!(out.ok && out.detail == "scrolled to the bottom of #list", "{}", out.detail);
+}
+
+#[tokio::test]
+async fn scroll_with_several_matches_fails_like_click() {
+    let click = Action::Click { selector: serde_json::from_value(json!({ "css": "li" })).unwrap() };
+    let mut d = FakePage { found: 3, ..FakePage::default() }.driver();
+    let clicked = execute_with(&mut d, &click, &quick()).await;
+    let mut d = driver(FakePage { found: 3, ..FakePage::default() }, true);
+    let out = execute_with(&mut d, &scroll(json!({ "selector": { "css": "li" } })), &quick()).await;
+    assert!(!out.ok, "{}", out.detail);
+    assert_eq!(out.detail, clicked.detail);
 }

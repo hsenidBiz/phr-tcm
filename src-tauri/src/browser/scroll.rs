@@ -7,16 +7,19 @@
 //! its bottom: the usual way to reach a lazy-loaded list's last row. The
 //! element is found and waited for exactly as a click's is
 //! (`input::wait_ready`), so a missing, hidden or covered target fails with
-//! a click's own words. A box with nothing to scroll is not a failure: the
-//! page may simply be short.
+//! a click's own words. Only finding is shared with a click: scrolling
+//! touches nothing, so a disabled or covered element is scrolled to all the
+//! same - revealing it is the point. A box with nothing to scroll is not a
+//! failure: the page may simply be short.
 
 use super::actions::{blocked, ActionOutcome};
-use super::cdp::Driver;
-use super::input;
-use super::locator::Target;
-use super::page;
+use super::cdp::{browser_silent, CdpError, Driver};
+use super::input::{self, Blocked};
+use super::locator::{resolve_explained, Target};
+use super::page::{self, Handle};
 use super::timing::Timing;
 use serde_json::json;
+use std::time::{Duration, Instant};
 
 /// Where `scroll` with no `selector` goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -61,13 +64,57 @@ pub const SCROLL_TO_JS: &str = r#"function(bottom) {
   return true;
 }"#;
 
+/// `target`'s one match, waited for as a click waits for its element (the
+/// same sentences when there is none or several), but asking nothing else of
+/// it: not enabled, not uncovered, not still.
+async fn find_one<D: Driver>(d: &mut D, target: &Target, timing: &Timing) -> Result<Handle, Blocked> {
+    let deadline = Instant::now() + Duration::from_millis(timing.action_ms);
+    d.set_deadline(Some(deadline));
+    let out = look_for_one(d, target, timing, deadline).await;
+    d.set_deadline(None);
+    out
+}
+
+async fn look_for_one<D: Driver>(d: &mut D, target: &Target, timing: &Timing, deadline: Instant) -> Result<Handle, Blocked> {
+    let mut looked = false;
+    let mut last = input::STILL_LOOKING.to_string();
+    loop {
+        page::release(d).await;
+        match resolve_explained(d, target).await {
+            Ok(found) => {
+                looked = true;
+                match found.handles.len() {
+                    0 => last = found.unreachable_frame.unwrap_or_else(|| input::NOT_FOUND.to_string()),
+                    1 => return Ok(found.handles.into_iter().next().expect("one")),
+                    _ if target.is_legacy() => return Ok(found.handles.into_iter().next().expect("some")),
+                    n => last = input::matched_many(n),
+                }
+            }
+            Err(e) if e.is_transient() => {
+                looked = true;
+                last = e.to_string();
+            }
+            Err(CdpError::Timeout { .. }) => {}
+            Err(e) => return Err(Blocked::Harness(e.to_string())),
+        }
+        if Instant::now() >= deadline {
+            return Err(if looked {
+                Blocked::Page(format!("waited {}ms: {} {}", timing.action_ms, target.describe(), last))
+            } else {
+                Blocked::Harness(browser_silent(timing.action_ms, &target.describe()))
+            });
+        }
+        d.idle(Duration::from_millis(timing.poll_ms)).await;
+    }
+}
+
 /// Brings `selector`'s one match to the middle of the window.
 pub async fn into_view<D: Driver>(d: &mut D, selector: &Target, timing: &Timing) -> ActionOutcome {
-    let ready = match input::wait_ready(d, selector, false, timing).await {
-        Ok(r) => r,
+    let handle = match find_one(d, selector, timing).await {
+        Ok(h) => h,
         Err(b) => return blocked(b),
     };
-    match page::call_value(d, &ready.handle, INTO_VIEW_JS, &[]).await {
+    match page::call_value(d, &handle, INTO_VIEW_JS, &[]).await {
         Ok(_) => ActionOutcome::passed(format!("scrolled {} into view", selector.describe())),
         Err(e) => blocked(input::blame(e)),
     }
@@ -76,8 +123,8 @@ pub async fn into_view<D: Driver>(d: &mut D, selector: &Target, timing: &Timing)
 /// Takes `within`'s one match (the page when none) to its top or bottom.
 pub async fn to_end<D: Driver>(d: &mut D, to: ScrollTo, within: Option<&Target>, timing: &Timing) -> ActionOutcome {
     let handle = match within {
-        Some(target) => match input::wait_ready(d, target, false, timing).await {
-            Ok(r) => r.handle,
+        Some(target) => match find_one(d, target, timing).await {
+            Ok(h) => h,
             Err(b) => return blocked(b),
         },
         None => match page::document(d).await {

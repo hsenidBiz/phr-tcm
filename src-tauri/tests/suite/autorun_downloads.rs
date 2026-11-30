@@ -1062,7 +1062,9 @@ fn sheet_count_matches() {
     let csv = DownloadCheck { sheet_count: Some(1), ..named("comma.csv") };
     assert!(check_file(&fixture("comma.csv"), "comma.csv", &csv).unwrap().ends_with(", has 1 sheet"));
     let legacy = DownloadCheck { sheet_count: Some(1), ..named("legacy.xls") };
-    assert!(check_file(&fixture("legacy.xls"), "legacy.xls", &legacy).is_ok() || check_file(&fixture("legacy.xls"), "legacy.xls", &legacy).unwrap_err().starts_with("has "));
+    assert_eq!(check_file(&fixture("legacy.xls"), "legacy.xls", &legacy).unwrap_err(), "has 2 sheets (Employees, Lookups), expected 1");
+    let legacy = DownloadCheck { sheet_count: Some(2), ..named("legacy.xls") };
+    assert!(check_file(&fixture("legacy.xls"), "legacy.xls", &legacy).unwrap().ends_with(", has 2 sheets"));
 }
 
 #[test]

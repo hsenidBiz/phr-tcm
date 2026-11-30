@@ -320,7 +320,8 @@ fn read_sheet_names(path: &Path, shown_name: &str, kind: Kind) -> Result<Vec<Str
             read.unwrap_or_else(|_| Err(not_a_sheet(shown_name, "the file is damaged")))
         }
         Kind::Csv => {
-            read_bytes(path, shown_name)?;
+            std::fs::File::open(path)
+                .map_err(|e| format!("\"{shown_name}\" could not be read: {}", clip(&e.to_string())))?;
             Ok(vec![shown_name.rsplit_once('.').map_or(shown_name, |(stem, _)| stem).to_string()])
         }
         Kind::Txt | Kind::Other => Err(not_a_sheet(shown_name, "it is not an .xlsx, .xls or .csv file")),
