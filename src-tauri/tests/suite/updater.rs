@@ -464,3 +464,74 @@ fn a_fallback_to_the_full_package_switches_the_total() {
     assert_eq!(plan.at(70).downloaded, bytes_at(70, 14_900_000));
     assert_eq!(plan.at(100).downloaded, 14_900_000);
 }
+
+// ---- Bounded calls: a stalled connection must not hang the updater ----
+
+mod stall_limits {
+    use std::sync::mpsc::channel;
+    use std::time::{Duration, Instant};
+    use v2_lib::updater::{pump_until_stall, within, PumpEnd, RECHECK_LIMIT, STALL_LIMIT};
+
+    #[test]
+    fn within_returns_the_value_of_a_closure_that_finishes() {
+        assert_eq!(within(Duration::from_secs(2), || 7), Some(7));
+    }
+
+    #[test]
+    fn within_gives_up_on_a_closure_that_outlasts_the_limit() {
+        let start = Instant::now();
+        let r = within(Duration::from_millis(50), || {
+            std::thread::sleep(Duration::from_secs(2));
+            1
+        });
+        assert_eq!(r, None);
+        assert!(start.elapsed() < Duration::from_secs(1), "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn within_reports_a_panicking_closure_as_none() {
+        let r: Option<i32> = within(Duration::from_secs(2), || panic!("boom"));
+        assert_eq!(r, None);
+    }
+
+    #[test]
+    fn pump_finishes_when_the_sender_drops_and_passes_every_percent() {
+        let (tx, rx) = channel::<i16>();
+        for p in [0, 5, 10] {
+            tx.send(p).unwrap();
+        }
+        drop(tx);
+        let mut seen = vec![];
+        let end = pump_until_stall(rx, Duration::from_secs(2), |p| seen.push(p));
+        assert_eq!(end, PumpEnd::Finished);
+        assert_eq!(seen, vec![0, 5, 10]);
+    }
+
+    #[test]
+    fn pump_stalls_when_a_live_sender_goes_silent() {
+        let (tx, rx) = channel::<i16>();
+        let end = pump_until_stall(rx, Duration::from_millis(50), |_| {});
+        assert_eq!(end, PumpEnd::Stalled);
+        drop(tx);
+    }
+
+    #[test]
+    fn each_percent_restarts_the_stall_clock() {
+        let (tx, rx) = channel::<i16>();
+        let sender = std::thread::spawn(move || {
+            for p in 0..5 {
+                tx.send(p).unwrap();
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        });
+        let end = pump_until_stall(rx, Duration::from_millis(60), |_| {});
+        assert_eq!(end, PumpEnd::Finished);
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn the_limits_are_the_documented_ones() {
+        assert_eq!(RECHECK_LIMIT, Duration::from_secs(30));
+        assert_eq!(STALL_LIMIT, Duration::from_secs(180));
+    }
+}
