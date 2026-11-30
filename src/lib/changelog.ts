@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.2",
+    date: "2026-11-30",
+    items: [
+      "When an assistant writes an Auto Test script, the page it reads now shows what is typed in number, date and time inputs and in fields without a label, so it can check a typed value instead of leaving the step unchecked. Password, PIN and other secret fields never show their value",
+    ],
+  },
+  {
     version: "2.5.1-beta.1",
     date: "2026-11-28",
     items: [
