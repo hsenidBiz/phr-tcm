@@ -105,15 +105,6 @@
     </ul>
   </div>
   <div class="item">
-    <div class="head"><span class="title">Show an input's current value in the page snapshot (added 30 November 2026)</span><span class="status todo">Proposed, yours to pick</span></div>
-    <p>The page tree an assistant reads while writing a script does not show what is typed in an input. A writer saw an unnamed number input (Weightage %, <code>&lt;input type="number"&gt;</code>) with no value in the tree, decided it had "no readable value", and saved the step as Not checked. In fact <code>expect_text</code> reads an input's value: "equals 20" passed and "equals 21" failed on the same field. Case 145503, steps 8 and 11, was repaired by hand on 30 November 2026.</p>
-    <ul>
-      <li>Show the current value of text, number, date and similar inputs (and of selects) in what <code>get_autorun_page</code> and <code>discover_autorun_actions</code> return, so a writer can see the value can be checked.</li>
-      <li>Say in the writer's rules that <code>expect_text</code> reads an input's value, so a typed value is checked at its own step instead of being left for a later saved row.</li>
-      <li>Optionally, have the save question a Not checked reason on a step whose only action fills an input.</li>
-    </ul>
-  </div>
-  <div class="item">
     <div class="head"><span class="title">Pull Requests: your completed pull requests</span><span class="status todo">Proposed, yours to pick</span></div>
     <ul>
       <li>The 25 are picked by when they were created, not when they closed: one opened long ago and merged today is left out when 25 newer ones exist. Azure DevOps can be asked by close date instead (the board's completed chips pick the same way).</li>
@@ -235,6 +226,7 @@
   <p class="done">Built 26 November 2026 for 2.4.8-beta.9: diagram items 1-5. View flow page and flow map: neutral stages with a coloured left edge and tag, plain arrows, a legend of the kinds used, and a visible "failed at step: reason" line (no response excerpt). Test map lines and report trend bars reach 3:1 on both themes. Run report: first-anomaly flag, history caption, sparkline range. Test map reads as an indented outline with counts and NEW/UPDATE tags (zoom removed). Items 6-7 stay open below. Hand check owed: the View flow page and run report in the app (no shot shows them).</p>
   <p class="done">Built 26 November 2026 for 2.4.8-beta.10: Add accounts from the database has a plain Select all that ticks every unsaved login in the database (first 200 when the list is cut short), not just the rows a search shows; ticks survive a search, with an "N selected" count. Hand check owed: Select all on a real test environment with more logins than one search shows.</p>
   <p class="done">Built 27 November 2026 for 2.4.8-beta.11: discovery recordings (an assistant records its checks when you ask for evidence; a Recordings card in Past runs with Play, Save and Remove; End discovery keeps the video), page-size videos, declared account changes in the script editor with the healer kept out of a script's account, the Playwright reading rule, account search in every picker, Stop replay, the step-by-step case card, the run case panel alignment, the before-batch checklist, and a run report row that closes again. Hand checks owed: a recording on a real discovery shows the step highlight box and label and no secret in a label; a recording at a 1920 x 1080 page; End discovery while recording keeps the video; Play, Save and Remove on the card; a writer's declared account change in the script editor.</p>
+  <p class="done">Built 30 November 2026 for 2.5.1-beta.2: the page an assistant reads while scripting shows the current value of number, date, time, range and unnamed inputs as well as text boxes and selects (password, passcode, PIN and other secret-named fields never show a value), and the quick rules say expect_text reads an input's value so a typed value is checked at its own step. Hand check owed: a number and a date input's value on a real PeoplesHR page.</p>
   <p class="open">Diagram backlog (owner, 26 Nov): 6. orthogonal connectors with spread attach points and no passing behind boxes on both flow views; 7. an overview/detail split for flows over 12 stages.</p>
   <h2>To investigate</h2>
   <div class="item"><div class="head"><span class="title">Live test: a second response check in one step read "not run: an earlier action in this step failed" against a real page</span><span class="status todo">To investigate</span></div><p>Did not reproduce on 17 November 2026; probably a load flake (the page answers slowly on first load).</p></div>
