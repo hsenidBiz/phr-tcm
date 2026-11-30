@@ -78,6 +78,10 @@ pub const NOTHING_TO_TIME_FROM: &str =
 pub const SAME_DOCUMENT: &str = ", in the same document";
 /// A timed or `same_document` check tried on its own: it needs the step's earlier action.
 pub const TRY_IN_ITS_STEP: &str = "this check needs the step's earlier action (it times a request from it, or compares the page with the one the step began on), and a lone try has none. Try it as part of its step with replay_autorun_to_step.";
+/// `expect_no_message` or `expect_text_seen` tried on its own, or in a discovery batch, where each action is
+/// its own step: what they judge is a whole step's showing, and a lone try watches only from itself.
+pub const WATCHES_A_STEP: &str =
+    "this check watches a whole step - prove it by replaying the step (replay_autorun_to_step). A lone try watches only from the check itself, so it would give a different answer than a run.";
 /// The clocks the app and the browser read can differ by a few milliseconds (the browser's wall clock can
 /// lag the app's by a timer tick). A request that started up to this long before the action began counts as
 /// starting at it, and the bounds of `not_before_ms` and `started_within_ms` are met with this much to spare.
@@ -735,6 +739,12 @@ async fn look<D: Driver>(d: &mut D) -> Result<Value, CdpError> {
 pub fn needs_its_step(a: &Action) -> bool {
     matches!(a, Action::ExpectResponse { not_before_ms, started_within_ms, same_document, .. }
         if not_before_ms.is_some() || started_within_ms.is_some() || *same_document)
+}
+
+/// Whether `a` (or an action it holds) is a check that watches a whole step: `expect_no_message` or
+/// `expect_text_seen`. Allowed in saved scripts and in a replay or run; refused as a tried action.
+pub fn watches_a_step(a: &Action) -> bool {
+    a.each().into_iter().any(|x| matches!(x, Action::ExpectNoMessage { .. } | Action::ExpectTextSeen { .. }))
 }
 
 /// Whether an earlier action of a step is one a timed `expect_response` can be timed from: it may change

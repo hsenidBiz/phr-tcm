@@ -29,6 +29,24 @@ fn family_basic() {
     }
 }
 
+/// CSS `pink` and `brown` are named for what they look like: a pale red is
+/// pink and a dull dark red is brown, while a strongly saturated dark red
+/// stays red.
+#[test]
+fn family_pale_red_is_pink_and_dull_dark_red_is_brown() {
+    for ((r, g, b), want) in [
+        ((255, 192, 203), "pink"),  // CSS pink
+        ((255, 182, 193), "pink"),  // CSS lightpink
+        ((165, 42, 42), "brown"),   // CSS brown
+        ((139, 0, 0), "red"),       // CSS darkred
+        ((255, 0, 0), "red"),
+        ((220, 53, 69), "red"),
+        ((139, 69, 19), "brown"),
+    ] {
+        assert_eq!(fam(r, g, b), Some(want), "rgb({r},{g},{b})");
+    }
+}
+
 /// A hue exactly on the 45 degree line between orange and yellow reads as
 /// yellow, however the floating-point arithmetic lands on it.
 #[test]

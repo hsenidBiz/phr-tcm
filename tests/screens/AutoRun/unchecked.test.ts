@@ -78,6 +78,8 @@ const NOT_AREA_PHRASES = [
   "The area opens the module before step 1, but the banner is not asserted.",
   "The area does this before step 1; the heading cannot be checked.",
   "The area does this before step 1; the heading is not checked.",
+  "The area does this before step 1; the heading cannot be verified.",
+  "The area does this before step 1, but the banner is not verified.",
   "The area does this before step 1, leaving the chart unasserted.",
   "The area does this navigation before step 10, so the script starts past it.",
   "Not walked: the shared draft is opened directly on step 3 (see step 3).",

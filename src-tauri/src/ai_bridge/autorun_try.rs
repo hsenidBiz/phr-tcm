@@ -799,6 +799,17 @@ pub(crate) async fn try_action<D: crate::browser::cdp::Driver>(
         let answered = vec![(describe_action(action), outcome.clone())];
         return Ok(Tried { outcome, dialog: None, steps: Vec::new(), answered });
     }
+    // A check that watches a whole step (`expect_no_message`, `expect_text_seen`) is tried as its own
+    // one-action step here, so it would watch only from itself and disagree with a run.
+    if crate::autorun::api_checks::watches_a_step(action) {
+        let outcome = crate::browser::actions::ActionOutcome::failed(format!(
+            "{}{}",
+            crate::browser::actions::CANNOT_RUN,
+            crate::autorun::api_checks::WATCHES_A_STEP
+        ));
+        let answered = vec![(describe_action(action), outcome.clone())];
+        return Ok(Tried { outcome, dialog: None, steps: Vec::new(), answered });
+    }
     // A bare `return_to_area` goes to the case's own area - in a discovery
     // (case 0, which has no script), the discovery's own area; one that
     // names an area goes to that one.

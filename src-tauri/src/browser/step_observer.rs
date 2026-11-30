@@ -342,7 +342,9 @@ async fn pause(deadline: Instant, poll_ms: u64) {
 
 /// `expect_text_seen`: the text was shown at some moment of the step, or is
 /// on the page now. Looks until `timeout_ms` (the expect timeout when left
-/// out) for it.
+/// out) for it. `selector` narrows only the "on the page now" part: the
+/// texts the step recorded are matched anywhere on the page, wherever they
+/// were shown.
 pub async fn expect_text_seen<D: Driver>(
     d: &mut D,
     action: &Action,
@@ -375,6 +377,26 @@ pub async fn expect_text_seen<D: Driver>(
     ActionOutcome::failed(format!("\"{value}\" was not seen during the step{more}"))
 }
 
+/// The texts the step's page showed that the baseline did not already have,
+/// counted the way `new_messages` counts.
+fn unseen_before(baseline: &[PageMessage], texts: &[String]) -> Vec<String> {
+    let mut fresh = Vec::new();
+    let mut had: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for m in baseline {
+        *had.entry(collapsed(&m.text)).or_insert(0) += 1;
+    }
+    for t in texts {
+        if let Some(n) = had.get_mut(&collapsed(t)) {
+            if *n > 0 {
+                *n -= 1;
+                continue;
+            }
+        }
+        fresh.push(t.clone());
+    }
+    fresh
+}
+
 /// A message, redacted and cut for a failure to show.
 fn shown(text: &str) -> String {
     crate::autorun::capture_redact::redact_text(text).chars().take(MAX_SHOWN_CHARS).collect()
@@ -403,8 +425,18 @@ pub async fn expect_no_message<D: Driver>(
         // mutation to record: the page's own message read, against what it
         // showed when the step began, finds it.
         let now = new_messages(baseline, &read_page_messages(d).await.messages);
-        let appeared =
-            said.iter().chain(seen.messages.iter()).chain(now.iter().map(|m| &m.text)).find(|t| !t.trim().is_empty());
+        // A message already showing when the step began is not new, even when
+        // the page re-renders it (an UpdatePanel postback, a framework
+        // re-render): both lists are counted against the baseline the way
+        // `new_messages` counts. The trade-off: an identical message raised
+        // again while the old one still shows is missed.
+        let fresh_said = unseen_before(baseline, said);
+        let fresh_seen = unseen_before(baseline, &seen.messages);
+        let appeared = fresh_said
+            .iter()
+            .chain(fresh_seen.iter())
+            .chain(now.iter().map(|m| &m.text))
+            .find(|t| !t.trim().is_empty());
         if let Some(text) = appeared {
             return ActionOutcome::failed(format!("a message appeared: \"{}\"", shown(text)));
         }

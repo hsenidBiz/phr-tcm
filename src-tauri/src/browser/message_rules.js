@@ -31,3 +31,19 @@
       related.has(el)
     );
   }
+
+  // Hidden by what the page itself says, so it reads the same in a browser
+  // and in a document with no layout: the hidden attribute, display none,
+  // or - on the element itself, since it is inherited - visibility hidden
+  // (an ASP.NET validator that is not showing, for one). `withOpacity` also
+  // counts opacity 0: the page-message reader does (a toast waiting in the
+  // markup to fade in is not shown yet); the step observer does not, so a
+  // toast that fades in is recorded and the live re-read catches it once it
+  // is visible. A fixed element has no offsetParent and is still on screen,
+  // which is why offsetParent is not asked.
+  function hiddenSelf(el, view, withVisibility, withOpacity) {
+    if (el.getAttribute('hidden') !== null) return true;
+    const cs = view.getComputedStyle(el);
+    if (cs.display === 'none' || (withOpacity && parseFloat(cs.opacity) === 0)) return true;
+    return withVisibility && (cs.visibility === 'hidden' || cs.visibility === 'collapse');
+  }

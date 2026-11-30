@@ -280,6 +280,38 @@ async fn forgetting_events_drops_what_was_buffered() {
 }
 
 #[tokio::test]
+async fn forgetting_events_keeps_an_uncollected_observer_flush() {
+    let t = FakeTransport::new(&[
+        r#"{"method":"Runtime.bindingCalled","params":{"name":"__tcmSeenFlush","payload":"{}"}}"#,
+        r#"{"method":"Runtime.bindingCalled","params":{"name":"someOtherBinding","payload":"x"}}"#,
+        r#"{"method":"Page.loadEventFired","params":{}}"#,
+        r#"{"id":1,"result":{}}"#,
+    ]);
+    let mut cdp = Cdp::over(t);
+    cdp.call("Page.enable", serde_json::json!({})).await.unwrap();
+    cdp.forget_events();
+    let flush = cdp.wait_event("Runtime.bindingCalled", Duration::from_millis(20)).await.unwrap();
+    assert_eq!(flush.params["name"], "__tcmSeenFlush");
+    // The other binding and the load event are gone.
+    let err = cdp.wait_event("Runtime.bindingCalled", Duration::from_millis(20)).await.unwrap_err();
+    assert_eq!(err, CdpError::Closed);
+}
+
+#[tokio::test]
+async fn a_full_buffer_drops_other_events_before_an_observer_flush() {
+    let mut frames = vec![r#"{"method":"Runtime.bindingCalled","params":{"name":"__tcmSeenFlush","payload":"{}"}}"#.to_string()];
+    for _ in 0..400 {
+        frames.push(r#"{"method":"Page.frameNavigated","params":{}}"#.to_string());
+    }
+    frames.push(r#"{"id":1,"result":{}}"#.to_string());
+    let refs: Vec<&str> = frames.iter().map(String::as_str).collect();
+    let mut cdp = Cdp::over(FakeTransport::new(&refs));
+    cdp.call("Page.enable", serde_json::json!({})).await.unwrap();
+    let flush = cdp.wait_event("Runtime.bindingCalled", Duration::from_millis(20)).await.unwrap();
+    assert_eq!(flush.params["name"], "__tcmSeenFlush");
+}
+
+#[tokio::test]
 #[ignore = "starts a real Edge window"]
 async fn eval_round_trips_against_a_real_browser() {
     let b = v2_lib::browser::launch::launch().unwrap();

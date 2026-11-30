@@ -2175,6 +2175,27 @@ async fn a_lone_timed_or_same_document_check_says_it_needs_its_step() {
     }
 }
 
+/// `expect_no_message` and `expect_text_seen` judge a whole step, and a lone try (or a discovery batch,
+/// where each action is its own step) watches only from the check: both are refused with the way to prove them.
+#[tokio::test]
+async fn a_lone_step_watching_check_is_refused_and_points_at_replay() {
+    for value in [
+        serde_json::json!({ "kind": "expect_no_message" }),
+        serde_json::json!({ "kind": "expect_text_seen", "value": "Saved" }),
+    ] {
+        let action: Action = serde_json::from_value(value).unwrap();
+        let dir = TempDir::new();
+        let mut account = None;
+        let mut lease = v2_lib::autorun::lease::Held::supervised();
+        let mut d = crate::common::FakePage::default().driver();
+        let (status, text) = try_in(&mut d, &mut account, &mut lease, dir.path(), "acme", "Web", 7, &action).await;
+        assert_eq!(status, 200, "{text}");
+        assert!(text.starts_with("failed:"), "{text}");
+        assert!(text.contains("prove it by replaying the step (replay_autorun_to_step)"), "{text}");
+        assert!(d.calls.is_empty(), "nothing was sent to the browser: {:?}", d.calls);
+    }
+}
+
 /// A tried legacy string target is probed once the try worked and filed
 /// with every match the probe counts (a run does not leave hidden ones
 /// out), never stamped as one.

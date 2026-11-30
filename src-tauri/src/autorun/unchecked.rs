@@ -57,7 +57,7 @@ pub const AREA_WALK_PHRASES: &[&[&str]] = &[
 /// sentence stays an unchecked expectation: the area walk covers the
 /// navigation, not what the sentence concedes. The bare word "assert" does
 /// not count ("nothing further to do or assert here").
-pub const CONCESSIONS: &[&str] = &["cannot be asserted", "not asserted", "cannot be checked", "not checked", "unasserted"];
+pub const CONCESSIONS: &[&str] = &["cannot be asserted", "not asserted", "cannot be checked", "not checked", "unasserted", "cannot be verified", "not verified"];
 
 /// Whether `t` holds `phrase` as whole words (not "before step 10" for "before step 1").
 fn has_phrase(t: &str, phrase: &str) -> bool {

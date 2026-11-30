@@ -273,3 +273,15 @@ test("stopping forgets what the step still held and removes its pagehide flush",
 test("the observer leaves no enumerable mark on the window", () => {
   expect(Object.keys(window)).not.toContain("__tcmSeen");
 });
+
+test("an ASP.NET-style validator with visibility hidden, re-added during the step, is not a message", () => {
+  add(`<span class="field-validation-error" style="visibility:hidden">Required</span>`);
+  const got = read();
+  expect(got.messages).toEqual([]);
+  expect(got.texts).not.toContain("Required");
+});
+
+test("opacity 0 stays recorded, so a toast that fades in is caught", () => {
+  add(`<div class="toast" style="opacity:0">Saved successfully</div>`);
+  expect(read().messages).toEqual(["Saved successfully"]);
+});

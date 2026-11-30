@@ -2531,9 +2531,10 @@ pdf?: PdfSpec_Deserialize | null }) & { absent?: never; account?: never; answer?
  *  the whole text, or - with `contains` - a part of it; white space is
  *  collapsed and capitals matter.
  *  What the step's page showed is watched from the step's start
- *  (`step_observer`); text that is on the page now counts too, within
- *  `selector` when one is named. Carried out by the runner, which alone
- *  watches the step. Not a page-changing action.
+ *  (`step_observer`); text that is on the page now counts too. `selector`
+ *  narrows only that "on the page now" part: a text the step recorded is
+ *  matched wherever on the page it was shown. Carried out by the runner,
+ *  which alone watches the step. Not a page-changing action.
  */
 ({ kind: "expect_text_seen"; value: string; contains?: boolean; selector?: Target_Deserialize | null; timeout_ms?: number | null }) & { absent?: never; account?: never; answer?: never; area?: never; as?: never; at_least?: never; at_most?: never; attribute?: never; by?: never; cells?: never; checked?: never; child?: never; colour?: never; column?: never; component?: never; contains_text?: never; count?: never; equals?: never; exact?: never; except?: never; exists?: never; expect?: never; file?: never; from?: never; headers?: never; inputs?: never; json?: never; key?: never; label?: never; matches?: never; max?: never; max_pages?: never; method?: never; min?: never; name?: never; next?: never; not_before_ms?: never; not_empty?: never; not_equals?: never; order?: never; path?: never; pdf?: never; position?: never; prompt_text?: never; property?: never; query?: never; region?: never; relation?: never; relative_to?: never; same_as?: never; same_document?: never; sensitive?: never; settle_ms?: never; sheet?: never; sheet_count?: never; sql?: never; started_within_ms?: never; status?: never; table?: never; text?: never; texts?: never; then?: never; times?: never; to?: never; until?: never; until_all?: never; url?: never; url_contains?: never; visible?: never; within?: never; within_ms?: never } | 
 /**
@@ -2934,9 +2935,10 @@ pdf?: PdfSpec_Serialize | null }) & { absent?: never; account?: never; answer?: 
  *  the whole text, or - with `contains` - a part of it; white space is
  *  collapsed and capitals matter.
  *  What the step's page showed is watched from the step's start
- *  (`step_observer`); text that is on the page now counts too, within
- *  `selector` when one is named. Carried out by the runner, which alone
- *  watches the step. Not a page-changing action.
+ *  (`step_observer`); text that is on the page now counts too. `selector`
+ *  narrows only that "on the page now" part: a text the step recorded is
+ *  matched wherever on the page it was shown. Carried out by the runner,
+ *  which alone watches the step. Not a page-changing action.
  */
 ({ kind: "expect_text_seen"; value: string; contains: boolean; selector?: Target_Serialize | null; timeout_ms?: number | null }) & { absent?: never; account?: never; answer?: never; area?: never; as?: never; at_least?: never; at_most?: never; attribute?: never; by?: never; cells?: never; checked?: never; child?: never; colour?: never; column?: never; component?: never; contains_text?: never; count?: never; equals?: never; exact?: never; except?: never; exists?: never; expect?: never; file?: never; from?: never; headers?: never; inputs?: never; json?: never; key?: never; label?: never; matches?: never; max?: never; max_pages?: never; method?: never; min?: never; name?: never; next?: never; not_before_ms?: never; not_empty?: never; not_equals?: never; order?: never; path?: never; pdf?: never; position?: never; prompt_text?: never; property?: never; query?: never; region?: never; relation?: never; relative_to?: never; same_as?: never; same_document?: never; sensitive?: never; settle_ms?: never; sheet?: never; sheet_count?: never; sql?: never; started_within_ms?: never; status?: never; table?: never; text?: never; texts?: never; then?: never; times?: never; to?: never; until?: never; until_all?: never; url?: never; url_contains?: never; visible?: never; within?: never; within_ms?: never } | 
 /**

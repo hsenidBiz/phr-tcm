@@ -5,11 +5,10 @@
 //! the window, so a check on something far down a long page can then
 //! see it. With `to` the page, or `within`'s one match, goes to its top or
 //! its bottom: the usual way to reach a lazy-loaded list's last row. The
-//! element is found and waited for exactly as a click's is
-//! (`input::wait_ready`), so a missing, hidden or covered target fails with
-//! a click's own words. Only finding is shared with a click: scrolling
-//! touches nothing, so a disabled or covered element is scrolled to all the
-//! same - revealing it is the point. A box with nothing to scroll is not a
+//! element is found and waited for as a click's is (the same sentences when
+//! there is none or several), but nothing more is asked of it: scrolling
+//! touches nothing, so a hidden, disabled or covered element is scrolled to
+//! all the same - revealing it is the point. A box with nothing to scroll is not a
 //! failure: the page may simply be short.
 
 use super::actions::{blocked, ActionOutcome};

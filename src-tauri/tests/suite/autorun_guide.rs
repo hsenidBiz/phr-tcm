@@ -2970,6 +2970,21 @@ fn quick_rules_name_position_and_style() {
 }
 
 #[test]
+fn guide_states_the_review_round_rules() {
+    let g = flat_guide(&autorun_guide());
+    for sentence in [
+        "prove them by replaying the step (`replay_autorun_to_step`)",
+        "default 1500, at most 10000",
+        "`within` (only together with `to`)",
+        "narrows only that \"on the page now\" part",
+        "the card shows such a step as \"Done by Auto Test\"",
+        "\"Covered by the area walk\" is what a note shows",
+    ] {
+        assert!(g.contains(sentence), "the guide never says {sentence:?}");
+    }
+}
+
+#[test]
 fn guide_describes_new_checks() {
     let g = flat_guide(&autorun_guide());
     for word in [

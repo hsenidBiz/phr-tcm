@@ -604,9 +604,10 @@ pub enum Action {
     /// the whole text, or - with `contains` - a part of it; white space is
     /// collapsed and capitals matter.
     /// What the step's page showed is watched from the step's start
-    /// (`step_observer`); text that is on the page now counts too, within
-    /// `selector` when one is named. Carried out by the runner, which alone
-    /// watches the step. Not a page-changing action.
+    /// (`step_observer`); text that is on the page now counts too. `selector`
+    /// narrows only that "on the page now" part: a text the step recorded is
+    /// matched wherever on the page it was shown. Carried out by the runner,
+    /// which alone watches the step. Not a page-changing action.
     ExpectTextSeen {
         value: String,
         #[serde(default)]

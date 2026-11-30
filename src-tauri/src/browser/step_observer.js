@@ -37,17 +37,20 @@
     return !!(el && el.closest && el.closest(PRIVATE));
   }
 
-  function hiddenEl(el) {
-    if (el.getAttribute('hidden') !== null) return true;
+  // The shared rule (message_rules.js) with visibility hidden on the element
+  // itself counted and opacity 0 not: a message the page keeps in the
+  // markup with visibility hidden is not shown, a toast fading in is.
+  // Visibility is inherited, so it is asked of the element itself only.
+  function hiddenEl(el, withVisibility) {
     const view = el.ownerDocument.defaultView;
-    return !!view && view.getComputedStyle(el).display === 'none';
+    return !!view && hiddenSelf(el, view, withVisibility, false);
   }
 
   // Hidden itself or by anything around it: where a change starts, the
   // whole way up is asked (the walk below it asks each child once).
   function hiddenWithin(el) {
     for (let p = el; p && p.nodeType === 1; p = p.parentElement) {
-      if (hiddenEl(p)) return true;
+      if (hiddenEl(p, p === el)) return true;
     }
     return false;
   }
@@ -66,7 +69,7 @@
     for (let c = n.firstChild; c && left.n > 0; c = c.nextSibling) {
       left.n--;
       if (c.nodeType === 3) out.push(c.data);
-      else if (c.nodeType === 1 && !privateEl(c) && !hiddenEl(c)) {
+      else if (c.nodeType === 1 && !privateEl(c) && !hiddenEl(c, true)) {
         const label = skip === SKIP_TEXT ? buttonLabel(c) : null;
         if (label !== null) out.push(label);
         else if (!skip[c.tagName]) textsOf(c, skip, out, left);

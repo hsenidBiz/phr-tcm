@@ -47,6 +47,8 @@ export const CONCESSIONS: readonly string[] = [
   "cannot be checked",
   "not checked",
   "unasserted",
+  "cannot be verified",
+  "not verified",
 ];
 
 /** Whether `t` holds `phrase` as whole words (not "before step 10" for "before step 1"). */

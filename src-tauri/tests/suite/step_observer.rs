@@ -408,6 +408,32 @@ async fn no_message_ignores_a_message_the_page_showed_before_the_step() {
     assert!(out[0].ok, "{:?}", out[0]);
 }
 
+#[tokio::test]
+async fn no_message_ignores_a_starting_message_the_page_re_renders_mid_step() {
+    // "Welcome back" was showing at the step's start; a partial postback
+    // re-adds it, so the observer records it and the click reports it as new.
+    // It is not new.
+    let (mut d, _) = browser(Script {
+        messages: VecDeque::from([vec!["Welcome back"], vec!["Welcome back"], vec!["Welcome back"], vec!["Welcome back"]]),
+        reads: VecDeque::from([seen(&[], &[]), seen(&["Welcome back"], &["Welcome back"])]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![click(), no_message(30)]).await;
+    assert!(out[1].ok, "{:?}", out[1]);
+}
+
+#[tokio::test]
+async fn no_message_still_fails_on_a_new_message_beside_a_starting_one() {
+    let (mut d, _) = browser(Script {
+        messages: VecDeque::from([vec!["Welcome back"], vec!["Welcome back"], vec!["Welcome back"]]),
+        reads: VecDeque::from([seen(&[], &[]), seen(&[], &["Welcome back", "Save failed"])]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![click(), no_message(30)]).await;
+    assert!(!out[1].ok, "{:?}", out[1]);
+    assert!(out[1].detail.contains("Save failed"), "{}", out[1].detail);
+}
+
 #[test]
 fn no_message_within_ms_cap() {
     assert_eq!(MAX_NO_MESSAGE_MS, 10_000);

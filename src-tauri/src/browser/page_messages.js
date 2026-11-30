@@ -6,23 +6,10 @@
   const URGENT_CLASS = /toast|alert|notif|snackbar|swal|bootbox/i;
   const STEP_CLASS = /step|wizard/i;
 
-  // Hidden by what the page itself says, so it reads the same in a browser
-  // and in a document with no layout: the hidden attribute, display none,
-  // opacity 0 (a toast waiting in the markup to fade in is not shown yet),
-  // or - on the element itself, since it is inherited - visibility hidden.
-  // A fixed element has no offsetParent and is still on screen, which is
-  // why offsetParent is not asked.
-  function hiddenSelf(el, view, withVisibility) {
-    if (el.getAttribute('hidden') !== null) return true;
-    const cs = view.getComputedStyle(el);
-    if (cs.display === 'none' || parseFloat(cs.opacity) === 0) return true;
-    return withVisibility && (cs.visibility === 'hidden' || cs.visibility === 'collapse');
-  }
-
   function shown(el) {
     const view = el.ownerDocument.defaultView;
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-      if (hiddenSelf(n, view, n === el)) return false;
+      if (hiddenSelf(n, view, n === el, true)) return false;
     }
     return true;
   }
@@ -37,7 +24,7 @@
     (function walk(n) {
       for (let c = n.firstChild; c; c = c.nextSibling) {
         if (c.nodeType === 3) out += c.nodeValue;
-        else if (c.nodeType === 1 && !SKIP_TAGS[c.tagName] && !(noLabels && c.tagName === 'LABEL') && !hiddenSelf(c, view, true)) {
+        else if (c.nodeType === 1 && !SKIP_TAGS[c.tagName] && !(noLabels && c.tagName === 'LABEL') && !hiddenSelf(c, view, true, true)) {
           out += ' ';
           walk(c);
           out += ' ';

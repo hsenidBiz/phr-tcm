@@ -205,7 +205,7 @@ pub fn colour_property(p: &str) -> bool {
 
 /// The family a colour reads as, or `None` when it is too transparent to
 /// see. Black and white by lightness, grey by low saturation, brown as a
-/// dark orange; every other colour by its hue.
+/// dark orange or a dull dark red, pink as a pale red; every other colour by its hue.
 pub fn family((r, g, b, alpha): (u8, u8, u8, f32)) -> Option<&'static str> {
     if alpha < 0.1 {
         return None;
@@ -235,6 +235,10 @@ pub fn family((r, g, b, alpha): (u8, u8, u8, f32)) -> Option<&'static str> {
     let h = (h * 1000.0).round() / 1000.0;
     Some(match h {
         h if (15.0..45.0).contains(&h) && l < 0.45 => "brown",
+        // A pale red is pink (CSS `pink`, hue 350), and a dull dark red-orange
+        // is brown (CSS `brown`): a strongly saturated dark red stays red.
+        h if !(15.0..345.0).contains(&h) && l > 0.75 => "pink",
+        h if !(45.0..345.0).contains(&h) && l < 0.45 && s < 0.7 => "brown",
         h if !(15.0..345.0).contains(&h) => "red",
         h if h < 45.0 => "orange",
         h if h < 70.0 => "yellow",
