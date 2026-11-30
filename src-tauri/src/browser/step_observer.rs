@@ -237,6 +237,16 @@ async fn drain_flushed<D: Driver>(d: &mut D) {
 /// The step is over, however it ended: the seeded script and the binding are
 /// taken away, and the observers of the page now showing are disconnected.
 pub async fn end<D: Driver>(d: &mut D, watch: Watch) {
+    // The tab the step is in closed by itself (a popup that closed). Moving
+    // to another tab to clean it would clear that, and the next step would
+    // run in the wrong tab instead of failing "there is no tab"; the driver
+    // has no way to reach a tab without making it the current one. So
+    // nothing is touched, and the gone tab stays as it is. What the step
+    // seeded in its other tabs stays there, and is dropped when the browser
+    // goes.
+    if d.missing_tab().is_some() {
+        return;
+    }
     let home = d.tab_name();
     for (tab, script) in watch.tabs {
         // Each tab the step armed is cleaned where it is. One that has gone

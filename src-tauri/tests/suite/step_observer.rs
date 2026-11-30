@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use v2_lib::autorun::runner::run_step;
 use v2_lib::autorun::StepScript;
 use v2_lib::browser::actions::{Action, ActionOutcome};
+use v2_lib::browser::cdp::Driver;
 use v2_lib::browser::step_observer::{
     merge, Seen, BINDING, MAX_NO_MESSAGE_MS, MAX_SEEN, MAX_SEEN_CHARS, OBSERVER_JS, READ_JS, STOP_JS,
 };
@@ -243,6 +244,18 @@ async fn a_watched_step_that_switches_tabs_leaves_nothing_armed_on_the_first() {
     assert!(stops.contains(&"main".to_string()) && stops.contains(&"second".to_string()), "{stops:?}");
     // The step ends in the tab it was in.
     assert_eq!(d.tabs.now(), "second");
+}
+
+#[tokio::test]
+async fn a_watched_step_whose_current_tab_closed_itself_leaves_that_as_it_was() {
+    let (mut d, _) = browser(Script { on_page: true, ..Script::default() });
+    d.tabs.open.push("popup".to_string());
+    d.tabs.closes_on = Some(("Input.dispatchMouseEvent".to_string(), "popup".to_string()));
+    run(&mut d, vec![action(json!({ "kind": "switch_tab", "name": "popup" })), click(), text_seen("x", true)]).await;
+    // The next step still finds the tab gone, and is still in it.
+    assert_eq!(d.missing_tab(), Some("popup".to_string()));
+    assert_eq!(d.tabs.now(), "popup");
+    assert_eq!(d.tabs.current, "popup");
 }
 
 #[tokio::test]
