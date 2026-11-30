@@ -2390,3 +2390,20 @@ fn a_timing_moved_to_another_field_loses_the_field() {
     assert_eq!(r.len(), 1, "{r:?}");
     assert!(r[0].contains("removes not_before_ms"), "{r:?}");
 }
+
+/// `gray` and `grey` are one word to a check naming a colour.
+#[test]
+fn gray_and_grey_are_one_colour_word() {
+    let colour = |name: &str| {
+        script(json!([{ "step_number": 1, "actions": [
+            { "kind": "expect_style", "selector": "p", "property": "color", "colour": name },
+        ] }]))
+    };
+    for (case_says, stored) in [("gray", "grey"), ("grey", "gray"), ("grey", "grey"), ("gray", "gray")] {
+        let case = case_of(9, "Case", &[("Look", format!("The status is {case_says}").as_str())], "");
+        let r = check(&case, &colour(stored), None);
+        assert!(r.refusals.is_empty(), "case says {case_says}, stored {stored}: {:?}", r.refusals);
+    }
+    let case = case_of(9, "Case", &[("Look", "The status is green")], "");
+    assert_eq!(check(&case, &colour("grey"), None).refusals.len(), 1);
+}

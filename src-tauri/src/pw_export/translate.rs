@@ -103,6 +103,9 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             child.as_ref().map_or(Ok(()), check_target)
         }
         Action::ExpectOrder { selector, .. } => check_target(selector),
+        Action::Scroll { selector, within, .. } => {
+            selector.iter().chain(within.iter()).try_for_each(check_target)
+        }
         Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be exported"),
         Action::ExpectPosition { selector, relative_to, .. } => {
             check_target(selector)?;
@@ -167,9 +170,11 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             }
             Ok(())
         }
-        Action::ExpectDownload { sheet, headers, cells, contains_text, pdf, .. } => {
+        Action::ExpectDownload { sheet, sheet_count, headers, cells, contains_text, pdf, .. } => {
             let field = if sheet.is_some() {
                 Some("sheet")
+            } else if sheet_count.is_some() {
+                Some("sheet_count")
             } else if headers.is_some() {
                 Some("headers")
             } else if cells.is_some() {
@@ -1595,6 +1600,23 @@ impl Em<'_> {
             Action::Navigate { url } => self.line(indent, &format!("await cur.goto({});", lit(&goto_target("navigate", url, self.input.origins)?))),
             Action::Click { selector } => self.line(indent, &format!("await {}.click();", one(selector))),
             Action::Hover { selector, .. } => self.line(indent, &format!("await {}.hover();", one(selector))),
+            Action::Scroll { selector: Some(selector), .. } => {
+                self.line(indent, &format!("await {}.scrollIntoViewIfNeeded();", one(selector)))
+            }
+            Action::Scroll { to: Some(to), within, .. } => {
+                let bottom = *to == crate::browser::scroll::ScrollTo::Bottom;
+                match within {
+                    Some(within) => self.line(
+                        indent,
+                        &format!("await {}.evaluate((el, bottom) => el.scrollTo(0, bottom ? el.scrollHeight : 0), {bottom});", one(within)),
+                    ),
+                    None => self.line(
+                        indent,
+                        &format!("await cur.evaluate((bottom) => {{ const el = document.scrollingElement; el.scrollTo(0, bottom ? el.scrollHeight : 0); }}, {bottom});"),
+                    ),
+                }
+            }
+            Action::Scroll { .. } => return no("scroll names neither a selector nor to"),
             Action::Fill { selector, value, .. } => {
                 self.line(indent, &format!("await {}.fill({});", one(selector), lit(value)))
             }

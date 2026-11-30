@@ -29,6 +29,15 @@ fn family_basic() {
     }
 }
 
+/// A hue exactly on the 45 degree line between orange and yellow reads as
+/// yellow, however the floating-point arithmetic lands on it.
+#[test]
+fn family_hue_on_the_boundary_stays_yellow() {
+    for (r, g, b) in [(255, 193, 7), (200, 150, 0), (240, 180, 0), (220, 165, 0), (255, 195, 11)] {
+        assert_eq!(fam(r, g, b), Some("yellow"), "rgb({r},{g},{b})");
+    }
+}
+
 #[test]
 fn family_transparent_is_none() {
     assert_eq!(family((0, 0, 0, 0.0)), None);

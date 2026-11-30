@@ -181,6 +181,7 @@ mod browser_keys_drag;
 mod browser_launch;
 mod browser_live;
 mod browser_live_tree;
+mod browser_scroll;
 mod browser_tree;
 mod browser_locator;
 mod browser_no_change;

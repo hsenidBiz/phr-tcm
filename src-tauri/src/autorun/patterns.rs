@@ -619,6 +619,10 @@ pub fn action_target(action: &Action) -> Option<String> {
         | Action::WhenVisible { selector, .. }
         | Action::WhenHidden { selector, .. }
         | Action::RepeatWhileVisible { selector, .. } => Some(selector.describe()),
+        // The element, or the box it scrolls (the page when it names none).
+        Action::Scroll { selector, within, .. } => {
+            Some(selector.as_ref().or(within.as_ref()).map_or_else(|| "the page".to_string(), crate::browser::locator::Target::describe))
+        }
         // Each acts on the page as a whole; a key is pressed on whatever
         // has the focus.
         Action::UseComponent { component, .. } => Some(format!("the component \"{}\"", component.trim())),

@@ -105,6 +105,12 @@ pub fn describe_action(action: &crate::browser::actions::Action) -> String {
         | Action::RepeatWhileVisible { selector, .. } => selector.describe(),
         // The control that pages: what the walk is about.
         Action::PageUntil { next, .. } => next.describe(),
+        Action::Scroll { selector: Some(selector), .. } => selector.describe(),
+        Action::Scroll { to: Some(to), within, .. } => match within {
+            Some(within) => format!("to the {} of {}", to.word(), within.describe()),
+            None => format!("to the {} of the page", to.word()),
+        },
+        Action::Scroll { .. } => String::new(),
     };
     let target = if what.is_empty() { String::new() } else { format!(" {what}") };
     format!("{kind}{target}")

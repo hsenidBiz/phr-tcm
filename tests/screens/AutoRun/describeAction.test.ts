@@ -13,6 +13,7 @@ describe("a sentence for every action kind", () => {
     [{ kind: "navigate", url: "https://hr.example.test/hr/home/index?tab=2#top" }, "Go to /hr/home/index"],
     [{ kind: "click", selector: SAVE }, 'Click the "Save & Continue" button'],
     [{ kind: "hover", selector: SAVE }, 'Hover over the "Save & Continue" button'],
+    [{ kind: "scroll", selector: SAVE }, 'Scroll the "Save & Continue" button into view'],
     [
       { kind: "fill", selector: { role: "textbox", name: "Reason" }, value: "Family event" },
       'Type "Family event" into the "Reason" field',
@@ -438,7 +439,7 @@ describe("a sentence for every action kind", () => {
     const kinds = new Set(cases.map(([a]) => a.kind));
     expect([...kinds].sort()).toEqual(
       [
-        "navigate", "click", "hover", "fill", "select_option", "wait_for", "check_text", "check_url", "remember_url", "remember_text", "expect_visible", "expect_hidden",
+        "navigate", "click", "hover", "scroll", "fill", "select_option", "wait_for", "check_text", "check_url", "remember_url", "remember_text", "expect_visible", "expect_hidden",
         "expect_text", "expect_text_moved", "expect_contains_text", "expect_count", "expect_attribute", "expect_style", "expect_enabled", "expect_disabled",
         "expect_checked", "expect_no_change", "sign_in", "upload",
         "expect_response", "api_request", "when_visible", "when_hidden", "reload", "expire_session", "return_to_area",
@@ -699,6 +700,28 @@ describe("no host or query string in any sentence", () => {
   test("describes expect_style colour", () => {
     expect(say({ kind: "expect_style", selector: { role: "banner" }, property: "color", colour: "Green", timeout_ms: 2000 })).toBe(
       "Check the banner has color that is green (up to 2 s)",
+    );
+  });
+
+  test("describes scroll", () => {
+    expect(say({ kind: "scroll", to: "bottom" })).toBe("Scroll to the bottom of the page");
+    expect(say({ kind: "scroll", to: "top", within: { css: "#results" } })).toMatch(/^Scroll to the top of /);
+    expect(() => describeAction({ kind: "scroll", to: "middle" } as unknown as Action)).not.toThrow();
+    expect(say({ kind: "scroll", to: "middle" } as unknown as Action)).toBe(UNREADABLE);
+  });
+
+  test("describes sheet_count", () => {
+    expect(say({ kind: "expect_download", name: "Report*.xlsx", sheet_count: 2 })).toBe(
+      'Check a file named like "Report*.xlsx" downloads, with 2 sheets',
+    );
+    expect(say({ kind: "expect_download", name: "Report*.xlsx", sheet_count: 1 })).toBe(
+      'Check a file named like "Report*.xlsx" downloads, with 1 sheet',
+    );
+  });
+
+  test("a stored gray reads as grey, as the outcome says it", () => {
+    expect(say({ kind: "expect_style", selector: { role: "banner" }, property: "color", colour: "gray" })).toBe(
+      "Check the banner has color that is grey",
     );
   });
 

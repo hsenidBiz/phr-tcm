@@ -2094,3 +2094,28 @@ fn export_hides_secret_value_and_keeps_sql_on_comment_lines() {
         assert!(l.trim_start().starts_with("//"), "{l}");
     }
 }
+
+#[test]
+fn export_scroll_selector() {
+    let got = one_step(json!([
+        { "kind": "scroll", "selector": { "css": "#row" } },
+        { "kind": "scroll", "to": "bottom" },
+        { "kind": "scroll", "to": "top", "within": { "css": "#box" } }
+    ]))
+    .run()
+    .unwrap();
+    for want in [
+        "await cur.locator('#row').filter({ visible: true }).first().scrollIntoViewIfNeeded();",
+        "await cur.evaluate((bottom) => { const el = document.scrollingElement; el.scrollTo(0, bottom ? el.scrollHeight : 0); }, true);",
+        "await cur.locator('#box').filter({ visible: true }).first().evaluate((el, bottom) => el.scrollTo(0, bottom ? el.scrollHeight : 0), false);",
+    ] {
+        assert!(got.contains(want), "missing {want}
+{got}");
+    }
+}
+
+#[test]
+fn export_refuses_a_sheet_count() {
+    let why = one_step(json!([{ "kind": "expect_download", "name": "r*.xlsx", "sheet_count": 2 }])).run().unwrap_err();
+    assert!(why.contains("sheet_count"), "{why}");
+}

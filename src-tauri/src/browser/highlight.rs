@@ -126,6 +126,7 @@ pub fn kind_of(action: &Action) -> Kind {
         | Action::ExpectTabClosed { .. }
         | Action::ExpectDialog { .. } => Kind::Check,
         Action::Hover { .. }
+        | Action::Scroll { .. }
         | Action::UseComponent { .. }
         | Action::RememberUrl { .. }
         | Action::RememberText { .. }
@@ -212,6 +213,7 @@ fn label_of(action: &Action) -> (String, Option<String>) {
     match action {
         Action::Click { .. } => ("Click".into(), None),
         Action::Hover { .. } => ("Hover".into(), None),
+        Action::Scroll { .. } => ("Scroll".into(), None),
         Action::PressKey { key, times } => match times {
             Some(n) if *n > 1 => (format!("Press {} x{n}", shown(key)), None),
             _ => (format!("Press {}", shown(key)), None),

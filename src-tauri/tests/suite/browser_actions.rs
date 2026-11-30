@@ -658,6 +658,7 @@ fn only_checks_and_expectations_are_checks() {
         Action::Fill { selector: "s".into(), value: "v".into(), sensitive: false },
         serde_json::from_value(serde_json::json!({ "kind": "select_option", "selector": "s", "label": "v" })).unwrap(),
         Action::Hover { selector: "s".into(), within_ms: None },
+        serde_json::from_value(serde_json::json!({ "kind": "scroll", "to": "bottom" })).unwrap(),
         Action::WaitFor { selector: "s".into(), timeout_ms: 1 },
         Action::CheckText { value: "v".into(), sensitive: false },
         Action::CheckUrl { contains: "c".into(), equals: None, same_as: None, timeout_ms: None },
@@ -687,6 +688,7 @@ fn only_checks_and_expectations_are_checks() {
             name: "report.csv".into(),
             within_ms: None,
             sheet: None,
+            sheet_count: None,
             headers: None,
             cells: None,
             contains_text: None,
@@ -1071,7 +1073,7 @@ fn expect_download_refuses_what_could_never_be_checked() {
     // A misspelt key is refused rather than dropped without a word.
     assert_eq!(
         download_refusal(json!({ "kind": "expect_download", "name": "a.xlsx", "header": { "exact": ["A"] } })),
-        "expect_download has no \"header\" - it takes name, within_ms, sheet, headers, cells, contains_text and pdf"
+        "expect_download has no \"header\" - it takes name, within_ms, sheet, sheet_count, headers, cells, contains_text and pdf"
     );
 }
 

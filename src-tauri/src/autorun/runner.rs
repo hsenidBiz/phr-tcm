@@ -2270,7 +2270,7 @@ async fn expect_download<D: Driver>(
     if let Err(why) = action.validate() {
         return ActionOutcome::failed(format!("{CANNOT_RUN}{why}"));
     }
-    let Action::ExpectDownload { name, within_ms, sheet, headers, cells, contains_text, pdf, .. } = action else {
+    let Action::ExpectDownload { name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, .. } = action else {
         return ActionOutcome::failed(format!("{CANNOT_RUN}this is not an expect_download"));
     };
     let asked = within_ms.unwrap_or(DOWNLOAD_WAIT_MS);
@@ -2310,6 +2310,7 @@ async fn expect_download<D: Driver>(
     let check = DownloadCheck {
         name: name.trim().to_string(),
         sheet: sheet.clone(),
+        sheet_count: *sheet_count,
         headers: headers.as_ref().map(|h| match h {
             HeadersSpec::Exact(v) => HeaderCheck::Exact(v.clone()),
             HeadersSpec::Contains(v) => HeaderCheck::Contains(v.clone()),

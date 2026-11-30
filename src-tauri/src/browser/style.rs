@@ -230,6 +230,9 @@ pub fn family((r, g, b, alpha): (u8, u8, u8, f32)) -> Option<&'static str> {
     } else {
         60.0 * ((r - g) / delta + 4.0)
     };
+    // A hue on a boundary (Bootstrap's warning yellow is exactly 45) must not
+    // land either side of it by floating-point noise.
+    let h = (h * 1000.0).round() / 1000.0;
     Some(match h {
         h if (15.0..45.0).contains(&h) && l < 0.45 => "brown",
         h if !(15.0..345.0).contains(&h) => "red",

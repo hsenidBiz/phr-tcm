@@ -1094,6 +1094,7 @@ fn every_action_kind_says_whether_it_changes_the_page() {
         (json!({ "kind": "select_option", "selector": css, "label": "v" }), true),
         // It reveals UI, so a picture still being taken is settled first.
         (json!({ "kind": "hover", "selector": css }), true),
+        (json!({ "kind": "scroll", "to": "top" }), true),
         (json!({ "kind": "sign_in", "account": "a" }), true),
         (json!({ "kind": "upload", "selector": css, "file": "f.txt" }), true),
         (json!({ "kind": "api_request", "path": "/api/x" }), true),

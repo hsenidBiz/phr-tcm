@@ -108,6 +108,13 @@ pub fn action_words(action: &Action) -> String {
         Action::Navigate { url } => format!("go to {}", without_query(url)),
         Action::Click { selector } => format!("click {}", selector.describe()),
         Action::Hover { selector, .. } => format!("hover over {}", selector.describe()),
+        Action::Scroll { selector: Some(selector), .. } => format!("scroll {} into view", selector.describe()),
+        Action::Scroll { to: Some(to), within, .. } => format!(
+            "scroll to the {} of {}",
+            to.word(),
+            within.as_ref().map_or_else(|| "the page".to_string(), |w| w.describe())
+        ),
+        Action::Scroll { .. } => "scroll".to_string(),
         Action::Fill { selector, .. } => format!("fill in {}", selector.describe()),
         Action::SelectOption { selector, .. } => format!("choose an option in {}", selector.describe()),
         Action::WaitFor { selector, .. } => format!("wait for {}", selector.describe()),
@@ -164,7 +171,7 @@ pub fn action_words(action: &Action) -> String {
                 (Some(v), ..) => format!("to be \"{v}\""),
                 (_, Some(v), ..) => format!("to contain \"{v}\""),
                 (_, _, Some(v), _) => format!("not to be \"{v}\""),
-                (_, _, _, Some(v)) => format!("to be {}", v.trim().to_ascii_lowercase()),
+                (_, _, _, Some(v)) => format!("to be {}", crate::browser::style::family_name(v).map_or_else(|| v.trim().to_ascii_lowercase(), str::to_string)),
                 _ => "to be checked".to_string(),
             };
             format!("expect {}'s {} {how}", selector.describe(), property.trim())

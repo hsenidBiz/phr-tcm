@@ -77,6 +77,7 @@ pub mod expect;
 pub mod each;
 pub mod order;
 pub mod position;
+pub mod scroll;
 pub mod style;
 pub mod pattern;
 pub mod keys;

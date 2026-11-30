@@ -1288,3 +1288,27 @@ fn a_passed_cases_unchecked_count_leaves_out_the_steps_done_by_auto_run() {
     assert!(!html.contains("Auto Test opens the app"), "{html}");
     assert!(html.contains("<p class=\"unchecked\">1 expectation unchecked in 1 passed case</p>"), "{html}");
 }
+
+/// A stored `gray` is said as the outcome says it, `grey`.
+#[test]
+fn a_colour_is_worded_as_the_family_the_outcome_names() {
+    let said = |colour: &str| {
+        action_words(
+            &serde_json::from_value::<v2_lib::browser::actions::Action>(
+                serde_json::json!({ "kind": "expect_style", "selector": "#s", "property": "color", "colour": colour }),
+            )
+            .unwrap(),
+        )
+    };
+    assert_eq!(said("gray"), "expect #s's color to be grey");
+    assert_eq!(said(" Grey "), "expect #s's color to be grey");
+    assert_eq!(said("Green"), "expect #s's color to be green");
+}
+
+#[test]
+fn a_scroll_is_worded() {
+    let said = |v: serde_json::Value| action_words(&serde_json::from_value::<v2_lib::browser::actions::Action>(v).unwrap());
+    assert_eq!(said(serde_json::json!({ "kind": "scroll", "selector": "#row" })), "scroll #row into view");
+    assert_eq!(said(serde_json::json!({ "kind": "scroll", "to": "bottom" })), "scroll to the bottom of the page");
+    assert_eq!(said(serde_json::json!({ "kind": "scroll", "to": "top", "within": "#box" })), "scroll to the top of #box");
+}

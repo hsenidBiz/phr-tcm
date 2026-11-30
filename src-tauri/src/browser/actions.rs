@@ -163,6 +163,19 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         within_ms: Option<u32>,
     },
+    /// Move the page: with `selector`, bring that one element to the middle
+    /// of the window; with `to`, take the page - or `within`'s one match, a
+    /// scrollable box - to its `top` or `bottom`. Exactly one of the two, and
+    /// `within` only with `to`. Waited for as a click waits. A box with
+    /// nothing to scroll passes. Not a check.
+    Scroll {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selector: Option<Target>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<super::scroll::ScrollTo>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<Target>,
+    },
     Fill {
         selector: Target,
         value: String,
@@ -568,6 +581,9 @@ pub enum Action {
         within_ms: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheet: Option<String>,
+        /// How many sheets the workbook has (a CSV has one).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sheet_count: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         headers: Option<HeadersSpec>,
         /// `None` when left out; an empty list is refused, not ignored.
@@ -953,6 +969,7 @@ fn check_download(
     name: &str,
     within_ms: &Option<u32>,
     sheet: &Option<String>,
+    sheet_count: &Option<u32>,
     headers: &Option<HeadersSpec>,
     cells: &Option<Vec<CellSpec>>,
     contains_text: &Option<Vec<String>>,
@@ -962,7 +979,7 @@ fn check_download(
     if let Some(key) = stray.keys().next() {
         let shown: String = key.chars().take(40).collect();
         return Err(format!(
-            "expect_download has no \"{shown}\" - it takes name, within_ms, sheet, headers, cells, contains_text and pdf"
+            "expect_download has no \"{shown}\" - it takes name, within_ms, sheet, sheet_count, headers, cells, contains_text and pdf"
         ));
     }
     if name.trim().is_empty() {
@@ -976,7 +993,7 @@ fn check_download(
         _ => {}
     }
     if let Some(pdf) = pdf {
-        if sheet.is_some() || headers.is_some() || cells.is_some() {
+        if sheet.is_some() || sheet_count.is_some() || headers.is_some() || cells.is_some() {
             return Err("a download check is either a PDF check or a spreadsheet check".to_string());
         }
         if !name.trim().to_lowercase().ends_with(".pdf") {
@@ -986,6 +1003,12 @@ fn check_download(
     }
     if sheet.is_some() {
         needs_type("sheet", name, SHEET_TYPES)?;
+    }
+    if sheet_count.is_some() {
+        needs_type("sheet_count", name, SHEET_TYPES)?;
+        if *sheet_count == Some(0) {
+            return Err("expect_download sheet_count is 0 - a workbook has at least one sheet".to_string());
+        }
     }
     if headers.is_some() {
         needs_type("headers", name, SHEET_TYPES)?;
@@ -1637,6 +1660,15 @@ impl Action {
                     _ => Ok(()),
                 }
             }
+            Action::Scroll { selector, to, within } => {
+                if selector.is_some() == to.is_some() {
+                    return Err(super::scroll::NEEDS_ONE.to_string());
+                }
+                if within.is_some() && to.is_none() {
+                    return Err(super::scroll::WITHIN_NEEDS_TO.to_string());
+                }
+                selector.iter().chain(within.iter()).try_for_each(Target::validate)
+            }
             Action::SelectOption { selector, label, value, within_ms } => {
                 selector.validate()?;
                 if label.is_some() == value.is_some() {
@@ -1994,8 +2026,8 @@ impl Action {
                 }
             }
             Action::ExpectFocused { selector, .. } => selector.validate(),
-            Action::ExpectDownload { name, within_ms, sheet, headers, cells, contains_text, pdf, stray } => {
-                check_download(name, within_ms, sheet, headers, cells, contains_text, pdf, stray)
+            Action::ExpectDownload { name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, stray } => {
+                check_download(name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, stray)
             }
             Action::ExpectTab { name, url_contains, within_ms } => {
                 check_tab_name("expect_tab", name)?;
@@ -2142,6 +2174,7 @@ impl Action {
             | Action::ExpectFocused { selector, .. } => vec![selector],
             Action::ExpectEach { selector, child, .. } => std::iter::once(selector).chain(child.as_ref()).collect(),
             Action::ExpectOrder { selector, .. } => vec![selector],
+            Action::Scroll { selector, within, .. } => selector.iter().chain(within.iter()).collect(),
             Action::ExpectPosition { selector, relative_to, .. } => vec![selector, relative_to],
             Action::ExpectNoChange { selector, region, .. } => std::iter::once(selector).chain(region.as_ref()).collect(),
             Action::PageUntil { next, until, until_all, .. } => std::iter::once(next).chain(page_goals(until, until_all)).collect(),
@@ -2203,6 +2236,7 @@ impl Action {
             | Action::ExpectFocused { selector, .. } => vec![selector],
             Action::ExpectEach { selector, child, .. } => std::iter::once(selector).chain(child.as_mut()).collect(),
             Action::ExpectOrder { selector, .. } => vec![selector],
+            Action::Scroll { selector, within, .. } => selector.iter_mut().chain(within.iter_mut()).collect(),
             Action::ExpectPosition { selector, relative_to, .. } => vec![selector, relative_to],
             Action::ExpectNoChange { selector, region, .. } => std::iter::once(selector).chain(region.as_mut()).collect(),
             Action::PageUntil { next, until, until_all, .. } => {
@@ -2939,6 +2973,15 @@ async fn run<D: Driver>(
             }
         }
         Action::Hover { selector, within_ms } => hover(d, selector, *within_ms, timing, &Say::of(action), drew).await,
+        Action::Scroll { selector: Some(selector), .. } => {
+            settle(d, timing).await;
+            super::scroll::into_view(d, selector, timing).await
+        }
+        Action::Scroll { selector: None, to: Some(to), within } => {
+            settle(d, timing).await;
+            super::scroll::to_end(d, *to, within.as_ref(), timing).await
+        }
+        Action::Scroll { .. } => ActionOutcome::failed(super::scroll::NEEDS_ONE),
         Action::Fill { selector, value, .. } => {
             settle(d, timing).await;
             let ready = match input::wait_ready(d, selector, true, timing).await {

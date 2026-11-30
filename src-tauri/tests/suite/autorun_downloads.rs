@@ -23,6 +23,7 @@ fn named(name: &str) -> DownloadCheck {
     DownloadCheck {
         name: name.to_string(),
         sheet: None,
+        sheet_count: None,
         headers: None,
         cells: Vec::new(),
         contains_text: Vec::new(),
@@ -994,4 +995,87 @@ fn a_pdf_contains_treats_a_unicode_space_as_a_space() {
         assert!(run_pdf(check).is_ok(), "{sp:?}");
         assert_eq!(normalise(&format!("Employee:{sp}Ada{sp}Lovelace")), "employee: ada lovelace");
     }
+}
+
+/// An xlsx with one empty sheet per name.
+fn book_of(path: &Path, names: &[&str]) {
+    use std::io::Write;
+    let overrides: String = (1..=names.len())
+        .map(|i| format!(r#"<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>"#))
+        .collect();
+    let sheets: String = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| format!(r#"<sheet name="{n}" sheetId="{}" r:id="rId{}"/>"#, i + 1, i + 1))
+        .collect();
+    let rels: String = (1..=names.len())
+        .map(|i| format!(r#"<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>"#))
+        .collect();
+    let mut files = vec![
+        (
+            "[Content_Types].xml".to_string(),
+            format!(r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>{overrides}</Types>"#),
+        ),
+        (
+            "_rels/.rels".to_string(),
+            r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#.to_string(),
+        ),
+        (
+            "xl/workbook.xml".to_string(),
+            format!(r#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{sheets}</sheets></workbook>"#),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels".to_string(),
+            format!(r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rels}</Relationships>"#),
+        ),
+    ];
+    for i in 1..=names.len() {
+        files.push((
+            format!("xl/worksheets/sheet{i}.xml"),
+            r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#.to_string(),
+        ));
+    }
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, body) in files {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(body.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+#[test]
+fn sheet_count_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("two.xlsx");
+    book_of(&path, &["Summary", "Detail"]);
+    let counted = |n: u32| DownloadCheck { sheet_count: Some(n), ..named("two.xlsx") };
+    let got = check_file(&path, "two.xlsx", &counted(2)).unwrap();
+    assert!(got.ends_with(", has 2 sheets"), "{got}");
+    let got = check_file(&path, "two.xlsx", &counted(1)).unwrap_err();
+    assert_eq!(got, "has 2 sheets (Summary, Detail), expected 1");
+
+    let one = dir.path().join("one.xlsx");
+    book_of(&one, &["Summary"]);
+    let check = DownloadCheck { sheet_count: Some(2), ..named("one.xlsx") };
+    assert_eq!(check_file(&one, "one.xlsx", &check).unwrap_err(), "has 1 sheet (Summary), expected 2");
+    // The count rides with the other sheet checks, and a CSV is one sheet.
+    let csv = DownloadCheck { sheet_count: Some(1), ..named("comma.csv") };
+    assert!(check_file(&fixture("comma.csv"), "comma.csv", &csv).unwrap().ends_with(", has 1 sheet"));
+    let legacy = DownloadCheck { sheet_count: Some(1), ..named("legacy.xls") };
+    assert!(check_file(&fixture("legacy.xls"), "legacy.xls", &legacy).is_ok() || check_file(&fixture("legacy.xls"), "legacy.xls", &legacy).unwrap_err().starts_with("has "));
+}
+
+#[test]
+fn sheet_count_needs_sheet_type() {
+    let pdf: Action = serde_json::from_value(serde_json::json!({ "kind": "expect_download", "name": "report.pdf", "sheet_count": 2 })).unwrap();
+    let why = pdf.validate().unwrap_err();
+    assert!(why.contains("sheet_count") && why.contains(".xlsx"), "{why}");
+    let xlsx: Action = serde_json::from_value(serde_json::json!({ "kind": "expect_download", "name": "r*.xlsx", "sheet_count": 2 })).unwrap();
+    assert!(xlsx.validate().is_ok());
+    let zero: Action = serde_json::from_value(serde_json::json!({ "kind": "expect_download", "name": "r*.xlsx", "sheet_count": 0 })).unwrap();
+    assert!(zero.validate().unwrap_err().contains("sheet_count"));
+    assert_eq!(
+        serde_json::to_value(&xlsx).unwrap(),
+        serde_json::json!({ "kind": "expect_download", "name": "r*.xlsx", "sheet_count": 2 })
+    );
 }

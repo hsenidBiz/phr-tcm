@@ -45,6 +45,7 @@ pub fn checks_for_loading(action: &Action) -> bool {
         action,
         Action::Click { .. }
             | Action::Hover { .. }
+            | Action::Scroll { .. }
             | Action::Fill { .. }
             | Action::SelectOption { .. }
             | Action::Drag { .. }

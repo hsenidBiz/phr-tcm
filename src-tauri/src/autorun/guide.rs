@@ -21,6 +21,7 @@ pub const ACTION_KINDS: &[&str] = &[
     "fill",
     "select_option",
     "hover",
+    "scroll",
     "wait_for",
     "check_text",
     "check_url",
@@ -289,6 +290,7 @@ no script step for it, and do not renumber the steps that come after it.
   range field directly
 - `{ "kind": "select_option", "selector": ..., "label": "Numeric" }` - chooses an option in a native list (`<select>`), by its visible text (`label`) or by its `value`, one of them. Prefer it to `fill` on a native list: it reads the list again a moment after the choice and fails if the page's own script put the old one back, and a refusal names the options the list has. Not for a custom dropdown (click it, then click its option)
 - `{ "kind": "hover", "selector": ... }` - moves the pointer onto the element (waited for and scrolled into view as a click is) and gives what it reveals 300 ms to show; presses nothing, and `within_ms` is how long the element is waited for. It is not a check: a later check in the same step proves the reveal (`expect_visible` of the tooltip or menu)
+- `{ "kind": "scroll", "selector": ... }` - brings that one element to the middle of the window, found and waited for as a click's is. Or `{ "kind": "scroll", "to": "bottom" }` (`"top"` too) to take the page to its end, with `"within": ...` to scroll one box on the page instead; give exactly one of `selector` or `to`, and `within` only with `to`. A box with nothing to scroll passes. It is not a check: scroll first, then check what the end of the list shows
 - `{ "kind": "wait_for", "selector": ..., "timeout_ms": 5000 }`
 - `{ "kind": "expect_visible", "selector": ... }`
 - `{ "kind": "expect_hidden", "selector": ... }` - gone counts as hidden
@@ -908,10 +910,12 @@ number), and the words the case's expected result names.
   accepted when the type is known before the file arrives.
 - `within_ms` is how long to wait for the download to start and finish:
   15000 when left out, at most 120000.
-- `sheet`, `headers` and `cells` are only for a name ending in
+- `sheet`, `sheet_count`, `headers` and `cells` are only for a name ending in
   .xlsx, .xls or .csv.
   - `sheet` is the sheet by its name; the first sheet when left out. A
     CSV has one sheet and ignores it.
+  - `sheet_count` is how many sheets the workbook has, a whole number of
+    1 or more (a CSV has one). It reads no cells, so it needs no `sheet`.
   - `headers` is the first row: `{ "exact": [...] }` (exactly these, in
     this order) or `{ "contains": [...] }` (each of these, in any order).
   - `cells` is a list of `{ "ref": "B2", "text": "...", "match": "exact" }`.

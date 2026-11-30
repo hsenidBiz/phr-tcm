@@ -278,11 +278,19 @@ const RELATIONS: Record<string, string | undefined> = {
   top_aligned_with: "top-aligned with",
 };
 
+/** A colour family as the outcome says it: lower case, `gray` as `grey`. */
+const colourName = (v: string): string => {
+  const s = v.trim().toLowerCase();
+  return s === "gray" ? "grey" : s;
+};
+
 /** The details an `expect_download` reads in the file, as a clause each. */
 function downloadDetails(a: Extract<Action, { kind: "expect_download" }>): string {
   const parts: string[] = [];
   const sheet = optStr(a.sheet);
   if (sheet) parts.push(`on the sheet "${sheet}"`);
+  const sheetCount = optNum(a.sheet_count);
+  if (sheetCount !== undefined) parts.push(`with ${sheetCount} ${sheetCount === 1 ? "sheet" : "sheets"}`);
   if (a.headers != null) {
     if (!isRecord(a.headers)) throw new Unreadable();
     if (a.headers.exact != null) parts.push(`with the headers ${quoted(strList(a.headers.exact))}`);
@@ -405,6 +413,13 @@ function describeKnown(a: Action): Sentence {
       return [words("Click "), ...describeTarget(a.selector)];
     case "hover":
       return [words("Hover over "), ...describeTarget(a.selector)];
+    case "scroll": {
+      if (a.selector != null) return [words("Scroll "), ...describeTarget(a.selector), words(" into view")];
+      const to = str(a.to);
+      if (to !== "top" && to !== "bottom") throw new Unreadable();
+      if (a.within != null) return [words(`Scroll to the ${to} of `), ...describeTarget(a.within)];
+      return [words(`Scroll to the ${to} of the page`)];
+    }
     case "fill": {
       const into = describeTarget(a.selector);
       str(a.value);
@@ -516,7 +531,7 @@ function describeKnown(a: Action): Sentence {
         return [
           words("Check "),
           ...describeTarget(a.selector),
-          words(` has ${property} that is ${value.trim().toLowerCase()}${upTo(a.timeout_ms)}`),
+          words(` has ${property} that is ${colourName(value)}${upTo(a.timeout_ms)}`),
         ];
       }
       return [

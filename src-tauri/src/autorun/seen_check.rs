@@ -392,6 +392,7 @@ pub fn takes_many(action: &Action) -> bool {
         | Action::RepeatWhileVisible { .. } => true,
         Action::Click { .. }
         | Action::Hover { .. }
+        | Action::Scroll { .. }
         | Action::Fill { .. }
         | Action::SelectOption { .. }
         | Action::Upload { .. }
