@@ -2127,3 +2127,20 @@ fn export_refuses_the_step_observer_checks() {
     let why = one_step(json!([{ "kind": "expect_no_message" }])).run().unwrap_err();
     assert!(why.contains("expect_no_message cannot be exported"), "{why}");
 }
+
+#[test]
+fn export_writes_cleanup_comment() {
+    let fx = Fx::new(script(json!([
+        { "step_number": 1, "actions": [], "unchecked": "The run's area does this navigation before step 1, so the script starts past it." },
+        { "step_number": 2, "actions": [{ "kind": "click", "selector": "#save" }] },
+        { "step_number": 3, "actions": [{ "kind": "click", "selector": "#delete" }],
+          "cleanup": true, "unchecked": "removes what step 2 made" }
+    ])));
+    let got = fx.run().unwrap();
+    assert!(got.contains("// Clean-up: removes what step 2 made"), "{got}");
+    assert!(
+        got.contains("// Covered by the area walk: The run's area does this navigation before step 1, so the script starts past it."),
+        "{got}"
+    );
+    assert!(!got.contains("TODO unchecked"), "{got}");
+}

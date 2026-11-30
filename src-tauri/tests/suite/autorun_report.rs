@@ -1312,3 +1312,29 @@ fn a_scroll_is_worded() {
     assert_eq!(said(serde_json::json!({ "kind": "scroll", "to": "bottom" })), "scroll to the bottom of the page");
     assert_eq!(said(serde_json::json!({ "kind": "scroll", "to": "top", "within": "#box" })), "scroll to the top of #box");
 }
+
+fn script_with_walk_and_cleanup(case_id: i32) -> CaseScript {
+    serde_json::from_value(serde_json::json!({ "case_id": case_id, "title": "t", "steps": [
+        { "step_number": 1, "actions": [], "unchecked": "The run's area does this navigation before step 1, so the script starts past it." },
+        { "step_number": 2, "actions": [{ "kind": "check_text", "value": "Saved" }], "unchecked": "a person checks the colour" },
+        { "step_number": 3, "actions": [{ "kind": "click", "selector": "#delete" }], "cleanup": true, "unchecked": "removes what step 2 made" }
+    ] }))
+    .unwrap()
+}
+
+#[test]
+fn report_writes_cleanup_label() {
+    let run = run_with(&[(311, "Passed")]);
+    let html = build(&run, &[script_with_walk_and_cleanup(311)], "x", &no_shots);
+    assert!(html.contains("<p><strong>Clean-up:</strong> step 3: removes what step 2 made</p>"), "{html}");
+    assert!(html.contains("<p><strong>Covered by the area walk:</strong> step 1: "), "{html}");
+}
+
+#[test]
+fn report_counts_exclude_area_walk_and_cleanup() {
+    let run = run_with(&[(312, "Passed")]);
+    let html = build(&run, &[script_with_walk_and_cleanup(312)], "x", &no_shots);
+    assert!(html.contains("Passed, 1 expectation unchecked"), "{html}");
+    assert!(!html.contains("2 expectations unchecked") && !html.contains("3 expectations unchecked"), "{html}");
+    assert_eq!(html.matches("<p><strong>Unchecked:</strong>").count(), 1, "{html}");
+}

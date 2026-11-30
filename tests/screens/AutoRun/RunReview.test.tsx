@@ -342,6 +342,31 @@ test("a step the script never checked says why, read from the script itself", as
   expect(within(caseCard(202)).queryByText(/not checked:/)).not.toBeInTheDocument();
 });
 
+test("run review shows Clean-up", async () => {
+  renderReview(RUN, {
+    extra: (cmd, args) => {
+      if (cmd === "auto_run_load_script") {
+        const caseId = (args as { caseId: number }).caseId;
+        if (caseId !== 201) return null;
+        return {
+          case_id: 201,
+          title: "Valid login",
+          steps: [
+            { step_number: 1, actions: [{ kind: "click", selector: "#save" }] },
+            { step_number: 2, actions: [{ kind: "click", selector: "#delete" }], unchecked: "removes what step 1 made", cleanup: true },
+          ],
+        };
+      }
+      return null;
+    },
+  });
+  await screen.findByText(/proposed: failed/i);
+  fireEvent.click(within(caseCard(201)).getByRole("button", { name: "Show steps" }));
+  // The run recorded a step 2 here, which is the clean-up's number: the note says what it is.
+  expect(await screen.findByText("Clean-up: removes what step 1 made")).toBeInTheDocument();
+  expect(screen.queryByText(/not checked: removes/)).not.toBeInTheDocument();
+});
+
 test("a run that was sent is read only", async () => {
   const sent = {
     ...RUN,

@@ -35,7 +35,7 @@ import OutcomeGroups from "./OutcomeGroups";
 import PageErrorsBadge from "./PageErrorsBadge";
 import VerdictPicker from "./VerdictPicker";
 import { recordedBatches, resetLinesBefore, shownBatchHeading } from "./plan";
-import { uncheckedText } from "./unchecked";
+import { noteKind, noteTag, uncheckedText } from "./unchecked";
 import { autoRunRepro, failureShotNames } from "./bugRepro";
 import FiledBugs from "./FiledBugs";
 import { useAutoRunMode } from "./useAutoRunMode";
@@ -187,10 +187,16 @@ export default function RunReview(props: {
       retry: false,
     })),
   });
-  const unchecked = (caseId: number, stepNumber: number): string | null => {
+  // The step's note and what it is: "not checked" for an expectation its
+  // checks leave out, "Clean-up" or "Covered by the area walk" for the others.
+  const unchecked = (caseId: number, stepNumber: number): { label: string; text: string } | null => {
     const i = (run?.cases ?? []).findIndex((c) => c.case_id === caseId);
     const script = i >= 0 ? scripts[i]?.data : null;
-    return uncheckedText(script?.steps.find((s) => s.step_number === stepNumber)?.unchecked);
+    const step = script?.steps.find((s) => s.step_number === stepNumber);
+    const text = uncheckedText(step?.unchecked);
+    if (!script || !step || !text) return null;
+    const kind = noteKind(step, script.steps.filter((s) => !s.cleanup).indexOf(step), script);
+    return { label: kind === "unchecked" ? "not checked" : noteTag(kind), text };
   };
 
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -637,7 +643,7 @@ export default function RunReview(props: {
                         {!tidy && (() => {
                           const reason = unchecked(c.case_id, s.step_number);
                           return (
-                            reason && <p className="mt-1 text-muted">not checked: {reason}</p>
+                            reason && <p className="mt-1 text-muted">{reason.label}: {reason.text}</p>
                           );
                         })()}
                       </li>

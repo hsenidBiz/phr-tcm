@@ -336,6 +336,7 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
     }
     let mut prev_mark: Option<String> = None;
     let unchecked = crate::autorun::unchecked::expectations(input.script);
+    let notes = crate::autorun::unchecked::labelled_notes(input.script);
     for (i, step) in input.script.case_steps().enumerate() {
         if cleanup.is_none() || i > 0 {
             em.out.push('\n');
@@ -347,6 +348,9 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
         }
         for e in unchecked.iter().filter(|e| e.step == n) {
             em.line(at, &one_line(&crate::autorun::unchecked::todo_line(e)));
+        }
+        for note in notes.iter().filter(|x| x.step == n && x.kind != crate::autorun::unchecked::NoteKind::CleanUp) {
+            em.line(at, &one_line(&crate::autorun::unchecked::note_comment(note)));
         }
         if tabs {
             let mark = format!("mark{n}");

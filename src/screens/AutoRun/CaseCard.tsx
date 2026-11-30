@@ -36,7 +36,7 @@ import { badgeText, DivergenceRow, needsAttention } from "./DivergenceMark";
 import RunDownloads from "./RunDownloads";
 import { loadSetupView, setupViewKey } from "./setupView";
 import { ClearConfirm, ClearedDefectNote, SuspectedDefectBadge } from "./SuspectedDefectMark";
-import { uncheckedDetail, uncheckedExpectations, uncheckedLine, uncheckedWords } from "./unchecked";
+import { labelledNotes, noteTag, uncheckedDetail, uncheckedExpectations, uncheckedLine, uncheckedWords } from "./unchecked";
 import { bucketTone, type LastResult } from "./verdicts";
 
 /** Every action of a script, the ones nested in a `when_visible` or `when_hidden` too. */
@@ -281,6 +281,9 @@ function CaseCard({
   // its result; the open card lists them whatever the result. Read only when
   // one of the two will show.
   const unchecked = script && (open || result === "Passed") ? uncheckedExpectations(script) : [];
+  // The area walk's and the clean-up's notes: labelled for what they are,
+  // never counted as unchecked.
+  const labelled = script && open ? labelledNotes(script) : [];
   // The open card puts each note under its own step; one with no step of the
   // list (step 0, or a number the script has no step for) stays a short list
   // after the steps.
@@ -298,13 +301,14 @@ function CaseCard({
       assumed: stepBecauseParts(step, false),
       invented: stepBecauseParts(step, true),
       notChecked: unchecked.filter((e) => e.step === n),
+      labelled: labelled.filter((x) => x.step === n),
     };
   };
   const expandable = (script?.steps ?? [])
     .map((s) => s.step_number)
     .filter((n) => {
       const d = detailsOf(n);
-      return d && d.rulings.length + d.assumed.length + d.invented.length + d.notChecked.length > 0;
+      return d && d.rulings.length + d.assumed.length + d.invented.length + d.notChecked.length + d.labelled.length > 0;
     });
   const [openSteps, setOpenSteps] = useState<ReadonlySet<number>>(
     // Steps start closed; a card with one step opens it.
@@ -560,6 +564,11 @@ function CaseCard({
                               {d.invented.length > 0 && (
                                 <BecauseGrid label={`Invented in step ${s.step_number}`} tag="Invented" entries={d.invented} />
                               )}
+                              {d.labelled.map((x, i) => (
+                                <NoteLine key={`label-${i}`} tone="neutral" tag={noteTag(x.kind)}>
+                                  {x.text}
+                                </NoteLine>
+                              ))}
                               {d.notChecked.length > 0 && (
                                 <div role="group" aria-label={`Not checked in step ${s.step_number}`} className="space-y-0.5">
                                   {d.notChecked.map((e, i) => (

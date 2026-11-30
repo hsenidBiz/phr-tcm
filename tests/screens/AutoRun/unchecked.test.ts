@@ -3,7 +3,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { CaseScript } from "../../../src/bindings";
-import { uncheckedExpectations, uncheckedLine, uncheckedText, uncheckedWords } from "../../../src/screens/AutoRun/unchecked";
+import {
+  isAreaWalkSentence,
+  labelledNotes,
+  noteKind,
+  uncheckedExpectations,
+  uncheckedLine,
+  uncheckedText,
+  uncheckedWords,
+} from "../../../src/screens/AutoRun/unchecked";
 
 const FIXTURE = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -52,5 +60,61 @@ describe("uncheckedText", () => {
     expect(uncheckedText("   ")).toBeNull();
     expect(uncheckedText(null)).toBeNull();
     expect(uncheckedText(undefined)).toBeNull();
+  });
+});
+
+// The same phrasings `autorun_unchecked.rs` pins (`AREA_PHRASES`, `NOT_AREA_PHRASES`).
+const AREA_PHRASES = [
+  "The run's recorded Definition Wizard area does this navigation before step 1, so the script starts past it.",
+  "The run's area does this navigation before step 1; the setup resumes on Rating Methods, so the Welcome page cannot be asserted.",
+  "The run\u2019s recorded Definition Wizard area opens Performance Management > Setup & Configuration and the menu item before step 1, so the script starts past it.",
+  "The recorded Common Configurator area performs this navigation before step 1, so there is nothing further to do or assert here.",
+  "The menu panel belongs to the host shell, whose markup is not driven by a script; the run's recorded Definition Wizard area opens it before step 1 and a run that cannot find it is stopped there.",
+  "Opening Performance Management System in the host-shell menu is done by the run's recorded area, not by the script.",
+  "Finding the Definition Wizard menu item is done by the run's recorded area, not by the script; the script checks the page that menu item opens in step 4.",
+];
+const NOT_AREA_PHRASES = [
+  "Not walked: the shared draft is opened directly on step 3 (see step 3).",
+  "No recorded area reaches another Performance Management page (only Definition Wizard and Manage Cycle exist, and a script can only return to its own area), so leaving the wizard cannot be asserted.",
+  "The landing page shows only until the shared setup's landing is completed, so the card clicks are guarded.",
+  "A person checks the colour before step 1 of the next case.",
+];
+
+describe("noteKind", () => {
+  const script = (steps: unknown[]) => ({ case_id: 1, title: "t", steps }) as unknown as CaseScript;
+
+  it("recognises the area walk's phrases and nothing else", () => {
+    for (const p of AREA_PHRASES) expect([p, isAreaWalkSentence(p)]).toEqual([p, true]);
+    for (const p of NOT_AREA_PHRASES) expect([p, isAreaWalkSentence(p)]).toEqual([p, false]);
+  });
+
+  it("sorts the clean-up, the area walk and an ordinary note", () => {
+    const s = script([
+      { step_number: 1, actions: [], unchecked: AREA_PHRASES[0] },
+      { step_number: 2, actions: [{ kind: "click", selector: "#a" }], unchecked: "a person checks the colour" },
+      { step_number: 3, actions: [{ kind: "click", selector: "#d" }], cleanup: true, unchecked: "removes what step 2 made" },
+    ]);
+    expect(s.steps.map((st, i) => noteKind(st, i, s))).toEqual(["area_walk", "unchecked", "clean_up"]);
+    expect(labelledNotes(s).map((n) => [n.step, n.kind])).toEqual([
+      [1, "area_walk"],
+      [3, "clean_up"],
+    ]);
+    expect(uncheckedExpectations(s).map((e) => e.step)).toEqual([2]);
+  });
+
+  it("does not take a later step with actions before it for the area walk", () => {
+    const s = script([
+      { step_number: 1, actions: [{ kind: "click", selector: "#a" }] },
+      { step_number: 2, actions: [], unchecked: AREA_PHRASES[0] },
+    ]);
+    expect(noteKind(s.steps[1], 1, s)).toBe("unchecked");
+  });
+
+  it("counts a step Auto Test performs itself as the area walk", () => {
+    const s = script([
+      { step_number: 1, actions: [], by_auto_run: true },
+      { step_number: 2, actions: [{ kind: "click", selector: "#a" }] },
+    ]);
+    expect(noteKind(s.steps[0], 0, s)).toBe("area_walk");
   });
 });
