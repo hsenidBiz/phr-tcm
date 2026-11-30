@@ -98,12 +98,76 @@ fn only_value_roles_ever_show_a_value() {
     assert_eq!(render(&nodes, DEFAULT_LIMIT), format!("heading \"Title\"{}", locator("heading", "Title")));
 }
 
-/// I3: a nameless textbox has nothing a locator could match the value
-/// against, so the value never prints - `protected` or not.
+/// A nameless textbox still shows its typed value: the field is found by
+/// its role alone, and the value is what a check reads.
 #[test]
-fn a_nameless_value_role_never_shows_its_value() {
+fn a_nameless_textbox_shows_its_value() {
     let nodes = vec![AxNode { value: Some("something".into()), ..node("1", "textbox", "", &[]) }];
-    assert_eq!(render(&nodes, DEFAULT_LIMIT), format!("textbox \"\"{}", locator_role_only("textbox")));
+    assert_eq!(
+        render(&nodes, DEFAULT_LIMIT),
+        format!("textbox \"\" = \"something\"{}", locator_role_only("textbox"))
+    );
+}
+
+#[test]
+fn an_unnamed_number_input_shows_its_value() {
+    let nodes = vec![AxNode { value: Some("20".into()), ..node("1", "spinbutton", "", &[]) }];
+    assert_eq!(
+        render(&nodes, DEFAULT_LIMIT),
+        format!("spinbutton \"\" = \"20\"{}", locator_role_only("spinbutton"))
+    );
+}
+
+/// Every role Chrome gives a value-bearing input prints its value.
+#[test]
+fn number_date_time_and_range_inputs_show_their_value() {
+    for (role, value) in [
+        ("spinbutton", "7"),
+        ("date", "2026-11-30"),
+        ("dateTime", "2026-11-30T10:15"),
+        ("inputTime", "10:15"),
+        ("slider", "40"),
+        ("listbox", "Medium"),
+        ("searchbox", "kim"),
+        ("combobox", "Open"),
+    ] {
+        let nodes = vec![AxNode { value: Some(value.into()), ..node("1", role, "Field", &[]) }];
+        assert_eq!(
+            render(&nodes, DEFAULT_LIMIT),
+            format!("{role} \"Field\" = \"{value}\"{}", locator(role, "Field")),
+            "{role}"
+        );
+    }
+}
+
+/// No value is shown for a protected field or a secret-named one, whatever
+/// its role, and the line itself still prints.
+#[test]
+fn a_secret_field_never_shows_its_value_in_any_role() {
+    let ax = |role: &str, name: &str, protected: bool| {
+        json!({ "nodes": [{
+            "nodeId": "1", "role": { "value": role }, "name": { "value": name },
+            "value": { "value": "s3cret" }, "childIds": [],
+            "properties": [{ "name": "protected", "value": { "value": protected } }]
+        }] })
+    };
+    for (role, name, protected) in [
+        ("spinbutton", "Code", true),
+        ("date", "", true),
+        ("textbox", "", true),
+        ("spinbutton", "Password", false),
+        ("spinbutton", "Confirm password", false),
+        ("textbox", "API key", false),
+        ("spinbutton", "One-time password", false),
+        ("textbox", "OTP", false),
+        ("spinbutton", "PIN", false),
+        ("textbox", "Security PIN", false),
+        ("textbox", "Passcode", false),
+    ] {
+        let out = render(&parse_nodes(&ax(role, name, protected)), DEFAULT_LIMIT);
+        assert!(!out.contains("s3cret") && !out.contains(" = "), "{role} {name:?}: {out}");
+        assert!(out.starts_with(role), "{role} {name:?}: {out}");
+    }
 }
 
 // --- render: rule 4, the locator suffix ---------------------------------
@@ -1288,4 +1352,21 @@ async fn probe_of_a_plain_css_string_numbers_visible_matches_and_counts_the_hidd
     assert!(out.starts_with("matches: 2\nnth 0: i "), "{out}");
     assert!(out.contains("nth 1: i ") && !out.contains("nth 2"), "{out}");
     assert!(out.contains("plus 1 hidden, which a step skips unless it says visible: false"), "{out}");
+}
+
+/// A date-time or time input's own text is its value: it never prints as a
+/// separate text line (the roles are matched without case).
+#[test]
+fn text_inside_a_date_time_field_never_prints_as_a_text_line() {
+    let nodes = vec![
+        node("1", "RootWebArea", "", &["2", "4", "6"]),
+        AxNode { value: Some("2026-11-30T10:15".into()), ..node("2", "dateTime", "Starts", &["3"]) },
+        node("3", "StaticText", "11/30/2026, 10:15 AM", &[]),
+        AxNode { value: Some("10:15".into()), ..node("4", "inputTime", "At", &["5"]) },
+        node("5", "StaticText", "10:15 AM", &[]),
+        node("6", "StaticText", "Outside", &[]),
+    ];
+    let read = render_frames_read(&nodes, &[], DEFAULT_LIMIT);
+    let texts: Vec<&str> = read.lines.iter().filter(|l| l.role == "text").map(|l| l.name.as_str()).collect();
+    assert_eq!(texts, vec!["Outside"], "{}", read.text);
 }
