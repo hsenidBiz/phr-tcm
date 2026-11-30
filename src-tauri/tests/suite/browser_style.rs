@@ -42,8 +42,28 @@ fn family_pale_red_is_pink_and_dull_dark_red_is_brown() {
         ((255, 0, 0), "red"),
         ((220, 53, 69), "red"),
         ((139, 69, 19), "brown"),
+        ((255, 105, 180), "pink"),  // CSS hotpink
     ] {
         assert_eq!(fam(r, g, b), Some(want), "rgb({r},{g},{b})");
+    }
+}
+
+/// Error reds (firebrick, Bootstrap's danger text and alert colours, maroon)
+/// stay red: only a mid-lightness, dull red is brown, only a fully saturated
+/// pale red is pink.
+#[test]
+fn family_error_reds_stay_red() {
+    for (r, g, b) in [
+        (178, 34, 34),
+        (114, 28, 36),
+        (132, 32, 41),
+        (248, 215, 218),
+        (220, 53, 69),
+        (255, 0, 0),
+        (139, 0, 0),
+        (128, 0, 0),
+    ] {
+        assert_eq!(fam(r, g, b), Some("red"), "rgb({r},{g},{b})");
     }
 }
 

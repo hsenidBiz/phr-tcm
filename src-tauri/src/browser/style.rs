@@ -236,9 +236,10 @@ pub fn family((r, g, b, alpha): (u8, u8, u8, f32)) -> Option<&'static str> {
     Some(match h {
         h if (15.0..45.0).contains(&h) && l < 0.45 => "brown",
         // A pale red is pink (CSS `pink`, hue 350), and a dull dark red-orange
-        // is brown (CSS `brown`): a strongly saturated dark red stays red.
-        h if !(15.0..345.0).contains(&h) && l > 0.75 => "pink",
-        h if !(45.0..345.0).contains(&h) && l < 0.45 && s < 0.7 => "brown",
+        // is brown (CSS `brown`): a strongly saturated or very dark red (error reds)
+        // stays red.
+        h if !(15.0..345.0).contains(&h) && l > 0.75 && s >= 0.9 => "pink",
+        h if !(45.0..345.0).contains(&h) && (0.38..0.45).contains(&l) && s < 0.62 => "brown",
         h if !(15.0..345.0).contains(&h) => "red",
         h if h < 45.0 => "orange",
         h if h < 70.0 => "yellow",
