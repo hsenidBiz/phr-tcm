@@ -132,6 +132,8 @@ const EXAMPLES: &[(&str, &str)] = &[
         "expect_position",
         r##"{"kind":"expect_position","selector":{"css":"#a"},"relative_to":{"css":"#b"},"relation":"right_of"}"##,
     ),
+    ("expect_text_seen", r#"{"kind":"expect_text_seen","value":"Saved successfully","contains":true}"#),
+    ("expect_no_message", r#"{"kind":"expect_no_message","within_ms":1500}"#),
     (
         "page_until",
         r##"{"kind":"page_until","next":{"css":"#next"},"until":{"text":"Annual Review"},"max_pages":40}"##,

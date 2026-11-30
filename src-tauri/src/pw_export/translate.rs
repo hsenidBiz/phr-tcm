@@ -107,6 +107,8 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             selector.iter().chain(within.iter()).try_for_each(check_target)
         }
         Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be exported"),
+        Action::ExpectTextSeen { .. } => no("expect_text_seen cannot be exported"),
+        Action::ExpectNoMessage { .. } => no("expect_no_message cannot be exported"),
         Action::ExpectPosition { selector, relative_to, .. } => {
             check_target(selector)?;
             check_target(relative_to)
@@ -1617,6 +1619,8 @@ impl Em<'_> {
                 }
             }
             Action::Scroll { .. } => return no("scroll names neither a selector nor to"),
+            Action::ExpectTextSeen { .. } => return no("expect_text_seen cannot be exported"),
+            Action::ExpectNoMessage { .. } => return no("expect_no_message cannot be exported"),
             Action::Fill { selector, value, .. } => {
                 self.line(indent, &format!("await {}.fill({});", one(selector), lit(value)))
             }

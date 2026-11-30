@@ -2119,3 +2119,11 @@ fn export_refuses_a_sheet_count() {
     let why = one_step(json!([{ "kind": "expect_download", "name": "r*.xlsx", "sheet_count": 2 }])).run().unwrap_err();
     assert!(why.contains("sheet_count"), "{why}");
 }
+
+#[test]
+fn export_refuses_the_step_observer_checks() {
+    let why = one_step(json!([{ "kind": "expect_text_seen", "value": "Saved" }])).run().unwrap_err();
+    assert!(why.contains("expect_text_seen cannot be exported"), "{why}");
+    let why = one_step(json!([{ "kind": "expect_no_message" }])).run().unwrap_err();
+    assert!(why.contains("expect_no_message cannot be exported"), "{why}");
+}

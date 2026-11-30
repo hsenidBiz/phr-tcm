@@ -599,6 +599,30 @@ pub enum Action {
         #[specta(skip)]
         stray: Stray,
     },
+    /// Text the page showed at any moment of this step, even if it has gone
+    /// again (a toast that faded, a banner that was replaced). `value` is
+    /// the whole text, ignoring case, or - with `contains` - a part of it.
+    /// What the step's page showed is watched from the step's start
+    /// (`step_observer`); text that is on the page now counts too, within
+    /// `selector` when one is named. Carried out by the runner, which alone
+    /// watches the step. Not a page-changing action.
+    ExpectTextSeen {
+        value: String,
+        #[serde(default)]
+        contains: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selector: Option<Target>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_ms: Option<u32>,
+    },
+    /// The page showed no message (a toast, an alert, a field error) at any
+    /// moment of this step, and shows none within `within_ms` more
+    /// (`step_observer::NO_MESSAGE_MS` when left out, at most
+    /// `step_observer::MAX_NO_MESSAGE_MS`). Carried out by the runner.
+    ExpectNoMessage {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within_ms: Option<u32>,
+    },
     /// Wait for a tab the page opened since the previous step began (a
     /// `target=_blank` link, `window.open`), within `within_ms`
     /// (`TAB_WAIT_MS` when left out), and call it `name`. With
@@ -2029,6 +2053,19 @@ impl Action {
             Action::ExpectDownload { name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, stray } => {
                 check_download(name, within_ms, sheet, sheet_count, headers, cells, contains_text, pdf, stray)
             }
+            Action::ExpectTextSeen { value, selector, .. } => {
+                if value.trim().is_empty() {
+                    return Err("expect_text_seen has an empty value".to_string());
+                }
+                selector.iter().try_for_each(Target::validate)
+            }
+            Action::ExpectNoMessage { within_ms } => match within_ms {
+                Some(ms) if *ms > super::step_observer::MAX_NO_MESSAGE_MS => Err(format!(
+                    "expect_no_message within_ms is {ms} - at most {} (it waits that long after the step's last action)",
+                    super::step_observer::MAX_NO_MESSAGE_MS
+                )),
+                _ => Ok(()),
+            },
             Action::ExpectTab { name, url_contains, within_ms } => {
                 check_tab_name("expect_tab", name)?;
                 if name == MAIN_TAB {
@@ -2175,6 +2212,7 @@ impl Action {
             Action::ExpectEach { selector, child, .. } => std::iter::once(selector).chain(child.as_ref()).collect(),
             Action::ExpectOrder { selector, .. } => vec![selector],
             Action::Scroll { selector, within, .. } => selector.iter().chain(within.iter()).collect(),
+            Action::ExpectTextSeen { selector, .. } => selector.iter().collect(),
             Action::ExpectPosition { selector, relative_to, .. } => vec![selector, relative_to],
             Action::ExpectNoChange { selector, region, .. } => std::iter::once(selector).chain(region.as_ref()).collect(),
             Action::PageUntil { next, until, until_all, .. } => std::iter::once(next).chain(page_goals(until, until_all)).collect(),
@@ -2202,6 +2240,7 @@ impl Action {
             | Action::ReturnToArea { .. }
             | Action::PressKey { .. }
             | Action::ExpectDownload { .. }
+            | Action::ExpectNoMessage { .. }
             | Action::ExpectTab { .. }
             | Action::OpenTab { .. }
             | Action::SwitchTab { .. }
@@ -2237,6 +2276,7 @@ impl Action {
             Action::ExpectEach { selector, child, .. } => std::iter::once(selector).chain(child.as_mut()).collect(),
             Action::ExpectOrder { selector, .. } => vec![selector],
             Action::Scroll { selector, within, .. } => selector.iter_mut().chain(within.iter_mut()).collect(),
+            Action::ExpectTextSeen { selector, .. } => selector.iter_mut().collect(),
             Action::ExpectPosition { selector, relative_to, .. } => vec![selector, relative_to],
             Action::ExpectNoChange { selector, region, .. } => std::iter::once(selector).chain(region.as_mut()).collect(),
             Action::PageUntil { next, until, until_all, .. } => {
@@ -2266,6 +2306,7 @@ impl Action {
             | Action::ReturnToArea { .. }
             | Action::PressKey { .. }
             | Action::ExpectDownload { .. }
+            | Action::ExpectNoMessage { .. }
             | Action::ExpectTab { .. }
             | Action::OpenTab { .. }
             | Action::SwitchTab { .. }
@@ -2316,6 +2357,8 @@ impl Action {
                 | Action::ExpectResponse { .. }
                 | Action::ApiRequest { .. }
                 | Action::ExpectDownload { .. }
+                | Action::ExpectTextSeen { .. }
+                | Action::ExpectNoMessage { .. }
                 | Action::ExpectTab { .. }
                 | Action::ExpectTabClosed { .. }
                 | Action::ExpectDialog { .. }
@@ -3242,6 +3285,8 @@ async fn run<D: Driver>(
         // Only the runner knows where the step began, and so which
         // download is the step's.
         Action::ExpectDownload { .. } => ActionOutcome::failed("expect_download is carried out by the runner"),
+        Action::ExpectTextSeen { .. } => ActionOutcome::failed("expect_text_seen is carried out by the runner"),
+        Action::ExpectNoMessage { .. } => ActionOutcome::failed("expect_no_message is carried out by the runner"),
         Action::ExpectTab { name, url_contains, within_ms } => {
             let within = Duration::from_millis(u64::from(within_ms.unwrap_or(TAB_WAIT_MS)));
             match d.expect_tab(name, url_contains.as_deref().map(str::trim), within).await {

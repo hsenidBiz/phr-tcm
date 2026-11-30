@@ -111,6 +111,9 @@ pub fn describe_action(action: &crate::browser::actions::Action) -> String {
             None => format!("to the {} of the page", to.word()),
         },
         Action::Scroll { .. } => String::new(),
+        // The words it looks for are the script's, never a secret.
+        Action::ExpectTextSeen { value, .. } => value.trim().to_string(),
+        Action::ExpectNoMessage { .. } => String::new(),
     };
     let target = if what.is_empty() { String::new() } else { format!(" {what}") };
     format!("{kind}{target}")

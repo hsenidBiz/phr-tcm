@@ -886,6 +886,8 @@ pub(crate) fn matched_targets(action: &crate::browser::actions::Action) -> Vec<(
         Action::ExpectPosition { selector, relative_to, .. } => vec![(selector, 1), (relative_to, 1)],
         // Each target it names is waited for as a click's is: one element.
         Action::Scroll { selector, within, .. } => selector.iter().chain(within.iter()).map(|t| (t, 1)).collect(),
+        // Its element, when it names one, is read as an `expect_text`'s is.
+        Action::ExpectTextSeen { selector, .. } => selector.iter().map(|t| (t, 1)).collect(),
         // The clicked element, and the region when it names one: a pass
         // read each as one element.
         Action::ExpectNoChange { selector, region, .. } => {
@@ -921,6 +923,7 @@ pub(crate) fn matched_targets(action: &crate::browser::actions::Action) -> Vec<(
         | Action::ReturnToArea { .. }
         | Action::PressKey { .. }
         | Action::ExpectDownload { .. }
+        | Action::ExpectNoMessage { .. }
         | Action::ExpectTab { .. }
         | Action::OpenTab { .. }
         | Action::SwitchTab { .. }

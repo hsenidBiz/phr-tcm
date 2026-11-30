@@ -1,0 +1,343 @@
+//! The step observer: what a page showed during a step, kept for
+//! `expect_text_seen` and `expect_no_message` to judge after it is gone.
+//!
+//! The browser is a scripted fake: it answers the observer's read with the
+//! `Seen` values a test scripts, in turn, and logs every arm and read so a
+//! test can say where in a step they happened. The script itself
+//! (`step_observer.js`) is run against jsdom in `tests/lib/stepObserver.test.ts`.
+
+use crate::common::{quick, FakePage, ScriptedDriver};
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use v2_lib::autorun::runner::run_step;
+use v2_lib::autorun::StepScript;
+use v2_lib::browser::actions::{Action, ActionOutcome};
+use v2_lib::browser::step_observer::{merge, Seen, MAX_NO_MESSAGE_MS, MAX_SEEN, MAX_SEEN_CHARS, OBSERVER_JS, READ_JS};
+
+fn action(v: Value) -> Action {
+    serde_json::from_value(v).unwrap()
+}
+
+fn step(actions: Vec<Action>) -> StepScript {
+    StepScript { step_number: 1, actions, unchecked: None, cleanup: false, because: Vec::new(), by_auto_run: false }
+}
+
+/// What the fake page answers, and what it was asked.
+#[derive(Default)]
+struct Script {
+    /// The observer's reads, in turn; nothing once they run out.
+    reads: VecDeque<Value>,
+    /// Every arm (`a`) and read (`r`), in order.
+    log: String,
+    /// What the page's own message read (`page_messages`) answers, in turn.
+    messages: VecDeque<Vec<&'static str>>,
+    /// Whether the page shows the text now (`ON_PAGE_NOW_JS`).
+    on_page: bool,
+}
+
+type Shared = Arc<Mutex<Script>>;
+
+fn seen(texts: &[&str], messages: &[&str]) -> Value {
+    json!({ "texts": texts, "messages": messages, "truncated": false })
+}
+
+fn browser(script: Script) -> (ScriptedDriver, Shared) {
+    let shared: Shared = Arc::new(Mutex::new(script));
+    let inner = shared.clone();
+    let page = FakePage::default();
+    let d = ScriptedDriver::new(move |method, params| {
+        let mut s = inner.lock().unwrap();
+        match method {
+            "Runtime.evaluate" if params["expression"] == OBSERVER_JS => {
+                s.log.push('a');
+                Ok(json!({ "result": { "value": true } }))
+            }
+            "Runtime.evaluate" if params["expression"] == READ_JS => {
+                s.log.push('r');
+                let v = s.reads.pop_front().unwrap_or_else(|| seen(&[], &[]));
+                Ok(json!({ "result": { "value": v } }))
+            }
+            "Runtime.evaluate" if params["expression"] == v2_lib::browser::page_messages::READ_JS => {
+                let said = s.messages.pop_front().unwrap_or_default();
+                let messages: Vec<Value> = said.iter().map(|t| json!({ "text": t, "where": "page" })).collect();
+                Ok(json!({ "result": { "value": { "messages": messages, "step": null, "path": "/p" } } }))
+            }
+            "Runtime.callFunctionOn" if params["functionDeclaration"] == v2_lib::browser::step_observer::ON_PAGE_NOW_JS => {
+                Ok(json!({ "result": { "value": s.on_page } }))
+            }
+            "Page.navigate" => Ok(json!({ "frameId": "F", "loaderId": "L" })),
+            _ => page.answer(method, params),
+        }
+    });
+    (d, shared)
+}
+
+fn navigates(d: &mut ScriptedDriver) {
+    d.on_call_events.push((
+        "Page.navigate".into(),
+        v2_lib::browser::cdp::Event {
+            method: "Page.lifecycleEvent".into(),
+            params: json!({ "frameId": "F", "loaderId": "L", "name": "load" }),
+        },
+    ));
+}
+
+async fn run(d: &mut ScriptedDriver, actions: Vec<Action>) -> Vec<ActionOutcome> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut acc: Option<String> = None;
+    run_step(d, dir.path(), "Acme", "Web", &step(actions), &quick(), &mut acc).await.unwrap()
+}
+
+fn click() -> Action {
+    action(json!({ "kind": "click", "selector": { "css": "#save" } }))
+}
+
+fn text_seen(value: &str, contains: bool) -> Action {
+    action(json!({ "kind": "expect_text_seen", "value": value, "contains": contains }))
+}
+
+// ----------------------------------------------------------- expect_text_seen
+
+#[tokio::test]
+async fn text_seen_passes_when_seen_then_gone() {
+    // The toast came while the click ran, and had faded by the time the
+    // check looked: the page now shows nothing, on the page or in the record.
+    let (mut d, shared) = browser(Script {
+        reads: VecDeque::from([seen(&[], &[]), seen(&["Saved successfully"], &[]), seen(&[], &[])]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![click(), text_seen("Saved successfully", false)]).await;
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert!(out[1].ok, "{:?}", out[1]);
+    assert_eq!(out[1].detail, "\"Saved successfully\" was seen during the step");
+    // Armed and emptied before the first action, then read and armed again
+    // after the click.
+    assert!(shared.lock().unwrap().log.starts_with("arra"), "{}", shared.lock().unwrap().log);
+}
+
+#[tokio::test]
+async fn text_seen_contains() {
+    let (mut d, _) = browser(Script {
+        reads: VecDeque::from([seen(&[], &[]), seen(&["Employee Saved successfully."], &[])]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![click(), text_seen("Saved successfully", true)]).await;
+    assert!(out[1].ok, "{:?}", out[1]);
+
+    // Without `contains` a part of a text is not the text.
+    let (mut d, _) = browser(Script {
+        reads: VecDeque::from([seen(&[], &[]), seen(&["Employee Saved successfully."], &[])]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![click(), text_seen("Saved successfully", false)]).await;
+    assert!(!out[1].ok, "{:?}", out[1]);
+}
+
+#[tokio::test]
+async fn text_seen_passes_for_text_on_the_page_now() {
+    let (mut d, _) = browser(Script { on_page: true, ..Script::default() });
+    let out = run(&mut d, vec![text_seen("Welcome", true)]).await;
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert_eq!(out[0].detail, "\"Welcome\" is on the page");
+}
+
+#[tokio::test]
+async fn text_seen_fails_with_sentence() {
+    let (mut d, _) = browser(Script { reads: VecDeque::from([seen(&["Something else"], &[])]), ..Script::default() });
+    let out = run(&mut d, vec![click(), text_seen("Saved successfully", false)]).await;
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert!(!out[1].ok, "{:?}", out[1]);
+    assert!(out[1].detail.starts_with("\"Saved successfully\" was not seen during the step"), "{}", out[1].detail);
+}
+
+#[tokio::test]
+async fn text_seen_names_a_record_that_was_cut() {
+    let (mut d, _) = browser(Script {
+        reads: VecDeque::from([seen(&[], &[]), json!({ "texts": ["a"], "messages": [], "truncated": true })]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![click(), text_seen("Saved", false)]).await;
+    assert!(!out[1].ok);
+    assert!(out[1].detail.contains("more text than is kept"), "{}", out[1].detail);
+}
+
+#[tokio::test]
+async fn observer_record_survives_new_document() {
+    // Reload replaces the document and the observer with it: what the old
+    // one held is read first, and the new one is armed after.
+    let (mut d, shared) = browser(Script {
+        reads: VecDeque::from([
+            seen(&[], &[]),
+            seen(&["Saving the form"], &[]),
+            seen(&[], &[]),
+            seen(&["Done"], &[]),
+        ]),
+        ..Script::default()
+    });
+    navigates(&mut d);
+    let out = run(
+        &mut d,
+        vec![action(json!({ "kind": "navigate", "url": "https://hr.example/next" })), text_seen("Saving the form", false)],
+    )
+    .await;
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert!(out[1].ok, "{:?}", out[1]);
+    // begin: arm, read; before the navigation: read, arm; after it: read, arm;
+    // the check: read, arm.
+    assert_eq!(shared.lock().unwrap().log, "arrarara", "{}", shared.lock().unwrap().log);
+}
+
+// ---------------------------------------------------------- expect_no_message
+
+fn no_message(within_ms: u32) -> Action {
+    action(json!({ "kind": "expect_no_message", "within_ms": within_ms }))
+}
+
+#[tokio::test]
+async fn no_message_fails_on_vanished_toast() {
+    let (mut d, _) = browser(Script {
+        reads: VecDeque::from([seen(&[], &[]), seen(&["Saved successfully"], &["Saved successfully"])]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![click(), no_message(50)]).await;
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert!(!out[1].ok, "{:?}", out[1]);
+    assert!(out[1].detail.starts_with("a message appeared: \"Saved successfully\""), "{}", out[1].detail);
+}
+
+#[tokio::test]
+async fn no_message_passes_when_quiet() {
+    let (mut d, _) = browser(Script::default());
+    let out = run(&mut d, vec![click(), no_message(30)]).await;
+    assert!(out[0].ok && out[1].ok, "{out:?}");
+}
+
+#[tokio::test]
+async fn no_message_names_what_an_action_reported() {
+    // The observer saw nothing; the click's own before-and-after read found a
+    // message the page now shows, which is the step's too.
+    let (mut d, _) = browser(Script { messages: VecDeque::from([vec![], vec!["Weightage must total 100."]]), ..Script::default() });
+    let out = run(&mut d, vec![click(), no_message(30)]).await;
+    assert!(!out[1].ok, "{:?}", out[1]);
+    assert!(out[1].detail.contains("Weightage must total 100."), "{}", out[1].detail);
+}
+
+#[tokio::test]
+async fn no_message_shows_a_redacted_message_cut_to_300_characters() {
+    let long = format!("Token abcdefghijklmnopqrstuvwxyz0123456789 {}", "x".repeat(400));
+    let (mut d, _) = browser(Script { reads: VecDeque::from([seen(&[], &[]), seen(&[], &[&long])]), ..Script::default() });
+    let out = run(&mut d, vec![click(), no_message(30)]).await;
+    let said = out[1].detail.strip_prefix("a message appeared: \"").and_then(|d| d.split("\"").next()).unwrap_or("");
+    assert!(!out[1].ok);
+    assert!(said.chars().count() <= 300, "{}", said.chars().count());
+}
+
+#[tokio::test]
+async fn no_message_sees_one_that_appears_within_the_wait() {
+    // Nothing at first; the page shows a message on a later look.
+    let (mut d, _) = browser(Script {
+        reads: VecDeque::from([seen(&[], &[]), seen(&[], &[]), seen(&[], &[]), seen(&[], &["Session expiring"])]),
+        ..Script::default()
+    });
+    let out = run(&mut d, vec![no_message(200)]).await;
+    assert!(!out[0].ok, "{:?}", out[0]);
+    assert!(out[0].detail.contains("Session expiring"), "{}", out[0].detail);
+}
+
+#[test]
+fn no_message_within_ms_cap() {
+    assert_eq!(MAX_NO_MESSAGE_MS, 10_000);
+    assert!(action(json!({ "kind": "expect_no_message", "within_ms": 10_000 })).validate().is_ok());
+    let why = action(json!({ "kind": "expect_no_message", "within_ms": 10_001 })).validate().unwrap_err();
+    assert!(why.contains("10001") && why.contains("10000"), "{why}");
+    assert!(action(json!({ "kind": "expect_no_message" })).validate().is_ok());
+}
+
+// ------------------------------------------------------------------- the rules
+
+#[test]
+fn both_checks_are_checks_that_do_not_change_the_page_and_are_not_guard_actions() {
+    for v in [json!({ "kind": "expect_text_seen", "value": "v" }), json!({ "kind": "expect_no_message" })] {
+        let a = action(v.clone());
+        assert!(a.is_check(), "{v}");
+        assert!(!v2_lib::autorun::runner::changes_the_page(&a), "{v}");
+        let guard = action(json!({ "kind": "when_visible", "selector": { "css": "#x" }, "then": [v] }));
+        assert!(guard.validate().is_err(), "a guard may not hold a check");
+    }
+    assert!(action(json!({ "kind": "expect_text_seen", "value": "  " })).validate().is_err());
+}
+
+#[test]
+fn expect_text_seen_round_trips_with_its_defaults() {
+    let a = action(json!({ "kind": "expect_text_seen", "value": "Saved" }));
+    assert_eq!(a, Action::ExpectTextSeen { value: "Saved".into(), contains: false, selector: None, timeout_ms: None });
+    assert_eq!(serde_json::to_value(&a).unwrap(), json!({ "kind": "expect_text_seen", "value": "Saved", "contains": false }));
+}
+
+#[tokio::test]
+async fn a_step_without_the_checks_never_arms_the_observer() {
+    // Discovery's reads and every other step leave the page's DOM alone.
+    let (mut d, shared) = browser(Script::default());
+    let out = run(&mut d, vec![click()]).await;
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert_eq!(shared.lock().unwrap().log, "");
+    let mut d = FakePage::default().driver();
+    v2_lib::browser::page_messages::read_page_messages(&mut d).await;
+    assert!(d.calls_to("Runtime.evaluate").iter().all(|p| p["expression"] != OBSERVER_JS));
+}
+
+#[test]
+fn observer_js_never_reads_input_values() {
+    for js in [OBSERVER_JS, READ_JS] {
+        // No value of a control is read, and no text of one either.
+        for banned in [".value", "innerText", "innerHTML", "outerHTML", "getAttribute('value')", "valueAsNumber", "selectedOptions"] {
+            assert!(!js.contains(banned), "the observer reads {banned}");
+        }
+        for skipped in ["INPUT: 1", "TEXTAREA: 1", "SELECT: 1", "OPTION: 1", "contenteditable", "password"] {
+            assert!(js.contains(skipped), "the observer does not skip {skipped}");
+        }
+    }
+}
+
+#[test]
+fn the_observer_uses_the_message_rule_the_page_read_does() {
+    let rules = include_str!("../../src/browser/message_rules.js");
+    assert!(rules.contains("MESSAGE_CLASS"));
+    for js in [OBSERVER_JS, READ_JS, v2_lib::browser::page_messages::READ_JS] {
+        assert!(js.contains(rules), "a copy of the message rule has drifted");
+    }
+}
+
+// ------------------------------------------------------------------- bounds
+
+#[test]
+fn seen_is_bounded() {
+    let mut a = Seen::default();
+    let many: Vec<String> = (0..MAX_SEEN + 100).map(|i| format!("text {i}")).collect();
+    merge(&mut a, Seen { texts: many.clone(), messages: many, truncated: false });
+    assert_eq!(a.texts.len(), MAX_SEEN);
+    assert_eq!(a.messages.len(), MAX_SEEN);
+    assert!(a.truncated);
+
+    // A full record that is merged nothing new stays whole and is not cut by it.
+    let mut b = Seen::default();
+    merge(&mut b, Seen { texts: vec!["a".into(), "a".into(), "  b \n c ".into()], ..Seen::default() });
+    assert_eq!(b.texts, vec!["a".to_string(), "b c".to_string()]);
+    assert!(!b.truncated);
+}
+
+#[test]
+fn a_kept_text_is_cut_to_300_characters() {
+    let mut a = Seen::default();
+    merge(&mut a, Seen { texts: vec!["é".repeat(500)], ..Seen::default() });
+    assert_eq!(a.texts[0].chars().count(), MAX_SEEN_CHARS);
+}
+
+#[test]
+fn a_cut_record_stays_cut_when_merged() {
+    let mut a = Seen::default();
+    merge(&mut a, Seen { truncated: true, ..Seen::default() });
+    merge(&mut a, Seen::default());
+    assert!(a.truncated);
+}

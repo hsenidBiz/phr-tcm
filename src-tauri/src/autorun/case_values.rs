@@ -314,6 +314,8 @@ fn values_of_action(step: i32, action: &Action, out: &mut Vec<CheckValue>) {
         }
         Action::ExpectVisible { selector, .. } => visible_values(step, selector, out, s),
         Action::ExpectContainsText { value, .. } => out.push(text(step, value, false, s)),
+        // The text the step must have shown: whole, or a part of one.
+        Action::ExpectTextSeen { value, contains, .. } => out.push(text(step, value, !*contains, s)),
         Action::ExpectResponse { not_before_ms, started_within_ms, same_document, .. } => {
             for ms in [not_before_ms, started_within_ms].into_iter().flatten() {
                 out.push(response_value(step, ValueKind::Timing, ms.to_string(), "the timing", s));

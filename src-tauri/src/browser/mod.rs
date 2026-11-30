@@ -89,6 +89,7 @@ pub mod fill_form;
 pub mod recording;
 pub mod page_errors;
 pub mod page_messages;
+pub mod step_observer;
 pub mod actions;
 pub mod repeat;
 pub mod page_until;

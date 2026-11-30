@@ -302,6 +302,7 @@ mod upload_journal;
 mod upload_timeout;
 mod video_marks;
 mod webtheme;
+mod step_observer;
 mod wit_batch;
 mod work_board;
 mod work_history;

@@ -413,6 +413,8 @@ pub fn takes_many(action: &Action) -> bool {
         | Action::ExpectNoChange { .. }
         | Action::ExpectFocused { .. }
         | Action::ExpectPosition { .. }
+        | Action::ExpectTextSeen { .. }
+        | Action::ExpectNoMessage { .. }
         | Action::ExpectRow { .. }
         | Action::ExpectNoRow { .. }
         | Action::ExpectSorted { .. }

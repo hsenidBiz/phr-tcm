@@ -324,6 +324,11 @@ pub fn action_words(action: &Action) -> String {
         ),
         Action::ExpectFocused { selector, .. } => format!("expect {} to have the focus", selector.describe()),
         Action::ExpectDownload { name, .. } => format!("expect a download named \"{}\"", name.trim()),
+        Action::ExpectTextSeen { value, contains, .. } => {
+            let how = if *contains { "text containing" } else { "the text" };
+            format!("expect the page to have shown {how} \"{value}\" during the step")
+        }
+        Action::ExpectNoMessage { .. } => "expect the page to show no message".to_string(),
         Action::ExpectTab { name, .. } => format!("wait for a new tab and call it \"{name}\""),
         Action::OpenTab { name, url } => {
             format!("open a new tab \"{name}\" at {}", crate::browser::actions::path_only(url))

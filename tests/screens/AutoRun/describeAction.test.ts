@@ -202,6 +202,11 @@ describe("a sentence for every action kind", () => {
       "Check each match of the row: the heading in it is not empty (at least 3) (up to 2.5 s)",
     ],
     [
+      { kind: "expect_text_seen", value: "Saved successfully" },
+      'Check the page showed the text "Saved successfully" during the step',
+    ],
+    [{ kind: "expect_no_message" }, "Check the page showed no message during the step"],
+    [
       { kind: "expect_order", selector: { role: "option" }, texts: ["All", "Draft", "Published"] },
       'Check the option lists "All", "Draft", "Published" in that order',
     ],
@@ -445,7 +450,7 @@ describe("a sentence for every action kind", () => {
         "expect_response", "api_request", "when_visible", "when_hidden", "reload", "expire_session", "return_to_area",
         "press_key", "expect_focused", "expect_download", "expect_tab", "open_tab", "switch_tab", "close_tab",
         "expect_tab_closed", "drag", "expect_dialog", "expect_row", "expect_no_row", "expect_sorted", "expect_row_count",
-        "expect_each", "expect_order", "expect_position", "page_until",
+        "expect_each", "expect_order", "expect_position", "expect_text_seen", "expect_no_message", "page_until",
       ].sort(),
     );
   });
@@ -708,6 +713,26 @@ describe("no host or query string in any sentence", () => {
     expect(say({ kind: "scroll", to: "top", within: { css: "#results" } })).toMatch(/^Scroll to the top of /);
     expect(() => describeAction({ kind: "scroll", to: "middle" } as unknown as Action)).not.toThrow();
     expect(say({ kind: "scroll", to: "middle" } as unknown as Action)).toBe(UNREADABLE);
+  });
+
+  test("describes expect_text_seen", () => {
+    expect(say({ kind: "expect_text_seen", value: "Saved successfully" })).toBe(
+      'Check the page showed the text "Saved successfully" during the step',
+    );
+    expect(say({ kind: "expect_text_seen", value: "Saved", contains: true, timeout_ms: 2000 })).toBe(
+      'Check the page showed text containing "Saved" during the step (up to 2 s)',
+    );
+    expect(say({ kind: "expect_text_seen", value: "Saved", selector: { css: "#toast" } })).toMatch(
+      /^Check the page showed the text "Saved" during the step or shows it in /,
+    );
+    expect(say({ kind: "expect_text_seen", value: 3 } as unknown as Action)).toBe(UNREADABLE);
+  });
+
+  test("describes expect_no_message", () => {
+    expect(say({ kind: "expect_no_message" })).toBe("Check the page showed no message during the step");
+    expect(say({ kind: "expect_no_message", within_ms: 3000 })).toBe(
+      "Check the page showed no message during the step (up to 3 s)",
+    );
   });
 
   test("describes sheet_count", () => {

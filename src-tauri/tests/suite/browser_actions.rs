@@ -709,6 +709,8 @@ fn only_checks_and_expectations_are_checks() {
         serde_json::from_value(serde_json::json!({ "kind": "expect_each", "selector": "s", "not_empty": true })).unwrap(),
         serde_json::from_value(serde_json::json!({ "kind": "expect_order", "selector": "s", "texts": ["a", "b"] })).unwrap(),
         serde_json::from_value(serde_json::json!({ "kind": "expect_position", "selector": "s", "relative_to": "t", "relation": "inside" })).unwrap(),
+        serde_json::from_value(serde_json::json!({ "kind": "expect_text_seen", "value": "v" })).unwrap(),
+        serde_json::from_value(serde_json::json!({ "kind": "expect_no_message" })).unwrap(),
         serde_json::from_value(serde_json::json!({ "kind": "page_until", "next": "n", "until": "u", "max_pages": 2 })).unwrap(),
         Action::UseComponent { component: "c".into(), inputs: serde_json::Map::new(), sensitive: false },
     ];
@@ -744,6 +746,8 @@ fn only_checks_and_expectations_are_checks() {
                 | "expect_each"
                 | "expect_order"
                 | "expect_position"
+                | "expect_text_seen"
+                | "expect_no_message"
                 | "page_until"
         )
     };

@@ -122,6 +122,8 @@ pub fn kind_of(action: &Action) -> Kind {
         | Action::ExpectPosition { .. }
         | Action::ExpectFocused { .. }
         | Action::ExpectDownload { .. }
+        | Action::ExpectTextSeen { .. }
+        | Action::ExpectNoMessage { .. }
         | Action::ExpectTab { .. }
         | Action::ExpectTabClosed { .. }
         | Action::ExpectDialog { .. } => Kind::Check,

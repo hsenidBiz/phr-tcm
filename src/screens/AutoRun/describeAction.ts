@@ -731,6 +731,14 @@ function describeKnown(a: Action): Sentence {
       const named = str(a.name).includes("*") ? `named like "${a.name}"` : `named "${a.name}"`;
       return [words(`Check a file ${named} downloads${upTo(a.within_ms)}${downloadDetails(a)}`)];
     }
+    case "expect_text_seen": {
+      const how = a.contains === true ? "text containing" : "the text";
+      const said = words(`Check the page showed ${how} "${str(a.value)}" during the step`);
+      if (a.selector != null) return [said, words(" or shows it in "), ...describeTarget(a.selector), words(upTo(a.timeout_ms))];
+      return [said, words(upTo(a.timeout_ms))];
+    }
+    case "expect_no_message":
+      return [words(`Check the page showed no message during the step${upTo(a.within_ms)}`)];
     case "expect_tab":
       return [words(`Wait for a new tab and call it "${str(a.name)}"${tabAddress(a.url_contains)}`)];
     case "open_tab":
