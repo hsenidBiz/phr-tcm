@@ -470,11 +470,14 @@ fn a_fallback_to_the_full_package_switches_the_total() {
 mod stall_limits {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
-    use v2_lib::updater::{pump_until_stall, within, PumpEnd, RECHECK_LIMIT, STALL_LIMIT};
+    use v2_lib::updater::{
+        download_and_apply, pump_until_stall, stall_limit, within, PumpEnd, UpdateState, Within, RECHECK_LIMIT,
+        STALL_LIMIT, STUCK_DOWNLOAD,
+    };
 
     #[test]
     fn within_returns_the_value_of_a_closure_that_finishes() {
-        assert_eq!(within(Duration::from_secs(2), || 7), Some(7));
+        assert_eq!(within(Duration::from_secs(2), || 7), Within::Done(7));
     }
 
     #[test]
@@ -484,14 +487,14 @@ mod stall_limits {
             std::thread::sleep(Duration::from_secs(2));
             1
         });
-        assert_eq!(r, None);
+        assert_eq!(r, Within::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(1), "took {:?}", start.elapsed());
     }
 
     #[test]
-    fn within_reports_a_panicking_closure_as_none() {
-        let r: Option<i32> = within(Duration::from_secs(2), || panic!("boom"));
-        assert_eq!(r, None);
+    fn within_reports_a_panicking_closure_as_panicked() {
+        let r: Within<i32> = within(Duration::from_secs(2), || panic!("boom"));
+        assert_eq!(r, Within::Panicked);
     }
 
     #[test]
@@ -533,5 +536,21 @@ mod stall_limits {
     fn the_limits_are_the_documented_ones() {
         assert_eq!(RECHECK_LIMIT, Duration::from_secs(30));
         assert_eq!(STALL_LIMIT, Duration::from_secs(180));
+    }
+
+    #[test]
+    fn the_stall_limit_scales_with_the_largest_delta() {
+        assert_eq!(stall_limit(15_000_000, &[]), Duration::from_secs(180));
+        assert_eq!(stall_limit(15_000_000, &[4_000_000]), Duration::from_secs(200));
+        assert_eq!(stall_limit(15_000_000, &[1_000_000]), Duration::from_secs(180));
+        assert_eq!(stall_limit(15_000_000, &[20_000_000, 5_000_000]), Duration::from_secs(1000));
+    }
+
+    #[test]
+    fn a_stuck_download_refuses_a_retry_before_anything_else() {
+        let state = UpdateState::default();
+        state.abandoned.store(true, std::sync::atomic::Ordering::SeqCst);
+        let r = download_and_apply(&state, None, false, |_| {});
+        assert_eq!(r, Err(STUCK_DOWNLOAD.to_string()));
     }
 }
