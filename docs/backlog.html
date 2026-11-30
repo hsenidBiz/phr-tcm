@@ -114,6 +114,29 @@
     </ul>
   </div>
   <div class="item">
+    <div class="head"><span class="title">From a review of every Not checked note (added 30 November 2026)</span><span class="status todo">Proposed, yours to pick</span></div>
+    <p>All 412 Not checked notes in the 576 QA Automation scripts were read. Writers often said a check did not exist when it did, and some notes show real gaps. The scripts that only missed an existing check were sent for repair the same day.</p>
+    <p><b>Writers miss checks that exist</b></p>
+    <ul>
+      <li><b>Name expect_position and expect_style in the quick rules.</b> Writers wrote "left or right placement has no check", "no check reads a corner" and "no check compares the page position" (145698, 151303, 147583, 154137) although <code>expect_position</code> has existed since 2.2.3-beta.19.</li>
+      <li><b>expect_position "not seen to hold reliably in this layout"</b> (151713, 151733, 151826). Find out whether the 750 ms hold-still rule or the relation itself fails on these PeoplesHR layouts.</li>
+    </ul>
+    <p><b>Real gaps</b></p>
+    <ul>
+      <li><b>Colour by name.</b> <code>expect_style</code> compares an exact rgb() value, but cases say "green", "grey" or "orange", so writers cannot use it (134990, 145664 twice, 145809, 146458, 148331, 151740, 136474 twice). A colour-family match ("is green") would let these be checked.</li>
+      <li><b>"No message appeared."</b> No check proves that no toast or validation message showed during a step without knowing its locator first (135152, 135165, 160144, 160137, 147567 twice, 135025, 135033, 135005, 144587, 145694). For example, a check that no alert, toast or field error appeared since the step began. Related to "Absence checks have no positive control at run time" above.</li>
+      <li><b>No position relation for centred or aligned</b> (154154 "centred on the page", 144086 "column and left-margin alignment").</li>
+      <li><b>No scroll action</b> (135076 "scrolling below the step rows").</li>
+      <li><b>expect_download cannot count a workbook's sheets</b> (135288 "One sheet").</li>
+      <li><b>A label shown only while a request runs</b> ("Saving &amp; Continuing...") is gone before a check reads it (135039). A check that the text was seen at any point during the step would cover it.</li>
+    </ul>
+    <p><b>Noise that hides the real notes</b></p>
+    <ul>
+      <li><b>Area walk.</b> 115 notes on 105 cases say the area walk opens the module or page before step 1. That is by design, yet it shows as Not checked. Show it as "covered by the area walk", or let the walk's own arrival count as step 1's check.</li>
+      <li><b>Clean-up steps.</b> 84 notes are clean-up steps, because the guide tells writers to put what a clean-up step removes in its <code>unchecked</code> field. Give clean-up steps their own label (for example "Clean-up: removes the group this case made") instead of Not checked.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Pull Requests: your completed pull requests</span><span class="status todo">Proposed, yours to pick</span></div>
     <ul>
       <li>The 25 are picked by when they were created, not when they closed: one opened long ago and merged today is left out when 25 newer ones exist. Azure DevOps can be asked by close date instead (the board's completed chips pick the same way).</li>
