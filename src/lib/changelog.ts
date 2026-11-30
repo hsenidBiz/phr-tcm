@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.4",
+    date: "2026-11-30",
+    items: [
+      "Restart to update no longer sits on Preparing forever when GitHub stops answering: the check before the download gives up after 30 seconds and uses the release the banner already found, and a download that stops making progress fails with the usual message so you can try again.",
+      "If a stalled download is still holding on, trying again says so and asks you to close the app completely and reopen it, instead of blaming your internet connection.",
+    ],
+  },
+  {
     version: "2.5.1-beta.3",
     date: "2026-11-30",
     items: [
