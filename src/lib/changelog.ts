@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.3",
+    date: "2026-11-30",
+    items: [
+      "Auto Test has new checks: a colour by name (for example green or red), an element centred or aligned with another, how many sheets a downloaded workbook has, text that showed at any point during a step, and that no message or error appeared. A new scroll step brings an element or the end of a page into view",
+      "Position checks hold on pages that settle slowly",
+      "Steps covered by the area walk and clean-up steps are labelled as such instead of Not checked, so the steps that really are unchecked stand out",
+    ],
+  },
+  {
     version: "2.5.1-beta.2",
     date: "2026-11-30",
     items: [
