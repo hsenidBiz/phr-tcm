@@ -105,6 +105,15 @@
     </ul>
   </div>
   <div class="item">
+    <div class="head"><span class="title">Show an input's current value in the page snapshot (added 30 November 2026)</span><span class="status todo">Proposed, yours to pick</span></div>
+    <p>The page tree an assistant reads while writing a script does not show what is typed in an input. A writer saw an unnamed number input (Weightage %, <code>&lt;input type="number"&gt;</code>) with no value in the tree, decided it had "no readable value", and saved the step as Not checked. In fact <code>expect_text</code> reads an input's value: "equals 20" passed and "equals 21" failed on the same field. Case 145503, steps 8 and 11, was repaired by hand on 30 November 2026.</p>
+    <ul>
+      <li>Show the current value of text, number, date and similar inputs (and of selects) in what <code>get_autorun_page</code> and <code>discover_autorun_actions</code> return, so a writer can see the value can be checked.</li>
+      <li>Say in the writer's rules that <code>expect_text</code> reads an input's value, so a typed value is checked at its own step instead of being left for a later saved row.</li>
+      <li>Optionally, have the save question a Not checked reason on a step whose only action fills an input.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Pull Requests: your completed pull requests</span><span class="status todo">Proposed, yours to pick</span></div>
     <ul>
       <li>The 25 are picked by when they were created, not when they closed: one opened long ago and merged today is left out when 25 newer ones exist. Azure DevOps can be asked by close date instead (the board's completed chips pick the same way).</li>
