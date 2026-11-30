@@ -393,7 +393,7 @@ fn walk(
     out.push((format_line(node, depth, &tree.path, reachable), reachable.then(|| snap_line(node, &tree.path))));
     for child in &node.children {
         // Inside a field (or a protected one), text is its value.
-        let field = in_field || FIELD_ROLES.contains(&node.role.as_str()) || VALUE_ROLES.contains(&node.role.as_str()) || node.protected;
+        let field = in_field || FIELD_ROLES.contains(&node.role.as_str()) || is_value_role(&node.role) || node.protected;
         walk(child, depth + 1, tree, out, seen, missed, in_list, None, &node.name, field);
     }
     if let Some(frame) = tree.frames.get(id) {

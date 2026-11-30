@@ -2945,3 +2945,12 @@ fn the_guide_says_when_to_record() {
     }
     assert!(!flat.contains('\u{2014}'));
 }
+
+#[test]
+fn the_quick_rules_say_expect_text_reads_an_inputs_value() {
+    let quick: String = v2_lib::autorun::guide::quick_rules().split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        quick.contains("`expect_text` reads an input's current value, so check a typed value at its own step with `expect_text` `equals`, never leave it Not checked."),
+        "{quick}"
+    );
+}

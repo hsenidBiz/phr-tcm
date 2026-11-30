@@ -176,7 +176,7 @@ Not covered here: call `get_guide` (topic `autorun`) with a `section`, or `full`
   `save_autorun_component`, then save it unchanged from the draft that worked.
 - A step is either `unchecked` (no checks at all, and the reason) or
   checked, never both. A checked step lists what its checks leave out in an `unchecked` list of { item, why }. Check a ticked box with `expect_checked`, and any
-  other state with `expect_attribute`, never by adding a state to its selector.
+  other state with `expect_attribute`, never by adding a state to its selector. `expect_text` reads an input's current value, so check a typed value at its own step with `expect_text` `equals`, never leave it Not checked.
 - A `{{fixture.*}}` or `{{setup.*}}` placeholder may stand in a name or a
   text, in a quoted attribute value, or next to fixed text in an id or
   class. `{{prefix}}` and `{{now:...}}` are refused.

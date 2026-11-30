@@ -1353,3 +1353,20 @@ async fn probe_of_a_plain_css_string_numbers_visible_matches_and_counts_the_hidd
     assert!(out.contains("nth 1: i ") && !out.contains("nth 2"), "{out}");
     assert!(out.contains("plus 1 hidden, which a step skips unless it says visible: false"), "{out}");
 }
+
+/// A date-time or time input's own text is its value: it never prints as a
+/// separate text line (the roles are matched without case).
+#[test]
+fn text_inside_a_date_time_field_never_prints_as_a_text_line() {
+    let nodes = vec![
+        node("1", "RootWebArea", "", &["2", "4", "6"]),
+        AxNode { value: Some("2026-11-30T10:15".into()), ..node("2", "dateTime", "Starts", &["3"]) },
+        node("3", "StaticText", "11/30/2026, 10:15 AM", &[]),
+        AxNode { value: Some("10:15".into()), ..node("4", "inputTime", "At", &["5"]) },
+        node("5", "StaticText", "10:15 AM", &[]),
+        node("6", "StaticText", "Outside", &[]),
+    ];
+    let read = render_frames_read(&nodes, &[], DEFAULT_LIMIT);
+    let texts: Vec<&str> = read.lines.iter().filter(|l| l.role == "text").map(|l| l.name.as_str()).collect();
+    assert_eq!(texts, vec!["Outside"], "{}", read.text);
+}
