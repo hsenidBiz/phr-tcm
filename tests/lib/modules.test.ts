@@ -24,7 +24,7 @@ afterEach(() => {
   localStorage.removeItem("tcm-v2-dev-capture");
 });
 
-test("both held-back modules are unlock-only, and capture mode leaves them out", () => {
+test("both held-back modules are unlock-only", () => {
   expect([...UNLOCK_ONLY_MODULES].sort()).toEqual(["crystal_reports", "seeder"]);
   expect(ALL_MODULES).toContain("seeder");
   expect(sectionModule("autorun")).toBe("auto_run");
