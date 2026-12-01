@@ -1,1 +1,5 @@
 pub mod address;
+pub mod client;
+pub mod errors;
+pub mod names;
+pub mod types;

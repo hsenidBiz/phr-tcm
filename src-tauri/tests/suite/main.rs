@@ -218,6 +218,8 @@ mod draft_comments;
 mod dev_identity;
 mod draft_merge;
 mod environments;
+mod seeder_client;
+mod seeder_names;
 mod seeder_settings;
 mod explore_send;
 mod extras;
