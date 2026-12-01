@@ -14,6 +14,13 @@ pub enum SeederError {
     Network(String),
 }
 
+pub const NET_TIMEOUT: &str =
+    "The PMS seeder didn't respond in time. Try again; if it keeps happening, Settings → Logs has the details.";
+pub const NET_UNREACHABLE: &str =
+    "Can't reach the PMS site. Check your connection or VPN, then try again. Settings → Logs has the details.";
+pub const NET_OTHER: &str =
+    "The PMS seeder request failed. Try again; Settings → Logs has the details.";
+
 impl SeederError {
     pub fn sentence(&self) -> String {
         match self {

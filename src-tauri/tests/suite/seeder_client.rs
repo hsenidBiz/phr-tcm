@@ -150,7 +150,7 @@ async fn unreachable_host_is_a_network_sentence_without_a_url() {
     let c = HttpSeeder::new("http://127.0.0.1:1".into(), "a=b".into(), "k".into());
     let e = c.health().await.unwrap_err();
     assert!(matches!(e, SeederError::Network(_)));
-    assert!(!e.sentence().contains("http") && !e.sentence().contains("127.0.0.1"));
+    assert!(!e.sentence().contains("http") && !e.sentence().contains("127.0.0.1") && !e.sentence().contains("Azure"));
 }
 
 #[test]
@@ -178,4 +178,50 @@ fn sentences_name_no_url() {
 fn refused_sentence_is_first_line_capped() {
     let long = format!("{}\nmore", "x".repeat(400));
     assert_eq!(SeederError::Refused(long).sentence().chars().count(), 300);
+}
+
+#[tokio::test]
+async fn every_redirect_is_the_session_sentence() {
+    for code in [303u16, 307, 301] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/health"))
+            .respond_with(ResponseTemplate::new(code).insert_header("Location", "/login"))
+            .mount(&server)
+            .await;
+        assert!(matches!(client(&server).health().await, Err(SeederError::Session)), "{code}");
+    }
+}
+
+#[tokio::test]
+async fn unparseable_json_200_is_not_switched_on() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/health"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("{\"x\":1}", "application/json"))
+        .mount(&server)
+        .await;
+    assert!(matches!(client(&server).health().await, Err(SeederError::NotSwitchedOn)));
+}
+
+#[tokio::test]
+async fn refused_falls_back_to_the_title() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/cycles/3/delete"))
+        .respond_with(problem(403, "Forbidden by policy.", None))
+        .mount(&server)
+        .await;
+    match client(&server).delete_cycle(3, false).await {
+        Err(e @ SeederError::Refused(_)) => assert_eq!(e.sentence(), "Forbidden by policy."),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn network_sentences_are_pms_worded_and_name_no_url() {
+    use v2_lib::seeder::errors::{NET_OTHER, NET_TIMEOUT, NET_UNREACHABLE};
+    for s in [NET_TIMEOUT, NET_UNREACHABLE, NET_OTHER] {
+        assert!(s.contains("PMS") && !s.contains("Azure") && !s.contains("http"));
+    }
 }

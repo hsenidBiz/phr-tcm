@@ -1,7 +1,7 @@
 //! HTTP client for the PMS seeder. Carries the signed-in site's cookie and
 //! the seeder key; neither is ever logged or shown.
 
-use super::errors::SeederError;
+use super::errors::{SeederError, NET_OTHER, NET_TIMEOUT, NET_UNREACHABLE};
 use super::types::{CycleList, CycleSummary, DeleteReport, Health};
 use crate::applog;
 use reqwest::{redirect, StatusCode};
@@ -64,18 +64,15 @@ impl HttpSeeder {
             .map_err(|e| {
                 // The raw error carries the address, so the log gets only its
                 // kind; the user gets the classified sentence.
-                let kind = if e.is_timeout() {
-                    "timeout"
+                let (kind, sentence) = if e.is_timeout() {
+                    ("timeout", NET_TIMEOUT)
                 } else if e.is_connect() {
-                    "connect"
+                    ("connect", NET_UNREACHABLE)
                 } else {
-                    "other"
+                    ("other", NET_OTHER)
                 };
                 applog::warn(format!("PMS seeder {verb} {log_path}: transport error ({kind})"));
-                match crate::ado::network_error(&e) {
-                    crate::ado::AdoError::Network(s) => SeederError::Network(s),
-                    _ => SeederError::Network(crate::ado::NET_GENERIC.to_string()),
-                }
+                SeederError::Network(sentence.to_string())
             })?;
         let status = resp.status();
         applog::info(format!("PMS seeder {verb} {log_path}: {}", status.as_u16()));
@@ -84,7 +81,13 @@ impl HttpSeeder {
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.contains("json"));
-        let body = resp.text().await.unwrap_or_default();
+        let body = match resp.text().await {
+            Ok(b) => b,
+            Err(_) => {
+                applog::warn(format!("PMS seeder {verb} {log_path}: body read failed"));
+                return Err(SeederError::Network(NET_OTHER.to_string()));
+            }
+        };
         let problem = || serde_json::from_str::<serde_json::Value>(&body).ok();
 
         match status {
@@ -94,9 +97,7 @@ impl HttpSeeder {
                 }
                 serde_json::from_str(&body).map_err(|_| SeederError::NotSwitchedOn)
             }
-            StatusCode::FOUND | StatusCode::SEE_OTHER | StatusCode::TEMPORARY_REDIRECT => {
-                Err(SeederError::Session)
-            }
+            s if s.is_redirection() => Err(SeederError::Session),
             StatusCode::UNAUTHORIZED => {
                 let key_title = problem()
                     .and_then(|v| v["title"].as_str().map(str::to_owned))
