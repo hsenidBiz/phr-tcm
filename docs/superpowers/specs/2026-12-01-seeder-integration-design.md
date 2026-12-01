@@ -1,6 +1,6 @@
 # Seeder integration: TCM as the go-between for the E2E Seeder
 
-Status: draft for the owner's approval (2026-12-01). Owner decisions Q1 and Q2 are answered. Nothing is built.
+Status: approved 2026-12-01, then deferred on 2026-12-02: the owner chose PMS clean-up first (`2026-12-02-pms-seeder-cleanup-design.md`). This waits until the shared seeder is merged and deployed.
 
 ## Why
 
