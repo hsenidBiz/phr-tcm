@@ -124,8 +124,8 @@ fn the_switch_is_read_at_start_and_written_through() {
     let now = v2_lib::modules::current();
     assert!(modules_before.is_subset(&now), "unlocking takes no module away");
     assert!(
-        now.difference(&modules_before).all(|m| *m == v2_lib::modules::Module::CrystalReports),
-        "and adds nothing but the held-back one"
+        now.difference(&modules_before).all(|m| v2_lib::modules::held_back(*m)),
+        "and adds nothing but the held-back ones"
     );
 
     // Leave the process as it started.

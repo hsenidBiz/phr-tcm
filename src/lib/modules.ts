@@ -6,8 +6,8 @@
 //
 // Rust also starts a development build with every module on, so there is no
 // build-kind check here: the store simply follows Rust. Capture mode (the
-// documentation screenshots) reports every module on but the one that is
-// offered only on a machine that unlocked it.
+// documentation screenshots) reports every module on but the ones that are
+// offered only on a machine that unlocked them.
 import { useSyncExternalStore } from "react";
 import { commands, type Module, type Recommended } from "../bindings";
 import { isCaptureMode } from "../dev/capture";
@@ -22,15 +22,16 @@ export const ALL_MODULES: readonly Module[] = [
   "api_templates",
   "playwright",
   "crystal_reports",
+  "seeder",
 ];
 
-/** The one module a machine is offered only once it has unlocked it in
- * Settings (Rust holds it back from the answer until then). */
-export const UNLOCK_ONLY_MODULE: Module = "crystal_reports";
+/** The modules a machine is offered only once it has unlocked them in
+ * Settings (Rust holds them back from the answer until then). */
+export const UNLOCK_ONLY_MODULES: readonly Module[] = ["crystal_reports", "seeder"];
 
-/** Capture mode (the documentation screenshots) shows every module but that
- * one: the published guide never shows it. */
-const ALL: ReadonlySet<Module> = new Set(ALL_MODULES.filter((m) => m !== UNLOCK_ONLY_MODULE));
+/** Capture mode (the documentation screenshots) shows every module but
+ * those: the published guide never shows them. */
+const ALL: ReadonlySet<Module> = new Set(ALL_MODULES.filter((m) => !UNLOCK_ONLY_MODULES.includes(m)));
 const NONE: ReadonlySet<Module> = new Set();
 
 let on: ReadonlySet<Module> = NONE;

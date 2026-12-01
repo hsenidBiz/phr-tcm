@@ -39,6 +39,8 @@ export function moduleNavItem(m: Module): Section {
       return "playwright";
     case "crystal_reports":
       return "crystal-reports";
+    case "seeder":
+      return "autorun";
   }
 }
 

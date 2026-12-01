@@ -5,12 +5,13 @@ import {
   IconModuleAutoRun,
   IconModuleDatabase,
   IconModulePlaywright,
+  IconModuleSeeder,
   IconModuleWritingStyle,
   IconReport,
 } from "../../lib/actionIcons";
 import { cn } from "../../lib/cn";
 import { useExtrasUnlocked } from "../../lib/extras";
-import { UNLOCK_ONLY_MODULE, type Module } from "../../lib/modules";
+import { UNLOCK_ONLY_MODULES, type Module } from "../../lib/modules";
 import { MODULE_INFO, STATUS_OFF, STATUS_ON, infoOf, statusLocked } from "./modulesCopy";
 import PowerCore from "./PowerCore";
 
@@ -30,6 +31,8 @@ const AT: Record<Module, { x: number; y: number }> = {
   // The right column under Writing Style, a little below Auto Test's row so its
   // path has room to sweep across (see `pathFor`); clear of Playwright below.
   crystal_reports: { x: 590, y: 395 },
+  // Under Auto Test with the other two; the right column, clear of Playwright.
+  seeder: { x: 590, y: 565 },
 };
 
 /** The board grows to fill its area (and shrinks a little before it
@@ -66,6 +69,7 @@ const ICON: Record<Module, ComponentType<{ className?: string; "aria-hidden"?: b
   api_templates: IconModuleApiTemplates,
   playwright: IconModulePlaywright,
   crystal_reports: IconReport,
+  seeder: IconModuleSeeder,
 };
 
 /** How long the light takes to run a path, and when the card lights. */
@@ -341,7 +345,7 @@ export default function ModuleTree({
   // The module only an unlocked machine is offered has no card and no line
   // while this one is locked.
   const unlocked = useExtrasUnlocked();
-  const offered = useMemo(() => MODULE_INFO.filter((i) => unlocked || i.module !== UNLOCK_ONLY_MODULE), [unlocked]);
+  const offered = useMemo(() => MODULE_INFO.filter((i) => unlocked || !UNLOCK_ONLY_MODULES.includes(i.module)), [unlocked]);
   const { lit, running, flashing, draining } = useLit(modules, hydrated);
   const { height, refFor } = useHeights();
   const { frame, scale } = useFit();

@@ -1,9 +1,9 @@
-//! Modules: six optional areas arranged as a tech tree, chosen per machine.
+//! Modules: seven optional areas arranged as a tech tree, chosen per machine.
 //!
 //! Core (test cases, suites, runs and the board) is always on and is not a
 //! module. Database Access and Writing Style hang off Core; Auto Test hangs
 //! off Database Access; API Templates and Playwright hang off Auto Test;
-//! Crystal Reports hangs off Core on its own. A module can be on only if its parent is on, and switching one off switches
+//! Crystal Reports hangs off Core on its own; Seeder hangs off Auto Test. A module can be on only if its parent is on, and switching one off switches
 //! everything under it off. Off hides, never deletes.
 //!
 //! Stored in `modules.json` in the app data dir, written atomically like
@@ -27,16 +27,18 @@ pub enum Module {
     ApiTemplates,
     Playwright,
     CrystalReports,
+    Seeder,
 }
 
 impl Module {
-    pub const ALL: [Module; 6] = [
+    pub const ALL: [Module; 7] = [
         Module::DbAccess,
         Module::WritingStyle,
         Module::AutoRun,
         Module::ApiTemplates,
         Module::Playwright,
         Module::CrystalReports,
+        Module::Seeder,
     ];
 
     /// The module this one needs; `None` means it hangs off Core.
@@ -44,7 +46,7 @@ impl Module {
         match self {
             Module::DbAccess | Module::WritingStyle | Module::CrystalReports => None,
             Module::AutoRun => Some(Module::DbAccess),
-            Module::ApiTemplates | Module::Playwright => Some(Module::AutoRun),
+            Module::ApiTemplates | Module::Playwright | Module::Seeder => Some(Module::AutoRun),
         }
     }
 
@@ -56,11 +58,12 @@ impl Module {
             Module::ApiTemplates => "API Templates",
             Module::Playwright => "Playwright",
             Module::CrystalReports => "Crystal Reports",
+            Module::Seeder => "Seeder",
         }
     }
 
     /// The stored and wire name: `db_access`, `writing_style`, `auto_run`,
-    /// `api_templates`, `playwright`, `crystal_reports` - what serde writes, spelled out so a
+    /// `api_templates`, `playwright`, `crystal_reports`, `seeder` - what serde writes, spelled out so a
     /// URL or a log line needs no serialiser.
     pub fn key(self) -> &'static str {
         match self {
@@ -70,6 +73,7 @@ impl Module {
             Module::ApiTemplates => "api_templates",
             Module::Playwright => "playwright",
             Module::CrystalReports => "crystal_reports",
+            Module::Seeder => "seeder",
         }
     }
 
@@ -87,7 +91,7 @@ impl Module {
     /// `off_sentence` with the unlock state passed in. While the held-back
     /// module is locked, nothing an assistant or person can read names it.
     pub fn off_sentence_for(self, unlocked: bool) -> String {
-        if !unlocked && self == HIDDEN_UNTIL_UNLOCKED {
+        if !unlocked && held_back(self) {
             return NOT_AVAILABLE.to_string();
         }
         format!("{} is switched off in Modules", self.name())
@@ -281,16 +285,23 @@ pub fn on(m: Module) -> bool {
     current().contains(&m)
 }
 
-/// The module only a machine that unlocked it in Settings is offered.
-pub const HIDDEN_UNTIL_UNLOCKED: Module = Module::CrystalReports;
+/// The modules only a machine that unlocked them in Settings is offered.
+pub const HELD_BACK: [Module; 2] = [Module::CrystalReports, Module::Seeder];
 
-/// What is offered: the saved choice, less the module that is held back
+/// Whether `m` is one of the held-back modules.
+pub fn held_back(m: Module) -> bool {
+    HELD_BACK.contains(&m)
+}
+
+/// What is offered: the saved choice, less the modules that are held back
 /// while this machine has not unlocked it. The saved choice itself is never
 /// touched, so it comes back the moment the machine unlocks.
 pub fn effective(saved: &BTreeSet<Module>, unlocked: bool) -> BTreeSet<Module> {
     let mut on = saved.clone();
     if !unlocked {
-        on.remove(&HIDDEN_UNTIL_UNLOCKED);
+        for m in HELD_BACK {
+            on.remove(&m);
+        }
     }
     on
 }
@@ -298,9 +309,9 @@ pub fn effective(saved: &BTreeSet<Module>, unlocked: bool) -> BTreeSet<Module> {
 /// The sentence for switching on a module this machine is not offered.
 pub const NOT_AVAILABLE: &str = "That module is not available on this machine.";
 
-/// `Err(NOT_AVAILABLE)` for switching the held-back module on while locked.
+/// `Err(NOT_AVAILABLE)` for switching a held-back module on while locked.
 pub fn refuse_if_locked(m: Module, want: bool, unlocked: bool) -> Result<(), String> {
-    if want && !unlocked && m == HIDDEN_UNTIL_UNLOCKED {
+    if want && !unlocked && held_back(m) {
         return Err(NOT_AVAILABLE.to_string());
     }
     Ok(())

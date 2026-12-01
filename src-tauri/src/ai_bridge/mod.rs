@@ -1303,6 +1303,8 @@ pub fn module_of_route(path: &str) -> Option<crate::modules::Module> {
         Some(Module::DbAccess)
     } else if path.starts_with("/crystal-") {
         Some(Module::CrystalReports)
+    } else if path.starts_with("/seeder-") {
+        Some(Module::Seeder)
     } else {
         None
     }

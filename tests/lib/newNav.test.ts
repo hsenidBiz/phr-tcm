@@ -31,6 +31,7 @@ test("each module marks the row it reveals", () => {
   expect(moduleNavItem("api_templates")).toBe("apitemplates");
   expect(moduleNavItem("playwright")).toBe("playwright");
   expect(moduleNavItem("crystal_reports")).toBe("crystal-reports");
+  expect(moduleNavItem("seeder")).toBe("autorun");
 });
 
 test("switching a module on marks its row, and only that row", () => {

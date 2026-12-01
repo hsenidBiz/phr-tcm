@@ -6265,7 +6265,7 @@ export type MenuPreferences_Serialize = {
 
 export type Method = "GET" | "POST";
 
-export type Module = "db_access" | "writing_style" | "auto_run" | "api_templates" | "playwright" | "crystal_reports";
+export type Module = "db_access" | "writing_style" | "auto_run" | "api_templates" | "playwright" | "crystal_reports" | "seeder";
 
 export type ModuleRecordResult = {
 	saved: boolean,

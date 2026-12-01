@@ -48,12 +48,12 @@ import {
 import { describeAction, sentenceText } from "../screens/AutoRun/describeAction";
 import { isCaptureMode } from "./capture";
 import { playwrightPatches } from "./demoPlaywright";
-import { ALL_MODULES, UNLOCK_ONLY_MODULE } from "../lib/modules";
+import { ALL_MODULES, UNLOCK_ONLY_MODULES } from "../lib/modules";
 
 const DEMO_KEY = "tcm-v2-dev-demo";
 const PREFS_KEY = "tcm-v2-prefs";
 /** The sample app's modules: all on, but the one only an unlocked machine is offered. */
-const DEMO_MODULES = ALL_MODULES.filter((m) => m !== UNLOCK_ONLY_MODULE);
+const DEMO_MODULES = ALL_MODULES.filter((m) => !UNLOCK_ONLY_MODULES.includes(m));
 const PREFS_BACKUP_KEY = "tcm-v2-dev-demo-prefs-backup";
 
 export function isDemoMode(): boolean {

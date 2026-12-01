@@ -15,11 +15,11 @@ fn the_tree_has_the_designed_parents() {
     assert_eq!(Module::ApiTemplates.parent(), Some(Module::AutoRun));
     assert_eq!(Module::Playwright.parent(), Some(Module::AutoRun));
     assert_eq!(Module::CrystalReports.parent(), None);
-    assert_eq!(Module::DbAccess.below(), vec![Module::AutoRun, Module::ApiTemplates, Module::Playwright]);
-    assert_eq!(Module::AutoRun.children(), vec![Module::ApiTemplates, Module::Playwright]);
+    assert_eq!(Module::DbAccess.below(), vec![Module::AutoRun, Module::ApiTemplates, Module::Playwright, Module::Seeder]);
+    assert_eq!(Module::AutoRun.children(), vec![Module::ApiTemplates, Module::Playwright, Module::Seeder]);
     assert_eq!(Module::ApiTemplates.name(), "API Templates");
     assert_eq!(Module::CrystalReports.name(), "Crystal Reports");
-    assert_eq!(Module::ALL.last(), Some(&Module::CrystalReports));
+    assert_eq!(Module::ALL.last(), Some(&Module::Seeder));
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn before_setup_a_development_build_reads_everything_on() {
 #[test]
 fn each_module_has_its_stored_name() {
     let keys: Vec<&str> = Module::ALL.iter().map(|m| m.key()).collect();
-    assert_eq!(keys, ["db_access", "writing_style", "auto_run", "api_templates", "playwright", "crystal_reports"]);
+    assert_eq!(keys, ["db_access", "writing_style", "auto_run", "api_templates", "playwright", "crystal_reports", "seeder"]);
     for m in Module::ALL {
         assert_eq!(Module::from_key(m.key()), Some(m));
         assert_eq!(serde_json::to_value(m).unwrap(), serde_json::json!(m.key()), "serde agrees");
@@ -243,7 +243,7 @@ fn the_held_back_module_is_not_named_while_locked() {
     assert_eq!(m.off_sentence_for(false), v2_lib::modules::NOT_AVAILABLE);
     assert!(!m.off_sentence_for(false).contains("Crystal"));
     assert_eq!(m.off_sentence_for(true), "Crystal Reports is switched off in Modules");
-    for other in Module::ALL.into_iter().filter(|o| *o != m) {
+    for other in Module::ALL.into_iter().filter(|o| !v2_lib::modules::held_back(*o)) {
         assert_eq!(other.off_sentence_for(false), other.off_sentence_for(true));
     }
 }
@@ -461,7 +461,8 @@ fn a_locked_machine_is_not_offered_the_held_back_module_and_nothing_else_changes
     assert_eq!(locked, all, "unlocked keeps every module");
     let mut expect = all.clone();
     expect.remove(&Module::CrystalReports);
-    assert_eq!(effective(&all, false), expect, "locked drops only that module");
+    expect.remove(&Module::Seeder);
+    assert_eq!(effective(&all, false), expect, "locked drops only the held-back modules");
     let others = set(&[Module::DbAccess, Module::AutoRun]);
     assert_eq!(effective(&others, false), others);
     assert!(effective(&BTreeSet::new(), false).is_empty());
@@ -496,4 +497,55 @@ fn a_saved_on_choice_survives_locking_and_unlocking() {
     assert!(!effective(&on_disk, false).contains(&Module::CrystalReports));
     assert_eq!(load_or_create(d.path(), false), saved_on, "the saved choice is untouched while locked");
     assert!(effective(&on_disk, true).contains(&Module::CrystalReports));
+}
+
+#[test]
+fn seeder_hangs_off_auto_test() {
+    assert_eq!(Module::Seeder.parent(), Some(Module::AutoRun));
+    assert_eq!(Module::Seeder.key(), "seeder");
+    assert_eq!(Module::Seeder.name(), "Seeder");
+    assert_eq!(Module::from_key("seeder"), Some(Module::Seeder));
+}
+
+#[test]
+fn both_held_back_modules_vanish_while_locked() {
+    use v2_lib::modules::effective;
+    let all: BTreeSet<Module> = Module::ALL.into_iter().collect();
+    let eff = effective(&all, false);
+    assert!(!eff.contains(&Module::Seeder) && !eff.contains(&Module::CrystalReports));
+    assert_eq!(effective(&all, true), all);
+}
+
+#[test]
+fn switching_seeder_on_while_locked_is_refused() {
+    use v2_lib::modules::{refuse_if_locked, NOT_AVAILABLE};
+    assert_eq!(refuse_if_locked(Module::Seeder, true, false), Err(NOT_AVAILABLE.to_string()));
+    assert!(refuse_if_locked(Module::Seeder, false, false).is_ok());
+    assert!(refuse_if_locked(Module::Seeder, true, true).is_ok());
+}
+
+#[test]
+fn locked_off_sentence_names_nothing() {
+    assert_eq!(Module::Seeder.off_sentence_for(false), v2_lib::modules::NOT_AVAILABLE);
+    assert_eq!(Module::Seeder.off_sentence_for(true), "Seeder is switched off in Modules");
+}
+
+#[test]
+fn no_existing_install_starts_with_seeder() {
+    assert!(!initial(true, true, true, false).contains(&Module::Seeder));
+    assert!(initial(false, false, false, true).contains(&Module::Seeder));
+}
+
+#[test]
+fn seeder_routes_belong_to_seeder() {
+    assert_eq!(v2_lib::ai_bridge::module_of_route("/seeder-cycles"), Some(Module::Seeder));
+}
+
+#[test]
+fn held_back_lists_exactly_the_two_modules() {
+    use v2_lib::modules::{held_back, HELD_BACK};
+    assert_eq!(HELD_BACK, [Module::CrystalReports, Module::Seeder]);
+    for m in Module::ALL {
+        assert_eq!(held_back(m), HELD_BACK.contains(&m));
+    }
 }

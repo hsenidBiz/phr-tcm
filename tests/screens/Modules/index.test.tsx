@@ -69,9 +69,10 @@ function show(on: Module[], onBack = vi.fn(), unlocked = true) {
 
 const sw = (name: RegExp | string) => screen.getByRole("switch", { name });
 
-test("lists the six modules with their statuses", () => {
+test("lists the seven modules with their statuses", () => {
   show(["db_access"]);
-  expect(screen.getAllByRole("switch")).toHaveLength(6);
+  expect(screen.getAllByRole("switch")).toHaveLength(7);
+  expect(sw(/^Seeder/)).toHaveAccessibleName("Seeder Locked · needs Auto Test");
   // Crystal Reports hangs off Core, so it is never locked.
   expect(sw(/^Crystal Reports/)).toHaveAccessibleName("Crystal Reports Off · click to switch on");
   expect(sw(/^Crystal Reports/)).not.toHaveAttribute("aria-disabled", "true");
@@ -618,9 +619,18 @@ test("a locked machine has no card and no line for it", () => {
   expect(screen.queryByText(/Crystal Reports/)).not.toBeInTheDocument();
 });
 
+test("a locked machine has no Seeder card or line either", () => {
+  show(["db_access", "auto_run", "seeder"], vi.fn(), false);
+  expect(screen.queryByRole("switch", { name: /^Seeder/ })).not.toBeInTheDocument();
+  expect(document.querySelector('[data-module="seeder"]')).toBeNull();
+  expect(document.querySelector('[data-edge-line="seeder"]')).toBeNull();
+  expect(screen.queryByText(/Seeder/)).not.toBeInTheDocument();
+});
+
 test("an unlocked machine shows it", () => {
   show(["db_access", "crystal_reports"], vi.fn(), true);
-  expect(screen.getAllByRole("switch")).toHaveLength(6);
+  expect(screen.getAllByRole("switch")).toHaveLength(7);
+  expect(sw(/^Seeder/)).toBeInTheDocument();
   expect(sw(/^Crystal Reports/)).toBeInTheDocument();
   expect(document.querySelector('[data-edge-line="crystal_reports"]')).not.toBeNull();
 });

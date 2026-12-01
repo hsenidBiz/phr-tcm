@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use v2_lib::app_settings::{AppSettings, AutorunMode};
-use v2_lib::modules::{Module, HIDDEN_UNTIL_UNLOCKED};
+use v2_lib::modules::{held_back, Module};
 use v2_lib::simple_mode::{is_new_install, set_autorun_mode_with, SIMPLE_NO_ADVANCED, modules_to_switch_on, settle_on_start_in, settle_simple_mode, set_app_simple_mode_with, switch_all_on_with};
 
 fn on(ms: &[Module]) -> BTreeSet<Module> {
@@ -24,7 +24,8 @@ fn modules_to_switch_on_is_parent_first_and_never_the_held_back_one() {
         modules_to_switch_on(&BTreeSet::new()),
         vec![Module::DbAccess, Module::WritingStyle, Module::AutoRun, Module::ApiTemplates, Module::Playwright]
     );
-    assert!(!modules_to_switch_on(&BTreeSet::new()).contains(&HIDDEN_UNTIL_UNLOCKED));
+    assert!(!modules_to_switch_on(&BTreeSet::new()).contains(&Module::CrystalReports));
+    assert!(!modules_to_switch_on(&BTreeSet::new()).contains(&Module::Seeder));
     assert_eq!(modules_to_switch_on(&Module::ALL.into_iter().collect()), Vec::<Module>::new());
     assert_eq!(modules_to_switch_on(&on(&[Module::DbAccess, Module::AutoRun])), vec![Module::WritingStyle, Module::ApiTemplates, Module::Playwright]);
 }
@@ -38,7 +39,7 @@ fn switching_on_brings_every_module_on_and_leaves_the_api_templates_mark() {
     assert!(failed.is_empty(), "{failed:?}");
     assert_eq!(st, on(&[Module::DbAccess, Module::WritingStyle, Module::AutoRun, Module::ApiTemplates, Module::Playwright]));
     assert!(!s.api_templates_set);
-    assert!(!st.contains(&HIDDEN_UNTIL_UNLOCKED));
+    assert!(!st.contains(&Module::CrystalReports) && !st.contains(&Module::Seeder));
     // Auto Test's recommended features, on a machine with no Auto Test work.
     assert_eq!(s.autorun_mode, Some(AutorunMode::Simple));
     assert!(s.autorun_failed_video);
@@ -246,7 +247,7 @@ fn no_tool_or_route_sets_the_app_simple_mode() {
 #[test]
 fn turning_simple_mode_on_holds_auto_run_in_simple_even_with_the_modules_already_on() {
     let d = tempfile::tempdir().unwrap();
-    let mut st: BTreeSet<Module> = Module::ALL.into_iter().filter(|m| *m != HIDDEN_UNTIL_UNLOCKED).collect();
+    let mut st: BTreeSet<Module> = Module::ALL.into_iter().filter(|m| !held_back(*m)).collect();
     let mut s = AppSettings { autorun_mode: Some(AutorunMode::Advanced), ..AppSettings::default() };
     let a = set_app_simple_mode_with(&mut st, &mut s, d.path(), true).unwrap();
     assert_eq!(a.settings.autorun_mode, Some(AutorunMode::Simple));
