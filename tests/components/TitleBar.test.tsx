@@ -34,7 +34,7 @@ test("no environment, no pill", () => {
 
 test("the title bar names the environment only when there are two or more", () => {
   const env = (id: string, name: string) => ({
-    id, name, start_url: "", allowed_origins: [], db_id: "dev-read", test_environment: false, test_prefix: "AUTOTEST", has_default_password: false,
+    id, name, start_url: "", allowed_origins: [], db_id: "dev-read", test_environment: false, test_prefix: "AUTOTEST", has_default_password: false,  seeder: { pms_address: "" }, seeder_has_key: false,
     db_auto_approve: false, password_expiry_query: "", active_session_query: "", reset_expired_passwords: false, account_lookup: { table: "PeoplesHR.HS_SM_USER_ACCOUNT", username_column: "USRACC_USER_ID", password_column: "" },
   });
   const one = { active: "env-1", playwright_export: "env-1", environments: [env("env-1", "Default")] };

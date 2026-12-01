@@ -34,6 +34,7 @@ pub mod assigned_watch;
 pub mod db;
 pub mod db_defaults;
 pub mod environments;
+pub mod seeder;
 pub mod audio;
 pub mod auth;
 pub mod backup;
@@ -244,6 +245,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             env_copy::auto_run_import_folder,
             environments::env_set_default_password,
             environments::env_clear_default_password,
+            environments::env_set_seeder_key,
+            environments::env_clear_seeder_key,
             environments::env_set_reset_expired_passwords,
             environments::env_proposals,
             environments::env_dismiss_proposals,

@@ -31,6 +31,7 @@ fn env(id: &str, name: &str, start_url: &str) -> Environment {
         active_session_query: String::new(),
         reset_expired_passwords: false,
         account_lookup: Default::default(),
+        seeder: Default::default(),
     }
 }
 
@@ -50,6 +51,7 @@ fn input(name: &str) -> EnvInput {
         password_expiry_query: None,
         active_session_query: None,
         account_lookup: None,
+        seeder: None,
     }
 }
 
@@ -649,6 +651,7 @@ fn edit(root: &Path, id: &str, start_url: &str, allowed: &[&str]) -> EnvInput {
         password_expiry_query: None,
         active_session_query: None,
         account_lookup: None,
+        seeder: None,
     }
 }
 
@@ -1756,6 +1759,7 @@ mod accounts_for_the_assistant {
             password_expiry_query: None,
             active_session_query: None,
             account_lookup: None,
+            seeder: None,
         }
     }
 

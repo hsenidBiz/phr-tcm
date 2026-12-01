@@ -68,6 +68,17 @@ pub struct Environment {
     /// `autorun::account_lookup`). A file from before has the defaults.
     #[serde(default)]
     pub account_lookup: crate::autorun::account_lookup::AccountLookup,
+    /// The PMS seeder's address. The key is in the secret store, never here
+    /// (see `seeder_key_target`).
+    #[serde(default)]
+    pub seeder: SeederSettings,
+}
+
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize, specta::Type, PartialEq, Debug)]
+pub struct SeederSettings {
+    /// Empty means "derive it from the environment's start address".
+    #[serde(default)]
+    pub pms_address: String,
 }
 
 /// What a new environment, and one saved before prefixes existed, uses.
@@ -175,6 +186,11 @@ pub fn set_last_fill_db(root: &Path, env_id: &str, db_id: &str) {
 /// Where an environment's default password is kept in the secret store.
 pub fn password_target(id: &str) -> String {
     format!("env-default-password:{id}")
+}
+
+/// Where an environment's PMS seeder key is kept in the secret store.
+pub fn seeder_key_target(id: &str) -> String {
+    format!("env-seeder-key:pms:{id}")
 }
 
 /// `env-` and eight lowercase hex digits - the only shape `new_id` makes,
@@ -393,6 +409,7 @@ fn load_or_init_locked(root: &Path, current_db: Option<&str>) -> Result<EnvFile,
             active_session_query: String::new(),
             reset_expired_passwords: false,
             account_lookup: Default::default(),
+            seeder: Default::default(),
         }],
         auto_approve_adopted: false,
         playwright_export: Some(first_id.clone()),
@@ -771,6 +788,7 @@ fn tidy(mut env: Environment) -> Environment {
     env.password_expiry_query = env.password_expiry_query.trim().to_string();
     env.active_session_query = env.active_session_query.trim().to_string();
     env.account_lookup = env.account_lookup.tidy();
+    env.seeder.pms_address = env.seeder.pms_address.trim().to_string();
     env
 }
 

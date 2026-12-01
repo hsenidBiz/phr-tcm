@@ -538,7 +538,7 @@ let environments: EnvListView = {
       db_id: "dev",
       test_environment: true,
       test_prefix: "AUTOTEST",
-      has_default_password: false,
+      has_default_password: false, seeder: { pms_address: "" }, seeder_has_key: false,
       db_auto_approve: false, password_expiry_query: "", active_session_query: "", reset_expired_passwords: false, account_lookup: { table: "PeoplesHR.HS_SM_USER_ACCOUNT", username_column: "USRACC_USER_ID", password_column: "USRACC_PASSWORD" },
     },
     {
@@ -549,7 +549,7 @@ let environments: EnvListView = {
       db_id: "qa",
       test_environment: true,
       test_prefix: "AUTOTEST",
-      has_default_password: false,
+      has_default_password: false, seeder: { pms_address: "" }, seeder_has_key: false,
       db_auto_approve: false, password_expiry_query: "", active_session_query: "", reset_expired_passwords: false, account_lookup: { table: "PeoplesHR.HS_SM_USER_ACCOUNT", username_column: "USRACC_USER_ID", password_column: "USRACC_PASSWORD" },
     },
   ],
@@ -1782,7 +1782,7 @@ function applyPatches() {
       const next = {
         ...env,
         test_prefix: env.test_prefix ?? old?.test_prefix ?? "AUTOTEST",
-        has_default_password: old?.has_default_password ?? false,
+        has_default_password: old?.has_default_password ?? false,  seeder: old?.seeder ?? { pms_address: "" }, seeder_has_key: old?.seeder_has_key ?? false,
         // Rust's to change, never a save's.
         db_auto_approve: old?.db_auto_approve ?? false,
         password_expiry_query: env.password_expiry_query ?? old?.password_expiry_query ?? "",

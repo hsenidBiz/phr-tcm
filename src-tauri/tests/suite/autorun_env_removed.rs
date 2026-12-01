@@ -31,6 +31,7 @@ fn env_named(name: &str) -> Environment {
         active_session_query: String::new(),
         reset_expired_passwords: false,
         account_lookup: Default::default(),
+        seeder: Default::default(),
     }
 }
 

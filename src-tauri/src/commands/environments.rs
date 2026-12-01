@@ -38,6 +38,9 @@ pub struct EnvView {
     pub reset_expired_passwords: bool,
     /// Where this environment's logins and passwords are looked up.
     pub account_lookup: crate::autorun::account_lookup::AccountLookup,
+    pub seeder: environments::SeederSettings,
+    /// Whether a PMS seeder key is saved. The key itself never comes back.
+    pub seeder_has_key: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -71,6 +74,9 @@ pub struct EnvInput {
     /// Left out, an edit keeps the environment's account lookup.
     #[serde(default)]
     pub account_lookup: Option<crate::autorun::account_lookup::AccountLookup>,
+    /// Left out, an edit keeps the environment's seeder settings.
+    #[serde(default)]
+    pub seeder: Option<environments::SeederSettings>,
 }
 
 /// Said while an Auto Test browser holds a signed-in account: the person
@@ -100,6 +106,16 @@ fn has_password(store: &dyn SecretStore, id: &str) -> bool {
     }
 }
 
+fn has_seeder_key(store: &dyn SecretStore, id: &str) -> bool {
+    match store.get(&environments::seeder_key_target(id)) {
+        Ok(v) => v.is_some(),
+        Err(e) => {
+            crate::applog::warn(format!("Environments: could not read whether a seeder key is set: {e}"));
+            false
+        }
+    }
+}
+
 fn view(store: &dyn SecretStore, file: EnvFile) -> EnvListView {
     EnvListView {
         playwright_export: crate::environments::export_id(&file).to_string(),
@@ -109,6 +125,7 @@ fn view(store: &dyn SecretStore, file: EnvFile) -> EnvListView {
             .into_iter()
             .map(|e| EnvView {
                 has_default_password: has_password(store, &e.id),
+                seeder_has_key: has_seeder_key(store, &e.id),
                 id: e.id,
                 name: e.name,
                 start_url: e.start_url,
@@ -121,6 +138,7 @@ fn view(store: &dyn SecretStore, file: EnvFile) -> EnvListView {
                 active_session_query: e.active_session_query,
                 reset_expired_passwords: e.reset_expired_passwords,
                 account_lookup: e.account_lookup,
+                seeder: e.seeder,
             })
             .collect(),
     }
@@ -208,6 +226,11 @@ pub async fn save_with(root: &Path, store: &dyn SecretStore, env: EnvInput) -> R
         .clone()
         .or_else(|| before.as_ref().map(|b| b.account_lookup.clone()))
         .unwrap_or_default();
+    let seeder = env
+        .seeder
+        .clone()
+        .or_else(|| before.as_ref().map(|b| b.seeder.clone()))
+        .unwrap_or_default();
     let env = Environment {
         id: env.id,
         name: env.name,
@@ -224,6 +247,7 @@ pub async fn save_with(root: &Path, store: &dyn SecretStore, env: EnvInput) -> R
         // Not the form's to set either (`set_reset_expired_passwords`).
         reset_expired_passwords: false,
         account_lookup,
+        seeder,
     };
     let unmarked = before.as_ref().is_some_and(|b| b.test_environment && !env.test_environment);
     let address_moved = before.as_ref().is_some_and(|b| b.start_url.trim() != env.start_url.trim());
@@ -315,6 +339,9 @@ pub fn remove_with(root: &Path, store: &dyn SecretStore, id: &str) -> Result<Env
     let file = environments::remove_env(root, id)?;
     if let Err(e) = store.remove(&environments::password_target(id)) {
         crate::applog::warn(format!("Environments: a removed environment's default password stayed behind: {e}"));
+    }
+    if let Err(e) = store.remove(&environments::seeder_key_target(id)) {
+        crate::applog::warn(format!("Environments: a removed environment's seeder key stayed behind: {e}"));
     }
     crate::applog::info("Environments: one removed");
     Ok(view(store, file))
@@ -507,6 +534,27 @@ pub fn set_default_password_with(root: &Path, store: &dyn SecretStore, id: &str,
     }
     must_exist(root, id)?;
     store.put(&environments::password_target(id), password)
+}
+
+/// Saves the environment's PMS seeder key (trimmed). It goes IN and never
+/// comes back out: a view carries `seeder_has_key` and nothing more.
+pub fn set_seeder_key_with(root: &Path, store: &dyn SecretStore, id: &str, key: &str) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("Enter the PMS seeder key.".to_string());
+    }
+    must_exist(root, id)?;
+    store.put(&environments::seeder_key_target(id), key)
+}
+
+pub fn clear_seeder_key_with(root: &Path, store: &dyn SecretStore, id: &str) -> Result<(), String> {
+    must_exist(root, id)?;
+    store.remove(&environments::seeder_key_target(id))
+}
+
+/// The saved key, for the seeder's own requests. Rust only: never a command.
+pub fn seeder_key_with(store: &dyn SecretStore, id: &str) -> Option<String> {
+    store.get(&environments::seeder_key_target(id)).ok().flatten()
 }
 
 /// Switch "Reset expired passwords" for one environment. Only a test
@@ -1241,6 +1289,23 @@ pub fn env_clear_default_password(
     id: String,
 ) -> Result<(), String> {
     clear_default_password_with(&super::autorun::root(&app)?, &*secrets.0, &id)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn env_set_seeder_key(
+    app: tauri::AppHandle,
+    secrets: State<'_, DbSecrets>,
+    id: String,
+    key: String,
+) -> Result<(), String> {
+    set_seeder_key_with(&super::autorun::root(&app)?, &*secrets.0, &id, &key)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn env_clear_seeder_key(app: tauri::AppHandle, secrets: State<'_, DbSecrets>, id: String) -> Result<(), String> {
+    clear_seeder_key_with(&super::autorun::root(&app)?, &*secrets.0, &id)
 }
 
 /// The assistant's proposed accounts for the active environment.

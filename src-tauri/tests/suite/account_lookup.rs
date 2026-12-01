@@ -415,6 +415,7 @@ async fn edit_environments_saves_the_lookup_validates_it_and_keeps_it_when_left_
         password_expiry_query: None,
         active_session_query: None,
         account_lookup: lookup,
+        seeder: None,
     };
     let mine = AccountLookup { table: " [dbo].[Users] ".into(), username_column: "Login".into(), password_column: "Secret".into() };
     let view = save_with(root, &store, input(Some(mine))).await.unwrap();

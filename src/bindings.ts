@@ -513,6 +513,8 @@ export const commands = {
 	autoRunImportFolder: (folder: string, replace: boolean) => typedError<ImportScriptsPlan, string>(__TAURI_INVOKE("auto_run_import_folder", { folder, replace })),
 	envSetDefaultPassword: (id: string, password: string) => typedError<null, string>(__TAURI_INVOKE("env_set_default_password", { id, password })),
 	envClearDefaultPassword: (id: string) => typedError<null, string>(__TAURI_INVOKE("env_clear_default_password", { id })),
+	envSetSeederKey: (id: string, key: string) => typedError<null, string>(__TAURI_INVOKE("env_set_seeder_key", { id, key })),
+	envClearSeederKey: (id: string) => typedError<null, string>(__TAURI_INVOKE("env_clear_seeder_key", { id })),
 	envSetResetExpiredPasswords: (id: string, on: boolean) => typedError<EnvListView, string>(__TAURI_INVOKE("env_set_reset_expired_passwords", { id, on })),
 	/**  The assistant's proposed accounts for the active environment. */
 	envProposals: () => typedError<ProposedAccount[], string>(__TAURI_INVOKE("env_proposals")),
@@ -5266,6 +5268,8 @@ export type EnvInput = {
 	active_session_query?: string | null,
 	/**  Left out, an edit keeps the environment's account lookup. */
 	account_lookup?: AccountLookup | null,
+	/**  Left out, an edit keeps the environment's seeder settings. */
+	seeder?: SeederSettings | null,
 };
 
 export type EnvListView = {
@@ -5320,6 +5324,9 @@ export type EnvView = {
 	reset_expired_passwords: boolean,
 	/**  Where this environment's logins and passwords are looked up. */
 	account_lookup: AccountLookup,
+	seeder: SeederSettings,
+	/**  Whether a PMS seeder key is saved. The key itself never comes back. */
+	seeder_has_key: boolean,
 };
 
 export type Expect = Expect_Serialize | Expect_Deserialize;
@@ -8382,6 +8389,11 @@ export type ScriptLookup_Serialize = {
 
 /**  Where `scroll` with no `selector` goes. */
 export type ScrollTo = "top" | "bottom";
+
+export type SeederSettings = {
+	/**  Empty means "derive it from the environment's start address". */
+	pms_address?: string,
+};
 
 /**
  *  A script's setup: the saved fixture whose run makes this case's own

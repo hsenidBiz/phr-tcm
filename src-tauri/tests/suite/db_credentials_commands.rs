@@ -113,6 +113,7 @@ fn a_database_an_environment_uses_cannot_be_removed() {
         active_session_query: String::new(),
         reset_expired_passwords: false,
         account_lookup: Default::default(),
+        seeder: Default::default(),
     };
     let mut qa = save_env(&root, qa, &known).unwrap().environments.into_iter().find(|e| e.name == "QA").unwrap();
 
