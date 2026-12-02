@@ -2467,6 +2467,57 @@ table {
   line-height: 14px;
   white-space: nowrap;
 }
+/* Snow settling (root class set by ChristmasCorner while the theme AND snow
+   are on): a thin uneven cap along the top edge of every dialog and of the
+   left rail. Pseudo-elements only, so no screen's markup changes. */
+.christmas-snowcaps .t-modal:not(.absolute):not(.fixed):not(.sticky) {
+  position: relative;
+}
+.christmas-snowcaps .t-modal::before,
+.christmas-snowcaps nav::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 5px;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse 9px 4px at 12% 0, var(--color-text) 94%, transparent) no-repeat,
+    radial-gradient(ellipse 14px 5px at 34% 0, var(--color-text) 94%, transparent) no-repeat,
+    radial-gradient(ellipse 8px 3px at 58% 0, var(--color-text) 94%, transparent) no-repeat,
+    radial-gradient(ellipse 12px 4px at 79% 0, var(--color-text) 94%, transparent) no-repeat,
+    linear-gradient(var(--color-text), var(--color-text)) no-repeat top / 100% 2px;
+  opacity: 0.85;
+}
+.christmas-snowcaps .t-modal::before {
+  left: 12px;
+  right: 12px;
+}
+.christmas-snowcaps nav {
+  position: relative;
+}
+.christmas-snowcaps nav::before {
+  left: 8px;
+  right: 8px;
+}
+/* A stocking on the rail beside each screen button (Stockings.tsx): fixed at
+   the button's measured spot, in the rail's right padding, so it never covers
+   a label or an icon. The current screen's is fuller and has a present. */
+.christmas-stockings {
+  pointer-events: none;
+}
+.christmas-stocking {
+  pointer-events: none;
+  position: fixed;
+  z-index: 10;
+}
+.christmas-stocking-sock {
+  fill: var(--christmas-red);
+}
+.christmas-stocking-cuff {
+  fill: var(--color-text);
+  fill-opacity: 0.9;
+}
 @keyframes christmas-glint {
   from {
     transform: scale(1);

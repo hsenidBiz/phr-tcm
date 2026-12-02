@@ -7,6 +7,7 @@ import Footprints from "./christmas/Footprints";
 import Icicles from "./christmas/Icicles";
 import NorthernLights from "./christmas/NorthernLights";
 import Robin from "./christmas/Robin";
+import Stockings from "./christmas/Stockings";
 import { TreeStar, useGlintIndex } from "./christmas/TreeStar";
 import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, useThemeIs } from "./decorShared";
 
@@ -20,7 +21,9 @@ import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, u
  * bottom-right one, both in front of the page. The corner's smaller pieces
  * live in components/christmas/: the tree's star and glinting ornaments, a
  * robin on the snowman's arm, footprints between the two, and a
- * days-to-Christmas tag. All colours come
+ * days-to-Christmas tag; stockings hang on the left rail's buttons, and the
+ * christmas-snowcaps root class lets snow settle on dialogs and the rail
+ * (both in CSS, unless the Snow switch is off). All colours come
  * from the theme through the .christmas-* classes in index.css. It is
  * decoration: aria-hidden, takes no height, and takes no click itself
  * (pointer-events none everywhere). A bauble answers a press on the page
@@ -325,9 +328,19 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
   const snowOff = useSnowOff();
   const glint = useGlintIndex(ORNAMENTS.length, random);
 
+  // Snow settling on dialogs and the rail is CSS under this root class; it is
+  // snow, so the Snow switch turns it off with the rest.
+  useEffect(() => {
+    if (snowOff) return;
+    const root = document.documentElement;
+    root.classList.add("christmas-snowcaps");
+    return () => root.classList.remove("christmas-snowcaps");
+  }, [snowOff]);
+
   return (
     <>
       <NorthernLights />
+      <Stockings />
       {!snowOff && <Snowfall className="christmas-snow" />}
       <svg className="christmas-snowman" width="90" height="90" viewBox="0 0 80 80" aria-hidden="true">
         <path className="christmas-drift" d="M0 80 L0 69 Q18 63 38 69 Q56 74 72 79 L74 80z" />
