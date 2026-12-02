@@ -2,16 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { useSnowOff } from "../lib/snow";
 import Snowfall from "./Snowfall";
 import CountdownTag from "./christmas/CountdownTag";
+import Fireworks from "./christmas/Fireworks";
 import Footprints from "./christmas/Footprints";
+import Icicles from "./christmas/Icicles";
+import NorthernLights from "./christmas/NorthernLights";
 import Robin from "./christmas/Robin";
 import { TreeStar, useGlintIndex } from "./christmas/TreeStar";
 import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, useThemeIs } from "./decorShared";
 
 /** The Christmas theme's scenery: a string of fairy lights along the PBI
- * bar's bottom edge, baubles and a sprig of mistletoe hanging under it,
+ * bar's bottom edge (with icicles hanging from the wire), baubles and a sprig of mistletoe hanging under it,
  * Santa's sleigh and two reindeer crossing the top of the window now and
- * then (dropping presents that fade as they fall), and (ChristmasCorner)
- * snow falling over the content area (unless the Snow switch is off) with a snowman in its bottom-left
+ * then (dropping presents that fade as they fall), fireworks on New Year's
+ * Eve, and (ChristmasCorner)
+ * northern lights behind the page, snow falling over the content area (unless the Snow switch is off) with a snowman in its bottom-left
  * corner and a decorated tree in its bottom-right one, both in front of the page. The corner's
  * smaller pieces live in components/christmas/: the tree's star and glinting
  * ornaments, a robin on the snowman's arm, footprints between the two, and a
@@ -268,7 +272,7 @@ const ORNAMENTS = [
   { tone: 1, cx: 34, cy: 24, r: 1.6 },
 ] as const;
 
-export default function ChristmasDecor({ random = Math.random }: { random?: Random }) {
+export default function ChristmasDecor({ random = Math.random, now }: { random?: Random; now?: () => Date }) {
   const on = useThemeIs("christmas");
   const register = useDecorPresses(on);
 
@@ -292,12 +296,14 @@ export default function ChristmasDecor({ random = Math.random }: { random?: Rand
               ))}
             </div>
           ))}
+          <Icicles random={random} />
         </div>
         {BAUBLES.map((b) => (
           <Bauble key={b.right} {...b} />
         ))}
         <Mistletoe />
         <Sleigh random={random} />
+        <Fireworks random={random} now={now} />
       </div>
     </HitContext.Provider>
   );
@@ -320,6 +326,7 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
 
   return (
     <>
+      <NorthernLights />
       {!snowOff && <Snowfall className="christmas-snow" />}
       <svg className="christmas-snowman" width="90" height="90" viewBox="0 0 80 80" aria-hidden="true">
         <path className="christmas-drift" d="M0 80 L0 69 Q18 63 38 69 Q56 74 72 79 L74 80z" />

@@ -293,6 +293,8 @@
   --christmas-wood-light: #c99a6c;
   --christmas-wood-dark: #5c3a20;
   --christmas-skin: #f1c6a3;
+  --christmas-aurora-1: #34d399;
+  --christmas-aurora-2: #22b8cf;
 }
 :root[data-theme="ocean"] {
   --color-bg: #071a1f;
@@ -2192,6 +2194,99 @@ table {
   background: var(--color-text);
   animation: christmas-fall 12s linear infinite;
 }
+/* Icicles hang from the fairy-light wire between the bulbs (Icicles.tsx); now
+   and then one sheds a drop. */
+.christmas-icicle {
+  position: absolute;
+  width: 4px;
+  margin-left: -2px;
+  background: var(--color-info);
+  opacity: 0.6;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+.christmas-drop {
+  position: absolute;
+  width: 3px;
+  height: 4px;
+  margin-left: -1.5px;
+  border-radius: 50%;
+  background: var(--color-info);
+  pointer-events: none;
+  animation: christmas-drop-fall 1.2s ease-in forwards;
+}
+/* Northern lights: a soft band across the top of the content column, behind
+   the page (z-index -1 in the isolated column), never over text. */
+.christmas-aurora {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 150px;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, black, transparent);
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+.christmas-aurora-band {
+  position: absolute;
+  top: 0;
+  left: -30%;
+  width: 160%;
+  height: 100%;
+  opacity: 0.22;
+  background: linear-gradient(90deg, transparent, var(--christmas-aurora-1), var(--christmas-aurora-2), transparent);
+  animation: christmas-aurora-drift 26s ease-in-out infinite alternate;
+}
+.christmas-aurora-band-2 {
+  opacity: 0.14;
+  background: linear-gradient(90deg, transparent, var(--christmas-aurora-2), var(--christmas-aurora-1), transparent);
+  animation-duration: 38s;
+  animation-direction: alternate-reverse;
+}
+/* New Year's Eve fireworks across the top of the window (Fireworks.tsx). */
+.christmas-fireworks {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 170px;
+  pointer-events: none;
+}
+.christmas-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.christmas-trail {
+  position: absolute;
+  left: -1px;
+  top: 0;
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: currentColor;
+  pointer-events: none;
+  animation: christmas-trail-rise 0.7s ease-out forwards;
+}
+.christmas-spark {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 4px currentColor;
+  pointer-events: none;
+  animation: christmas-spark-fall 1.6s ease-out 0.7s both;
+}
+.christmas-spark-alt {
+  background: var(--color-text);
+  box-shadow: 0 0 4px var(--color-text);
+}
 /* The plain snow layer (SnowLayer): same flakes and fall, its own colours,
    over the page like the seasonal snow (below modals, z-50, and the palette). */
 .snow-layer {
@@ -2411,6 +2506,48 @@ table {
     opacity: 0.75;
   }
 }
+@keyframes christmas-drop-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.9;
+  }
+  to {
+    transform: translate3d(0, 20px, 0);
+    opacity: 0;
+  }
+}
+@keyframes christmas-aurora-drift {
+  from {
+    transform: translate3d(-8%, 0, 0);
+  }
+  to {
+    transform: translate3d(8%, 0, 0);
+  }
+}
+@keyframes christmas-trail-rise {
+  from {
+    transform: translate3d(0, 110px, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+}
+@keyframes christmas-spark-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  55% {
+    transform: translate3d(var(--dx), var(--dy), 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(var(--dx), calc(var(--dy) + 34px), 0);
+    opacity: 0;
+  }
+}
 @keyframes christmas-twinkle {
   0%,
   30%,
@@ -2458,11 +2595,22 @@ table {
   .christmas-star,
   .christmas-glint,
   .christmas-robin.is-hop,
-  .christmas-present {
+  .christmas-present,
+  .christmas-trail,
+  .christmas-spark,
+  .christmas-aurora-band {
     animation: none;
   }
+  .christmas-aurora-band {
+    opacity: 0.1;
+  }
+  .christmas-aurora-band-2 {
+    opacity: 0.06;
+  }
   .christmas-sleigh,
-  .christmas-presents {
+  .christmas-presents,
+  .christmas-drop,
+  .christmas-fireworks {
     display: none;
   }
   .christmas-snow,
