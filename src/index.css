@@ -2505,7 +2505,7 @@ table {
   position: relative;
 }
 .christmas-snowcaps .t-modal::before,
-.christmas-snowcaps nav::before {
+.christmas-snowcaps nav:has(button[data-tour^="nav-"])::before {
   content: "";
   position: absolute;
   top: 0;
@@ -2524,10 +2524,10 @@ table {
   left: 12px;
   right: 12px;
 }
-.christmas-snowcaps nav {
+.christmas-snowcaps nav:has(button[data-tour^="nav-"]) {
   position: relative;
 }
-.christmas-snowcaps nav::before {
+.christmas-snowcaps nav:has(button[data-tour^="nav-"])::before {
   left: 8px;
   right: 8px;
 }

@@ -69,7 +69,7 @@ test("no root class in a docs capture", () => {
 
 test("the caps are pseudo-elements that take no click and sit out of the layout", () => {
   // One shared rule for both caps: the dialog's and the rail's.
-  const at = css.indexOf(".christmas-snowcaps .t-modal::before," + String.fromCharCode(10) + ".christmas-snowcaps nav::before {");
+  const at = css.indexOf(".christmas-snowcaps .t-modal::before," + String.fromCharCode(10) + ".christmas-snowcaps nav:has(button[data-tour^=\"nav-\"])::before {");
   expect(at).toBeGreaterThan(-1);
   const shared = css.slice(at, css.indexOf("}", at));
   expect(shared).toContain("pointer-events: none");
@@ -126,4 +126,42 @@ test("no stockings with the theme off or in a capture, and no animation on them"
   await act(async () => root.setAttribute("data-theme", "halloween"));
   expect(b.container.querySelector(".christmas-stocking")).toBeNull();
   expect(rule(".christmas-stocking")).not.toContain("animation");
+});
+
+test("the rail's cap is scoped to the rail, not to every nav", () => {
+  expect(css).not.toMatch(/\.christmas-snowcaps nav(::before)? \{/);
+  expect(css).toContain('.christmas-snowcaps nav:has(button[data-tour^="nav-"]) {');
+});
+
+test("Stockings lets go of its observers and listeners on unmount", () => {
+  const disconnects = { mutation: 0, resize: 0 };
+  const realMO = globalThis.MutationObserver;
+  class MO extends realMO {
+    override disconnect() {
+      disconnects.mutation++;
+      super.disconnect();
+    }
+  }
+  class RO {
+    observe() {}
+    unobserve() {}
+    disconnect() {
+      disconnects.resize++;
+    }
+  }
+  vi.stubGlobal("MutationObserver", MO);
+  vi.stubGlobal("ResizeObserver", RO);
+  const removed: string[] = [];
+  const docRemove = vi.spyOn(document, "removeEventListener").mockImplementation((t: string) => void removed.push(`doc:${t}`));
+  const winRemove = vi.spyOn(window, "removeEventListener").mockImplementation((t: string) => void removed.push(`win:${t}`));
+  mountRail("queue");
+  const { unmount } = render(<ChristmasCorner />);
+  unmount();
+  docRemove.mockRestore();
+  winRemove.mockRestore();
+  vi.unstubAllGlobals();
+  expect(disconnects.mutation).toBeGreaterThan(0);
+  expect(disconnects.resize).toBeGreaterThan(0);
+  expect(removed).toContain("doc:transitionend");
+  expect(removed).toContain("win:resize");
 });

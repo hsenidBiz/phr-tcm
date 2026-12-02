@@ -19,7 +19,7 @@ const tc = (title: string): TestCase => ({
   comment: "",
 });
 
-const run = (results: { index: number; action: string; id: number | null }[], skipped = 0) => {
+const run = (results: { index: number; action: string; id: number | null }[], skipped = 0, celebrate = true) => {
   const sent = [tc("A"), tc("B")];
   // The submitted queue is the persisted draft (nobody is looking at it).
   saveDraftQueue("org", 1, sent);
@@ -31,7 +31,7 @@ const run = (results: { index: number; action: string; id: number | null }[], sk
       setFailedRows: () => {},
       setUploadedIds: () => {},
     },
-    { results: results as never, sent, sentFor: 1, skipped, prevQueue: sent },
+    { results: results as never, sent, sentFor: 1, skipped, prevQueue: sent, celebrate },
   );
 };
 
@@ -71,5 +71,10 @@ test("an interrupted (unknown) result does not celebrate", () => {
 
 test("nothing went up (every case already up to date) does not celebrate", () => {
   run([], 2);
+  expect(celebrate).not.toHaveBeenCalled();
+});
+
+test("a hold Check (no celebrate flag) with only created results does not celebrate", () => {
+  run([{ index: 0, action: "created", id: 11 }, { index: 1, action: "created", id: 12 }], 0, false);
   expect(celebrate).not.toHaveBeenCalled();
 });

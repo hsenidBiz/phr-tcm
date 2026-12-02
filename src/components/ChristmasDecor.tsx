@@ -278,6 +278,25 @@ const ORNAMENTS = [
   { tone: 1, cx: 34, cy: 24, r: 1.6 },
 ] as const;
 
+/** The tree's ornaments. The glint state lives here, not in the corner scene,
+ * so a glint every 5-8 s re-renders only these circles. */
+function Ornaments({ random }: { random: Random }) {
+  const glint = useGlintIndex(ORNAMENTS.length, random);
+  return (
+    <>
+      {ORNAMENTS.map((o, i) => (
+        <circle
+          key={i}
+          className={`christmas-tone-${o.tone} christmas-ornament${glint === i ? " christmas-glint" : ""}`}
+          cx={o.cx}
+          cy={o.cy}
+          r={o.r}
+        />
+      ))}
+    </>
+  );
+}
+
 export default function ChristmasDecor({ random = Math.random, now }: { random?: Random; now?: () => Date }) {
   const on = useThemeIs("christmas");
   const register = useDecorPresses(on);
@@ -328,7 +347,6 @@ export function ChristmasCorner({ random = Math.random, now }: { random?: Random
  * them stops the moment it is switched off. */
 function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
   const snowOff = useSnowOff();
-  const glint = useGlintIndex(ORNAMENTS.length, random);
 
   // Snow settling on dialogs and the rail is CSS under this root class; it is
   // snow, so the Snow switch turns it off with the rest.
@@ -375,15 +393,7 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
           d="M6 71.6 Q12 69.6 17 72.4 M41 72.6 Q47 70 54 71.6 M11 54.6 Q16 52.6 20 55.2 M40 55.4 Q45 53 49 54.6 M16 37.6 Q21 35.8 24 38.2"
         />
         <path className="christmas-garland" d="M11 63 Q30 71.5 49 61.5 M15 46.5 Q30 53.5 45 45.5 M19.5 31.5 Q30 36.5 40.5 30.5" />
-        {ORNAMENTS.map((o, i) => (
-          <circle
-            key={i}
-            className={`christmas-tone-${o.tone} christmas-ornament${glint === i ? " christmas-glint" : ""}`}
-            cx={o.cx}
-            cy={o.cy}
-            r={o.r}
-          />
-        ))}
+        <Ornaments random={random} />
         <TreeStar />
         <rect className="christmas-tone-0 christmas-paper" x="13" y="74" width="9" height="7" rx="1" />
         <path className="christmas-ribbon" d="M16.8 74h1.4v7h-1.4z M13 77h9v1.2h-9z" />

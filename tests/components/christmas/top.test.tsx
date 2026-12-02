@@ -175,3 +175,17 @@ test("every new class takes no click and no layout height", () => {
   expect(reduce).toContain(".christmas-drop");
   expect(reduce).toContain(".christmas-fireworks");
 });
+
+test("the fireworks stop when midnight rolls into 1 January", () => {
+  vi.useFakeTimers({ toFake: [...FAKE] });
+  vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 30));
+  const { container } = render(<ChristmasDecor random={() => 0.5} />);
+  act(() => void vi.advanceTimersByTime(10_100));
+  expect(container.querySelectorAll(".christmas-burst")).toHaveLength(1);
+  // Past midnight: the minute check turns them off and clears every burst.
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(new Date().getDate()).toBe(1);
+  expect(container.querySelector(".christmas-fireworks")).toBeNull();
+  act(() => void vi.advanceTimersByTime(300_000));
+  expect(container.querySelectorAll(".christmas-burst")).toHaveLength(0);
+});

@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** A small hanging tag by the snowman counting the days to Christmas. Shown
- * in December only (the theme worn through the unlock any other month shows
- * no tag). The date is the person's local one; it is re-read once a minute
+ * in December only (the theme worn outside December shows no tag). The date is the person's local one; it is re-read once a minute
  * and when the window regains focus, so it rolls over at local midnight. */
 
 /** The tag's words for a local date, or null outside December. */
