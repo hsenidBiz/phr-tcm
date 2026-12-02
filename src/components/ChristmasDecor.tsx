@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSnowOff } from "../lib/snow";
 import Snowfall from "./Snowfall";
+import Celebration from "./christmas/Celebration";
 import CountdownTag from "./christmas/CountdownTag";
 import Fireworks from "./christmas/Fireworks";
 import Footprints from "./christmas/Footprints";
@@ -21,7 +22,8 @@ import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, u
  * bottom-right one, both in front of the page. The corner's smaller pieces
  * live in components/christmas/: the tree's star and glinting ornaments, a
  * robin on the snowman's arm, footprints between the two, and a
- * days-to-Christmas tag; stockings hang on the left rail's buttons, and the
+ * days-to-Christmas tag, and a little burst of snowflakes and stars when an
+ * upload of test cases all goes up; stockings hang on the left rail's buttons, and the
  * christmas-snowcaps root class lets snow settle on dialogs and the rail
  * (both in CSS, unless the Snow switch is off). All colours come
  * from the theme through the .christmas-* classes in index.css. It is
@@ -341,6 +343,7 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
     <>
       <NorthernLights />
       <Stockings />
+      <Celebration random={random} />
       {!snowOff && <Snowfall className="christmas-snow" />}
       <svg className="christmas-snowman" width="90" height="90" viewBox="0 0 80 80" aria-hidden="true">
         <path className="christmas-drift" d="M0 80 L0 69 Q18 63 38 69 Q56 74 72 79 L74 80z" />

@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { commands, type SubmitItemResult, type TestCase } from "../../bindings";
+import { celebrate } from "../../lib/celebrate";
 import { toast } from "../../lib/toast";
 import { fileName, fileOwners, loadWatches, patchWatch, saveWatches, type WatchedFile } from "../../lib/fileSync";
 import { loadDraftQueue, saveDraftQueue } from "../../hooks/useQueue";
@@ -88,6 +89,9 @@ export function applyOutcome(
         ? `${ok} test case(s) processed, ${skipped} already up to date.`
         : `${ok} test case(s) processed.`,
     );
+    // Every case went up: the Christmas scenery marks it (nothing listens
+    // otherwise).
+    if (ok > 0) celebrate();
   } else if (failedCount > 0) {
     toast.warning(`${ok} processed, ${failedCount} failed - the failed items are marked in the queue.`);
   }

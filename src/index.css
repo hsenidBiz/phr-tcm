@@ -2250,6 +2250,37 @@ table {
   animation-duration: 38s;
   animation-direction: alternate-reverse;
 }
+/* A burst after a good upload (Celebration.tsx): flakes and stars rise from
+   the bottom-centre of the content column and fade. */
+.christmas-celebrate {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+.christmas-confetti {
+  position: absolute;
+  left: -2px;
+  bottom: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-text);
+  opacity: 0;
+  pointer-events: none;
+  animation: christmas-celebrate-rise 1.5s ease-out both;
+}
+.christmas-confetti-star {
+  width: 7px;
+  height: 7px;
+  left: -3.5px;
+  border-radius: 0;
+  background: var(--color-warning);
+  clip-path: polygon(50% 0, 62% 38%, 100% 38%, 69% 60%, 81% 100%, 50% 75%, 19% 100%, 31% 60%, 0 38%, 38% 38%);
+}
 /* New Year's Eve fireworks across the top of the window (Fireworks.tsx). */
 .christmas-fireworks {
   position: fixed;
@@ -2590,6 +2621,16 @@ table {
     opacity: 0;
   }
 }
+@keyframes christmas-celebrate-rise {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(var(--dx), var(--dy), 0);
+    opacity: 0;
+  }
+}
 @keyframes christmas-spark-fall {
   from {
     transform: translate3d(0, 0, 0);
@@ -2654,6 +2695,7 @@ table {
   .christmas-present,
   .christmas-trail,
   .christmas-spark,
+  .christmas-confetti,
   .christmas-aurora-band {
     animation: none;
   }
@@ -2666,6 +2708,7 @@ table {
   .christmas-sleigh,
   .christmas-presents,
   .christmas-drop,
+  .christmas-celebrate,
   .christmas-fireworks {
     display: none;
   }
