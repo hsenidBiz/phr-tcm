@@ -215,10 +215,39 @@ fn trim_keeps_leftovers_and_open_tags() {
     for i in 0..3u64 {
         t.leftovers.push(Leftover { cycle_id: Some(i as i64), name: "n".into(), tag: "x".into(), reason: "r".into(), at_ms: i });
     }
+    t.leftovers.push(Leftover { cycle_id: Some(9), name: "n".into(), tag: "c00000".into(), reason: "r".into(), at_ms: 9 });
     t.trim();
     assert!(t.tags.len() + t.deletions.len() + t.leftovers.len() <= 2000);
-    assert_eq!(t.leftovers.len(), 3);
+    assert_eq!(t.leftovers.len(), 4);
     assert!(t.knows("openop"));
     assert!(t.knows("c02499"));
-    assert!(!t.knows("c00000"));
+    assert!(t.knows("c00000"));
+    assert!(!t.knows("c00001"));
+}
+
+#[tokio::test]
+async fn a_tag_this_trace_never_issued_is_refused_without_a_call() {
+    let api = four();
+    api.cycles.lock().unwrap().push(CycleSummary { id: 50, name: "QA-AUTO TCM Z zzzzzz".into(), status: "Open".into() });
+    let mut t = trace_with("t1t1t1");
+    let out = clean_up_tag(&api, &mut t, "zzzzzz", Owner::Person, 100).await;
+    assert!(out.deleted.is_empty());
+    assert_eq!(out.leftovers.len(), 1);
+    assert_eq!(out.leftovers[0].reason, "TCM only deletes the cycles it made.");
+    assert!(api.order().is_empty());
+    assert!(t.leftovers.is_empty() && t.deletions.is_empty());
+    assert_eq!(t.open_tags().len(), 1);
+}
+
+#[tokio::test]
+async fn a_repeat_failure_replaces_the_earlier_blank_leftover() {
+    let mut api = four();
+    api.health_error = Some(SeederError::NotSwitchedOn);
+    let mut t = trace_with("t1t1t1");
+    clean_up_tag(&api, &mut t, "t1t1t1", Owner::Person, 100).await;
+    api.health_error = Some(SeederError::Key);
+    clean_up_tag(&api, &mut t, "t1t1t1", Owner::Person, 200).await;
+    assert_eq!(t.leftovers.len(), 1);
+    assert_eq!(t.leftovers[0].at_ms, 200);
+    assert_eq!(t.leftovers[0].reason, SeederError::Key.sentence());
 }

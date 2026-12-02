@@ -22,6 +22,16 @@ pub async fn clean_up_tag<S: SeederApi>(
     now_ms: u64,
 ) -> CleanupOutcome {
     let mut out = CleanupOutcome::default();
+    if !trace.knows(tag) {
+        out.leftovers.push(Leftover {
+            cycle_id: None,
+            name: String::new(),
+            tag: tag.to_string(),
+            reason: NOT_OURS.to_string(),
+            at_ms: now_ms,
+        });
+        return out;
+    }
     let listed = match api.health().await {
         Ok(h) => api
             .list_cycles(&tcm_prefix(&h.name_prefix))
@@ -39,6 +49,9 @@ pub async fn clean_up_tag<S: SeederApi>(
                 reason: e.sentence(),
                 at_ms: now_ms,
             });
+            trace
+                .leftovers
+                .retain(|l| !(l.cycle_id.is_none() && l.tag == tag));
             trace.leftovers.extend(out.leftovers.iter().cloned());
             trace.trim();
             return out;

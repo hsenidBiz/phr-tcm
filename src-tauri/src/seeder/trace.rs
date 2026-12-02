@@ -58,10 +58,13 @@ pub fn trace_path(data_dir: &Path, env_id: &str) -> PathBuf {
 
 /// A missing or unreadable file is an empty trace.
 pub fn load(path: &Path) -> Trace {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Trace::default();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|_| {
+        crate::applog::warn("seeder trace unreadable; starting empty");
+        Trace::default()
+    })
 }
 
 pub fn save(path: &Path, t: &Trace) -> Result<(), String> {
@@ -112,11 +115,12 @@ impl Trace {
             .tags
             .iter()
             .enumerate()
+            .filter(|(_, t)| !self.leftovers.iter().any(|l| l.tag == t.tag))
             .filter_map(|(i, t)| t.closed_ms.map(|c| (i, c)))
             .collect();
         closed.sort_by_key(|(_, c)| *c);
         let drop_tags: Vec<usize> = closed.into_iter().take(over).map(|(i, _)| i).collect();
-        over -= drop_tags.len();
+        over -= drop_tags.len().min(over);
         let mut i = 0;
         self.tags.retain(|_| {
             let keep = !drop_tags.contains(&i);
