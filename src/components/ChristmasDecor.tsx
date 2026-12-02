@@ -11,14 +11,15 @@ import { TreeStar, useGlintIndex } from "./christmas/TreeStar";
 import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, useThemeIs } from "./decorShared";
 
 /** The Christmas theme's scenery: a string of fairy lights along the PBI
- * bar's bottom edge (with icicles hanging from the wire), baubles and a sprig of mistletoe hanging under it,
- * Santa's sleigh and two reindeer crossing the top of the window now and
- * then (dropping presents that fade as they fall), fireworks on New Year's
- * Eve, and (ChristmasCorner)
- * northern lights behind the page, snow falling over the content area (unless the Snow switch is off) with a snowman in its bottom-left
- * corner and a decorated tree in its bottom-right one, both in front of the page. The corner's
- * smaller pieces live in components/christmas/: the tree's star and glinting
- * ornaments, a robin on the snowman's arm, footprints between the two, and a
+ * bar's bottom edge (with icicles hanging from the wire), baubles and a sprig
+ * of mistletoe hanging under it, Santa's sleigh and two reindeer crossing the
+ * top of the window now and then (dropping presents that fade as they fall),
+ * fireworks on New Year's Eve, and (ChristmasCorner) northern lights behind
+ * the page, snow falling over the content area (unless the Snow switch is
+ * off) with a snowman in its bottom-left corner and a decorated tree in its
+ * bottom-right one, both in front of the page. The corner's smaller pieces
+ * live in components/christmas/: the tree's star and glinting ornaments, a
+ * robin on the snowman's arm, footprints between the two, and a
  * days-to-Christmas tag. All colours come
  * from the theme through the .christmas-* classes in index.css. It is
  * decoration: aria-hidden, takes no height, and takes no click itself

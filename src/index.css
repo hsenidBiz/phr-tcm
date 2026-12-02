@@ -2217,6 +2217,11 @@ table {
 }
 /* Northern lights: a soft band across the top of the content column, behind
    the page (z-index -1 in the isolated column), never over text. */
+.christmas-aurora-anchor {
+  position: relative;
+  height: 0;
+  pointer-events: none;
+}
 .christmas-aurora {
   position: absolute;
   left: 0;

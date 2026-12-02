@@ -91,7 +91,16 @@ test("northern lights sit behind the page, drawn from the two aurora tokens", ()
   expect(band).toContain("--christmas-aurora-1");
   expect(band).toContain("--christmas-aurora-2");
   expect(reduce).toMatch(/\.christmas-aurora-band[^{}]*\{[^}]*animation: none/);
-  expect(reduce).toContain(".christmas-aurora");
+  expect(rule(".christmas-aurora-anchor")).toContain("position: relative");
+  expect(rule(".christmas-aurora-anchor")).toContain("height: 0");
+  expect(rule(".christmas-aurora-anchor")).not.toContain("z-index");
+  const fainter = (sel: string, base: number) => {
+    const m = reduce.match(new RegExp(`${sel} \{[^}]*opacity: ([0-9.]+)`));
+    expect(m, sel).not.toBeNull();
+    expect(Number(m![1]), sel).toBeLessThan(base);
+  };
+  fainter("\.christmas-aurora-band", 0.22);
+  fainter("\.christmas-aurora-band-2", 0.14);
 });
 
 test("fireworks appear on 31 December, not on 30 December or 1 January", () => {
@@ -117,6 +126,26 @@ test("the first firework bursts about 10 s in, then every 40-60 s, each removed 
   expect(container.querySelectorAll(".christmas-burst")).toHaveLength(0);
   act(() => void vi.advanceTimersByTime(38_000));
   expect(container.querySelectorAll(".christmas-burst")).toHaveLength(1);
+});
+
+test("fireworks start when the app, opened on 30 December, passes into 31 December", () => {
+  vi.useFakeTimers({ toFake: [...FAKE] });
+  vi.setSystemTime(new Date(2026, 11, 30, 23, 59, 30));
+  const { container } = render(<ChristmasDecor random={() => 0} />);
+  expect(container.querySelectorAll(".christmas-fireworks")).toHaveLength(0);
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(container.querySelectorAll(".christmas-fireworks")).toHaveLength(1);
+  act(() => void vi.advanceTimersByTime(10_000));
+  expect(container.querySelectorAll(".christmas-burst")).toHaveLength(1);
+});
+
+test("fireworks also notice the new day when the window regains focus", () => {
+  vi.useFakeTimers({ toFake: [...FAKE] });
+  vi.setSystemTime(local(12, 30));
+  const { container } = render(<ChristmasDecor random={() => 0} />);
+  vi.setSystemTime(local(12, 31));
+  act(() => void window.dispatchEvent(new Event("focus")));
+  expect(container.querySelectorAll(".christmas-fireworks")).toHaveLength(1);
 });
 
 test("no fireworks under reduced motion", () => {

@@ -19,6 +19,7 @@ const BETWEEN_S = [40, 60] as const;
 export const BURST_MS = 2400;
 const SPARKS = 12;
 const RADIUS = 44;
+const CHECK_MS = 60_000;
 const realNow = () => new Date();
 
 type Burst = { id: number; left: number; top: number; tone: number };
@@ -26,7 +27,22 @@ type Burst = { id: number; left: number; top: number; tone: number };
 export default function Fireworks({ random, now = realNow }: { random: Random; now?: () => Date }) {
   const reduced = useReducedMotion();
   const [bursts, setBursts] = useState<Burst[]>([]);
-  const active = isNewYearsEve(now());
+  const [active, setActive] = useState(() => isNewYearsEve(now()));
+
+  // Re-read the date once a minute and on focus (as CountdownTag does), so an
+  // app opened on 30 December starts the fireworks on 31 December. `now` must
+  // be stable (module-level or memoised).
+  useEffect(() => {
+    if (reduced) return;
+    const sync = () => setActive(isNewYearsEve(now()));
+    sync();
+    const timer = setInterval(sync, CHECK_MS);
+    window.addEventListener("focus", sync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", sync);
+    };
+  }, [now, reduced]);
 
   useEffect(() => {
     if (reduced || !active) return;
