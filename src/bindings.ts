@@ -4945,7 +4945,7 @@ export type DeletionView = {
 	name: string,
 	total_rows: number | null,
 	at_ms: number | null,
-	/**  Who deleted it: "a case run", "an assistant session" or "you". */
+	/**  Who deleted it: "a case run", "a browser session" or "you". */
 	by: string,
 };
 
@@ -6458,7 +6458,7 @@ export type NotAdded = {
 /**  A tag this app issued that nothing has cleaned up yet. */
 export type OpenTagView = {
 	tag: string,
-	/**  Whose it is: "a case run", "an assistant session" or "you". */
+	/**  Whose it is: "a case run", "a browser session" or "you". */
 	owner: string,
 	issued_ms: number | null,
 	/**  Issued before this launch of the app: whatever it was for is over. */

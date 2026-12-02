@@ -70,7 +70,7 @@ pub struct Environment {
     pub account_lookup: crate::autorun::account_lookup::AccountLookup,
     /// The PMS seeder's address. The key is in the secret store, never here
     /// (see `seeder_key_target`).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "SeederSettings::is_default")]
     pub seeder: SeederSettings,
 }
 
@@ -79,6 +79,14 @@ pub struct SeederSettings {
     /// Empty means "derive it from the environment's start address".
     #[serde(default)]
     pub pms_address: String,
+}
+
+impl SeederSettings {
+    /// Nothing set: a file written by a machine that never uses the seeder
+    /// stays as it was.
+    pub fn is_default(&self) -> bool {
+        self.pms_address.is_empty()
+    }
 }
 
 /// What a new environment, and one saved before prefixes existed, uses.

@@ -18,7 +18,9 @@ use v2_lib::browser::timing::Timing;
 use v2_lib::db::{MemoryStore, SecretStore};
 use v2_lib::environments::{seeder_key_target, Environment};
 use v2_lib::modules::Module;
-use v2_lib::seeder::case::{check_component, check_saved, CaseSeeder, CLEANS_UP, NOT_ON_THIS_MACHINE};
+use v2_lib::commands::seeder::leftover_cycles;
+use v2_lib::seeder::types::CycleSummary;
+use v2_lib::seeder::case::{blocked, check_component_for, check_saved, CaseSeeder, CLEANS_UP, NOT_ON_THIS_MACHINE};
 use v2_lib::seeder::session::SeederCx;
 use v2_lib::seeder::trace::{load, trace_path, Owner};
 use wiremock::matchers::{method, path, path_regex};
@@ -291,7 +293,38 @@ async fn cleanup_failure_keeps_the_verdict() {
     assert!(lines(&rec).iter().any(|l| l.starts_with("Could not delete")), "{:?}", lines(&rec));
     assert!(rec.cleanup_line().is_none());
     let trace = load(&trace_path(dir.path(), ENV_ID));
-    assert_eq!(trace.open_tags().len(), 1, "the tag stays open for the Leftovers panel");
+    assert!(trace.open_tags().is_empty(), "the case is over, so its tag is closed");
+    assert_eq!(trace.leftovers.len(), 1);
+    // Closed, so the Leftovers panel can list the cycle and delete it.
+    let live = [CycleSummary { id: 40, name: format!("{PREFIX}TCM X {}", trace.tags[0].tag), status: "Open".into() }];
+    assert_eq!(leftover_cycles(&live, PREFIX, &trace, u64::MAX).len(), 1);
+}
+
+#[tokio::test]
+async fn a_clean_up_that_cannot_start_closes_the_tag_too() {
+    use std::sync::atomic::AtomicUsize;
+    use v2_lib::browser::cdp::CdpError;
+    let _on = crate::serial::crystal_on();
+    let dir = tempfile::tempdir().unwrap();
+    let log = Arc::new(Mutex::new(vec![]));
+    let server = seeder(dir.path(), log.clone(), 200, 200).await;
+    // The cookies are readable for the tag and gone by the clean-up.
+    let reads = Arc::new(AtomicUsize::new(0));
+    let page = FakePage { body_has_text: true, ..FakePage::default() };
+    let mut d = ScriptedDriver::new(move |m, p| {
+        if m == "Network.getCookies" {
+            if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Ok(json!({ "cookies": [ { "name": "sid", "value": "abc" } ] }));
+            }
+            return Err(CdpError::Protocol { method: m.to_string(), message: "no".into() });
+        }
+        page.answer(m, p)
+    });
+    let rec = run(&mut d, dir.path(), &opted_in(), Some(&seeder_for(dir.path(), &server, "run-1")), &AtomicBool::new(false), |_| {}).await;
+    assert_eq!(rec.proposed, "Passed", "{rec:?}");
+    assert!(deletes(&log).is_empty());
+    let trace = load(&trace_path(dir.path(), ENV_ID));
+    assert!(trace.open_tags().is_empty(), "closed, so it can be found and deleted");
     assert_eq!(trace.leftovers.len(), 1);
 }
 
@@ -438,12 +471,33 @@ fn save_gate_refusals() {
 #[test]
 fn components_refuse_cleanup() {
     let fine = json!({ "name": "Make", "description": "d", "inputs": [], "actions": [ { "kind": "check_text", "value": "ok" } ] });
-    assert_eq!(check_component(&fine), Ok(()));
+    assert_eq!(check_component_for(&fine, true, true), Ok(()));
     let mut with_field = fine.clone();
     with_field["cleanup"] = json!(["pms_cycles"]);
-    assert!(check_component(&with_field).unwrap_err().contains("component"));
+    assert!(check_component_for(&with_field, true, true).unwrap_err().contains("component"));
     let with_tag = json!({ "name": "Make", "description": "d", "inputs": [], "actions": [ { "kind": "fill", "selector": { "css": "#a" }, "value": "A {{run.tag}}" } ] });
-    assert!(check_component(&with_tag).unwrap_err().contains("{{run.tag}}"));
+    assert!(check_component_for(&with_tag, true, true).unwrap_err().contains("{{run.tag}}"));
+}
+
+#[test]
+fn a_component_save_names_nothing_while_the_module_is_off() {
+    let with_field = json!({ "name": "Make", "description": "d", "inputs": [], "cleanup": ["pms_cycles"], "actions": [] });
+    let with_tag = json!({ "name": "Make", "description": "d", "inputs": [], "actions": [ { "kind": "fill", "selector": { "css": "#a" }, "value": "A {{run.tag}}" } ] });
+    let field = check_component_for(&with_field, false, false).unwrap_err();
+    assert_eq!(field, "unknown field `cleanup`");
+    assert_eq!(check_component_for(&with_tag, false, false), Err(v2_lib::modules::NOT_AVAILABLE.to_string()));
+    for text in [field, v2_lib::modules::NOT_AVAILABLE.to_string()] {
+        let low = text.to_lowercase();
+        assert!(!low.contains("cycle") && !low.contains("seeder"), "{text}");
+    }
+    assert!(check_component_for(&with_field, true, true).unwrap_err().contains("component"));
+}
+
+#[test]
+fn the_blocked_sentence_keeps_the_module_name_capital() {
+    assert!(blocked("Seeder is switched off in Modules").ends_with(", and Seeder is switched off in Modules"));
+    assert!(blocked("The PMS seeder is not switched on for this site.").ends_with(", and the PMS seeder is not switched on for this site."));
+    assert!(blocked("no environment is selected yet.").ends_with(", and no environment is selected yet."));
 }
 
 fn saved_in(root: &Path) -> CaseScript {
@@ -616,6 +670,12 @@ async fn a_locked_machine_blocks_an_opted_in_case_with_the_one_sentence() {
     assert_eq!(rec.proposed, "Blocked", "{rec:?}");
     assert_eq!(rec.reason, NOT_ON_THIS_MACHINE);
     assert!(typed(&d).is_empty());
+    let all: Vec<String> = rec.steps.iter().flat_map(|s| s.outcomes.iter().map(|o| o.detail.clone())).collect();
+    assert!(all.len() >= 3, "{all:?}");
+    for detail in &all {
+        let low = detail.to_lowercase();
+        assert!(!low.contains("cycle") && !low.contains("seeder") && !low.contains("clean"), "{detail}");
+    }
 }
 
 #[test]

@@ -41,6 +41,8 @@ const AFTER_FAILED_STEP: &str = runner::AFTER_STEP_BEFORE_FAILED;
 const AFTER_FAILED_SIGN_IN: &str = "not run: the sign-in failed";
 const AFTER_UNREACHED: &str = "not run: the module screen was not reached";
 const AFTER_SEEDER_NOT_READY: &str = "not run: the case could not start its performance cycle clean-up";
+/// The same, while the module is not offered on this machine: names nothing.
+const AFTER_NEEDS_MODULE: &str = "not run: the case needs a module that is not available on this machine";
 use super::runner::AFTER_STOP;
 
 /// Added to a failed trip's sentence when the page log had something to
@@ -632,7 +634,8 @@ async fn run_case_in<D: Driver>(
                 stopped = true;
             }
             crate::seeder::case::Start::Blocked(line) => {
-                skip = Some(AFTER_SEEDER_NOT_READY);
+                let locked = line.outcomes.first().is_some_and(|o| o.detail == crate::seeder::case::NOT_ON_THIS_MACHINE);
+                skip = Some(if locked { AFTER_NEEDS_MODULE } else { AFTER_SEEDER_NOT_READY });
                 steps.push(*line);
             }
             crate::seeder::case::Start::Ready(prepared) => {

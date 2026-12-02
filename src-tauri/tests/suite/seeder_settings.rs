@@ -132,3 +132,35 @@ fn public_view_has_flag_but_never_the_key() {
     assert!(json.contains("\"seeder_has_key\":true"), "{json}");
     assert!(!json.contains("k3y"), "{json}");
 }
+
+#[test]
+fn an_environment_with_no_seeder_settings_writes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    first_id(dir.path());
+    let path = v2_lib::autorun::roots::shared_of(dir.path()).join("environments.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("seeder"), "{text}");
+}
+
+#[test]
+fn an_unreadable_key_is_logged_without_the_key() {
+    struct Broken;
+    impl SecretStore for Broken {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            Err("the vault is locked".into())
+        }
+        fn put(&self, _: &str, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn targets(&self, _: &str) -> Result<Vec<String>, String> {
+            Ok(vec![])
+        }
+    }
+    let _log = crate::serial::log_tail();
+    assert_eq!(seeder_key_with(&Broken, "env-readfail"), None);
+    let lines: Vec<String> = v2_lib::applog::recent(50).into_iter().map(|l| l.message).collect();
+    assert!(lines.iter().any(|l| l.contains("could not read the seeder key") && l.contains("vault is locked")), "{lines:?}");
+}

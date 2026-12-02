@@ -53,6 +53,8 @@ pub async fn clean_up_tag<S: SeederApi>(
                 .leftovers
                 .retain(|l| !(l.cycle_id.is_none() && l.tag == tag));
             trace.leftovers.extend(out.leftovers.iter().cloned());
+            // The attempt is over: closed, the tag's cycles can be found and deleted.
+            trace.close(tag, now_ms);
             trace.trim();
             return out;
         }
@@ -77,6 +79,8 @@ pub async fn clean_up_tag<S: SeederApi>(
     }
 
     trace.deletions.extend(out.deleted.iter().cloned());
+    // This pass is the tag's latest word: what an earlier one left is settled or restated.
+    trace.leftovers.retain(|l| l.tag != tag);
     trace.leftovers.extend(out.leftovers.iter().cloned());
     trace.close(tag, now_ms);
     trace.trim();

@@ -341,3 +341,39 @@ async fn the_trace_is_read_only_for_an_environment_in_the_list() {
         );
     }
 }
+
+#[tokio::test]
+async fn find_leftovers_drops_what_no_longer_exists_live() {
+    let _on = crate::serial::crystal_on();
+    let dir = TempDir::new();
+    let mut trace = trace_with_tags();
+    let left = |cycle_id: Option<i64>, tag: &str| Leftover { cycle_id, name: "n".into(), tag: tag.into(), reason: "r".into(), at_ms: 5 };
+    trace.leftovers = vec![
+        left(Some(1), "aaaaaa"), // still live: stays
+        left(Some(9), "aaaaaa"), // gone from the site: dropped
+        left(None, "bbbbbb"),    // its tag has no live cycle: dropped
+        left(None, "cccccc"),    // a current tag with nothing live: dropped
+    ];
+    save(&trace_path(dir.path(), ENV_ID), &trace).unwrap();
+    let log = Arc::new(Mutex::new(vec![]));
+    let server = seeder(&[(1, "QA-AUTO TCM Cycle aaaaaa")], log).await;
+    let got = find_leftovers_in(true, &mut browser(true), &env_at(&server.uri()), true, &store_with_key(), dir.path(), STARTED)
+        .await
+        .unwrap();
+    assert_eq!(got.iter().map(|c| c.id).collect::<Vec<_>>(), vec![1.0]);
+    let after = load(&trace_path(dir.path(), ENV_ID));
+    assert_eq!(after.leftovers.iter().map(|l| (l.cycle_id, l.tag.as_str())).collect::<Vec<_>>(), vec![(Some(1), "aaaaaa")]);
+    let open: Vec<&str> = after.open_tags().iter().map(|t| t.tag.as_str()).collect();
+    assert_eq!(open, vec!["cccccc"], "an earlier start's tag with nothing live is closed; the current one is left alone");
+}
+
+#[test]
+fn a_browser_session_is_not_called_an_assistant() {
+    let view = trace_view(&trace_with_tags(), STARTED);
+    let owners: Vec<&str> = view.open_tags.iter().map(|t| t.owner.as_str()).collect();
+    assert_eq!(owners, vec!["a case run", "you"]);
+    let mut t = trace_with_tags();
+    t.tags[1].owner = Owner::Session { slot: 0 };
+    let view = trace_view(&t, STARTED);
+    assert_eq!(view.open_tags[0].owner, "a browser session");
+}

@@ -554,7 +554,14 @@ pub fn clear_seeder_key_with(root: &Path, store: &dyn SecretStore, id: &str) -> 
 
 /// The saved key, for the seeder's own requests. Rust only: never a command.
 pub fn seeder_key_with(store: &dyn SecretStore, id: &str) -> Option<String> {
-    store.get(&environments::seeder_key_target(id)).ok().flatten()
+    match store.get(&environments::seeder_key_target(id)) {
+        Ok(key) => key,
+        Err(e) => {
+            // The store's own reason, never the key.
+            crate::applog::warn(format!("Environments: could not read the seeder key: {e}"));
+            None
+        }
+    }
 }
 
 /// Switch "Reset expired passwords" for one environment. Only a test

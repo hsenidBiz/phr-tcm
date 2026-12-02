@@ -78,6 +78,10 @@ pub fn blocked(why: &str) -> String {
     if why == crate::modules::NOT_AVAILABLE {
         return NOT_ON_THIS_MACHINE.to_string();
     }
+    // The module's own name stays capitalised: it is a proper name.
+    if why.starts_with(Module::Seeder.name()) {
+        return format!("{CLEANS_UP}{why}");
+    }
     let mut chars = why.chars();
     let lowered: String = match chars.next() {
         Some(first) => first.to_lowercase().chain(chars).collect(),
@@ -235,9 +239,10 @@ pub async fn prepare_case<D: Driver>(d: &mut D, seeder: Option<&CaseSeeder>, scr
 /// Delete what the tag made, while `d`'s cookies still work, and say what
 /// happened, one line per cycle deleted and one per cycle (or listing) that
 /// could not be. Never an error: a failure is the line and the trace's
-/// leftover, with the tag left open for the Leftovers panel.
+/// leftover, with the tag closed so the Leftovers panel can reach it.
 pub async fn finish_case<D: Driver>(d: &mut D, cleanup: Box<CaseCleanup>) -> Vec<String> {
     let CaseCleanup { cx, tag, by } = *cleanup;
+    let tag_for_close = tag.clone();
     let _held = trace_lock().await;
     let file = trace_path(&cx.data_dir, &cx.env.id);
     let mut trace = load(&file);
@@ -266,6 +271,9 @@ pub async fn finish_case<D: Driver>(d: &mut D, cleanup: Box<CaseCleanup>) -> Vec
             applog::warn("PMS seeder clean-up for a case could not start");
         }
     }
+    // The case is over whatever came of the clean-up: close the tag, so a
+    // cycle left behind shows in Find leftovers and can be deleted from there.
+    trace.close(&tag_for_close, now);
     if let Err(e) = save(&file, &trace) {
         applog::warn(format!("PMS seeder trace could not be saved: {e}"));
     }
@@ -431,16 +439,23 @@ pub fn check_saved_all(scripts: &[CaseScript]) -> Result<(), String> {
     Ok(())
 }
 
-/// A component save's body: no `cleanup`, and no run placeholder in its
-/// actions or inputs - those belong to a script.
+/// `check_component_for` against this process's module switch.
 pub fn check_component(body: &Value) -> Result<(), String> {
+    check_component_for(body, crate::modules::on(Module::Seeder), crate::extras::unlocked())
+}
+
+/// A component save's body: no `cleanup`, and no run placeholder in its
+/// actions or inputs - those belong to a script. With the module off the
+/// feature is not named: `cleanup` is an unknown field, and the placeholders
+/// get the module's own off sentence.
+pub fn check_component_for(body: &Value, module_on: bool, unlocked: bool) -> Result<(), String> {
     if body.get("cleanup").is_some_and(|c| !c.is_null()) {
-        return Err(COMPONENTS_REFUSE.to_string());
+        return Err(if module_on { COMPONENTS_REFUSE.to_string() } else { "unknown field `cleanup`".to_string() });
     }
     let mut all = Vec::new();
     placeholders_in(body, &mut all);
     if all.iter().any(|p| is_run_placeholder(p)) {
-        return Err(COMPONENTS_REFUSE.to_string());
+        return Err(if module_on { COMPONENTS_REFUSE.to_string() } else { Module::Seeder.off_sentence_for(unlocked) });
     }
     Ok(())
 }

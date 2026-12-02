@@ -53,7 +53,7 @@ pub struct SeederStatus {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct OpenTagView {
     pub tag: String,
-    /// Whose it is: "a case run", "an assistant session" or "you".
+    /// Whose it is: "a case run", "a browser session" or "you".
     pub owner: String,
     pub issued_ms: f64,
     /// Issued before this launch of the app: whatever it was for is over.
@@ -78,7 +78,7 @@ pub struct DeletionView {
     pub name: String,
     pub total_rows: f64,
     pub at_ms: f64,
-    /// Who deleted it: "a case run", "an assistant session" or "you".
+    /// Who deleted it: "a case run", "a browser session" or "you".
     pub by: String,
 }
 
@@ -149,7 +149,7 @@ pub fn clear_key_gated(on: bool, root: &Path, store: &dyn SecretStore, id: &str)
 fn owner_label(o: &Owner) -> &'static str {
     match o {
         Owner::CaseRun { .. } => "a case run",
-        Owner::Session { .. } => "an assistant session",
+        Owner::Session { .. } => "a browser session",
         Owner::Person => "you",
     }
 }
@@ -321,8 +321,40 @@ async fn leftovers_of<S: SeederApi>(api: &S, data_dir: &Path, env_id: &str, star
     let health = api.health().await?;
     let cycles = api.list_cycles(&tcm_prefix(&health.name_prefix)).await?;
     let _held = trace_lock().await;
-    let trace = load(&trace_path(data_dir, env_id));
+    let file = trace_path(data_dir, env_id);
+    let mut trace = load(&file);
+    if reconcile(&mut trace, &cycles, &health.name_prefix, started_ms, crate::cache::now_ms()) {
+        if let Err(e) = crate::seeder::trace::save(&file, &trace) {
+            crate::applog::warn(format!("PMS seeder trace could not be saved: {e}"));
+        }
+    }
     Ok(leftover_cycles(&cycles, &health.name_prefix, &trace, started_ms))
+}
+
+/// Make the trace agree with the site's live cycles: a recorded leftover whose
+/// cycle (or, for a leftover of a whole tag, whose every cycle) is no longer
+/// there is settled and dropped, and an open tag from an earlier start with no
+/// live cycle is closed. Returns whether anything changed.
+fn reconcile(trace: &mut Trace, cycles: &[CycleSummary], site_prefix: &str, started_ms: u64, now_ms: u64) -> bool {
+    let live_ids: std::collections::HashSet<i64> = cycles.iter().map(|c| c.id).collect();
+    let live_tags: std::collections::HashSet<&str> = cycles.iter().filter_map(|c| tag_of(&c.name, site_prefix)).collect();
+    let before = trace.leftovers.len();
+    trace.leftovers.retain(|l| match l.cycle_id {
+        Some(id) => live_ids.contains(&id),
+        None => live_tags.contains(l.tag.as_str()),
+    });
+    let mut changed = trace.leftovers.len() != before;
+    let stale: Vec<String> = trace
+        .open_tags()
+        .into_iter()
+        .filter(|t| t.issued_ms < started_ms && !live_tags.contains(t.tag.as_str()))
+        .map(|t| t.tag.clone())
+        .collect();
+    for tag in stale {
+        trace.close(&tag, now_ms);
+        changed = true;
+    }
+    changed
 }
 
 /// Delete (or, with `dry_run`, only measure) one leftover cycle, and record

@@ -141,7 +141,7 @@ async fn not_found_counts_as_gone() {
 }
 
 #[tokio::test]
-async fn health_failure_leaves_tag_open_with_reason() {
+async fn health_failure_closes_the_tag_and_keeps_the_reason() {
     let mut api = four();
     api.health_error = Some(SeederError::NotSwitchedOn);
     let mut t = trace_with("t1t1t1");
@@ -150,7 +150,7 @@ async fn health_failure_leaves_tag_open_with_reason() {
     assert_eq!(out.leftovers.len(), 1);
     assert_eq!(out.leftovers[0].cycle_id, None);
     assert_eq!(out.leftovers[0].reason, SeederError::NotSwitchedOn.sentence());
-    assert_eq!(t.open_tags().len(), 1);
+    assert!(t.open_tags().is_empty(), "the clean-up is over, so the Leftovers panel can reach the tag");
     assert!(api.order().is_empty());
 }
 
@@ -250,4 +250,20 @@ async fn a_repeat_failure_replaces_the_earlier_blank_leftover() {
     assert_eq!(t.leftovers.len(), 1);
     assert_eq!(t.leftovers[0].at_ms, 200);
     assert_eq!(t.leftovers[0].reason, SeederError::Key.sentence());
+}
+
+#[tokio::test]
+async fn a_clean_up_that_succeeds_drops_the_tags_earlier_leftovers() {
+    let mut api = four();
+    api.refuse_always.push(41);
+    let mut t = trace_with("t1t1t1");
+    clean_up_tag(&api, &mut t, "t1t1t1", Owner::Person, 100).await;
+    t.leftovers.push(Leftover { cycle_id: None, name: String::new(), tag: "t1t1t1".into(), reason: "r".into(), at_ms: 90 });
+    t.leftovers.push(Leftover { cycle_id: Some(7), name: "other".into(), tag: "q2q2q2".into(), reason: "r".into(), at_ms: 91 });
+    assert_eq!(t.leftovers.len(), 3);
+    api.refuse_always.clear();
+    let out = clean_up_tag(&api, &mut t, "t1t1t1", Owner::Person, 200).await;
+    assert!(out.leftovers.is_empty());
+    assert_eq!(t.leftovers.len(), 1, "only another tag's leftover stays");
+    assert_eq!(t.leftovers[0].tag, "q2q2q2");
 }
