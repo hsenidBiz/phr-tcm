@@ -4,11 +4,9 @@ import Snowfall from "./Snowfall";
 import Celebration from "./christmas/Celebration";
 import CountdownTag from "./christmas/CountdownTag";
 import Fireworks from "./christmas/Fireworks";
-import Footprints from "./christmas/Footprints";
 import Icicles from "./christmas/Icicles";
 import NorthernLights from "./christmas/NorthernLights";
 import Robin from "./christmas/Robin";
-import Stockings from "./christmas/Stockings";
 import { TreeStar, useGlintIndex } from "./christmas/TreeStar";
 import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, useThemeIs } from "./decorShared";
 
@@ -19,11 +17,12 @@ import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, u
  * fireworks on New Year's Eve, and (ChristmasCorner) northern lights behind
  * the page, snow falling over the content area (unless the Snow switch is
  * off) with a snowman in its bottom-left corner and a decorated tree in its
- * bottom-right one, both in front of the page. The corner's smaller pieces
+ * bottom-right one, both in front of the page, joined by a thin bank of snow
+ * along the bottom. The corner's smaller pieces
  * live in components/christmas/: the tree's star and glinting ornaments, a
- * robin on the snowman's arm, footprints between the two, and a
- * days-to-Christmas tag, and a little burst of snowflakes and stars when an
- * upload of test cases all goes up; stockings hang on the left rail's buttons, and the
+ * robin on the snowman's arm, a days-to-Christmas tag that shows for a few
+ * seconds when the snowman is pressed, and a little burst of snowflakes and
+ * stars when an upload of test cases all goes up; the
  * christmas-snowcaps root class lets snow settle on dialogs and the rail
  * (both in CSS, unless the Snow switch is off). All colours come
  * from the theme through the .christmas-* classes in index.css. It is
@@ -335,18 +334,40 @@ export default function ChristmasDecor({ random = Math.random, now }: { random?:
 }
 
 /** The content column's scenery: snowfall, the snowman with its robin and
- * countdown tag, footprints, and the tree with its star, all in the
- * (positioned) content column so they clear the left rail. */
+ * countdown tag, a bank of snow along the bottom, and the tree with its star,
+ * all in the (positioned) content column so they clear the left rail. It has
+ * its own press listener (the snowman answers a press on the page under it),
+ * because it is mounted apart from ChristmasDecor. */
 export function ChristmasCorner({ random = Math.random, now }: { random?: Random; now?: () => Date }) {
   const on = useThemeIs("christmas");
+  const register = useDecorPresses(on);
   if (!on) return null;
-  return <CornerScene random={random} now={now} />;
+  return (
+    <HitContext.Provider value={register}>
+      <CornerScene random={random} now={now} />
+    </HitContext.Provider>
+  );
 }
+
+// A thin bank of snow in a 400 x 14 box stretched to the space between the two
+// drifts' tails; the surface stays between y 2.5 and 9 (explicit curves, no
+// reflected segments) so it is always visibly there. Sparkles are fixed-size
+// dots spread by percentage.
+const BANK_PATH =
+  "M0 14 L0 9 C40 6 70 3 110 4 C150 5 180 8 220 6 C260 4 290 2.5 330 4 C360 5.5 385 7 400 9 L400 14z";
+const SPARKS = [
+  { left: "12%", bottom: 3 },
+  { left: "28%", bottom: 2 },
+  { left: "45%", bottom: 3 },
+  { left: "63%", bottom: 2 },
+  { left: "80%", bottom: 3 },
+] as const;
 
 /** The corner's pieces; mounted only while the theme is on, so every timer in
  * them stops the moment it is switched off. */
 function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
   const snowOff = useSnowOff();
+  const snowman = useRef<SVGSVGElement>(null);
 
   // Snow settling on dialogs and the rail is CSS under this root class; it is
   // snow, so the Snow switch turns it off with the rest.
@@ -360,10 +381,17 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
   return (
     <>
       <NorthernLights />
-      <Stockings />
       <Celebration random={random} />
       {!snowOff && <Snowfall className="christmas-snow" />}
-      <svg className="christmas-snowman" width="90" height="90" viewBox="0 0 80 80" aria-hidden="true">
+      <div className="christmas-snowbank" aria-hidden="true">
+        <svg viewBox="0 0 400 14" preserveAspectRatio="none">
+          <path className="christmas-drift" d={BANK_PATH} />
+        </svg>
+        {SPARKS.map((s) => (
+          <span key={s.left} className="christmas-snowbank-spark" style={{ left: s.left, bottom: s.bottom }} />
+        ))}
+      </div>
+      <svg ref={snowman} className="christmas-snowman" width="90" height="90" viewBox="0 0 80 80" aria-hidden="true">
         <path className="christmas-drift" d="M0 80 L0 69 Q18 63 38 69 Q56 74 72 79 L74 80z" />
         <path className="christmas-arm" d="M17 45 L8 36 M35 45 L44 39" />
         <circle className="christmas-snow-body" cx="26" cy="62" r="12" />
@@ -377,8 +405,7 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
         <path className="christmas-nose" d="M26 31 l7 1.5 l-7 1.5z" />
       </svg>
       <Robin random={random} />
-      <CountdownTag now={now} />
-      <Footprints />
+      <CountdownTag now={now} target={snowman} />
       <svg className="christmas-tree" width="66" height="92" viewBox="0 0 60 84" aria-hidden="true">
         <path className="christmas-drift" d="M0 84 L0 82 Q12 79 28 77 Q44 75 60 76 L60 84z" />
         <rect className="christmas-trunk" x="27" y="69" width="6" height="10" rx="1" />
