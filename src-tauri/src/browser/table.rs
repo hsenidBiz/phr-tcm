@@ -626,7 +626,17 @@ async fn look<D: Driver>(d: &mut D, target: &Target, check: &TableCheck<'_>) -> 
 /// - and, for a check that a row is absent, until the table has also held
 /// still for `SETTLE_MS` - or `timeout_ms` runs out. Then the last read is
 /// judged. The deadline is cleared on every way out.
-pub async fn expect_table<D: Driver>(
+pub fn expect_table<'a, D: Driver>(
+    d: &'a mut D,
+    target: &'a Target,
+    check: TableCheck<'a>,
+    timeout_ms: u64,
+    poll_ms: u64,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = ActionOutcome> + 'a>> {
+    Box::pin(expect_table_in(d, target, check, timeout_ms, poll_ms))
+}
+
+async fn expect_table_in<D: Driver>(
     d: &mut D,
     target: &Target,
     check: TableCheck<'_>,

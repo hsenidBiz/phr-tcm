@@ -26,9 +26,24 @@ use v2_lib::browser::timing::Timing;
 type Handler =
     Box<dyn FnMut(&str, &serde_json::Value) -> Result<serde_json::Value, CdpError> + Send>;
 
+/// Where the stack stands now: the address of a local of this call, which
+/// only ever compares with another `stack_mark` taken on the same thread
+/// (the stack grows down, so a deeper call reads lower).
+#[inline(never)]
+pub fn stack_mark() -> usize {
+    let here = 0u8;
+    std::hint::black_box(&here) as *const u8 as usize
+}
+
 /// A browser that answers from a closure and remembers every call.
 pub struct ScriptedDriver {
     pub calls: Vec<(String, serde_json::Value)>,
+    /// Where the stack stood when a test began (`stack_mark`), when it
+    /// wants to know how deep a call of this driver is made from there.
+    pub stack_from: Option<usize>,
+    /// The most stack, in bytes, any call of this driver was made under
+    /// since `stack_from`.
+    pub deepest_stack: usize,
     /// The label the highlight last drew (`note_drawn_label`), until taken.
     pub drawn_label: Option<String>,
     handler: Handler,
@@ -239,6 +254,8 @@ impl ScriptedDriver {
     ) -> Self {
         ScriptedDriver {
             calls: vec![],
+            stack_from: None,
+            deepest_stack: 0,
             handler: Box::new(handler),
             events: VecDeque::new(),
             on_call_events: vec![],
@@ -376,6 +393,9 @@ impl Driver for ScriptedDriver {
         method: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value, CdpError> {
+        if let Some(from) = self.stack_from {
+            self.deepest_stack = self.deepest_stack.max(from.saturating_sub(stack_mark()));
+        }
         self.tabs.calls.push((self.tabs.now(), method.to_string()));
         if let Some(name) = &self.tabs.gone {
             return Err(CdpError::Tab(no_tab(name)));

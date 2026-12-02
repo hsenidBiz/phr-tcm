@@ -2987,7 +2987,23 @@ async fn hover<D: Driver>(
     }
 }
 
-async fn run<D: Driver>(
+/// `run_arms`' future, boxed here. In a debug build a function's frame holds
+/// a copy of every future it awaits, one per `.await`, so a big future
+/// awaited at a few places puts all of them on the stack for as long as the
+/// function runs. The future is made in this frame and moved to the heap
+/// before the frame is left, so what the caller keeps is a pointer (the
+/// chain this sits in is held by `tests/suite/stack_budget.rs`).
+fn run<'a, D: Driver>(
+    d: &'a mut D,
+    action: &'a Action,
+    timing: &'a Timing,
+    policy: &'a Policy,
+    drew: &'a mut bool,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = ActionOutcome> + 'a>> {
+    Box::pin(run_arms(d, action, timing, policy, drew))
+}
+
+async fn run_arms<D: Driver>(
     d: &mut D,
     action: &Action,
     timing: &Timing,

@@ -129,6 +129,11 @@ mod diagram_contrast {
         }
     }
 
+    // The name is the rule for the diagrams drawn with --muted and --accent
+    // above; the assertion is only that --border is still a hairline (under
+    // 3:1). The test map's tree is the one intentional exception: its limbs
+    // are drawn in --border again, as they were before the diagram redesign,
+    // restored at the owner's request. It is not a regression to fix here.
     #[test]
     fn the_hairline_border_is_not_what_draws_an_essential_mark() {
         for (name, p) in both() {
