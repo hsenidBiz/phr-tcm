@@ -2276,7 +2276,117 @@ table {
   fill: var(--color-warning);
   transform-box: fill-box;
   transform-origin: center;
-  animation: christmas-star-glow 3.2s ease-in-out infinite;
+  pointer-events: none;
+  animation: christmas-star-glow 4s ease-in-out infinite;
+}
+/* Every 5-8 s one ornament brightens for about 0.6 s (TreeStar.tsx). */
+.christmas-glint {
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+  animation: christmas-glint 0.6s ease-out;
+}
+/* A robin on the snowman's right arm (the arm ends at 44, 39 of its 80 x 80
+   box, drawn 90 px wide). The wrapper hops; the body turns to face the other
+   way. */
+.christmas-robin {
+  position: absolute;
+  left: 41px;
+  bottom: 46px;
+  z-index: 10;
+  pointer-events: none;
+}
+.christmas-robin.is-hop {
+  animation: christmas-robin-hop 0.5s ease-out;
+}
+.christmas-robin-body {
+  display: block;
+  overflow: visible;
+}
+.christmas-robin-body.is-left {
+  transform: scaleX(-1);
+}
+.christmas-robin-back,
+.christmas-robin-tail {
+  fill: var(--christmas-wood);
+}
+.christmas-robin-breast {
+  fill: var(--christmas-red);
+}
+.christmas-robin-beak {
+  fill: var(--color-warning);
+}
+.christmas-robin-eye {
+  fill: var(--color-bg);
+}
+.christmas-robin-leg {
+  fill: none;
+  stroke: var(--christmas-wood-dark);
+  stroke-width: 0.8px;
+  stroke-linecap: round;
+}
+/* Paired prints in the snow between the two corners, fading toward the tree.
+   Gone when the column is narrow (Footprints.tsx measures it). */
+.christmas-footprints {
+  position: absolute;
+  left: 100px;
+  bottom: 3px;
+  width: calc(100% - 184px);
+  z-index: 10;
+  pointer-events: none;
+  fill: var(--color-text);
+}
+.christmas-footprints.is-narrow {
+  display: none;
+}
+/* A small tag hanging by the snowman, counting down to Christmas. */
+.christmas-tag {
+  position: absolute;
+  left: 62px;
+  bottom: 66px;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.christmas-tag-string {
+  width: 1px;
+  height: 8px;
+  background: var(--color-border-strong);
+}
+.christmas-tag-label {
+  padding: 1px 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 3px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+@keyframes christmas-glint {
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
+  40% {
+    transform: scale(1.9);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes christmas-robin-hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-6px);
+  }
 }
 @keyframes christmas-present-fall {
   from {
@@ -2347,6 +2457,8 @@ table {
   .christmas-flake,
   .christmas-mistletoe,
   .christmas-star,
+  .christmas-glint,
+  .christmas-robin.is-hop,
   .christmas-present {
     animation: none;
   }

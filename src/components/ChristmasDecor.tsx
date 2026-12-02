@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useSnowOff } from "../lib/snow";
 import Snowfall from "./Snowfall";
+import CountdownTag from "./christmas/CountdownTag";
+import Footprints from "./christmas/Footprints";
+import Robin from "./christmas/Robin";
+import { TreeStar, useGlintIndex } from "./christmas/TreeStar";
 import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, useThemeIs } from "./decorShared";
 
 /** The Christmas theme's scenery: a string of fairy lights along the PBI
@@ -250,6 +254,17 @@ function Mistletoe() {
   );
 }
 
+// The tree's ornaments in its 60 x 84 box; one at a time may glint.
+const ORNAMENTS = [
+  { tone: 0, cx: 18, cy: 68, r: 2.1 },
+  { tone: 3, cx: 40, cy: 67, r: 2.1 },
+  { tone: 1, cx: 29, cy: 59, r: 2 },
+  { tone: 2, cx: 22, cy: 51, r: 1.9 },
+  { tone: 0, cx: 37, cy: 50, r: 1.9 },
+  { tone: 3, cx: 27, cy: 35, r: 1.7 },
+  { tone: 1, cx: 34, cy: 24, r: 1.6 },
+] as const;
+
 export default function ChristmasDecor({ random = Math.random }: { random?: Random }) {
   const on = useThemeIs("christmas");
   const register = useDecorPresses(on);
@@ -287,10 +302,17 @@ export default function ChristmasDecor({ random = Math.random }: { random?: Rand
 
 /** The snowfall and the snowman, in the (positioned) content column, so
  * both clear the left rail. */
-export function ChristmasCorner() {
+export function ChristmasCorner({ random = Math.random, now }: { random?: Random; now?: () => Date }) {
   const on = useThemeIs("christmas");
-  const snowOff = useSnowOff();
   if (!on) return null;
+  return <CornerScene random={random} now={now} />;
+}
+
+/** The corner's pieces; mounted only while the theme is on, so every timer in
+ * them stops the moment it is switched off. */
+function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
+  const snowOff = useSnowOff();
+  const glint = useGlintIndex(ORNAMENTS.length, random);
 
   return (
     <>
@@ -308,6 +330,9 @@ export function ChristmasCorner() {
         <circle className="christmas-coal" cx="26" cy="55" r="1" />
         <path className="christmas-nose" d="M26 31 l7 1.5 l-7 1.5z" />
       </svg>
+      <Robin random={random} />
+      <CountdownTag now={now} />
+      <Footprints />
       <svg className="christmas-tree" width="66" height="92" viewBox="0 0 60 84" aria-hidden="true">
         <path className="christmas-drift" d="M0 84 L0 82 Q12 79 28 77 Q44 75 60 76 L60 84z" />
         <rect className="christmas-trunk" x="27" y="69" width="6" height="10" rx="1" />
@@ -322,17 +347,16 @@ export function ChristmasCorner() {
           d="M6 71.6 Q12 69.6 17 72.4 M41 72.6 Q47 70 54 71.6 M11 54.6 Q16 52.6 20 55.2 M40 55.4 Q45 53 49 54.6 M16 37.6 Q21 35.8 24 38.2"
         />
         <path className="christmas-garland" d="M11 63 Q30 71.5 49 61.5 M15 46.5 Q30 53.5 45 45.5 M19.5 31.5 Q30 36.5 40.5 30.5" />
-        <circle className="christmas-tone-0 christmas-ornament" cx="18" cy="68" r="2.1" />
-        <circle className="christmas-tone-3 christmas-ornament" cx="40" cy="67" r="2.1" />
-        <circle className="christmas-tone-1 christmas-ornament" cx="29" cy="59" r="2" />
-        <circle className="christmas-tone-2 christmas-ornament" cx="22" cy="51" r="1.9" />
-        <circle className="christmas-tone-0 christmas-ornament" cx="37" cy="50" r="1.9" />
-        <circle className="christmas-tone-3 christmas-ornament" cx="27" cy="35" r="1.7" />
-        <circle className="christmas-tone-1 christmas-ornament" cx="34" cy="24" r="1.6" />
-        <path
-          className="christmas-star"
-          d="M30 3.2 L31.9 8 L37 8.2 L33 11.3 L34.4 16.2 L30 13.4 L25.6 16.2 L27 11.3 L23 8.2 L28.1 8 Z"
-        />
+        {ORNAMENTS.map((o, i) => (
+          <circle
+            key={i}
+            className={`christmas-tone-${o.tone} christmas-ornament${glint === i ? " christmas-glint" : ""}`}
+            cx={o.cx}
+            cy={o.cy}
+            r={o.r}
+          />
+        ))}
+        <TreeStar />
         <rect className="christmas-tone-0 christmas-paper" x="13" y="74" width="9" height="7" rx="1" />
         <path className="christmas-ribbon" d="M16.8 74h1.4v7h-1.4z M13 77h9v1.2h-9z" />
         <rect className="christmas-tone-3 christmas-paper" x="38" y="75.5" width="8" height="6" rx="1" />
