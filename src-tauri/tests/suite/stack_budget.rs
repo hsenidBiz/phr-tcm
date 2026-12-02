@@ -9,8 +9,9 @@
 //!
 //! The cure is in the code, not the harness: the big futures on the path are
 //! boxed where they are made (a plain function that returns
-//! `Box::pin(the_async_fn(..))`, so the awaiting frame keeps a pointer), and
-//! the largest `match`es are split. These tests hold it there:
+//! `Box::pin(the_async_fn(..))`, so the awaiting frame keeps a pointer). The
+//! driver call itself is not measured here: `Cdp::call_on` sits below it. These
+//! tests hold the rest:
 //!
 //! - the case's own future stays small, so a field added to the runner's
 //!   state cannot quietly double what every level above it carries;
