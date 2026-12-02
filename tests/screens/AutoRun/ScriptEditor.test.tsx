@@ -2,7 +2,7 @@
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import ScriptEditor from "../../../src/screens/AutoRun/ScriptEditor";
@@ -1401,4 +1401,46 @@ test("script editor tag reads Covered by the area walk for a step the area does"
   expect(within(one).getByText("Covered by the area walk")).toBeInTheDocument();
   expect(within(one).queryByText("Not checked")).not.toBeInTheDocument();
   expect(within(within(view).getByRole("region", { name: "Step 2" })).getByText("Not checked")).toBeInTheDocument();
+});
+
+test("a script that cleans up performance cycles says so above its steps", async () => {
+  const saved: unknown[] = [];
+  mountWith({ case_id: 7, title: "t", steps: ONE_STEP, cleanup: ["pms_cycles"] }, ACCOUNTS, saved);
+  expect(await screen.findByText("Cleans up performance cycles")).toBeInTheDocument();
+});
+
+test("a script that opted in to nothing shows no clean-up note", async () => {
+  const saved: unknown[] = [];
+  mountWith({ case_id: 7, title: "t", steps: ONE_STEP }, ACCOUNTS, saved);
+  await screen.findByRole("button", { name: "Save script" });
+  expect(screen.queryByText(/performance cycles/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Remove cycle clean-up" })).not.toBeInTheDocument();
+});
+
+test("the clean-up is carried through a save, and Remove then Save sends it empty", async () => {
+  const kept: unknown[] = [];
+  mountWith({ case_id: 7, title: "t", steps: ONE_STEP, cleanup: ["pms_cycles"] }, ACCOUNTS, kept);
+  const save = await screen.findByRole("button", { name: "Save script" });
+  await waitFor(() => expect(save).not.toBeDisabled());
+  fireEvent.click(save);
+  await waitFor(() => expect(kept).toHaveLength(1));
+  expect(kept[0]).toEqual(expect.objectContaining({ cleanup: ["pms_cycles"] }));
+  cleanup();
+
+  const saved: unknown[] = [];
+  mountWith({ case_id: 7, title: "t", steps: ONE_STEP, cleanup: ["pms_cycles"] }, ACCOUNTS, saved);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove cycle clean-up" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save script" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).toEqual(expect.objectContaining({ cleanup: [] }));
+});
+
+test("a script with no clean-up is saved without the key", async () => {
+  const saved: unknown[] = [];
+  mountWith({ case_id: 7, title: "t", steps: ONE_STEP }, ACCOUNTS, saved);
+  const save = await screen.findByRole("button", { name: "Save script" });
+  await waitFor(() => expect(save).not.toBeDisabled());
+  fireEvent.click(save);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]).not.toHaveProperty("cleanup");
 });

@@ -870,6 +870,15 @@ export const commands = {
 	 *  on disk, like the defect mark. Changes nothing that is published to Azure DevOps.
 	 */
 	flaky?: FlakyMark | null,
+	/**
+	 *  What the case cleans up after itself, besides the data the steps and
+	 *  a setup make: `pms_cycles` deletes the performance cycles the steps
+	 *  make, through the PMS seeder, once the case is over (`seeder::case`).
+	 *  Set by the assistant (or an import); a person can remove it in the
+	 *  editor. Written only when there is one, so a script without it reads
+	 *  and serialises exactly as it always did.
+	 */
+	cleanup?: CleanupKind[],
 } | null, string>(__TAURI_INVOKE("auto_run_load_script", { caseId })),
 	/**
 	 *  Every listed case's script in one call - what the Auto Test screen asks
@@ -4303,6 +4312,15 @@ export type CaseScript_Deserialize = {
 	 *  on disk, like the defect mark. Changes nothing that is published to Azure DevOps.
 	 */
 	flaky?: FlakyMark | null,
+	/**
+	 *  What the case cleans up after itself, besides the data the steps and
+	 *  a setup make: `pms_cycles` deletes the performance cycles the steps
+	 *  make, through the PMS seeder, once the case is over (`seeder::case`).
+	 *  Set by the assistant (or an import); a person can remove it in the
+	 *  editor. Written only when there is one, so a script without it reads
+	 *  and serialises exactly as it always did.
+	 */
+	cleanup?: CleanupKind[],
 };
 
 /**
@@ -4481,6 +4499,15 @@ export type CaseScript_Serialize = {
 	 *  on disk, like the defect mark. Changes nothing that is published to Azure DevOps.
 	 */
 	flaky?: FlakyMark | null,
+	/**
+	 *  What the case cleans up after itself, besides the data the steps and
+	 *  a setup make: `pms_cycles` deletes the performance cycles the steps
+	 *  make, through the PMS seeder, once the case is over (`seeder::case`).
+	 *  Set by the assistant (or an import); a person can remove it in the
+	 *  editor. Written only when there is one, so a script without it reads
+	 *  and serialises exactly as it always did.
+	 */
+	cleanup?: CleanupKind[],
 };
 
 export type CellMatch = "exact" | "contains";
@@ -4537,6 +4564,9 @@ export type ClaimedFiles = {
 	id: number,
 	attached: AttachedFile[],
 };
+
+/**  One kind of clean-up a script can opt in to (`CaseScript::cleanup`). */
+export type CleanupKind = "pms_cycles";
 
 /**  One line of the preview. */
 export type CleanupLine = CleanupLine_Serialize | CleanupLine_Deserialize;

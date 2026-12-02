@@ -24,6 +24,10 @@ pub(crate) async fn autorun_component_save(
     if let Some(r) = v.get("actions").and_then(crate::autorun::forbidden_fixes::forbidden_in) {
         return (400, r);
     }
+    // Cycle clean-up and its placeholders belong to a script, never a component.
+    if let Err(why) = crate::seeder::case::check_component(&v) {
+        return (400, why);
+    }
     // What is sent to be saved is held to what a script's is: no discovery-only
     // action, whether named or in its stand-in's disguise.
     for action in v.get("actions").and_then(serde_json::Value::as_array).into_iter().flatten() {

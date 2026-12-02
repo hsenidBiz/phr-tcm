@@ -6,3 +6,4 @@ pub mod types;
 pub mod cleanup;
 pub mod trace;
 pub mod session;
+pub mod case;

@@ -221,6 +221,7 @@ mod environments;
 mod seeder_cleanup;
 mod seeder_client;
 mod seeder_names;
+mod seeder_runner;
 mod seeder_settings;
 mod seeder_tools;
 mod explore_send;

@@ -459,6 +459,9 @@ fn answer_with<N: RoleNotes>(msg: &str, version: &str, call: BridgeCall, session
     Some(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string())
 }
 
+/// What `save_autorun_script`'s `scripts` gains while the Seeder module is on.
+const CLEANUP_NOTE: &str = " An entry may carry cleanup: [\"pms_cycles\"] to have the performance cycles its steps create deleted when the case ends: its steps then name each cycle {{seeder.cycle_prefix}}TCM <anything> {{run.tag}} (the app fills both in on every run), and a script without cleanup may not use either. Components never take it. get_guide (topic seeder) says when to use it.";
+
 fn schema(props: serde_json::Value, required: &[&str]) -> serde_json::Value {
     serde_json::json!({ "type": "object", "properties": props, "required": required })
 }
@@ -1648,6 +1651,13 @@ fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool, all_projec
             !disabled.iter().any(|d| d == name)
         })
         .map(|mut t| {
+            // While the Seeder module's tools are offered, a script may opt in
+            // to cycle clean-up; otherwise nothing here names it.
+            if t["name"].as_str() == Some("save_autorun_script") && !disabled.iter().any(|d| d == "get_cycle_cleanup") {
+                if let Some(said) = t["inputSchema"]["properties"]["scripts"]["description"].as_str().map(str::to_string) {
+                    t["inputSchema"]["properties"]["scripts"]["description"] = serde_json::Value::String(format!("{said}{CLEANUP_NOTE}"));
+                }
+            }
             if !unlocked && t["name"].as_str() == Some("db_query") {
                 let said = t["description"].as_str().unwrap_or_default().replace(DB_QUERY_CREATE_UNLOCKED, DB_QUERY_CREATE_LOCKED);
                 t["description"] = serde_json::Value::String(said);

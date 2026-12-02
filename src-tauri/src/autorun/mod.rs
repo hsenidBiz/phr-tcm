@@ -423,6 +423,21 @@ pub struct CaseScript {
     /// on disk, like the defect mark. Changes nothing that is published to Azure DevOps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flaky: Option<FlakyMark>,
+    /// What the case cleans up after itself, besides the data the steps and
+    /// a setup make: `pms_cycles` deletes the performance cycles the steps
+    /// make, through the PMS seeder, once the case is over (`seeder::case`).
+    /// Set by the assistant (or an import); a person can remove it in the
+    /// editor. Written only when there is one, so a script without it reads
+    /// and serialises exactly as it always did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleanup: Vec<CleanupKind>,
+}
+
+/// One kind of clean-up a script can opt in to (`CaseScript::cleanup`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CleanupKind {
+    PmsCycles,
 }
 
 /// A check a repair gave up, with why: shown to the person on the case. The person's own save in

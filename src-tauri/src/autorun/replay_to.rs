@@ -296,6 +296,10 @@ pub struct ReplayState {
     /// ended last) runs, 0 when it has none: noted as its steps start
     /// (`run_steps`), cleared by a claim, so its sentences say "the clean-up".
     cleanup_at: std::sync::atomic::AtomicI32,
+    /// What the slot's replay cleans performance cycles up with, set by
+    /// whoever starts it (`set_seeder`): the slot, the environment and its
+    /// key. `None` while the Seeder module is off or nothing can be read.
+    seeder: std::sync::Mutex<Option<crate::seeder::session::SeederCx>>,
     /// The action the replay going is on, within its step
     /// (`runner::StepProgress`).
     pub actions: runner::StepProgress,
@@ -309,8 +313,18 @@ impl ReplayState {
             on_request: AtomicBool::new(false),
             progress: std::sync::atomic::AtomicU64::new(0),
             cleanup_at: std::sync::atomic::AtomicI32::new(0),
+            seeder: std::sync::Mutex::new(None),
             actions: runner::StepProgress::new(),
         }
+    }
+
+    /// What the next replay in this slot cleans cycles up with.
+    pub fn set_seeder(&self, cx: Option<crate::seeder::session::SeederCx>) {
+        *self.seeder.lock().unwrap_or_else(|e| e.into_inner()) = cx;
+    }
+
+    fn seeder(&self) -> Option<crate::seeder::session::SeederCx> {
+        self.seeder.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Ask the replay that is going, if any, to stop.
@@ -712,6 +726,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     // What an earlier start's setup gave is let go: a replay that ends
     // before its own setup has run leaves nothing stale for the steps.
     setup::forget(id);
+    crate::seeder::case::forget(id);
 
     // Preconditions, exactly as a supervised case starts: one not met
     // stops the replay before anything is signed in.
@@ -864,6 +879,31 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
         }
     }
 
+    // A script that cleans up performance cycles gets its tag now, signed in
+    // and before any step can make a cycle. The tag belongs to the slot: a
+    // replay that stops at a step leaves its browser open, and the cycles go
+    // when that browser is reset or closed.
+    let mut cycles: Option<Box<crate::seeder::case::CaseCleanup>> = None;
+    let script = if script.cleanup.is_empty() {
+        script
+    } else {
+        if stopped() {
+            return ReplayEnd::Stopped { step: 1 };
+        }
+        let seeder = replay.seeder().map(|cx| {
+            let owner = crate::seeder::trace::Owner::Session { slot: cx.slot };
+            crate::seeder::case::CaseSeeder { cx, owner }
+        });
+        match crate::seeder::case::prepare_boxed(d, seeder.as_ref(), &script).await {
+            Ok(prepared) => {
+                crate::seeder::case::remember(id, prepared.cleanup.tag(), &prepared.prefix);
+                cycles = Some(prepared.cleanup);
+                prepared.script
+            }
+            Err(why) => return ReplayEnd::Blocked(why),
+        }
+    };
+
     // Steps 1 to N-1, in the script's order.
     let ended =
         run_steps(d, root, organization, project, &script, &route, 1, n, account, lease, timing, replay, &mut progress, tabs, guarding_other, marks, false, &db_source)
@@ -876,6 +916,15 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     }
     if let Some(stopped) = ended {
         return stopped;
+    }
+    // A replay that ran to the end is a case that ended: its cycles go now,
+    // while the browser's cookies work, as a case's do.
+    if let (Some(_), Some(cleanup)) = (whole_case(&script, n), cycles) {
+        let lines = crate::seeder::case::finish_boxed(d, cleanup).await;
+        crate::seeder::case::forget(id);
+        for line in lines {
+            crate::applog::info(format!("{}: {line}", who(id)));
+        }
     }
     ReplayEnd::Ready { case_id: id, step: n, notice: checked.notice, whole: whole_case(&script, n), cleanup: cleanup_ran(&script, n) }
 }

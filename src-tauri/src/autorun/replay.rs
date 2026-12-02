@@ -40,6 +40,7 @@ pub const STOPPED_BEFORE_FINISHED: &str = "stopped before it finished";
 const AFTER_FAILED_STEP: &str = runner::AFTER_STEP_BEFORE_FAILED;
 const AFTER_FAILED_SIGN_IN: &str = "not run: the sign-in failed";
 const AFTER_UNREACHED: &str = "not run: the module screen was not reached";
+const AFTER_SEEDER_NOT_READY: &str = "not run: the case could not start its performance cycle clean-up";
 use super::runner::AFTER_STOP;
 
 /// Added to a failed trip's sentence when the page log had something to
@@ -420,7 +421,7 @@ pub async fn run_case_reusing<D: Driver>(
     reused: Option<u64>,
     on_step: &mut (dyn FnMut(i32) + Send),
 ) -> CaseRecord {
-    run_case_reusing_db(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, &DbSource::default(), on_step).await
+    run_case_reusing_db(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, &DbSource::default(), None, on_step).await
 }
 
 /// `run_case_reusing`, with the database the case's `expect_database` steps
@@ -441,9 +442,18 @@ pub async fn run_case_reusing_db<D: Driver>(
     record_video: bool,
     reused: Option<u64>,
     db: &DbSource<'_>,
+    seeder: Option<&crate::seeder::case::CaseSeeder>,
     on_step: &mut (dyn FnMut(i32) + Send),
 ) -> CaseRecord {
-    let record = run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, on_step).await;
+    let mut cycles = None;
+    let mut record = run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, &mut cycles, on_step).await;
+    // The performance cycles the case made go while its browser still holds
+    // the sign-in, whatever the case's result: the verdict is already made
+    // and never changes for what happens here.
+    if let Some(cycles) = cycles {
+        let lines = crate::seeder::case::finish_boxed(d, cycles).await;
+        crate::seeder::case::journal(&mut record, lines);
+    }
     d.close_other_tabs().await;
     record
 }
@@ -473,6 +483,8 @@ async fn run_case_in<D: Driver>(
     record_video: bool,
     reused: Option<u64>,
     db: &DbSource<'_>,
+    seeder: Option<&crate::seeder::case::CaseSeeder>,
+    cycles: &mut Option<Box<crate::seeder::case::CaseCleanup>>,
     on_step: &mut (dyn FnMut(i32) + Send),
 ) -> CaseRecord {
     let began = Instant::now();
@@ -607,6 +619,30 @@ async fn run_case_in<D: Driver>(
             stopped = true;
         }
     }
+
+    // A script that cleans up performance cycles gets its tag here, signed
+    // in and before the trip to the module, so no step can make a cycle the
+    // seeder could not delete afterwards. A seeder that is not there Blocks
+    // the case: the runner's own line before step 1.
+    let mut filled: Option<Box<CaseScript>> = None;
+    if skip.is_none() && !script.cleanup.is_empty() {
+        match crate::seeder::case::start_boxed(d, seeder, script, cancel).await {
+            crate::seeder::case::Start::Stopped => {
+                skip = Some(AFTER_STOP);
+                stopped = true;
+            }
+            crate::seeder::case::Start::Blocked(line) => {
+                skip = Some(AFTER_SEEDER_NOT_READY);
+                steps.push(*line);
+            }
+            crate::seeder::case::Start::Ready(prepared) => {
+                let crate::seeder::case::Prepared { script: copy, cleanup, .. } = *prepared;
+                *cycles = Some(cleanup);
+                filled = Some(Box::new(copy));
+            }
+        }
+    }
+    let script: &CaseScript = filled.as_deref().unwrap_or(script);
 
     if let (None, Some(r)) = (skip, route) {
         if cancel.load(Ordering::SeqCst) {
@@ -1284,6 +1320,8 @@ async fn go_once<B: Browsers>(
         progress(tell(run_id, index, total, case_id, title, phase, n, count, ""));
     };
     let record_video = go.video.decide(&mut d, case_id).await;
+    // Only a script that opted in looks for a seeder: the others read nothing.
+    let cycles_of = (!go.script.cleanup.is_empty()).then(|| crate::seeder::case::seeder_for_case(run_id, case_id)).flatten();
     let mut rec = run_case_reusing_db(
         &mut d,
         go.root,
@@ -1298,6 +1336,7 @@ async fn go_once<B: Browsers>(
         record_video,
         check_ms,
         go.db,
+        cycles_of.as_deref(),
         &mut on_step,
     )
     .await;

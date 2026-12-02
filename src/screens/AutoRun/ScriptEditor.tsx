@@ -169,6 +169,10 @@ function ScriptEditorBody({
   const [removedNeeds, setRemovedNeeds] = useState<NeededRecord[]>([]);
   const sameNeed = (a: NeededRecord, b: NeededRecord) => a.setup === b.setup && a.why === b.why;
   const needsRecords = (existing.data?.needs_records ?? []).filter((n) => !removedNeeds.some((r) => sameNeed(r, n)));
+  // The performance-cycle clean-up the script opted in to: shown as a note,
+  // and removed (never added) here, taking effect on Save.
+  const [cleanupRemoved, setCleanupRemoved] = useState(false);
+  const cleansUp = (existing.data?.cleanup ?? []).includes("pms_cycles");
   const [putBack, setPutBack] = useState<number[]>([]);
   const preconditionRepairs = existing.data?.precondition_repairs ?? [];
   const putBackList = putBackPreconditions(existing.data?.preconditions ?? [], preconditionRepairs, putBack);
@@ -296,6 +300,9 @@ function ScriptEditorBody({
       // Carried through, less any removed here (the save checks them
       // again).
       ...(preconditions.length ? { preconditions: preconditions.map(({ p }) => p) } : {}),
+      // Cleared when the person removed the note's clean-up; otherwise carried
+      // as the script has it (Rust keeps the stored one either way).
+      ...(cleansUp ? { cleanup: cleanupRemoved ? [] : (existing.data?.cleanup ?? []) } : {}),
       // No `setup`: only the assistant writes one, and Rust keeps the one
       // stored for the case whatever a save sends.
       ...(changes.length ? { changes } : {}),
@@ -489,6 +496,25 @@ function ScriptEditorBody({
               );
             })}
           </ul>
+        </div>
+      )}
+
+      {cleansUp && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="min-w-0 break-words text-muted">
+            {cleanupRemoved ? "Will stop cleaning up performance cycles when you save." : "Cleans up performance cycles"}
+          </span>
+          {!readOnly && !cleanupRemoved && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Remove cycle clean-up"
+              onClick={() => setCleanupRemoved(true)}
+            >
+              <IconRemove aria-hidden />
+              Remove
+            </Button>
+          )}
         </div>
       )}
 
