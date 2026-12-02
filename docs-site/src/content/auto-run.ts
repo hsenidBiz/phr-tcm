@@ -34,6 +34,8 @@ const SITE = "auto-run-site-address";
 /** Taller than the main window's 900px: the selection bar and the Setup
  * panel's Accounts and Areas rows sit below that line. */
 const TALL = { w: 1440, h: 1100 };
+/** The Basic selection shot also has a case open, which pushes the bar lower. */
+const TALLER = { w: 1440, h: 1300 };
 const ACCOUNTS = "auto-run-accounts";
 const ACCOUNTS_PROPOSED = "auto-run-accounts-proposed";
 const ASSISTANTS = "auto-run-assistants";
@@ -106,7 +108,7 @@ export const autoRun: Screen = {
     {
       id: BASIC_CASES,
       route: [NAV, READY, ...BASIC, ...OPEN_CARD(5002), ...PICK_TWO],
-      size: TALL,
+      size: TALLER,
       alt: "Auto Test in Basic with a case open and two cases selected: View script on the case, and Run 2 unattended as the way to run them, with no Run button and no More menu",
     },
     {
@@ -233,7 +235,7 @@ export const autoRun: Screen = {
     },
     {
       id: SETTINGS,
-      route: [NAV, READY, { click: { role: "button", name: "Settings" } }, { waitFor: { role: "heading", name: "Auto Test settings" } }],
+      route: [NAV, READY, { click: { role: "button", name: "Auto Test settings" } }, { waitFor: { role: "heading", name: "Auto Test settings" } }],
       alt: "The Auto Test settings window: the browser page size, with its width and height, and how many browsers can be open at once",
     },
   ],
@@ -259,7 +261,7 @@ export const autoRun: Screen = {
       name: "Basic and Advanced",
       does:
         "Chooses how much of Auto Test you see, at the top right beside **Settings**. **Basic** keeps to the everyday path: choosing cases, running them unattended, reading the results and deciding on a difference. " +
-        "It hides the Discovery, Components, Known quirks and Fixtures rows of the Setup panel (a failed fixture stays hidden too: the assistant works that out on its own), the sign-in **Record** and **Edit** buttons, the **More** menu, **Run** on a case, **Run N selected**, **Replay to step** in Past runs and the review, and the **Scripts may open pages by address** switch in the Areas window, because Basic never lets a script open a page by address. " +
+        "It hides the Discovery, Components, Known quirks and Fixtures rows of the Setup panel (a failed fixture stays hidden too: the assistant works that out on its own), the sign-in **Record** and **Edit** buttons, the **More** menu, **Run** on a case, **Run N selected**, **Replay to step** in Past runs and the review, **Copy between environments** in the script window, and the **Scripts may open pages by address** switch in the Areas window, because Basic never lets a script open a page by address. " +
         "A script opens to read only: the account, the area and **Must not save** show as plain text, nothing that adds or removes a part of it is there, and the window ends with **Switch to Advanced to edit.** and **Close**. " +
         "Basic keeps **Settings**, **Release Auto Test browser**, **Import scripts** on the Environment row, Past runs and the review, and the question **The case and the app disagree at step N. Which is right?**. The sign-in line reads **Ready** once one is saved. " +
         "The case card is the same in both modes; Basic only leaves out its **Run** button. " +
@@ -294,7 +296,7 @@ export const autoRun: Screen = {
       locate: { role: "group", name: "Sign-in" },
       name: "Sign-in (Basic)",
       does:
-        "The sign-in line reads **Ready** once a sign-in is saved, in place of the recipe's own words. **Record** and **Edit** are not shown here, and neither are the Discovery, Components, Known quirks and Fixtures rows. A row a run needs comes back with a note that says so.",
+        "The sign-in line reads **Ready** in place of **Recipe saved** or **Built-in**. **Record** and **Edit** are not shown here, and neither are the Discovery, Components, Known quirks and Fixtures rows. A row a run needs comes back with a note that says so.",
     },
     {
       id: "basic-release-browser",
@@ -441,7 +443,7 @@ export const autoRun: Screen = {
       does:
         "Opens the case, as a click on its title does. Closed, a case shows only its id, its title and its last result. " +
         "Open, it shows what its script does as a line of chips (how many steps, the account it signs in as, its area, and **Must not save** when set), then its rules, its setup, its steps (each one line, with the rulings, assumed values and unchecked expectations folded under it), a **Rulings** list only for a ruling that belongs to no step, the files it uploads and checks, and the last run's downloads, each with **Open**; the assistant's notes are folded at the bottom. " +
-        "The rules can include a **Needs records** line (the records a setup has to make for the case) and an **Invented values** line (values the assistant made up, with why). A section **Clean-up guard never fired** lists a clean-up guard that never ran in a run. The assistant's notes hold **Changes**, **Needs unchanged**, **Last repair**, **Checks given up**, **Page errors** and what it left out of that check. A case with no script says **No script yet. An assistant writes it.** The card is the same in Basic and Advanced; Basic leaves out only its **Run** button. " +
+        "The rules can include a **Needs records** line (the records a setup has to make for the case) and an **Invented values** line (values the assistant made up, with why). A section **Clean-up guard never fired** lists the parts of a clean-up step the assistant saved without seeing them on the live site, each as its step and what it looks for. Each goes once a run or replay uses it. The assistant's notes hold **Changes**, **Needs unchanged**, **Last repair**, **Checks given up**, **Page errors** and what it left out of that check. A case with no script says **No script yet. An assistant writes it.** The card is the same in Basic and Advanced; Basic leaves out only its **Run** button. " +
         "A case that passed although its script leaves expectations unchecked says how many beside its result (**1 expectation unchecked**), and open, shows each under its own step as **Not checked**, with why, once you open that step. " +
         "The case's buttons are at the bottom. The cases you open stay open while you stay on Auto Test.",
     },
@@ -451,7 +453,7 @@ export const autoRun: Screen = {
       group: "cases",
       locate: { role: "list", name: "Script steps of #5002" },
       name: "Steps",
-      does: "The script's steps, numbered, each with the case's own words for it. Each step is one line, with its action count on the row when it has nothing to open and inside the opened step otherwise; the small tags on it (**Ruled**, **assumed**, **invented**, **unchecked**) count what it carries, and its arrow opens them: the ruling with **Details** and **Undo ruling**, each value with why, and each **Not checked** expectation. **Expand all steps** opens every one. A step Auto Test covers on its own carries a neutral tag, **Covered by the area walk** or **Clean-up**, and neither counts as unchecked; a step waiting on a ruling carries **Waits for a repair**. Read only: change them with **Script**.",
+      does: "The script's steps, numbered, each with the case's own words for it. Each step is one line, with its action count on the row when it has nothing to open and inside the opened step otherwise; the small tags on it (**Ruled**, **assumed**, **invented**, **unchecked**) count what it carries, and its arrow opens them: the ruling with **Details** and **Undo ruling**, each value with why, and each **Not checked** expectation. **Expand all steps** opens every one. An opened step that Auto Test covers on its own shows its note under the neutral tag **Covered by the area walk** or **Clean-up**, and neither counts as unchecked; a step whose ruling is waiting for the assistant to repair the script carries **Waits for a repair** in place of **Ruled**. Read only: change them with **Script**.",
     },
     {
       id: "suspected-defect",
@@ -747,7 +749,7 @@ export const autoRun: Screen = {
       locate: { css: '[aria-label="Run plan"]' },
       name: "Run plan",
       does:
-        "Lists the batches the run will go in, each with its number of cases, and under a batch the pause before it: the settings to change, such as **Set Approval workflow to OFF**, and the data to put back. It follows the saved execution order, and the batches are the ones **Choose the run order** shows.",
+        "Shown when the run will pause between batches. Lists the batches the run will go in, each with its number of cases, and under a batch the pause before it: the settings to change, such as **Set Approval workflow to OFF**, and the data to put back. It follows the saved execution order, or the suggested one when none is saved, and the batches are the ones **Choose the run order** shows.",
     },
     {
       id: "sign-in-as",
@@ -815,7 +817,7 @@ export const autoRun: Screen = {
         "While a run is going, the other Run buttons wait for it. " +
         "While your assistant's discovery is using the Auto Test browser and no run is going, the pill reads **Discovering**, and no run can start until **End discovery** (or the assistant) ends it. " +
         "Scroll the case list while a run goes and the window stops following it: **Follow the run** takes you back to the case that is running. The step being done reads **Checking now**, a step the run never got to reads **Not reached**, and after you press **Stop** the button reads **Stopping after this step** until the step ends. " +
-        "When the company network stops answering, the window says **Paused - the company network is unreachable** and **Reconnect the VPN; the run carries on by itself.** It counts **Waited** and says when it gives up, and its own **Stop** ends the run there. Past runs then say how many network pauses a run had, and its review lists **Waits for the network**.",
+        "When the company network stops answering, the window says **Paused - the company network is unreachable** and **Reconnect the VPN; the run carries on by itself.** It counts **Waited** and says when it gives up, and its own **Stop** ends the run there. Past runs then say how many network pauses a run had, and its review lists each wait for the network.",
     },
 
     // --- The run order -------------------------------------------------------------
@@ -954,7 +956,7 @@ export const autoRun: Screen = {
       locate: { role: "button", name: "Replay to step 2 for case 5002" },
       name: "Replay to step N",
       does:
-        "Not shown in Basic. On a failed case, in Past runs and in its review: opens the case in the watch window and runs it as far as the failed step, so you can look at the page there. The window reads **replaying step x of y** with **Stop replay**. It is not on the case's card.",
+        "Not shown in Basic. On a failed or blocked case, in Past runs and in its review: opens the case in the watch window and runs it as far as the failed step, so you can look at the page there. The window reads **replaying step x of y** with **Stop replay**. It is not on the case's card.",
     },
     {
       id: "recordings-card",
@@ -1152,7 +1154,7 @@ export const autoRun: Screen = {
       locate: { role: "switch", name: "Scripts may open pages by address" },
       name: "Scripts may open pages by address",
       does:
-        "Not shown in Basic, which never lets a script open a page by address. Off, a script with a step that goes to a page by its address cannot be saved: it has to reach the page through an area. On, such a step is allowed.",
+        "Not shown in Basic, which never lets a script open a page by address. Off, a script with a step that goes to a page by its address cannot be saved, and every run starts on the case's module screen: it has to reach the page through an area. On, such a step is allowed.",
     },
     {
       id: "record-as",
@@ -1366,17 +1368,17 @@ export const autoRun: Screen = {
     },
   ],
   tips: [
-    "**Before you pick anything.** Until a Product Backlog Item or a suite is picked, Auto Test still shows **Waiting for you**, the Assistants and the Recordings, with a line asking you to pick one in the bar above. A suite with no cases of its own says **Open one of its child suites.**",
+    "**Before you pick anything.** Until a Product Backlog Item or a suite is picked, Auto Test can still show **Waiting for you**, the Assistants card and Recordings, each when it has something, with a line asking you to pick one in the bar above. A suite with no cases of its own says **Open one of its child suites.**",
     "**Work from a suite.** Instead of a Product Backlog Item you can work from a test suite: switch the bar at the top from **PBI** to **Suite** and search for it, or choose **More > Auto Test** on a suite in Search Suites. Auto Test then lists the suite's own cases (not those of the suites inside it). You run and review them the same way; results go to the suite's own test points, and a bug you raise is linked to the failed case only. Past runs say **for suite** and its name. Choosing a Product Backlog Item clears the suite, and choosing a suite clears the Product Backlog Item.",
     "**Waiting for you**, at the top of Auto Test, lists what an assistant left for you to decide: the accounts it proposed (one line saying how many are waiting, however many there are) and a sign-in it proposed. It shows only while something waits. **Open** on a row takes you to where the decision is made: the Proposed tab of the Accounts window, or the sign-in proposal. A divergence is not listed here; you rule on it in its own case's card. The **Auto Test** tab in the sidebar shows a red dot while something is waiting, and the bell tells you when something new arrives.",
     "While an assistant works, a thin line above whichever screen you are on says so in a few words (**Discovery is running** and the screen's name while one is discovering, otherwise how many assistants are working); hover it for each assistant's detail. While a sign-in is being tried it says **Trying a sign-in**. **Open Auto Test** on the line goes to Auto Test, and each assistant's **Stop replay** is in the Assistants card there. The line takes up no room while no assistant is working.",
     "Nothing a script or a run does reaches Azure DevOps by itself. Results go there only when you review a run and press **Send to Azure DevOps**.",
-    "A run you start unattended keeps its browser between cases on the same account: the next case carries on signed in, after a quick check that it still is, and a setup on that account runs in the same browser. A case that fails in a carried-over browser runs once more in a fresh one, and that second run is its result. A case you watch always starts in a fresh browser with a clean profile.",
+    "A run you start unattended keeps its browser between cases on the same account: the next case carries on signed in, after a quick check that it still is, and a setup on that account runs in the same browser. A case that fails or is blocked in a carried-over browser runs once more in a fresh one, and that second run is its result. A case you watch always starts in a fresh browser with a clean profile.",
     "Scripts, runs, accounts and test files are kept on this computer. Each tester keeps their own accounts; scripts name them by key.",
     "Each environment keeps its own scripts, areas, components, quirks, saved setups and run history, because each can run a different version of the app. API templates, flows and fixtures are shared by every environment. What you see in Auto Test is the active environment's, and it changes when you switch environment. To bring another environment's in, use **Copy Auto Test data** in Edit environments on the AI Bridge tab, or copy one case from its script.",
     "**Check sign-in** is a tab of the Accounts window, between **Accounts** and **Proposed**. It tries the accounts you tick one after another, each in its own hidden browser, and keeps what it learns for a week.",
     "When the environment has a **Password expiry query**, the run window warns, before you start, about any account the run would use whose password has expired or is due within a week. A sign-in that is sent to the site's password reset page fails as \"password expired\" rather than as a missing page.",
-    "Playwright is needed: once each time the app starts, while no Playwright repo is set, Auto Test says so. The assistant then writes with the rules that come with the app until one is set. In Basic the message says to turn Basic mode off in Settings to set one.",
+    "Playwright is needed: once each time the app starts, while no Playwright repo is set, Auto Test says so. The assistant then writes with the rules that come with the app until one is set. While **Basic mode** is on in Settings, the message says to turn it off to set one.",
     "Auto Test works in your home project (Settings, under General), because its scripts, areas, runs and test files belong to one project. That holds with **Treat all projects as one** on or off; with it off the home project is the project you pick in the bar. When you send a reviewed run, the results go to the project of the Product Backlog Item the cases belong to.",
     "An assistant connected on the AI Bridge tab can write scripts for a whole Product Backlog Item, repair one that broke, and walk you through the setup.",
     "When a step fails and the reason is not on the page, your assistant can inspect one element and, once you switch **Network tools** on, on the AI Bridge tab, look at the requests the page made and try a header or cookie of its own; passwords, tokens and session cookies are always hidden from it. Each environment keeps its own Network tools switch, off until you turn it on.",
@@ -1450,7 +1452,7 @@ export const autoRun: Screen = {
     {
       title: "Copy a script to another environment",
       steps: [
-        "Open the case's script. This needs two or more environments and a saved script.",
+        "In **Advanced**, open the case's script. This needs two or more environments and a saved script.",
         "Press **Copy between environments** and choose **Copy to another environment**, then choose the environment, and read what the dialog says it brings: the areas, components and sign-in address the script uses, and anything the other environment lacks, such as an account.",
         "Press **Copy**. If that environment already has a script for the case, the dialog says so and the button reads **Replace** with its name; nothing is replaced until you press it. To pull a script the other way, open the case in the environment that lacks it and press **Copy between environments** and choose **Copy from another environment**; save or discard your changes to the open script first.",
       ],

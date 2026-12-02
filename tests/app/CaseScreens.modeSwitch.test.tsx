@@ -45,14 +45,14 @@ test("app Basic mode hides Auto Test's Basic/Advanced switch but keeps the Setti
   setAppSimpleModeForTest(true);
   renderAutoRunTitle();
   expect(screen.queryByRole("group", { name: "Auto Test mode" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Auto Test settings" })).toBeInTheDocument();
 });
 
 test("the Settings button opens the Auto Test settings dialog", async () => {
   setAppSimpleModeForTest(false);
   renderAutoRunTitle();
   expect(screen.queryByRole("heading", { name: "Auto Test settings" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Auto Test settings" }));
   expect(await screen.findByRole("heading", { name: "Auto Test settings" })).toBeInTheDocument();
   expect(screen.getByText("Browser page size")).toBeInTheDocument();
   expect(screen.getByText("Browsers at once")).toBeInTheDocument();
