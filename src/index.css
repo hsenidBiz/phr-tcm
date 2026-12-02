@@ -293,8 +293,9 @@
   --christmas-wood-light: #c99a6c;
   --christmas-wood-dark: #5c3a20;
   --christmas-skin: #f1c6a3;
-  --christmas-aurora-1: #34d399;
-  --christmas-aurora-2: #22b8cf;
+  --christmas-aurora-1: #3dff9a;
+  --christmas-aurora-2: #2fd6c4;
+  --christmas-aurora-3: #d24bff;
 }
 :root[data-theme="ocean"] {
   --color-bg: #071a1f;
@@ -2215,8 +2216,12 @@ table {
   pointer-events: none;
   animation: christmas-drop-fall 1.2s ease-in forwards;
 }
-/* Northern lights: a soft band across the top of the content column, behind
-   the page (z-index -1 in the isolated column), never over text. */
+/* Northern lights (NorthernLights.tsx): four overlapping curtains of soft
+   vertical rays and one faint haze, behind the page (z-index -1 in the
+   isolated column), never over text. Each curtain is bright green at its wavy
+   lower edge, teal above, a magenta crown; masks (rays, a wavy fold, soft
+   sides) shape it. A slow sway and shimmer move it: transform and opacity
+   only. */
 .christmas-aurora-anchor {
   position: relative;
   height: 0;
@@ -2227,28 +2232,105 @@ table {
   left: 0;
   right: 0;
   top: 0;
-  height: 150px;
+  height: 360px;
   overflow: hidden;
   z-index: -1;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(to bottom, black, transparent);
-  mask-image: linear-gradient(to bottom, black, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 62%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 62%, transparent 100%);
 }
-.christmas-aurora-band {
+.christmas-aurora-haze {
   position: absolute;
-  top: 0;
-  left: -30%;
-  width: 160%;
-  height: 100%;
+  inset: 10% 0 25% 0;
   opacity: 0.22;
-  background: linear-gradient(90deg, transparent, var(--christmas-aurora-1), var(--christmas-aurora-2), transparent);
-  animation: christmas-aurora-drift 26s ease-in-out infinite alternate;
+  background:
+    radial-gradient(ellipse 30% 60% at 25% 70%, var(--christmas-aurora-1), transparent 70%),
+    radial-gradient(ellipse 35% 50% at 65% 40%, var(--christmas-aurora-3), transparent 70%),
+    radial-gradient(ellipse 25% 55% at 85% 75%, var(--christmas-aurora-2), transparent 70%);
 }
-.christmas-aurora-band-2 {
-  opacity: 0.14;
-  background: linear-gradient(90deg, transparent, var(--christmas-aurora-2), var(--christmas-aurora-1), transparent);
-  animation-duration: 38s;
-  animation-direction: alternate-reverse;
+.christmas-curtain {
+  --sides: linear-gradient(90deg, transparent, black 22%, black 78%, transparent);
+  --rays: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, black 35%, transparent) 0 4px,
+    black 6px 9px,
+    color-mix(in srgb, black 55%, transparent) 11px 16px,
+    color-mix(in srgb, black 95%, transparent) 18px 19px,
+    color-mix(in srgb, black 30%, transparent) 21px 30px,
+    black 32px 35px,
+    color-mix(in srgb, black 45%, transparent) 37px 47px
+  );
+  --fold: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='0' y2='0'%3E%3Cstop offset='0' stop-opacity='0'/%3E%3Cstop offset='.12' stop-opacity='1'/%3E%3Cstop offset='.55' stop-opacity='.8'/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 92 C60 70 110 96 170 74 S280 40 330 62 S390 80 400 70 L400 0 L0 0Z' fill='url(%23g)'/%3E%3C/svg%3E");
+  position: absolute;
+  inset: 0;
+  transform: skewX(var(--skew, 0deg)) scaleX(var(--flip, 1));
+  transform-origin: 50% 100%;
+  animation:
+    christmas-aurora-sway var(--sway, 22s) ease-in-out var(--sway-delay, 0s) infinite alternate,
+    christmas-aurora-shimmer var(--shimmer, 7s) ease-in-out var(--shimmer-delay, 0s) infinite alternate;
+}
+.christmas-curtain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    transparent 0%,
+    var(--christmas-aurora-1) 10%,
+    var(--christmas-aurora-1) 26%,
+    var(--christmas-aurora-2) 44%,
+    var(--christmas-aurora-3) 70%,
+    transparent 96%
+  );
+  -webkit-mask-image: var(--rays), var(--fold), var(--sides);
+  mask-image: var(--rays), var(--fold), var(--sides);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-size: auto, 100% 100%, 100% 100%;
+  mask-size: auto, 100% 100%, 100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat, no-repeat;
+  mask-repeat: repeat, no-repeat, no-repeat;
+  filter: blur(2.4px);
+}
+.christmas-curtain-1 {
+  left: -8%;
+  right: 42%;
+  top: 40px;
+  --skew: -6deg;
+  --sway: 22s;
+  --shimmer: 6s;
+}
+.christmas-curtain-2 {
+  left: 20%;
+  right: 10%;
+  top: 0;
+  --skew: 5deg;
+  --flip: -1;
+  --sway: 26s;
+  --sway-delay: -6s;
+  --shimmer: 8s;
+  --shimmer-delay: -2s;
+}
+.christmas-curtain-3 {
+  left: 55%;
+  right: -12%;
+  top: 55px;
+  --skew: -4deg;
+  --sway: 30s;
+  --sway-delay: -12s;
+  --shimmer: 9s;
+  --shimmer-delay: -4s;
+}
+.christmas-curtain-4 {
+  left: 0;
+  right: 55%;
+  top: -30px;
+  --skew: 8deg;
+  --flip: -1;
+  --sway: 34s;
+  --sway-delay: -3s;
+  --shimmer: 11s;
+  --shimmer-delay: -5s;
 }
 /* A burst after a good upload (Celebration.tsx): flakes and stars rise from
    the bottom-centre of the content column and fade. */
@@ -2458,21 +2540,34 @@ table {
   stroke-width: 0.8px;
   stroke-linecap: round;
 }
-/* Paired prints in the snow between the two corners, fading toward the tree.
-   Gone when the column is narrow (Footprints.tsx measures it). */
-.christmas-footprints {
+/* A thin, uneven bank of light snow along the bottom of the content column,
+   joining the snowman's drift to the tree's (the same colour as both). Static,
+   takes no click, in front of the page like the two corners. */
+.christmas-snowbank {
   position: absolute;
-  left: 100px;
-  bottom: 3px;
-  width: calc(100% - 184px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 13px;
   z-index: 10;
   pointer-events: none;
-  fill: var(--color-text);
 }
-.christmas-footprints.is-narrow {
-  display: none;
+.christmas-snowbank svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
-/* A small tag hanging by the snowman, counting down to Christmas. */
+.christmas-snowbank-spark {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--color-text);
+  opacity: 0.8;
+  pointer-events: none;
+}
+/* A small tag hanging by the snowman, counting down to Christmas. Shown for a
+   few seconds after a press on the snowman (CountdownTag.tsx), then it fades. */
 .christmas-tag {
   position: absolute;
   left: 62px;
@@ -2482,6 +2577,14 @@ table {
   display: flex;
   flex-direction: column;
   align-items: center;
+  opacity: 1;
+  transition: opacity 0.3s ease-out;
+}
+.christmas-tag.is-out {
+  opacity: 0;
+}
+.christmas-tag.is-in {
+  animation: christmas-tag-in 0.3s ease-out;
 }
 .christmas-tag-string {
   width: 1px;
@@ -2530,24 +2633,6 @@ table {
 .christmas-snowcaps nav:has(button[data-tour^="nav-"])::before {
   left: 8px;
   right: 8px;
-}
-/* A stocking on the rail beside each screen button (Stockings.tsx): fixed at
-   the button's measured spot, in the rail's right padding, so it never covers
-   a label or an icon. The current screen's is fuller and has a present. */
-.christmas-stockings {
-  pointer-events: none;
-}
-.christmas-stocking {
-  pointer-events: none;
-  position: fixed;
-  z-index: 10;
-}
-.christmas-stocking-sock {
-  fill: var(--christmas-red);
-}
-.christmas-stocking-cuff {
-  fill: var(--color-text);
-  fill-opacity: 0.9;
 }
 @keyframes christmas-glint {
   from {
@@ -2603,12 +2688,31 @@ table {
     opacity: 0;
   }
 }
-@keyframes christmas-aurora-drift {
+@keyframes christmas-aurora-sway {
   from {
-    transform: translate3d(-8%, 0, 0);
+    transform: skewX(var(--skew, 0deg)) scaleX(var(--flip, 1)) translateX(-3%) scaleY(0.94);
   }
   to {
-    transform: translate3d(8%, 0, 0);
+    transform: skewX(var(--skew, 0deg)) scaleX(var(--flip, 1)) translateX(3%) scaleY(1.05);
+  }
+}
+@keyframes christmas-aurora-shimmer {
+  from {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+@keyframes christmas-tag-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @keyframes christmas-trail-rise {
@@ -2696,14 +2800,15 @@ table {
   .christmas-trail,
   .christmas-spark,
   .christmas-confetti,
-  .christmas-aurora-band {
+  .christmas-curtain,
+  .christmas-tag.is-in {
     animation: none;
   }
-  .christmas-aurora-band {
-    opacity: 0.1;
+  .christmas-curtain {
+    opacity: 0.18;
   }
-  .christmas-aurora-band-2 {
-    opacity: 0.06;
+  .christmas-tag {
+    transition: none;
   }
   .christmas-sleigh,
   .christmas-presents,

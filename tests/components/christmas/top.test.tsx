@@ -78,29 +78,42 @@ test("under reduced motion the icicles stay but no drop is ever scheduled", () =
   expect(container.querySelectorAll(".christmas-drop")).toHaveLength(0);
 });
 
-test("northern lights sit behind the page, drawn from the two aurora tokens", () => {
+test("northern lights: four curtains and a haze behind the page, drawn from the three aurora tokens", () => {
   const { container } = render(<ChristmasCorner />);
   expect(container.querySelectorAll(".christmas-aurora")).toHaveLength(1);
+  expect(container.querySelectorAll(".christmas-curtain")).toHaveLength(4);
+  expect(container.querySelectorAll(".christmas-aurora-haze")).toHaveLength(1);
+  expect(container.querySelector(".christmas-aurora-anchor")?.getAttribute("aria-hidden")).toBe("true");
   const aurora = rule(".christmas-aurora");
   expect(aurora).toContain("z-index: -1");
   expect(aurora).toContain("pointer-events: none");
   expect(aurora).toContain("position: absolute");
-  expect(css).toMatch(/:root\[data-theme="christmas"\] \{[^}]*--christmas-aurora-1:/);
-  expect(css).toMatch(/:root\[data-theme="christmas"\] \{[^}]*--christmas-aurora-2:/);
-  const band = rule(".christmas-aurora-band");
-  expect(band).toContain("--christmas-aurora-1");
-  expect(band).toContain("--christmas-aurora-2");
-  expect(reduce).toMatch(/\.christmas-aurora-band[^{}]*\{[^}]*animation: none/);
+  for (const n of [1, 2, 3]) {
+    expect(css).toMatch(new RegExp(`:root\\[data-theme="christmas"\\] \\{[^}]*--christmas-aurora-${n}:`));
+  }
+  const curtain = rule(".christmas-curtain") + rule(".christmas-curtain::before");
+  for (const n of [1, 2, 3]) expect(curtain).toContain(`--christmas-aurora-${n}`);
+  expect(rule(".christmas-aurora-haze")).toContain("--christmas-aurora-3");
+  // The cost stays modest: no animated filter, no big blur.
+  expect(rule(".christmas-curtain::before")).toMatch(/filter: blur\([0-9.]+px\)/);
+  expect(rule(".christmas-aurora-haze")).not.toContain("filter");
+  expect(rule(".christmas-curtain")).not.toContain("filter");
+  for (const n of ["christmas-aurora-sway", "christmas-aurora-shimmer"]) {
+    const body = css.slice(css.indexOf(`@keyframes ${n} {`), css.indexOf("\n}\n", css.indexOf(`@keyframes ${n} {`)));
+    const props = [...body.matchAll(/^\s+([a-z-]+):/gm)].map((m) => m[1]);
+    expect(props.length, n).toBeGreaterThan(0);
+    for (const p of props) expect(["transform", "opacity"], `${n} ${p}`).toContain(p);
+  }
   expect(rule(".christmas-aurora-anchor")).toContain("position: relative");
   expect(rule(".christmas-aurora-anchor")).toContain("height: 0");
   expect(rule(".christmas-aurora-anchor")).not.toContain("z-index");
-  const fainter = (sel: string, base: number) => {
-    const m = reduce.match(new RegExp(`${sel} \{[^}]*opacity: ([0-9.]+)`));
-    expect(m, sel).not.toBeNull();
-    expect(Number(m![1]), sel).toBeLessThan(base);
-  };
-  fainter("\.christmas-aurora-band", 0.22);
-  fainter("\.christmas-aurora-band-2", 0.14);
+});
+
+test("under reduced motion the curtains stand still and fainter", () => {
+  expect(reduce).toMatch(/\.christmas-curtain[^{}]*\{[^}]*animation: none/);
+  const m = reduce.match(/\.christmas-curtain \{[^}]*opacity: ([0-9.]+)/);
+  expect(m).not.toBeNull();
+  expect(Number(m![1])).toBeLessThan(0.4);
 });
 
 test("fireworks appear on 31 December, not on 30 December or 1 January", () => {
