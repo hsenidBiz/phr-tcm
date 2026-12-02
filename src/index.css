@@ -293,6 +293,8 @@
   --christmas-wood-light: #c99a6c;
   --christmas-wood-dark: #5c3a20;
   --christmas-skin: #f1c6a3;
+  --christmas-aurora-1: #34d399;
+  --christmas-aurora-2: #22b8cf;
 }
 :root[data-theme="ocean"] {
   --color-bg: #071a1f;
@@ -2192,6 +2194,135 @@ table {
   background: var(--color-text);
   animation: christmas-fall 12s linear infinite;
 }
+/* Icicles hang from the fairy-light wire between the bulbs (Icicles.tsx); now
+   and then one sheds a drop. */
+.christmas-icicle {
+  position: absolute;
+  width: 4px;
+  margin-left: -2px;
+  background: var(--color-info);
+  opacity: 0.6;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+.christmas-drop {
+  position: absolute;
+  width: 3px;
+  height: 4px;
+  margin-left: -1.5px;
+  border-radius: 50%;
+  background: var(--color-info);
+  pointer-events: none;
+  animation: christmas-drop-fall 1.2s ease-in forwards;
+}
+/* Northern lights: a soft band across the top of the content column, behind
+   the page (z-index -1 in the isolated column), never over text. */
+.christmas-aurora-anchor {
+  position: relative;
+  height: 0;
+  pointer-events: none;
+}
+.christmas-aurora {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 150px;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, black, transparent);
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+.christmas-aurora-band {
+  position: absolute;
+  top: 0;
+  left: -30%;
+  width: 160%;
+  height: 100%;
+  opacity: 0.22;
+  background: linear-gradient(90deg, transparent, var(--christmas-aurora-1), var(--christmas-aurora-2), transparent);
+  animation: christmas-aurora-drift 26s ease-in-out infinite alternate;
+}
+.christmas-aurora-band-2 {
+  opacity: 0.14;
+  background: linear-gradient(90deg, transparent, var(--christmas-aurora-2), var(--christmas-aurora-1), transparent);
+  animation-duration: 38s;
+  animation-direction: alternate-reverse;
+}
+/* A burst after a good upload (Celebration.tsx): flakes and stars rise from
+   the bottom-centre of the content column and fade. */
+.christmas-celebrate {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+.christmas-confetti {
+  position: absolute;
+  left: -2px;
+  bottom: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-text);
+  opacity: 0;
+  pointer-events: none;
+  animation: christmas-celebrate-rise 1.5s ease-out both;
+}
+.christmas-confetti-star {
+  width: 7px;
+  height: 7px;
+  left: -3.5px;
+  border-radius: 0;
+  background: var(--color-warning);
+  clip-path: polygon(50% 0, 62% 38%, 100% 38%, 69% 60%, 81% 100%, 50% 75%, 19% 100%, 31% 60%, 0 38%, 38% 38%);
+}
+/* New Year's Eve fireworks across the top of the window (Fireworks.tsx). */
+.christmas-fireworks {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 170px;
+  pointer-events: none;
+}
+.christmas-burst {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.christmas-trail {
+  position: absolute;
+  left: -1px;
+  top: 0;
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: currentColor;
+  pointer-events: none;
+  animation: christmas-trail-rise 0.7s ease-out forwards;
+}
+.christmas-spark {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 4px currentColor;
+  pointer-events: none;
+  animation: christmas-spark-fall 1.6s ease-out 0.7s both;
+}
+.christmas-spark-alt {
+  background: var(--color-text);
+  box-shadow: 0 0 4px var(--color-text);
+}
 /* The plain snow layer (SnowLayer): same flakes and fall, its own colours,
    over the page like the seasonal snow (below modals, z-50, and the palette). */
 .snow-layer {
@@ -2276,7 +2407,167 @@ table {
   fill: var(--color-warning);
   transform-box: fill-box;
   transform-origin: center;
-  animation: christmas-star-glow 3.2s ease-in-out infinite;
+  pointer-events: none;
+  animation: christmas-star-glow 4s ease-in-out infinite;
+}
+/* Every 5-8 s one ornament brightens for about 0.6 s (TreeStar.tsx): it turns
+   the light text colour and swells, and never gets fainter. */
+.christmas-glint {
+  fill: var(--color-text);
+  transform-box: fill-box;
+  transform-origin: center;
+  pointer-events: none;
+  animation: christmas-glint 0.6s ease-out;
+}
+/* A robin on the snowman's right arm (the arm ends at 44, 39 of its 80 x 80
+   box, drawn 90 px wide). The wrapper hops; the body turns to face the other
+   way. */
+.christmas-robin {
+  position: absolute;
+  left: 41px;
+  bottom: 46px;
+  z-index: 10;
+  pointer-events: none;
+}
+.christmas-robin.is-hop {
+  animation: christmas-robin-hop 0.5s ease-out;
+}
+.christmas-robin-body {
+  display: block;
+  overflow: visible;
+}
+.christmas-robin-body.is-left {
+  transform: scaleX(-1);
+}
+.christmas-robin-back,
+.christmas-robin-tail {
+  fill: var(--christmas-wood);
+}
+.christmas-robin-breast {
+  fill: var(--christmas-red);
+}
+.christmas-robin-beak {
+  fill: var(--color-warning);
+}
+.christmas-robin-eye {
+  fill: var(--color-bg);
+}
+.christmas-robin-leg {
+  fill: none;
+  stroke: var(--christmas-wood-dark);
+  stroke-width: 0.8px;
+  stroke-linecap: round;
+}
+/* Paired prints in the snow between the two corners, fading toward the tree.
+   Gone when the column is narrow (Footprints.tsx measures it). */
+.christmas-footprints {
+  position: absolute;
+  left: 100px;
+  bottom: 3px;
+  width: calc(100% - 184px);
+  z-index: 10;
+  pointer-events: none;
+  fill: var(--color-text);
+}
+.christmas-footprints.is-narrow {
+  display: none;
+}
+/* A small tag hanging by the snowman, counting down to Christmas. */
+.christmas-tag {
+  position: absolute;
+  left: 62px;
+  bottom: 66px;
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.christmas-tag-string {
+  width: 1px;
+  height: 8px;
+  background: var(--color-border-strong);
+}
+.christmas-tag-label {
+  padding: 1px 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 3px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+/* Snow settling (root class set by ChristmasCorner while the theme AND snow
+   are on): a thin uneven cap along the top edge of every dialog and of the
+   left rail. Pseudo-elements only, so no screen's markup changes. */
+.christmas-snowcaps .t-modal:not(.absolute):not(.fixed):not(.sticky) {
+  position: relative;
+}
+.christmas-snowcaps .t-modal::before,
+.christmas-snowcaps nav:has(button[data-tour^="nav-"])::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 5px;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(ellipse 9px 4px at 12% 0, var(--color-text) 94%, transparent) no-repeat,
+    radial-gradient(ellipse 14px 5px at 34% 0, var(--color-text) 94%, transparent) no-repeat,
+    radial-gradient(ellipse 8px 3px at 58% 0, var(--color-text) 94%, transparent) no-repeat,
+    radial-gradient(ellipse 12px 4px at 79% 0, var(--color-text) 94%, transparent) no-repeat,
+    linear-gradient(var(--color-text), var(--color-text)) no-repeat top / 100% 2px;
+  opacity: 0.85;
+}
+.christmas-snowcaps .t-modal::before {
+  left: 12px;
+  right: 12px;
+}
+.christmas-snowcaps nav:has(button[data-tour^="nav-"]) {
+  position: relative;
+}
+.christmas-snowcaps nav:has(button[data-tour^="nav-"])::before {
+  left: 8px;
+  right: 8px;
+}
+/* A stocking on the rail beside each screen button (Stockings.tsx): fixed at
+   the button's measured spot, in the rail's right padding, so it never covers
+   a label or an icon. The current screen's is fuller and has a present. */
+.christmas-stockings {
+  pointer-events: none;
+}
+.christmas-stocking {
+  pointer-events: none;
+  position: fixed;
+  z-index: 10;
+}
+.christmas-stocking-sock {
+  fill: var(--christmas-red);
+}
+.christmas-stocking-cuff {
+  fill: var(--color-text);
+  fill-opacity: 0.9;
+}
+@keyframes christmas-glint {
+  from {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.6);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes christmas-robin-hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-6px);
+  }
 }
 @keyframes christmas-present-fall {
   from {
@@ -2300,6 +2591,58 @@ table {
   50% {
     transform: scale(1.12);
     opacity: 0.75;
+  }
+}
+@keyframes christmas-drop-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.9;
+  }
+  to {
+    transform: translate3d(0, 20px, 0);
+    opacity: 0;
+  }
+}
+@keyframes christmas-aurora-drift {
+  from {
+    transform: translate3d(-8%, 0, 0);
+  }
+  to {
+    transform: translate3d(8%, 0, 0);
+  }
+}
+@keyframes christmas-trail-rise {
+  from {
+    transform: translate3d(0, 110px, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+}
+@keyframes christmas-celebrate-rise {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(var(--dx), var(--dy), 0);
+    opacity: 0;
+  }
+}
+@keyframes christmas-spark-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+  }
+  55% {
+    transform: translate3d(var(--dx), var(--dy), 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(var(--dx), calc(var(--dy) + 34px), 0);
+    opacity: 0;
   }
 }
 @keyframes christmas-twinkle {
@@ -2347,11 +2690,26 @@ table {
   .christmas-flake,
   .christmas-mistletoe,
   .christmas-star,
-  .christmas-present {
+  .christmas-glint,
+  .christmas-robin.is-hop,
+  .christmas-present,
+  .christmas-trail,
+  .christmas-spark,
+  .christmas-confetti,
+  .christmas-aurora-band {
     animation: none;
   }
+  .christmas-aurora-band {
+    opacity: 0.1;
+  }
+  .christmas-aurora-band-2 {
+    opacity: 0.06;
+  }
   .christmas-sleigh,
-  .christmas-presents {
+  .christmas-presents,
+  .christmas-drop,
+  .christmas-celebrate,
+  .christmas-fireworks {
     display: none;
   }
   .christmas-snow,
