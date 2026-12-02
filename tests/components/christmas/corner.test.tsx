@@ -164,3 +164,44 @@ test("every new class takes no click and no layout height, and reduced motion st
   expect(reduce).toMatch(/\.christmas-glint[^{}]*\{[^}]*animation: none/);
   expect(reduce).toMatch(/\.christmas-robin[^{}]*\{[^}]*animation: none/);
 });
+
+test("the prints keep a fixed size: no stretched viewBox, only their positions spread", () => {
+  const { container } = render(<ChristmasCorner />);
+  const svg = container.querySelector(".christmas-footprints")!;
+  expect(svg.getAttribute("preserveAspectRatio")).toBeNull();
+  expect(svg.getAttribute("viewBox")).toBeNull();
+  const spots = [...svg.querySelectorAll("svg")];
+  expect(spots.length).toBeGreaterThan(4);
+  expect(spots.every((s) => /%$/.test(s.getAttribute("x") ?? ""))).toBe(true);
+  expect(new Set(spots.map((s) => s.getAttribute("x"))).size).toBe(spots.length);
+  const rx = [...svg.querySelectorAll("ellipse")].map((e) => e.getAttribute("rx"));
+  expect(new Set(rx).size).toBe(1);
+});
+
+test("a glint brightens: lighter fill, never less opaque", () => {
+  expect(rule(".christmas-glint")).toContain("fill: var(--color-text)");
+  const at = css.indexOf("@keyframes christmas-glint {");
+  const body = css.slice(at, css.indexOf("\n}\n", at));
+  expect(body).not.toContain("opacity");
+});
+
+test("the first measure happens before paint, so a narrow column never flashes the prints", () => {
+  const seen: { cb?: () => void } = {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(cb: () => void) {
+        seen.cb = cb;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  Object.defineProperty(host, "clientWidth", { get: () => 400 });
+  // No act() flush of passive effects is needed: a layout effect has already run.
+  const { container } = render(<ChristmasCorner />, { container: host });
+  expect(container.querySelector(".christmas-footprints")!.classList.contains("is-narrow")).toBe(true);
+  host.remove();
+});

@@ -2279,8 +2279,10 @@ table {
   pointer-events: none;
   animation: christmas-star-glow 4s ease-in-out infinite;
 }
-/* Every 5-8 s one ornament brightens for about 0.6 s (TreeStar.tsx). */
+/* Every 5-8 s one ornament brightens for about 0.6 s (TreeStar.tsx): it turns
+   the light text colour and swells, and never gets fainter. */
 .christmas-glint {
+  fill: var(--color-text);
   transform-box: fill-box;
   transform-origin: center;
   pointer-events: none;
@@ -2368,15 +2370,12 @@ table {
 @keyframes christmas-glint {
   from {
     transform: scale(1);
-    opacity: 1;
   }
   40% {
-    transform: scale(1.9);
-    opacity: 0.55;
+    transform: scale(1.6);
   }
   to {
     transform: scale(1);
-    opacity: 1;
   }
 }
 @keyframes christmas-robin-hop {

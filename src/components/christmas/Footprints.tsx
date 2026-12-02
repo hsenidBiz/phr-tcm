@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 /** A trail of small paired prints in the snow along the bottom of the content
  * column, from the snowman toward the tree, fading as they go. Static. Hidden
@@ -8,18 +8,21 @@ import { useEffect, useRef, useState } from "react";
 export const MIN_COLUMN_PX = 520;
 const PAIRS = 9;
 
-// Each step is a pair of small ovals (left foot a little ahead of right),
-// walking left to right in a 0 0 100 10 box.
-const PRINTS = Array.from({ length: PAIRS }, (_, i) => {
-  const x = 4 + i * 11;
-  return { x, opacity: (0.7 - (i / PAIRS) * 0.55).toFixed(2) };
-});
+// Each step is a pair of small ovals (left foot a little ahead of right) at a
+// fixed pixel size; only the pairs' positions spread across the column, as
+// percentages, so a wide column never stretches a print.
+const PRINTS = Array.from({ length: PAIRS }, (_, i) => ({
+  x: (2 + i * (96 / PAIRS)).toFixed(1) + "%",
+  opacity: (0.7 - (i / PAIRS) * 0.55).toFixed(2),
+}));
 
 export default function Footprints() {
   const root = useRef<SVGSVGElement>(null);
   const [narrow, setNarrow] = useState(false);
 
-  useEffect(() => {
+  // Layout effect: the first measure lands before paint, so a narrow column
+  // never shows the prints for a frame.
+  useLayoutEffect(() => {
     const column = root.current?.parentElement;
     if (!column || typeof ResizeObserver === "undefined") return;
     const measure = () => {
@@ -38,15 +41,14 @@ export default function Footprints() {
       ref={root}
       className={`christmas-footprints${narrow ? " is-narrow" : ""}`}
       aria-hidden="true"
+      width="100%"
       height="10"
-      viewBox="0 0 100 10"
-      preserveAspectRatio="none"
     >
       {PRINTS.map((p) => (
-        <g key={p.x} className="christmas-print" style={{ opacity: p.opacity }}>
-          <ellipse cx={p.x + 2.2} cy="3" rx="1.7" ry="0.9" />
-          <ellipse cx={p.x} cy="7" rx="1.7" ry="0.9" />
-        </g>
+        <svg key={p.x} x={p.x} y="0" width="8" height="10" overflow="visible" style={{ opacity: p.opacity }}>
+          <ellipse cx="5" cy="3" rx="2.4" ry="1.4" />
+          <ellipse cx="1.5" cy="7" rx="2.4" ry="1.4" />
+        </svg>
       ))}
     </svg>
   );
