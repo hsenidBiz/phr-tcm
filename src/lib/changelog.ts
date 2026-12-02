@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.7",
+    date: "2026-12-02",
+    items: [
+      "The test map in View In Browser is a tree again, as it was before the diagram redesign.",
+    ],
+  },
+  {
     version: "2.5.1-beta.6",
     date: "2026-12-02",
     items: [
