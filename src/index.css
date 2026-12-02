@@ -2235,14 +2235,15 @@ table {
 .christmas-nose {
   fill: var(--color-warning);
 }
-/* The tree stands in the bottom-right corner BEHIND the page (z-index -1
-   inside the content column, which isolates it - App.tsx), so buttons and
-   panels there sit over it, never under it. */
+/* The tree stands in the bottom-right corner IN FRONT of the page, like the
+   snowman (z-index 10 inside the content column, which isolates it -
+   App.tsx; still below modals, z-50). It takes no clicks, so a button
+   under it still answers. */
 .christmas-tree {
   position: absolute;
   right: 8px;
   bottom: 0;
-  z-index: -1;
+  z-index: 10;
   pointer-events: none;
 }
 .christmas-trunk {
