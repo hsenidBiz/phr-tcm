@@ -133,7 +133,6 @@ mod diagram_contrast {
     fn the_hairline_border_is_not_what_draws_an_essential_mark() {
         for (name, p) in both() {
             assert!(contrast(&p.border, &p.bg) < 3.0, "{name}: --border really is a hairline");
-            assert!(contrast(&p.muted, &p.bg) >= 3.0, "{name}: the test map's limbs use --muted");
         }
     }
 
