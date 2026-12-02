@@ -3,14 +3,15 @@
 // and keeps the results on this computer until they are reviewed and sent.
 // Two tabs, Test cases and Past runs, with the Setup panel beside the
 // cases. A case's View script and Run buttons are on its card once it is open.
+// One screen covers both views: Basic is the first group, with shots of its
+// own, and every control Basic hides says "Not shown in Basic." in its text.
 //
 // Locates come from screens/AutoRun/index.tsx, ScriptEditor.tsx,
 // RunPane.tsx, ReplayPane.tsx, PastRuns.tsx, RunReview.tsx,
 // SiteAddressDialog.tsx, AccountsDialog.tsx, SetupPanel.tsx and
 // SuspectedDefectMark.tsx. The sample data (src/dev/demo.ts) gives the
 // first Product Backlog Item's cases scripts: #5001 has a setup, #5002
-// carries a suspected defect, #5003 a
-// precondition, #5004 is marked Must not save, and #5005 has no script. One unattended run holds a case of each result, one of them
+// carries a suspected defect, #5003 a precondition and a database check, #5004 is marked Must not save, and #5005 has no script. One unattended run holds a case of each result, one of them
 // retried. No route sends anything: every shot stops before Save, Start or
 // Send.
 
@@ -181,13 +182,13 @@ export const autoRun: Screen = {
     },
   ],
   groups: [
-    { id: "mode", title: "Basic and Advanced", summary: "Which Auto Test screen you see: the everyday path, or every tool." },
+    { id: "mode", title: "Basic and Advanced", summary: "Which Auto Test you see: the everyday path, or every tool." },
     { id: "cases", title: "Choose what to run", summary: "The Product Backlog Item's test cases, which of them have a script, and how each one did last time." },
-    { id: "scripts", title: "Write a script", summary: "What the app does at each step of a case, and the rules the case runs under." },
-    { id: "watch", title: "Run while you watch", summary: "The app does the steps; you see them happen and decide the result." },
+    { id: "scripts", title: "Read a script", summary: "What the app does at each step, and the rules the case runs under. Only **Advanced** edits it." },
+    { id: "watch", title: "Run while you watch", summary: "Not shown in Basic. The app does the steps; you see them happen and decide the result." },
     { id: "unattended", title: "Run unattended", summary: "The app runs the selection by itself and proposes a result for each case, while you carry on with other work if you like." },
     { id: "runs", title: "Past runs and reviews", summary: "What came of each run, and sending the results you confirm to Azure DevOps." },
-    { id: "setup", title: "Set up", summary: "The site, the sign-in, your test accounts, the areas of the site, and the files scripts upload." },
+    { id: "setup", title: "Set up", summary: "The site, the sign-in, your test accounts, the areas of the site and how runs reach each one, and the files scripts upload." },
     { id: "assistants", title: "Assistants at work", summary: "Who is connected, which browser each one uses and what it is doing, with the buttons that stop it." },
   ],
   controls: [
@@ -199,13 +200,14 @@ export const autoRun: Screen = {
       locate: { role: "group", name: "Auto Test mode" },
       name: "Basic and Advanced",
       does:
-        "Chooses how much of Auto Test you see. **Basic** keeps to the everyday path: choosing cases, running them, reading the results and deciding on a difference. " +
-        "It hides the Discovery, Components, Known quirks and Fixtures rows of the Setup panel (a failed fixture stays hidden too: the assistant works that out on its own), the sign-in recipe tools, the **More** menu, the buttons **Replay to step** and **Run** on a case, and **Run N selected**, and it never lets a script open a page by address, so the **Scripts may open pages by address** switch is not shown there; a script opens to read only, and says **Switch to Advanced to edit.** " +
-        "A script card shows one header line, with the steps Auto Test does itself marked **Done by Auto Test** and the assistant's notes folded away under **Assistant notes**. " +
-        "The question **The case and the app disagree at step N. Which is right?** shows in both modes. " +
-        "**Advanced** shows everything. Nothing is deleted by switching, and the choice is kept for next time. The switch is held while a run is going. While **Basic mode** is on in Settings, the switch is not shown and Auto Test stays in Basic; turn Basic mode off to pick **Advanced**.",
+        "Chooses how much of Auto Test you see, at the top right beside **Settings**. **Basic** keeps to the everyday path: choosing cases, running them unattended, reading the results and deciding on a difference. " +
+        "It hides the Discovery, Components, Known quirks and Fixtures rows of the Setup panel (a failed fixture stays hidden too: the assistant works that out on its own), the sign-in **Record** and **Edit** buttons, the **More** menu, **Run** on a case, **Run N selected**, **Replay to step** in Past runs and the review, and the **Scripts may open pages by address** switch in the Areas window, because Basic never lets a script open a page by address. " +
+        "A script opens to read only: the account, the area and **Must not save** show as plain text, nothing that adds or removes a part of it is there, and the window ends with **Switch to Advanced to edit.** and **Close**. " +
+        "Basic keeps **Settings**, **Release Auto Test browser**, **Import scripts** on the Environment row, Past runs and the review, and the question **The case and the app disagree at step N. Which is right?**. The sign-in line reads **Ready** once one is saved. " +
+        "The case card is the same in both modes; Basic only leaves out its **Run** button. " +
+        "**Advanced** shows everything. Nothing is deleted by switching, and the choice is kept for next time. The switch waits while an unattended run is going: point at it to read why. While **Basic mode** is on in Settings, the switch is not shown and Auto Test stays in Basic; turn Basic mode off to pick **Advanced**.",
       tips: [
-        "If the Discovery row or the sign-in recipe tools are what stops a run, Auto Test shows them anyway, with the note **Shown because a run needs it. Ask the assistant to sort it out, or switch to Advanced.**",
+        "If the Discovery row or the sign-in recipe tools are what stops a run, Auto Test shows them anyway, with the note **Shown because a run needs it. Ask the assistant to sort it out, or switch to Advanced.** Fixtures never come back in Basic.",
         "An assistant can see which mode you are in but cannot change it. In Basic it offers to do the hidden work for you, or asks you to switch to Advanced.",
       ],
     },
@@ -390,7 +392,7 @@ export const autoRun: Screen = {
       locate: { role: "button", nameRe: "^Run \\d+ selected$" },
       name: "Run N selected",
       does:
-        "Shown in **Advanced** only. Runs the selected cases one after another while you watch, in the order the list shows them. Each case starts in a fresh browser, so one case never passes only because the one before it signed in. " +
+        "Shown in **Advanced** only. Runs the selected cases one after another while you watch, in the order Auto Test has saved for this Product Backlog Item, or the one it suggests until you save one, and not in the order the list shows them. Each case starts in a fresh browser, so one case never passes only because the one before it signed in. " +
         "When the list scrolls away, these buttons float at the bottom right.",
     },
     {
@@ -634,7 +636,7 @@ export const autoRun: Screen = {
       group: "unattended",
       locate: { role: "checkbox", name: "Watch the browser" },
       name: "Watch the browser",
-      does: "Off: the browser runs out of sight and you can keep working. On: a window opens for every case. Each click, fill or drag is outlined in purple as it happens. **Pause before each action**, beside it, also waits a moment before each one so you can follow along; turn it off to keep the outline without the wait, here and in the Auto Test browser you drive yourself.",
+      does: "Off: the browser runs out of sight and you can keep working. On: a window opens for every case. In a window you can see, each step is marked on the page: a box over the element it is about to use and a short label saying what it does, blue for a click, green for typing or choosing, amber for a check and grey for a hover. When the step ends the box turns green if it worked and red if it failed. A hidden value is never shown in a label. **Pause before each action**, beside it, only adds a short wait before each step so you can follow along; turn it off to keep the box without the wait, here and in a case you watch.",
     },
     {
       id: "retry-transient",
@@ -1065,10 +1067,10 @@ export const autoRun: Screen = {
     "**Waiting for you**, at the top of Auto Test, lists what an assistant left for you to decide: the accounts it proposed (one line saying how many are waiting, however many there are) and a sign-in it proposed. It shows only while something waits. **Open** on a row takes you to where the decision is made: the Proposed tab of the Accounts window, or the sign-in proposal. A divergence is not listed here; you rule on it in its own case's card. The **Auto Test** tab in the sidebar shows a red dot while something is waiting, and the bell tells you when something new arrives.",
     "While an assistant works, a thin line above whichever screen you are on says so in a few words (**Discovery is running** and the screen's name while one is discovering, otherwise how many assistants are working); hover it for each assistant's detail. While a sign-in is being tried it says **Trying a sign-in**. **Open Auto Test** on the line goes to Auto Test, and each assistant's **Stop replay** is in the Assistants card there. The line takes up no room while no assistant is working.",
     "Nothing a script or a run does reaches Azure DevOps by itself. Results go there only when you review a run and press **Send to Azure DevOps**.",
-    "Every case starts in a fresh browser with a clean profile, so a result never depends on the case before it.",
+    "A run you start unattended keeps its browser between cases on the same account: the next case carries on signed in, after a quick check that it still is, and a setup on that account runs in the same browser. A case that fails in a carried-over browser runs once more in a fresh one, and that second run is its result. A case you watch always starts in a fresh browser with a clean profile.",
     "Scripts, runs, accounts and test files are kept on this computer. Each tester keeps their own accounts; scripts name them by key.",
     "Each environment keeps its own scripts, areas, components, quirks, saved setups and run history, because each can run a different version of the app. API templates, flows and fixtures are shared by every environment. What you see in Auto Test is the active environment's, and it changes when you switch environment. To bring another environment's in, use **Copy Auto Test data** in Edit environments on the AI Bridge tab, or copy one case from its script.",
-    "**Check sign-in**, in the Accounts window, tries the accounts you tick (**Select all** ticks every one), one after another, each in its own hidden browser. Leave **Walk to** on **Sign-in only** to see whether each login gets in, or pick an area to see whether it reaches that area or where it stopped. Each line says what happened, an account that is expired or already signed in elsewhere is named as such, and **Cancel** stops the check. It cannot run while a run, a replay or a discovery is going. What it learns is kept for a week and moves the accounts that reached the area to the top of the assistant's proposals.",
+    "**Check sign-in**, in the Accounts window, tries the accounts you tick (**Select all** ticks every one), one after another, each in its own hidden browser. Leave **Walk to** on **Sign-in only** to see whether each login gets in, or pick an area to see whether it reaches that area or where it stopped. Each line says what happened, an account that is expired or already signed in elsewhere is named as such, and **Cancel check** stops the check. It cannot run while a run, a replay or a discovery is going. What it learns is kept for a week and moves the accounts that reached the area to the top of the assistant's proposals.",
     "When the environment has a **Password expiry query**, the run window warns, before you start, about any account the run would use whose password has expired or is due within a week. A sign-in that is sent to the site's password reset page fails as \"password expired\" rather than as a missing page.",
     "Auto Test works in your home project (Settings, under General), because its scripts, areas, runs and test files belong to one project. That holds with **Treat all projects as one** on or off; with it off the home project is the project you pick in the bar. When you send a reviewed run, the results go to the project of the Product Backlog Item the cases belong to.",
     "An assistant connected on the AI Bridge tab can write scripts for a whole Product Backlog Item, repair one that broke, and walk you through the setup.",
@@ -1079,7 +1081,7 @@ export const autoRun: Screen = {
       title: "Switch between Basic and Advanced",
       steps: [
         "At the top of Auto Test, press **Basic** or **Advanced**.",
-        "In Basic, the Setup panel leaves out Discovery, Components, Known quirks and Fixtures, and a script opens to read only. Press **Advanced** when you want to edit a script, replay to a step, run one case or a selection while you watch, use the More menu, or let scripts open pages by address.",
+        "In Basic, the Setup panel leaves out Discovery, Components, Known quirks and Fixtures, and a script opens to read only. **Settings**, **Import scripts** and Past runs stay. Press **Advanced** when you want to edit a script, run one case or a selection while you watch, use the More menu, replay a failed case to a step, or let scripts open pages by address.",
         "If a run is stopped by Discovery or the sign-in recipe, Basic shows it with the note to ask the assistant or switch to Advanced. A failed fixture is not shown in Basic.",
       ],
     },
