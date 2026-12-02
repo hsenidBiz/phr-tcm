@@ -515,6 +515,23 @@ export const commands = {
 	envClearDefaultPassword: (id: string) => typedError<null, string>(__TAURI_INVOKE("env_clear_default_password", { id })),
 	envSetSeederKey: (id: string, key: string) => typedError<null, string>(__TAURI_INVOKE("env_set_seeder_key", { id, key })),
 	envClearSeederKey: (id: string) => typedError<null, string>(__TAURI_INVOKE("env_clear_seeder_key", { id })),
+	/**
+	 *  Whether the seeder answers for this environment, through the browser
+	 *  signed in to it.
+	 */
+	seederTestConnection: (envId: string) => typedError<SeederStatus, string>(__TAURI_INVOKE("seeder_test_connection", { envId })),
+	/**
+	 *  The tags still open, the leftovers and the latest deletions for this
+	 *  environment.
+	 */
+	seederTrace: (envId: string) => typedError<SeederTraceView, string>(__TAURI_INVOKE("seeder_trace", { envId })),
+	/**  The live cycles a clean-up left behind in this environment. */
+	seederFindLeftovers: (envId: string) => typedError<SeederCycle[], string>(__TAURI_INVOKE("seeder_find_leftovers", { envId })),
+	/**
+	 *  Delete one leftover cycle, or with `dry_run` only say what it would
+	 *  remove. The deletion is permanent.
+	 */
+	seederDeleteCycle: (envId: string, cycleId: number | null, dryRun: boolean) => typedError<SeederDeleteReport, string>(__TAURI_INVOKE("seeder_delete_cycle", { envId, cycleId, dryRun })),
 	envSetResetExpiredPasswords: (id: string, on: boolean) => typedError<EnvListView, string>(__TAURI_INVOKE("env_set_reset_expired_passwords", { id, on })),
 	/**  The assistant's proposed accounts for the active environment. */
 	envProposals: () => typedError<ProposedAccount[], string>(__TAURI_INVOKE("env_proposals")),
@@ -4565,7 +4582,11 @@ export type ClaimedFiles = {
 	attached: AttachedFile[],
 };
 
-/**  One kind of clean-up a script can opt in to (`CaseScript::cleanup`). */
+/**
+ *  One kind of clean-up a script can opt in to (`CaseScript::cleanup`). Not to
+ *  be confused with `StepScript::cleanup`, the flag that makes one step the
+ *  script's own clean-up step.
+ */
 export type CleanupKind = "pms_cycles";
 
 /**  One line of the preview. */
@@ -4916,6 +4937,16 @@ export type DeleteOutcome = {
 	 *  the real error is what lets it.
 	 */
 	error: AdoError | null,
+};
+
+/**  One cycle that was deleted. */
+export type DeletionView = {
+	cycle_id: number | null,
+	name: string,
+	total_rows: number | null,
+	at_ms: number | null,
+	/**  Who deleted it: "a case run", "an assistant session" or "you". */
+	by: string,
 };
 
 /**  One environment a release carried this build into. */
@@ -5880,6 +5911,16 @@ export type JournalRead = { kind: "none" } | { kind: "running" } | { kind: "foun
 /**  A test's result in the newest report. */
 export type LastResult = "Passed" | "Failed" | "Flaky" | "Skipped";
 
+/**  A cycle, or a tag, that a clean-up could not delete. */
+export type LeftoverView = {
+	/**  Absent for a tag whose clean-up never got as far as the cycles. */
+	cycle_id: number | null,
+	name: string,
+	tag: string,
+	reason: string,
+	at_ms: number | null,
+};
+
 /**  One listed test, with the levels of the tree it hangs from. */
 export type ListedTest = {
 	/**  Unique and stable across listings: `["<file>", ...title path]`. */
@@ -6412,6 +6453,16 @@ export type NewWorkItem = {
 export type NotAdded = {
 	login: string,
 	reason: string,
+};
+
+/**  A tag this app issued that nothing has cleaned up yet. */
+export type OpenTagView = {
+	tag: string,
+	/**  Whose it is: "a case run", "an assistant session" or "you". */
+	owner: string,
+	issued_ms: number | null,
+	/**  Issued before this launch of the app: whatever it was for is over. */
+	from_earlier_start: boolean,
 };
 
 /**
@@ -8420,9 +8471,50 @@ export type ScriptLookup_Serialize = {
 /**  Where `scroll` with no `selector` goes. */
 export type ScrollTo = "top" | "bottom";
 
+/**  A live cycle. */
+export type SeederCycle = {
+	id: number | null,
+	name: string,
+	status: string,
+};
+
+/**  The seeder's own account of a delete, or of what a delete would remove. */
+export type SeederDeleteReport = {
+	cycle_id: number | null,
+	name: string,
+	dry_run: boolean,
+	total_rows: number | null,
+	tables: SeederTableRows[],
+};
+
 export type SeederSettings = {
 	/**  Empty means "derive it from the environment's start address". */
 	pms_address?: string,
+};
+
+/**  What a test of the connection found. */
+export type SeederStatus = {
+	up: boolean,
+	/**  The site's name prefix; empty unless the seeder is up. */
+	prefix: string,
+	/**  The seeder's version; empty unless it is up. */
+	version: string,
+	/**  One sentence: what is up, or what to do first. */
+	message: string,
+};
+
+/**  Rows one table loses (or would lose) with a cycle. */
+export type SeederTableRows = {
+	table: string,
+	rows: number | null,
+};
+
+/**  What the panel shows without asking the seeder anything. */
+export type SeederTraceView = {
+	open_tags: OpenTagView[],
+	leftovers: LeftoverView[],
+	/**  The latest first, at most 50. */
+	deletions: DeletionView[],
 };
 
 /**

@@ -7,6 +7,7 @@ import {
   AUTORUN_TOOLS,
   CORE_TOOLS,
   CRYSTAL_TOOLS,
+  SEEDER_TOOLS,
   DB_TOOLS,
   NETWORK_TOOLS,
   RENAMED_TOOLS,
@@ -54,9 +55,16 @@ test("every tool the MCP server advertises has a switch in the UI", () => {
   const listStart = rs.indexOf("fn tools_list");
   expect(listStart).toBeGreaterThan(-1);
 
-  const advertised = [...rs.slice(listStart).matchAll(/"name":\s*"([a-z_]+)"/g)].map(
-    (m) => m[1],
-  );
+  // The Seeder module's tools are built apart (`seeder_tool_entries`): the
+  // main literal is as large as the macro recursion limit allows.
+  const seederStart = rs.indexOf("fn seeder_tool_entries");
+  expect(seederStart).toBeGreaterThan(-1);
+  const seederEnd = rs.indexOf(".as_array()", seederStart);
+  expect(seederEnd).toBeGreaterThan(seederStart);
+  const advertised = [
+    ...rs.slice(listStart).matchAll(/"name":\s*"([a-z_]+)"/g),
+    ...rs.slice(seederStart, seederEnd).matchAll(/"name":\s*"([a-z_]+)"/g),
+  ].map((m) => m[1]);
   expect(advertised.length).toBeGreaterThan(0);
 
   const known = MCP_TOOLS.map((t) => t.name);
@@ -155,6 +163,7 @@ test("the core and per-module tool lists match the Rust side", () => {
   expect(extractList("API_TEMPLATE_TOOLS")).toEqual([...API_TEMPLATE_TOOLS]);
   expect(extractList("DB_TOOLS")).toEqual([...DB_TOOLS]);
   expect(extractList("CRYSTAL_TOOLS")).toEqual([...CRYSTAL_TOOLS]);
+  expect(extractList("SEEDER_TOOLS")).toEqual([...SEEDER_TOOLS]);
   // The network tools are Auto Test's, behind their own switch besides.
   expect(extractList("NETWORK_TOOLS")).toEqual([...NETWORK_TOOLS]);
   for (const name of NETWORK_TOOLS) expect(AUTORUN_TOOLS as readonly string[]).toContain(name);
@@ -162,6 +171,7 @@ test("the core and per-module tool lists match the Rust side", () => {
   for (const name of extractList("API_TEMPLATE_TOOLS")) expect(moduleOfTool(name)).toBe("api_templates");
   for (const name of extractList("DB_TOOLS")) expect(moduleOfTool(name)).toBe("db_access");
   for (const name of extractList("CRYSTAL_TOOLS")) expect(moduleOfTool(name)).toBe("crystal_reports");
+  for (const name of extractList("SEEDER_TOOLS")) expect(moduleOfTool(name)).toBe("seeder");
   for (const name of extractList("CORE_TOOLS")) expect(moduleOfTool(name)).toBeNull();
 });
 
@@ -340,6 +350,7 @@ test("a saved list naming a module's tools loads without them", () => {
     "API templates": API_TEMPLATE_TOOLS,
     "Database Access": DB_TOOLS,
     "the held-back module": CRYSTAL_TOOLS,
+    "the other held-back module": SEEDER_TOOLS,
   };
   for (const [label, tools] of Object.entries(modules)) {
     for (const on of [ALL_MODULES, []]) {
@@ -411,7 +422,7 @@ test("every module tool is a tool the server advertises, and none is a row", () 
   const names = new Set(MCP_TOOLS.map((t) => t.name));
   for (const name of [...AUTORUN_TOOLS, ...API_TEMPLATE_TOOLS, ...DB_TOOLS]) expect(names.has(name), name).toBe(true);
   const rowNames = new Set(visibleRows().flatMap((r) => r.names));
-  for (const name of [...AUTORUN_TOOLS, ...API_TEMPLATE_TOOLS, ...DB_TOOLS, ...CRYSTAL_TOOLS]) {
+  for (const name of [...AUTORUN_TOOLS, ...API_TEMPLATE_TOOLS, ...DB_TOOLS, ...CRYSTAL_TOOLS, ...SEEDER_TOOLS]) {
     expect(rowNames.has(name), name).toBe(false);
   }
 });
@@ -421,6 +432,7 @@ test("a tool's module is the mirror of Rust's module_of_tool", () => {
   expect(moduleOfTool("run_api_template")).toBe("api_templates");
   expect(moduleOfTool("db_query")).toBe("db_access");
   expect(moduleOfTool("edit_report")).toBe("crystal_reports");
+  expect(moduleOfTool("delete_cleanup_cycle")).toBe("seeder");
   expect(moduleOfTool("get_tags")).toBeNull();
   expect(moduleOfTool("get_test_cases")).toBeNull();
 });
@@ -463,6 +475,18 @@ test("capture mode hides the Auto Test and API template tools, everything on", (
   localStorage.removeItem("tcm-v2-dev-capture");
   expect(toolShown("save_autorun_script")).toBe(true);
   expect(visibleRows().some((r) => r.label === "Auto Test scripts")).toBe(false);
+});
+
+/// A held-back module's tools are hidden from the breakdown while the module
+/// is locked or off, and shown the moment it is on.
+test("the held-back module's tools are shown only while its module is on", () => {
+  for (const name of SEEDER_TOOLS) {
+    setModulesForTest(["db_access", "auto_run"]);
+    expect(toolShown(name), `${name} while off`).toBe(false);
+    setModulesForTest(["db_access", "auto_run", "seeder"]);
+    expect(toolShown(name), `${name} while on`).toBe(true);
+  }
+  setModulesForTest([]);
 });
 
 /// Capture mode must never put anything on disk, and no module may change

@@ -366,6 +366,21 @@ export const MCP_TOOLS: McpToolInfo[] = [
     label: "Replace in the report",
     summary: "Replace text across the open report, with a dry run that shows each change first.",
   },
+  {
+    name: "get_cycle_cleanup",
+    label: "Cycle clean-up tag",
+    summary: "Ask whether the PMS seeder is up and get this session's tag to put in the names of the performance cycles it creates.",
+  },
+  {
+    name: "list_cleanup_cycles",
+    label: "List cycles to clean up",
+    summary: "List the live performance cycles that carry a tag this machine issued.",
+  },
+  {
+    name: "delete_cleanup_cycle",
+    label: "Delete a tagged cycle",
+    summary: "Delete one performance cycle that carries a tag this machine issued, with a dry run that shows what would go first.",
+  },
   { name: "validate_cases", label: "Check a draft", summary: "Check a draft with the app's real importer." },
   { name: "get_tags", label: "Project tags", summary: "Tag names this project already uses." },
   { name: "optimize_cases", label: "Build the run sheet", summary: "Reorganise a draft into a tester-ready run sheet." },
@@ -387,7 +402,7 @@ export const CORE_TOOLS = ["begin_test_case_writing", "get_guide", "get_current_
   "validate_cases", "optimize_cases", "merge_case_files"] as const;
 
 /** The tools of each module, mirroring `ai_tools.rs`'s `AUTORUN_TOOLS`,
- * `API_TEMPLATE_TOOLS`, `DB_TOOLS` and `CRYSTAL_TOOLS` (a test reads the Rust consts and
+ * `API_TEMPLATE_TOOLS`, `DB_TOOLS`, `CRYSTAL_TOOLS` and `SEEDER_TOOLS` (a test reads the Rust consts and
  * compares). A tool whose module is off is absent entirely - not listed, no
  * switch, no skill file - and Rust refuses a direct call. */
 export const AUTORUN_TOOLS = [
@@ -475,6 +490,8 @@ export const CRYSTAL_TOOLS = [
   "replace_in_report",
 ] as const;
 
+export const SEEDER_TOOLS = ["get_cycle_cleanup", "list_cleanup_cycles", "delete_cleanup_cycle"] as const;
+
 /** The tools an assistant does not get while app Basic mode is on: it reads
  * test cases and writes Auto Test scripts, and nothing else of the writing,
  * searching and report tools. Mirrors `simple_mode.rs`'s `SIMPLE_HIDDEN_TOOLS`
@@ -516,6 +533,7 @@ export function moduleOfTool(name: string): Module | null {
   if ((API_TEMPLATE_TOOLS as readonly string[]).includes(name)) return "api_templates";
   if ((DB_TOOLS as readonly string[]).includes(name)) return "db_access";
   if ((CRYSTAL_TOOLS as readonly string[]).includes(name)) return "crystal_reports";
+  if ((SEEDER_TOOLS as readonly string[]).includes(name)) return "seeder";
   return null;
 }
 

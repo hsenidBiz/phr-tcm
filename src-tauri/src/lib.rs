@@ -90,7 +90,7 @@ pub use state::SubmitCancel;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         ai_bridge, ai_tools, api_templates, app_settings, auth, autorun, autorun_publish, autorun_record,
-        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs,
+        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder,
         test_files, testplan, upload_journal, workspace, writing_style,
     };
     Builder::<tauri::Wry>::new()
@@ -247,6 +247,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             environments::env_clear_default_password,
             environments::env_set_seeder_key,
             environments::env_clear_seeder_key,
+            seeder::seeder_test_connection,
+            seeder::seeder_trace,
+            seeder::seeder_find_leftovers,
+            seeder::seeder_delete_cycle,
             environments::env_set_reset_expired_passwords,
             environments::env_proposals,
             environments::env_dismiss_proposals,
@@ -749,6 +753,8 @@ pub fn run() {
                 // read once here, so the AI bridge can answer from memory.
                 extras::init(dir.clone());
                 modules::init(dir.clone());
+                // When this launch began: a seeder tag older than that was left by an earlier one.
+                commands::seeder::note_start();
                 // Close-to-tray and beta updates: read before any page (see app_settings.rs).
                 crate::app_settings::init(dir.clone());
                 // An install that already runs Auto Test keeps every control

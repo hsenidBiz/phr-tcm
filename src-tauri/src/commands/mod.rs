@@ -36,6 +36,7 @@ pub mod prs;
 pub mod queue;
 pub mod run_order;
 pub mod runs;
+pub mod seeder;
 pub mod test_files;
 pub mod testplan;
 pub mod upload_journal;

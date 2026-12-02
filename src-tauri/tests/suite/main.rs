@@ -220,6 +220,7 @@ mod draft_merge;
 mod environments;
 mod seeder_cleanup;
 mod seeder_client;
+mod seeder_commands;
 mod seeder_names;
 mod seeder_runner;
 mod seeder_settings;

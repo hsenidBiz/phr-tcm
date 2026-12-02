@@ -1299,13 +1299,13 @@ pub fn env_set_seeder_key(
     id: String,
     key: String,
 ) -> Result<(), String> {
-    set_seeder_key_with(&super::autorun::root(&app)?, &*secrets.0, &id, &key)
+    super::seeder::set_key_gated(crate::modules::on(crate::modules::Module::Seeder), &super::autorun::root(&app)?, &*secrets.0, &id, &key)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn env_clear_seeder_key(app: tauri::AppHandle, secrets: State<'_, DbSecrets>, id: String) -> Result<(), String> {
-    clear_seeder_key_with(&super::autorun::root(&app)?, &*secrets.0, &id)
+    super::seeder::clear_key_gated(crate::modules::on(crate::modules::Module::Seeder), &super::autorun::root(&app)?, &*secrets.0, &id)
 }
 
 /// The assistant's proposed accounts for the active environment.
