@@ -324,3 +324,20 @@ async fn delete_refuses_a_cycle_that_is_not_a_leftover() {
     assert_eq!(r, Err("That is not a cycle number.".to_string()));
     assert!(log.lock().unwrap().is_empty(), "nothing was deleted");
 }
+
+#[tokio::test]
+async fn the_trace_is_read_only_for_an_environment_in_the_list() {
+    let _on = crate::serial::crystal_on();
+    let dir = TempDir::new();
+    let id = load_or_init(dir.path(), None).unwrap().active;
+    assert!(trace_with(true, dir.path(), &id, STARTED).await.is_ok());
+    // A planted file one folder up must stay unread.
+    std::fs::write(dir.path().join("x.json"), "{}").unwrap();
+    for bad in ["../x", "..", "env-nope", ""] {
+        assert_eq!(
+            trace_with(true, dir.path(), bad, STARTED).await,
+            Err("That environment is not there any more.".to_string()),
+            "{bad}"
+        );
+    }
+}

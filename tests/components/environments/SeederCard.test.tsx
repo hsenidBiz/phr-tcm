@@ -137,7 +137,49 @@ test("the address placeholder shows the address derived from the website address
   expect((field as HTMLInputElement).value).toBe("");
 });
 
-test("Test connection is disabled with the sign-in sentence when the command says so", async () => {
+test("a typed address that is not saved switches the three buttons off", async () => {
+  const { calls } = mount({ seeder_find_leftovers: () => [CYCLE] });
+  await openEdit();
+  fireEvent.click(await screen.findByRole("button", { name: "Find leftovers" }));
+  const del = await screen.findByRole("button", { name: `Delete ${CYCLE.name}` });
+  expect(del).toBeEnabled();
+  fireEvent.change(await screen.findByLabelText("PMS seeder address"), { target: { value: "https://other.example.test/seeder" } });
+  expect(await screen.findByText("Save the environment first.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Find leftovers" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: `Delete ${CYCLE.name}` })).toBeDisabled();
+  // Nothing typed is ever sent to the commands.
+  expect(JSON.stringify(calls.filter((c) => c.cmd.startsWith("seeder_")))).not.toContain("other.example");
+});
+
+test("a row without a number has no Delete", async () => {
+  mount({ seeder_find_leftovers: () => [{ id: null, name: "No number", status: "Open" }] });
+  await openEdit();
+  fireEvent.click(await screen.findByRole("button", { name: "Find leftovers" }));
+  expect(await screen.findByText("No number")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete No number" })).not.toBeInTheDocument();
+});
+
+test("after the sign-in sentence, Test connection can be pressed again", async () => {
+  let n = 0;
+  mount({
+    seeder_test_connection: () => {
+      n += 1;
+      if (n === 1) throw SIGN_IN;
+      return { up: true, prefix: "QA-AUTO ", version: "1.2", message: "up" };
+    },
+  });
+  await openEdit();
+  fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+  expect(await screen.findByText(SIGN_IN)).toBeInTheDocument();
+  const again = screen.getByRole("button", { name: "Test connection" });
+  expect(again).toBeEnabled();
+  fireEvent.click(again);
+  expect(await screen.findByRole("status")).toHaveTextContent("Up");
+  expect(screen.queryByText(SIGN_IN)).not.toBeInTheDocument();
+});
+
+test("Test connection says the sign-in sentence when the command does", async () => {
   mount({
     seeder_test_connection: () => {
       throw SIGN_IN;
@@ -146,7 +188,6 @@ test("Test connection is disabled with the sign-in sentence when the command say
   await openEdit();
   fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
   expect(await screen.findByText(SIGN_IN)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
 });
 
 test("Test connection says Up with the prefix and version", async () => {

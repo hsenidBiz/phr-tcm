@@ -420,7 +420,7 @@ test("clearModuleToolSwitches leaves a list it cannot read alone", () => {
 /// described in the breakdown), and none is a row.
 test("every module tool is a tool the server advertises, and none is a row", () => {
   const names = new Set(MCP_TOOLS.map((t) => t.name));
-  for (const name of [...AUTORUN_TOOLS, ...API_TEMPLATE_TOOLS, ...DB_TOOLS]) expect(names.has(name), name).toBe(true);
+  for (const name of [...AUTORUN_TOOLS, ...API_TEMPLATE_TOOLS, ...DB_TOOLS, ...CRYSTAL_TOOLS, ...SEEDER_TOOLS]) expect(names.has(name), name).toBe(true);
   const rowNames = new Set(visibleRows().flatMap((r) => r.names));
   for (const name of [...AUTORUN_TOOLS, ...API_TEMPLATE_TOOLS, ...DB_TOOLS, ...CRYSTAL_TOOLS, ...SEEDER_TOOLS]) {
     expect(rowNames.has(name), name).toBe(false);

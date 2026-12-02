@@ -10,7 +10,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { commands, type EnvView, type SeederStatus } from "../../bindings";
-import { IconClear, IconConfirm, IconRefresh } from "../../lib/actionIcons";
+import { IconClear, IconConfirm } from "../../lib/actionIcons";
 import { envKeys } from "../../lib/environments";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -19,6 +19,9 @@ import SeederLeftovers from "./SeederLeftovers";
 /** Said when no browser of the person's is signed in to the environment.
  * Rust's own sentence, compared by the card to switch the button off. */
 export const SIGN_IN_FIRST = "Sign in to this environment in Auto Test first.";
+
+/** Said while the address field differs from the saved one. */
+export const SAVE_FIRST = "Save the environment first.";
 
 /** What the address field shows while empty: the address the app derives
  * from the environment's website address, or a plain sentence without one. */
@@ -51,6 +54,8 @@ export default function SeederCard({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [status, setStatus] = useState<SeederStatus | null>(null);
+  /** The commands read the saved address: a typed one is not tested. */
+  const unsaved = address.trim() !== (env.seeder?.pms_address ?? "").trim();
   const [needsSignIn, setNeedsSignIn] = useState(false);
 
   const run = async (work: () => Promise<void>) => {
@@ -86,6 +91,7 @@ export default function SeederCard({
   const test = () =>
     run(async () => {
       setStatus(null);
+      setNeedsSignIn(false);
       const res = await commands.seederTestConnection(env.id);
       if (res.status === "error") {
         if (res.error === SIGN_IN_FIRST) setNeedsSignIn(true);
@@ -137,11 +143,11 @@ export default function SeederCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" disabled={busy || needsSignIn} onClick={test}>
-          <IconRefresh aria-hidden />
+        <Button size="sm" variant="outline" disabled={busy || unsaved} onClick={test}>
           Test connection
         </Button>
-        {needsSignIn && <span className="text-xs text-muted">{SIGN_IN_FIRST}</span>}
+        {unsaved && <span className="text-xs text-muted">{SAVE_FIRST}</span>}
+        {!unsaved && needsSignIn && <span className="text-xs text-muted">{SIGN_IN_FIRST}</span>}
         {status && (
           <span role="status" className={status.up ? "text-xs text-success" : "text-xs text-danger"}>
             {status.up ? `Up. Name prefix ${status.prefix.trim()}, version ${status.version}.` : status.message}
@@ -154,7 +160,7 @@ export default function SeederCard({
         </p>
       )}
 
-      <SeederLeftovers envId={env.id} />
+      <SeederLeftovers envId={env.id} disabled={unsaved} />
     </fieldset>
   );
 }

@@ -31,7 +31,7 @@ function message(e: unknown): string {
 
 type Pending = { cycle: SeederCycle; report: SeederDeleteReport };
 
-export default function SeederLeftovers({ envId }: { envId: string }) {
+export default function SeederLeftovers({ envId, disabled = false }: { envId: string; disabled?: boolean }) {
   const qc = useQueryClient();
   const trace = useQuery({
     queryKey: seederTraceKey(envId),
@@ -87,7 +87,7 @@ export default function SeederLeftovers({ envId }: { envId: string }) {
     <div className="space-y-2 rounded-md border border-border p-2">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="min-w-0 flex-1 text-xs font-semibold text-text">Leftovers</h4>
-        <Button size="sm" variant="outline" disabled={busy} onClick={find}>
+        <Button size="sm" variant="outline" disabled={busy || disabled} onClick={find}>
           <IconSearch aria-hidden />
           Find leftovers
         </Button>
@@ -122,10 +122,12 @@ export default function SeederLeftovers({ envId }: { envId: string }) {
                 <li key={c.id ?? c.name} className="flex items-center gap-2 text-xs">
                   <span className="min-w-0 flex-1 truncate text-text">{c.name}</span>
                   <span className="text-faint">{c.status}</span>
-                  <Button size="sm" variant="outline" disabled={busy} aria-label={`Delete ${c.name}`} onClick={() => ask(c)}>
-                    <IconRemove aria-hidden />
-                    Delete
-                  </Button>
+                  {c.id !== null && (
+                    <Button size="sm" variant="outline" disabled={busy || disabled} aria-label={`Delete ${c.name}`} onClick={() => ask(c)}>
+                      <IconRemove aria-hidden />
+                      Delete
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

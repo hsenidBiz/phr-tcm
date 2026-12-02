@@ -32,7 +32,7 @@ pub const NOT_A_LEFTOVER: &str = "That cycle is not a leftover: TCM only deletes
 const BAD_CYCLE: &str = "That is not a cycle number.";
 
 /// Said when the environment is not in the list.
-const NO_SUCH_ENVIRONMENT: &str = "that environment is not there any more";
+const NO_SUCH_ENVIRONMENT: &str = "That environment is not there any more.";
 
 /// How many recent deletions the panel is told about.
 const RECENT_DELETIONS: usize = 50;
@@ -255,8 +255,16 @@ pub async fn test_connection_in<B: DiscoveryBrowser>(
     store: &dyn SecretStore,
 ) -> Result<SeederStatus, String> {
     offered(on)?;
+    let api = api_for(slot, env, active, store).await?;
+    test_with_api(on, api).await
+}
+
+/// `test_connection_in` once the client is built: the browser is let go
+/// before this talks to the seeder.
+pub async fn test_with_api(on: bool, api: Result<HttpSeeder, String>) -> Result<SeederStatus, String> {
+    offered(on)?;
     let down = |why: String| SeederStatus { up: false, prefix: String::new(), version: String::new(), message: why };
-    let api = match api_for(slot, env, active, store).await? {
+    let api = match api {
         Ok(api) => api,
         Err(why) => return Ok(down(why)),
     };
@@ -269,8 +277,20 @@ pub async fn test_connection_in<B: DiscoveryBrowser>(
 /// The trace for `env_id`, read under the trace lock.
 pub async fn trace_with(on: bool, data_dir: &Path, env_id: &str, started_ms: u64) -> Result<SeederTraceView, String> {
     offered(on)?;
+    known_environment(data_dir, env_id)?;
     let _held = trace_lock().await;
     Ok(trace_view(&load(&trace_path(data_dir, env_id)), started_ms))
+}
+
+/// `Err` unless `env_id` is an environment in the list: an id is never put
+/// in a path before this has looked at it.
+fn known_environment(data_dir: &Path, env_id: &str) -> Result<(), String> {
+    let file = crate::environments::load_or_init(data_dir, None)?;
+    if file.environments.iter().any(|e| e.id == env_id) {
+        Ok(())
+    } else {
+        Err(NO_SUCH_ENVIRONMENT.to_string())
+    }
 }
 
 /// The live cycles a clean-up left behind, newest first.
@@ -285,7 +305,13 @@ pub async fn find_leftovers_in<B: DiscoveryBrowser>(
 ) -> Result<Vec<SeederCycle>, String> {
     offered(on)?;
     let api = api_for(slot, env, active, store).await??;
-    let found = leftovers_of(&api, data_dir, &env.id, started_ms).await.map_err(|e| e.sentence())?;
+    find_with_api(on, &api, data_dir, &env.id, started_ms).await
+}
+
+/// `find_leftovers_in` once the client is built.
+pub async fn find_with_api(on: bool, api: &HttpSeeder, data_dir: &Path, env_id: &str, started_ms: u64) -> Result<Vec<SeederCycle>, String> {
+    offered(on)?;
+    let found = leftovers_of(api, data_dir, env_id, started_ms).await.map_err(|e| e.sentence())?;
     let mut out: Vec<SeederCycle> = found.iter().map(cycle_view).collect();
     out.sort_by(|a, b| b.id.total_cmp(&a.id));
     Ok(out)
@@ -315,13 +341,30 @@ pub async fn delete_cycle_in<B: DiscoveryBrowser>(
     now_ms: u64,
 ) -> Result<SeederDeleteReport, String> {
     offered(on)?;
-    let id = cycle_id_of(cycle_id)?;
+    cycle_id_of(cycle_id)?;
     let api = api_for(slot, env, active, store).await??;
-    let left = leftovers_of(&api, data_dir, &env.id, started_ms).await.map_err(|e| e.sentence())?;
+    delete_with_api(on, &api, data_dir, &env.id, started_ms, cycle_id, dry_run, now_ms).await
+}
+
+/// `delete_cycle_in` once the client is built.
+#[allow(clippy::too_many_arguments)]
+pub async fn delete_with_api(
+    on: bool,
+    api: &HttpSeeder,
+    data_dir: &Path,
+    env_id: &str,
+    started_ms: u64,
+    cycle_id: f64,
+    dry_run: bool,
+    now_ms: u64,
+) -> Result<SeederDeleteReport, String> {
+    offered(on)?;
+    let id = cycle_id_of(cycle_id)?;
+    let left = leftovers_of(api, data_dir, env_id, started_ms).await.map_err(|e| e.sentence())?;
     if !left.iter().any(|c| c.id == id) {
         return Err(NOT_A_LEFTOVER.to_string());
     }
-    let report = delete_and_record(&api, data_dir, &env.id, id, dry_run, Owner::Person, now_ms).await?;
+    let report = delete_and_record(api, data_dir, env_id, id, dry_run, Owner::Person, now_ms).await?;
     crate::applog::info(format!(
         "PMS seeder: a person {} a cycle ({} rows)",
         if dry_run { "measured" } else { "deleted" },
@@ -358,6 +401,13 @@ async fn person_browser(
     Ok(super::autorun::session_slot(main).lock().await)
 }
 
+/// The seeder client for `env`, built from the person's browser while its
+/// slot is held and let go of before any request is made.
+async fn client_for(env: &Environment, active: bool, store: &dyn SecretStore) -> Result<Result<HttpSeeder, String>, String> {
+    let mut slot = person_browser().await?;
+    api_for(&mut slot, env, active, store).await
+}
+
 /// Whether the seeder answers for this environment, through the browser
 /// signed in to it.
 #[tauri::command]
@@ -365,8 +415,8 @@ async fn person_browser(
 pub async fn seeder_test_connection(secrets: tauri::State<'_, crate::db::DbSecrets>, env_id: String) -> Result<SeederStatus, String> {
     offered(modules::on(Module::Seeder))?;
     let (_, env, active) = environment_of(&env_id)?;
-    let mut slot = person_browser().await?;
-    test_connection_in(true, &mut slot, &env, active, &*secrets.0).await
+    let api = client_for(&env, active, &*secrets.0).await?;
+    test_with_api(true, api).await
 }
 
 /// The tags still open, the leftovers and the latest deletions for this
@@ -385,8 +435,8 @@ pub async fn seeder_trace(env_id: String) -> Result<SeederTraceView, String> {
 pub async fn seeder_find_leftovers(secrets: tauri::State<'_, crate::db::DbSecrets>, env_id: String) -> Result<Vec<SeederCycle>, String> {
     offered(modules::on(Module::Seeder))?;
     let (root, env, active) = environment_of(&env_id)?;
-    let mut slot = person_browser().await?;
-    find_leftovers_in(true, &mut slot, &env, active, &*secrets.0, &root, started_ms()).await
+    let api = client_for(&env, active, &*secrets.0).await?;
+    find_with_api(true, &api?, &root, &env.id, started_ms()).await
 }
 
 /// Delete one leftover cycle, or with `dry_run` only say what it would
@@ -401,6 +451,6 @@ pub async fn seeder_delete_cycle(
 ) -> Result<SeederDeleteReport, String> {
     offered(modules::on(Module::Seeder))?;
     let (root, env, active) = environment_of(&env_id)?;
-    let mut slot = person_browser().await?;
-    delete_cycle_in(true, &mut slot, &env, active, &*secrets.0, &root, started_ms(), cycle_id, dry_run, crate::cache::now_ms()).await
+    let api = client_for(&env, active, &*secrets.0).await?;
+    delete_with_api(true, &api?, &root, &env.id, started_ms(), cycle_id, dry_run, crate::cache::now_ms()).await
 }
