@@ -460,6 +460,31 @@ pub async fn run_case_reusing_db<D: Driver>(
     record
 }
 
+/// `run_case_reusing_db`'s future, boxed for `go_once`: the future is made in
+/// this frame and moved to the heap before it is left, so the frame that
+/// awaits it keeps a pointer, not the case's whole state (in a debug build
+/// each await keeps its own copies of what it awaits).
+#[allow(clippy::too_many_arguments)]
+fn run_case_boxed<'a, D: Driver>(
+    d: &'a mut D,
+    root: &'a Path,
+    organization: &'a str,
+    project: &'a str,
+    lease: &'a mut Held,
+    script: &'a CaseScript,
+    account: Option<&'a str>,
+    route: Option<&'a Route>,
+    timing: &'a Timing,
+    cancel: &'a AtomicBool,
+    record_video: bool,
+    reused: Option<u64>,
+    db: &'a DbSource<'a>,
+    seeder: Option<&'a crate::seeder::case::CaseSeeder>,
+    on_step: &'a mut (dyn FnMut(i32) + Send),
+) -> std::pin::Pin<Box<impl std::future::Future<Output = CaseRecord> + 'a>> {
+    Box::pin(run_case_reusing_db(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, on_step))
+}
+
 /// The sign-in's cookies, taken again after the app's own pages loaded
 /// (`replay_to::retake_sign_in`), so the next case's check of a kept browser
 /// compares against what the browser holds now. A recipe that cannot be read
@@ -1325,7 +1350,7 @@ async fn go_once<B: Browsers>(
     let record_video = go.video.decide(&mut d, case_id).await;
     // Only a script that opted in looks for a seeder: the others read nothing.
     let cycles_of = (!go.script.cleanup.is_empty()).then(|| crate::seeder::case::seeder_for_case(run_id, case_id)).flatten();
-    let mut rec = run_case_reusing_db(
+    let mut rec = run_case_boxed(
         &mut d,
         go.root,
         go.organization,
@@ -1528,8 +1553,35 @@ pub async fn run_cases_checked<B: Browsers, P: StageDb + DbRows>(
 /// there, with every case left recorded as not run
 /// (`stopped_at_pause`). Each pause is kept in `run.resets` with how long
 /// it lasted and how it ended. `cases` are in the order to run them.
+///
+/// Boxed here (the future is made in this frame and moved to the heap before
+/// it is left) because in a debug build every level above a big future keeps
+/// copies of it in its own frame, and this is the top of the run's stack of
+/// them: the guard in `tests/suite/stack_budget.rs` holds the whole path.
 #[allow(clippy::too_many_arguments)]
-pub async fn run_cases_planned<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
+pub fn run_cases_planned<'a, B: Browsers, P: StageDb + DbRows, G: ResetGate>(
+    browsers: &'a mut B,
+    root: &'a Path,
+    organization: &'a str,
+    project: &'a str,
+    run: &'a mut LocalRun,
+    cases: &'a [CaseToRun],
+    run_account: Option<&'a str>,
+    retry_transient: bool,
+    timing: &'a Timing,
+    cancel: &'a AtomicBool,
+    precondition_db: &'a preconditions::PreconditionDb<P>,
+    resets: &'a [Pause],
+    gate: &'a mut G,
+    progress: &'a mut (dyn FnMut(ReplayProgress) + Send),
+) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<(), String>> + 'a>> {
+    Box::pin(run_cases_planned_in(
+        browsers, root, organization, project, run, cases, run_account, retry_transient, timing, cancel, precondition_db, resets, gate, progress,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
     browsers: &mut B,
     root: &Path,
     organization: &str,

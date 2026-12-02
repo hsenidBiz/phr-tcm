@@ -2342,7 +2342,22 @@ impl<T: Transport> Cdp<T> {
 
     /// One call on a session (`None` is the browser itself), and its
     /// answer. A tab that closes while its call waits is `Closed`.
-    async fn call_on(
+    ///
+    /// The one future every protocol call of the app ends in, so it is boxed
+    /// here: in a debug build the size of a future is the size of everything
+    /// it awaits, and an action's futures each carried this one's inline,
+    /// once per `.await`, in the frames above it.
+    fn call_on<'a>(
+        &'a mut self,
+        session: Option<String>,
+        method: &'a str,
+        params: serde_json::Value,
+        limit: Duration,
+    ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<serde_json::Value, CdpError>> + 'a>> {
+        Box::pin(self.call_on_in(session, method, params, limit))
+    }
+
+    async fn call_on_in(
         &mut self,
         session: Option<String>,
         method: &str,

@@ -1085,8 +1085,30 @@ pub async fn run_step_in_run<D: Driver>(
 /// `return_to_area` actions that name one. `written`, when components were
 /// expanded: the step's actions as written, and for each expanded action the
 /// index of the written one it came from.
+/// `run_expanded_in`'s future, boxed here for the reason `actions::run` is:
+/// `run_step_in_run` awaits it in two places, and in a debug build each
+/// await keeps its own copy of the whole future in that frame.
 #[allow(clippy::too_many_arguments)]
-async fn run_expanded<D: Driver>(
+fn run_expanded<'a, 'b: 'a, D: Driver>(
+    d: &'a mut D,
+    root: &'a Path,
+    organization: &'a str,
+    project: &'a str,
+    step: &'a StepScript,
+    written: Option<(&'a [Action], &'a [usize])>,
+    timing: &'a Timing,
+    account: &'a mut Option<String>,
+    lease: &'a mut Held,
+    route: Option<&'a Route>,
+    area: AreaRoute<'a>,
+    areas: Option<&'a NamedAreas>,
+    run: &'a mut InRun<'b>,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<Vec<ActionOutcome>, String>> + use<'a, 'b, D>>> {
+    Box::pin(run_expanded_in(d, root, organization, project, step, written, timing, account, lease, route, area, areas, run))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_expanded_in<D: Driver>(
     d: &mut D,
     root: &Path,
     organization: &str,
@@ -1824,7 +1846,22 @@ pub fn session_refused_mid_case(account_key: &str) -> String {
 /// A fresh sign-in the application refuses as well says so
 /// (`signin::session_refused_again`).
 #[allow(clippy::too_many_arguments)]
-async fn after_session_refused<D: Driver>(
+/// `after_session_refused_in`'s future, boxed here for the reason `actions::run` is: the
+/// step's frame keeps a copy of every future it awaits.
+fn after_session_refused<'a, D: Driver>(
+    d: &'a mut D,
+    here: &'a Here<'a>,
+    key: &'a str,
+    refusal: signin::SessionRefusal,
+    step_number: i32,
+    timing: &'a Timing,
+    account: &'a mut Option<String>,
+    lease: &'a mut Held,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = ActionOutcome> + 'a>> {
+    Box::pin(after_session_refused_in(d, here, key, refusal, step_number, timing, account, lease))
+}
+
+async fn after_session_refused_in<D: Driver>(
     d: &mut D,
     here: &Here<'_>,
     key: &str,
@@ -1899,7 +1936,18 @@ fn holds_expect_response(a: &Action) -> bool {
 /// run, try and replay carries out a plain action, so the project's loading
 /// indicators are waited out here, first (`page_loaded`), and then its
 /// known pop-ups closed, when one is up (`popups::close_shown`).
-async fn plain<D: Driver>(
+/// `plain_in`'s future, boxed here for the reason `actions::run` is: the
+/// step's frame keeps a copy of every future it awaits.
+fn plain<'a, D: Driver>(
+    d: &'a mut D,
+    here: &'a Here<'a>,
+    action: &'a Action,
+    timing: &'a Timing,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = (ActionOutcome, Option<&'static str>)> + 'a>> {
+    Box::pin(plain_in(d, here, action, timing))
+}
+
+async fn plain_in<D: Driver>(
     d: &mut D,
     here: &Here<'_>,
     action: &Action,
@@ -1939,7 +1987,21 @@ async fn plain<D: Driver>(
 /// guard stops at its first failure, and that failure is the step's, said
 /// after what already ran. `GuardTrace` on the outcome records, guard by
 /// guard, whether each acted.
-async fn guard<D: Driver>(
+/// `guard_in`'s future, boxed here for the reason `actions::run` is: the
+/// step's frame keeps a copy of every future it awaits.
+fn guard<'a, D: Driver>(
+    d: &'a mut D,
+    here: &'a Here<'a>,
+    action: &'a Action,
+    area: &'a AreaRoute<'a>,
+    areas: Option<&'a NamedAreas>,
+    account: Option<&'a str>,
+    timing: &'a Timing,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = (ActionOutcome, Option<&'static str>)> + 'a>> {
+    Box::pin(guard_in(d, here, action, area, areas, account, timing))
+}
+
+async fn guard_in<D: Driver>(
     d: &mut D,
     here: &Here<'_>,
     action: &Action,
@@ -2015,7 +2077,21 @@ async fn guard<D: Driver>(
 /// left; fails when `then` fails (said after what that pass did), when a
 /// match it must judge sits in no row, or when `max` passes left some. One
 /// outcome for the whole loop, saying how many passes ran and what it kept.
-async fn repeat_while_visible<D: Driver>(
+/// `repeat_while_visible_in`'s future, boxed here for the reason `actions::run` is: the
+/// step's frame keeps a copy of every future it awaits.
+fn repeat_while_visible<'a, D: Driver>(
+    d: &'a mut D,
+    here: &'a Here<'a>,
+    action: &'a Action,
+    area: &'a AreaRoute<'a>,
+    areas: Option<&'a NamedAreas>,
+    account: Option<&'a str>,
+    timing: &'a Timing,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = (ActionOutcome, Option<&'static str>)> + 'a>> {
+    Box::pin(repeat_while_visible_in(d, here, action, area, areas, account, timing))
+}
+
+async fn repeat_while_visible_in<D: Driver>(
     d: &mut D,
     here: &Here<'_>,
     action: &Action,
@@ -2224,7 +2300,21 @@ fn kept_said(kept: &[String]) -> String {
 /// named area by its own route (`areas`), a bare one to the case's area
 /// (`area`). Not reaching it stops the rest of the step: what follows would
 /// act on the wrong screen.
-async fn return_to_area<D: Driver>(
+/// `return_to_area_in`'s future, boxed here for the reason `actions::run` is: the
+/// step's frame keeps a copy of every future it awaits.
+fn return_to_area<'a, D: Driver>(
+    d: &'a mut D,
+    action: &'a Action,
+    area: &'a AreaRoute<'a>,
+    areas: Option<&'a NamedAreas>,
+    step_number: i32,
+    account: Option<&'a str>,
+    timing: &'a Timing,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = (ActionOutcome, Option<&'static str>)> + 'a>> {
+    Box::pin(return_to_area_in(d, action, area, areas, step_number, account, timing))
+}
+
+async fn return_to_area_in<D: Driver>(
     d: &mut D,
     action: &Action,
     area: &AreaRoute<'_>,

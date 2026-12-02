@@ -721,7 +721,17 @@ async fn look_reading<D: Driver>(
 /// can outlive this expectation's budget, and cleared on EVERY path out -
 /// which is why the loop is a separate function rather than an early
 /// `return` away from a `set_deadline(None)`.
-pub async fn expect<D: Driver>(
+pub fn expect<'a, D: Driver>(
+    d: &'a mut D,
+    target: &'a Target,
+    check: Check<'a>,
+    timeout_ms: u64,
+    poll_ms: u64,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = ActionOutcome> + 'a>> {
+    Box::pin(expect_in(d, target, check, timeout_ms, poll_ms))
+}
+
+async fn expect_in<D: Driver>(
     d: &mut D,
     target: &Target,
     check: Check<'_>,
