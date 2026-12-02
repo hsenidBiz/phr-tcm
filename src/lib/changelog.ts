@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.6",
+    date: "2026-12-02",
+    items: [
+      "In the holiday theme, the stockings on the side bar and the footprints are gone, and a light layer of snow now lies along the bottom of the page instead.",
+      "Click the snowman to see how many days are left.",
+      "The northern lights now look like the real thing: curtains of light that rise from green to magenta and sway slowly behind the page.",
+    ],
+  },
+  {
     version: "2.5.1-beta.5",
     date: "2026-12-02",
     items: [
