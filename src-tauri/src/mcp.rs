@@ -459,6 +459,12 @@ fn answer_with<N: RoleNotes>(msg: &str, version: &str, call: BridgeCall, session
     Some(serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string())
 }
 
+/// Whether the Seeder module is on, as the tool list shows it: its tools are
+/// all disabled while it is off, so one a person disabled alone changes nothing.
+pub fn cleanup_note_offered(disabled: &[String]) -> bool {
+    !crate::ai_tools::SEEDER_TOOLS.iter().all(|t| disabled.iter().any(|d| d == t))
+}
+
 /// What `save_autorun_script`'s `scripts` gains while the Seeder module is on.
 const CLEANUP_NOTE: &str = " An entry may carry cleanup: [\"pms_cycles\"] to have the performance cycles its steps create deleted when the case ends: its steps then name each cycle {{seeder.cycle_prefix}}TCM <anything> {{run.tag}} (the app fills both in on every run), and a script without cleanup may not use either. Components never take it. get_guide (topic seeder) says when to use it.";
 
@@ -1653,7 +1659,7 @@ fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool, all_projec
         .map(|mut t| {
             // While the Seeder module's tools are offered, a script may opt in
             // to cycle clean-up; otherwise nothing here names it.
-            if t["name"].as_str() == Some("save_autorun_script") && !disabled.iter().any(|d| d == "get_cycle_cleanup") {
+            if t["name"].as_str() == Some("save_autorun_script") && cleanup_note_offered(&disabled) {
                 if let Some(said) = t["inputSchema"]["properties"]["scripts"]["description"].as_str().map(str::to_string) {
                     t["inputSchema"]["properties"]["scripts"]["description"] = serde_json::Value::String(format!("{said}{CLEANUP_NOTE}"));
                 }

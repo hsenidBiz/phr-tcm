@@ -433,7 +433,9 @@ pub struct CaseScript {
     pub cleanup: Vec<CleanupKind>,
 }
 
-/// One kind of clean-up a script can opt in to (`CaseScript::cleanup`).
+/// One kind of clean-up a script can opt in to (`CaseScript::cleanup`). Not to
+/// be confused with `StepScript::cleanup`, the flag that makes one step the
+/// script's own clean-up step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum CleanupKind {

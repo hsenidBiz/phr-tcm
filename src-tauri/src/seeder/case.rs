@@ -208,7 +208,20 @@ pub async fn prepare_case<D: Driver>(d: &mut D, seeder: Option<&CaseSeeder>, scr
         tag
     };
     let vars = run_vars(&tag, &health.name_prefix);
-    let steps = crate::autorun::setup::substitute_steps(&script.steps, &vars).map_err(|why| blocked(&why))?;
+    let steps = match crate::autorun::setup::substitute_steps(&script.steps, &vars) {
+        Ok(steps) => steps,
+        Err(why) => {
+            // Nothing will run with this tag: close it, so it is not listed as never cleaned up.
+            let _held = trace_lock().await;
+            let file = trace_path(&cx.data_dir, &cx.env.id);
+            let mut trace = load(&file);
+            trace.close(&tag, crate::cache::now_ms());
+            if let Err(e) = save(&file, &trace) {
+                applog::warn(format!("PMS seeder trace could not be saved: {e}"));
+            }
+            return Err(blocked(&why));
+        }
+    };
     if let Owner::CaseRun { case_id, .. } = &seeder.owner {
         applog::info(format!("PMS seeder: case {case_id} has a tag for its cycles"));
     }
@@ -294,23 +307,64 @@ pub fn journal(record: &mut CaseRecord, lines: Vec<String>) {
     step.outcomes.extend(lines.into_iter().map(ActionOutcome::passed));
 }
 
-/// Keep the tag and prefix a replay of `case_id` issued, for the steps that
-/// run after it (`fill_step`). Memory only.
-pub fn remember(case_id: i32, tag: &str, prefix: &str) {
-    crate::cache::session_put(&crate::cache::keys::seeder_run(case_id), run_vars(tag, prefix));
+/// What a replay in one slot kept for its case's later steps: the tag, the
+/// prefix, and where to look the tag up again to see it is still open.
+#[derive(Clone)]
+struct Kept {
+    data_dir: std::path::PathBuf,
+    env_id: String,
+    tag: String,
+    prefix: String,
 }
 
-/// Let go of what an earlier replay of `case_id` kept.
-pub fn forget(case_id: i32) {
-    crate::cache::session_put(&crate::cache::keys::seeder_run(case_id), BTreeMap::<String, Value>::new());
+/// Keep the tag and prefix a replay of `case_id` in `slot` issued, for the
+/// steps that run after it (`fill_step`). Memory only, per slot and case.
+pub fn remember(slot: u16, case_id: i32, data_dir: &std::path::Path, env_id: &str, tag: &str, prefix: &str) {
+    use crate::cache::keys::{seeder_run, seeder_run_cases};
+    let kept = Kept { data_dir: data_dir.to_path_buf(), env_id: env_id.to_string(), tag: tag.to_string(), prefix: prefix.to_string() };
+    crate::cache::session_put(&seeder_run(slot, case_id), Some(kept));
+    let mut cases =
+        crate::cache::session_fresh::<Vec<i32>>(&seeder_run_cases(slot), crate::cache::keys::SEEDER_RUN_TTL).unwrap_or_default();
+    if !cases.contains(&case_id) {
+        cases.push(case_id);
+    }
+    crate::cache::session_put(&seeder_run_cases(slot), cases);
 }
 
-fn remembered(case_id: i32) -> Option<BTreeMap<String, Value>> {
-    crate::cache::session_fresh::<BTreeMap<String, Value>>(
-        &crate::cache::keys::seeder_run(case_id),
+/// Keep what a replay's prepared case issued (`remember` with its own slot,
+/// data folder and environment).
+pub fn remember_prepared(case_id: i32, prepared: &Prepared) {
+    let c = &prepared.cleanup;
+    remember(c.cx.slot, case_id, &c.cx.data_dir, &c.cx.env.id, &c.tag, &prepared.prefix);
+}
+
+/// Let go of what an earlier replay of `case_id` in `slot` kept.
+pub fn forget(slot: u16, case_id: i32) {
+    crate::cache::session_put(&crate::cache::keys::seeder_run(slot, case_id), None::<Kept>);
+}
+
+/// Let go of everything `slot`'s replays kept: its browser's cycles have been
+/// cleaned up, and the tags with them.
+pub fn forget_slot(slot: u16) {
+    use crate::cache::keys::seeder_run_cases;
+    let cases =
+        crate::cache::session_fresh::<Vec<i32>>(&seeder_run_cases(slot), crate::cache::keys::SEEDER_RUN_TTL).unwrap_or_default();
+    for case_id in cases {
+        forget(slot, case_id);
+    }
+    crate::cache::session_put(&seeder_run_cases(slot), Vec::<i32>::new());
+}
+
+/// What `slot` kept for `case_id`, as the two placeholders' values, only
+/// while its tag is still open in the trace: a closed tag has been cleaned up,
+/// and a cycle made with it afterwards would belong to nobody.
+fn remembered(slot: u16, case_id: i32) -> Option<BTreeMap<String, Value>> {
+    let kept = crate::cache::session_fresh::<Option<Kept>>(
+        &crate::cache::keys::seeder_run(slot, case_id),
         crate::cache::keys::SEEDER_RUN_TTL,
-    )
-    .filter(|v| !v.is_empty())
+    )??;
+    let trace = load(&trace_path(&kept.data_dir, &kept.env_id));
+    trace.open_tags().iter().any(|t| t.tag == kept.tag).then(|| run_vars(&kept.tag, &kept.prefix))
 }
 
 /// Every placeholder written in `v`'s strings.
@@ -331,16 +385,16 @@ fn run_placeholders(script: &CaseScript) -> Vec<String> {
 }
 
 /// A supervised step with the run placeholders filled in from what the
-/// replay of `case_id` kept. A step with none comes back as it is; one that
+/// replay of `case_id` in `slot` kept, while its tag is still open. A step with none comes back as it is; one that
 /// has them and no kept value is `Err(NO_TAG_YET)`.
-pub fn fill_step(case_id: i32, step: &crate::autorun::StepScript) -> Result<crate::autorun::StepScript, String> {
+pub fn fill_step(slot: u16, case_id: i32, step: &crate::autorun::StepScript) -> Result<crate::autorun::StepScript, String> {
     let value = crate::browser::actions::with_run_marks(|| serde_json::to_value(step).unwrap_or(Value::Null));
     let mut found = Vec::new();
     placeholders_in(&value, &mut found);
     if !found.iter().any(|p| is_run_placeholder(p)) {
         return Ok(step.clone());
     }
-    let vars = remembered(case_id).ok_or_else(|| NO_TAG_YET.to_string())?;
+    let vars = remembered(slot, case_id).ok_or_else(|| NO_TAG_YET.to_string())?;
     let filled = crate::autorun::setup::substitute_steps(std::slice::from_ref(step), &vars)?;
     filled.into_iter().next().ok_or_else(|| NO_TAG_YET.to_string())
 }

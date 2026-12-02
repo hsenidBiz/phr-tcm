@@ -117,6 +117,9 @@ pub async fn open_api<D: Driver>(d: &mut D, env: &Environment, store: &dyn Secre
 /// and a tag that could not be cleaned is closed with its leftover recorded,
 /// so the next session in the slot starts with a tag of its own.
 pub async fn clean_up_slot<D: Driver>(d: &mut D, root_data: &Path, env: &Environment, store: &dyn SecretStore, slot: u16) {
+    // What this slot's replays kept goes with the browser, whether or not
+    // there is a tag left to clean.
+    super::case::forget_slot(slot);
     let _held = trace_lock().await;
     let file = trace_path(root_data, &env.id);
     let mut trace = load(&file);

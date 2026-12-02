@@ -726,7 +726,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     // What an earlier start's setup gave is let go: a replay that ends
     // before its own setup has run leaves nothing stale for the steps.
     setup::forget(id);
-    crate::seeder::case::forget(id);
+    crate::seeder::case::forget(replay.seeder().map_or(0, |c| c.slot), id);
 
     // Preconditions, exactly as a supervised case starts: one not met
     // stops the replay before anything is signed in.
@@ -896,7 +896,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
         });
         match crate::seeder::case::prepare_boxed(d, seeder.as_ref(), &script).await {
             Ok(prepared) => {
-                crate::seeder::case::remember(id, prepared.cleanup.tag(), &prepared.prefix);
+                crate::seeder::case::remember_prepared(id, &prepared);
                 cycles = Some(prepared.cleanup);
                 prepared.script
             }
@@ -921,7 +921,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     // while the browser's cookies work, as a case's do.
     if let (Some(_), Some(cleanup)) = (whole_case(&script, n), cycles) {
         let lines = crate::seeder::case::finish_boxed(d, cleanup).await;
-        crate::seeder::case::forget(id);
+        crate::seeder::case::forget(replay.seeder().map_or(0, |c| c.slot), id);
         for line in lines {
             crate::applog::info(format!("{}: {line}", who(id)));
         }
@@ -1996,7 +1996,7 @@ pub async fn carry_on<D: Driver>(
     let (id, n) = (req.case_id, req.step);
     let mut filled = script.clone();
     for step in filled.steps.iter_mut().filter(|s| s.step_number >= from && s.step_number < n) {
-        match setup::resolve_step(root, organization, project, id, step) {
+        match setup::resolve_step_in(root, organization, project, replay.seeder().map_or(0, |c| c.slot), id, step) {
             Ok(resolved) => *step = resolved,
             Err(why) => return ReplayEnd::Refused(why),
         }

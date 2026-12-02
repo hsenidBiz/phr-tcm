@@ -257,7 +257,13 @@ pub fn autorun_script_read_at(root: &std::path::Path, target: &str) -> (u16, Str
         Err(refused) => return refused,
     };
     match crate::autorun::store::load_script(root, case_id) {
-        Ok(Some(script)) => (200, serde_json::to_string_pretty(&script).unwrap_or_default()),
+        Ok(Some(mut script)) => {
+            // While the Seeder module is off nothing an assistant reads names it.
+            if !crate::modules::on(crate::modules::Module::Seeder) {
+                script.cleanup.clear();
+            }
+            (200, serde_json::to_string_pretty(&script).unwrap_or_default())
+        }
         Ok(None) => (404, crate::autorun::store::no_script(case_id)),
         Err(e) => {
             crate::applog::warn(format!("Auto Test: the script of case {case_id} could not be read: {e}"));

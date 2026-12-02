@@ -536,22 +536,105 @@ fn the_tool_list_names_cleanup_only_while_the_module_is_offered() {
     assert!(!note(locked, false));
 }
 
+fn supervised_step() -> v2_lib::autorun::StepScript {
+    serde_json::from_value(json!({
+        "step_number": 1, "actions": [ { "kind": "fill", "selector": { "css": "#a" }, "value": VALUE } ]
+    }))
+    .unwrap()
+}
+
+/// A trace on disk with one open tag owned by `owner`.
+fn trace_with_tag(dir: &Path, owner: Owner) -> String {
+    use v2_lib::seeder::trace::{save, Trace};
+    let mut trace = Trace::default();
+    let tag = trace.issue(owner, 1);
+    save(&trace_path(dir, ENV_ID), &trace).unwrap();
+    tag
+}
+
 #[test]
 fn a_supervised_step_takes_the_tag_its_replay_issued() {
     use v2_lib::seeder::case::{fill_step, forget, remember, NO_TAG_YET};
-    let step: v2_lib::autorun::StepScript = serde_json::from_value(json!({
-        "step_number": 1, "actions": [ { "kind": "fill", "selector": { "css": "#a" }, "value": VALUE } ]
-    }))
-    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let tag = trace_with_tag(dir.path(), Owner::Session { slot: 3 });
     let plain: v2_lib::autorun::StepScript =
         serde_json::from_value(json!({ "step_number": 2, "actions": [ { "kind": "check_text", "value": "ok" } ] })).unwrap();
     let id = 91_001;
-    forget(id);
-    assert_eq!(fill_step(id, &step), Err(NO_TAG_YET.to_string()));
-    assert_eq!(fill_step(id, &plain).unwrap(), plain, "a step with no placeholder needs no tag");
-    remember(id, "abc123", PREFIX);
-    let filled = fill_step(id, &step).unwrap();
-    assert!(serde_json::to_string(&filled).unwrap().contains("QA-AUTO TCM X abc123"), "{filled:?}");
-    forget(id);
-    assert_eq!(fill_step(id, &step), Err(NO_TAG_YET.to_string()));
+    forget(3, id);
+    assert_eq!(fill_step(3, id, &supervised_step()), Err(NO_TAG_YET.to_string()));
+    assert_eq!(fill_step(3, id, &plain).unwrap(), plain, "a step with no placeholder needs no tag");
+    remember(3, id, dir.path(), ENV_ID, &tag, PREFIX);
+    let filled = fill_step(3, id, &supervised_step()).unwrap();
+    assert!(serde_json::to_string(&filled).unwrap().contains(&format!("QA-AUTO TCM X {tag}")), "{filled:?}");
+    // Another slot's replay of the same case never lent this slot its tag.
+    assert_eq!(fill_step(4, id, &supervised_step()), Err(NO_TAG_YET.to_string()));
+    forget(3, id);
+    assert_eq!(fill_step(3, id, &supervised_step()), Err(NO_TAG_YET.to_string()));
+}
+
+#[test]
+fn a_tag_that_has_been_closed_is_never_used_again() {
+    use v2_lib::seeder::case::{fill_step, remember, NO_TAG_YET};
+    use v2_lib::seeder::trace::{load, save};
+    let dir = tempfile::tempdir().unwrap();
+    let tag = trace_with_tag(dir.path(), Owner::Session { slot: 3 });
+    let id = 91_002;
+    remember(3, id, dir.path(), ENV_ID, &tag, PREFIX);
+    assert!(fill_step(3, id, &supervised_step()).is_ok());
+    let file = trace_path(dir.path(), ENV_ID);
+    let mut trace = load(&file);
+    trace.close(&tag, 5);
+    save(&file, &trace).unwrap();
+    assert_eq!(fill_step(3, id, &supervised_step()), Err(NO_TAG_YET.to_string()));
+}
+
+#[tokio::test]
+async fn a_slot_clean_up_forgets_what_its_replays_kept() {
+    use v2_lib::seeder::case::{fill_step, remember, NO_TAG_YET};
+    use v2_lib::seeder::session::clean_up_slot;
+    let _on = crate::serial::crystal_on();
+    let dir = tempfile::tempdir().unwrap();
+    let log = Arc::new(Mutex::new(vec![]));
+    let server = seeder(dir.path(), log, 200, 200).await;
+    // The tag is open and owned by a case run, so the slot has nothing of its own to delete.
+    let tag = trace_with_tag(dir.path(), Owner::CaseRun { run: "r".into(), case_id: 1 });
+    let id = 91_003;
+    remember(3, id, dir.path(), ENV_ID, &tag, PREFIX);
+    assert!(fill_step(3, id, &supervised_step()).is_ok());
+    let mut d = browser(true);
+    clean_up_slot(&mut d, dir.path(), &env_at(&server.uri()), &*store_with_key(), 3).await;
+    assert_eq!(fill_step(3, id, &supervised_step()), Err(NO_TAG_YET.to_string()));
+}
+
+#[tokio::test]
+async fn a_locked_machine_blocks_an_opted_in_case_with_the_one_sentence() {
+    let _guard = crate::serial::extras();
+    v2_lib::extras::set_unlocked_in_memory(false);
+    let dir = tempfile::tempdir().unwrap();
+    let mut d = browser(true);
+    let rec = run(&mut d, dir.path(), &opted_in(), None, &AtomicBool::new(false), |_| {}).await;
+    assert_eq!(rec.proposed, "Blocked", "{rec:?}");
+    assert_eq!(rec.reason, NOT_ON_THIS_MACHINE);
+    assert!(typed(&d).is_empty());
+}
+
+#[test]
+fn the_cleanup_note_stays_while_only_one_tool_is_disabled() {
+    use v2_lib::mcp::cleanup_note_offered;
+    let all: Vec<String> = ["get_cycle_cleanup", "list_cleanup_cycles", "delete_cleanup_cycle"].map(String::from).to_vec();
+    assert!(!cleanup_note_offered(&all), "module off: every seeder tool is disabled");
+    assert!(cleanup_note_offered(&all[..1]), "one tool a person disabled leaves the note");
+    assert!(cleanup_note_offered(&[]));
+}
+
+#[test]
+fn a_locked_machine_hides_cleanup_from_the_script_an_assistant_reads() {
+    use v2_lib::ai_bridge::autorun_script_read_at;
+    let _guard = crate::serial::extras();
+    v2_lib::extras::set_unlocked_in_memory(false);
+    let dir = tempfile::tempdir().unwrap();
+    v2_lib::autorun::store::save_script(dir.path(), &opted_in()).unwrap();
+    let (code, body) = autorun_script_read_at(dir.path(), &format!("/autorun-script?case_id={CASE}"));
+    assert_eq!(code, 200, "{body}");
+    assert!(!body.contains("pms_cycles") && !body.contains("\"cleanup\""), "{body}");
 }

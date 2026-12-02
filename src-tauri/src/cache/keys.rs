@@ -230,10 +230,16 @@ pub fn setup_outputs(case_id: i32) -> String {
 /// for the steps a person or the assistant runs after it.
 pub const SEEDER_RUN_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// The `{{run.tag}}` and `{{seeder.cycle_prefix}}` a replay of case
-/// `case_id` issued (session tier only, `seeder::case::remember`).
-pub fn seeder_run(case_id: i32) -> String {
-    format!("seeder-run:{case_id}")
+/// The tag and prefix a replay of case `case_id` in browser slot `slot`
+/// issued (session tier only, `seeder::case::remember`).
+pub fn seeder_run(slot: u16, case_id: i32) -> String {
+    format!("seeder-run:{slot}:{case_id}")
+}
+
+/// The case ids slot `slot` has kept a replay tag for, so a slot clean-up can
+/// let them all go.
+pub fn seeder_run_cases(slot: u16) -> String {
+    format!("seeder-run-cases:{slot}")
 }
 
 /// How long a refused suite create is remembered for an area. "Manage test

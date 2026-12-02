@@ -5,6 +5,7 @@
 // the JSON itself - the full detail, and what Save writes - and Back to
 // readable view returns once the JSON parses.
 
+import { useModule } from "../../lib/modules";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -173,6 +174,9 @@ function ScriptEditorBody({
   // and removed (never added) here, taking effect on Save.
   const [cleanupRemoved, setCleanupRemoved] = useState(false);
   const cleansUp = (existing.data?.cleanup ?? []).includes("pms_cycles");
+  // Named on screen only where the module is offered; the opt-in is carried
+  // through a save either way, so Rust never clears what this screen cannot show.
+  const seederOffered = useModule("seeder");
   const [putBack, setPutBack] = useState<number[]>([]);
   const preconditionRepairs = existing.data?.precondition_repairs ?? [];
   const putBackList = putBackPreconditions(existing.data?.preconditions ?? [], preconditionRepairs, putBack);
@@ -499,7 +503,7 @@ function ScriptEditorBody({
         </div>
       )}
 
-      {cleansUp && (
+      {cleansUp && seederOffered && (
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="min-w-0 break-words text-muted">
             {cleanupRemoved ? "Will stop cleaning up performance cycles when you save." : "Cleans up performance cycles"}
