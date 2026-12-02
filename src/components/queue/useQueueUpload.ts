@@ -240,7 +240,7 @@ export function useQueueUpload({
         // cases in their queue to carry their new ids when the loop
         // finishes. `sent` is the FILTERED list: every result index is an
         // index into it, and keepUploaded matches on that list.
-        applyOutcome({ results: r.data, sent: toSend, sentFor: pbiId, skipped, prevQueue: queue, since, preExisting });
+        applyOutcome({ results: r.data, sent: toSend, sentFor: pbiId, skipped, prevQueue: queue, since, preExisting, celebrate: true });
         // The hold (if any) is saved by now, so the journal can go: until
         // here it is what turns a crash into a hold.
         // The upload already happened: a failure to tidy the journal up

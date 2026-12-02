@@ -1,14 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { useSnowOff } from "../lib/snow";
 import Snowfall from "./Snowfall";
+import Celebration from "./christmas/Celebration";
+import CountdownTag from "./christmas/CountdownTag";
+import Fireworks from "./christmas/Fireworks";
+import Footprints from "./christmas/Footprints";
+import Icicles from "./christmas/Icicles";
+import NorthernLights from "./christmas/NorthernLights";
+import Robin from "./christmas/Robin";
+import Stockings from "./christmas/Stockings";
+import { TreeStar, useGlintIndex } from "./christmas/TreeStar";
 import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, useThemeIs } from "./decorShared";
 
 /** The Christmas theme's scenery: a string of fairy lights along the PBI
- * bar's bottom edge, baubles and a sprig of mistletoe hanging under it,
- * Santa's sleigh and two reindeer crossing the top of the window now and
- * then (dropping presents that fade as they fall), and (ChristmasCorner)
- * snow falling over the content area (unless the Snow switch is off) with a snowman in its bottom-left
- * corner and a decorated tree in its bottom-right one, both in front of the page. All colours come
+ * bar's bottom edge (with icicles hanging from the wire), baubles and a sprig
+ * of mistletoe hanging under it, Santa's sleigh and two reindeer crossing the
+ * top of the window now and then (dropping presents that fade as they fall),
+ * fireworks on New Year's Eve, and (ChristmasCorner) northern lights behind
+ * the page, snow falling over the content area (unless the Snow switch is
+ * off) with a snowman in its bottom-left corner and a decorated tree in its
+ * bottom-right one, both in front of the page. The corner's smaller pieces
+ * live in components/christmas/: the tree's star and glinting ornaments, a
+ * robin on the snowman's arm, footprints between the two, and a
+ * days-to-Christmas tag, and a little burst of snowflakes and stars when an
+ * upload of test cases all goes up; stockings hang on the left rail's buttons, and the
+ * christmas-snowcaps root class lets snow settle on dialogs and the rail
+ * (both in CSS, unless the Snow switch is off). All colours come
  * from the theme through the .christmas-* classes in index.css. It is
  * decoration: aria-hidden, takes no height, and takes no click itself
  * (pointer-events none everywhere). A bauble answers a press on the page
@@ -250,7 +267,37 @@ function Mistletoe() {
   );
 }
 
-export default function ChristmasDecor({ random = Math.random }: { random?: Random }) {
+// The tree's ornaments in its 60 x 84 box; one at a time may glint.
+const ORNAMENTS = [
+  { tone: 0, cx: 18, cy: 68, r: 2.1 },
+  { tone: 3, cx: 40, cy: 67, r: 2.1 },
+  { tone: 1, cx: 29, cy: 59, r: 2 },
+  { tone: 2, cx: 22, cy: 51, r: 1.9 },
+  { tone: 0, cx: 37, cy: 50, r: 1.9 },
+  { tone: 3, cx: 27, cy: 35, r: 1.7 },
+  { tone: 1, cx: 34, cy: 24, r: 1.6 },
+] as const;
+
+/** The tree's ornaments. The glint state lives here, not in the corner scene,
+ * so a glint every 5-8 s re-renders only these circles. */
+function Ornaments({ random }: { random: Random }) {
+  const glint = useGlintIndex(ORNAMENTS.length, random);
+  return (
+    <>
+      {ORNAMENTS.map((o, i) => (
+        <circle
+          key={i}
+          className={`christmas-tone-${o.tone} christmas-ornament${glint === i ? " christmas-glint" : ""}`}
+          cx={o.cx}
+          cy={o.cy}
+          r={o.r}
+        />
+      ))}
+    </>
+  );
+}
+
+export default function ChristmasDecor({ random = Math.random, now }: { random?: Random; now?: () => Date }) {
   const on = useThemeIs("christmas");
   const register = useDecorPresses(on);
 
@@ -274,26 +321,47 @@ export default function ChristmasDecor({ random = Math.random }: { random?: Rand
               ))}
             </div>
           ))}
+          <Icicles random={random} />
         </div>
         {BAUBLES.map((b) => (
           <Bauble key={b.right} {...b} />
         ))}
         <Mistletoe />
         <Sleigh random={random} />
+        <Fireworks random={random} now={now} />
       </div>
     </HitContext.Provider>
   );
 }
 
-/** The snowfall and the snowman, in the (positioned) content column, so
- * both clear the left rail. */
-export function ChristmasCorner() {
+/** The content column's scenery: snowfall, the snowman with its robin and
+ * countdown tag, footprints, and the tree with its star, all in the
+ * (positioned) content column so they clear the left rail. */
+export function ChristmasCorner({ random = Math.random, now }: { random?: Random; now?: () => Date }) {
   const on = useThemeIs("christmas");
-  const snowOff = useSnowOff();
   if (!on) return null;
+  return <CornerScene random={random} now={now} />;
+}
+
+/** The corner's pieces; mounted only while the theme is on, so every timer in
+ * them stops the moment it is switched off. */
+function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
+  const snowOff = useSnowOff();
+
+  // Snow settling on dialogs and the rail is CSS under this root class; it is
+  // snow, so the Snow switch turns it off with the rest.
+  useEffect(() => {
+    if (snowOff) return;
+    const root = document.documentElement;
+    root.classList.add("christmas-snowcaps");
+    return () => root.classList.remove("christmas-snowcaps");
+  }, [snowOff]);
 
   return (
     <>
+      <NorthernLights />
+      <Stockings />
+      <Celebration random={random} />
       {!snowOff && <Snowfall className="christmas-snow" />}
       <svg className="christmas-snowman" width="90" height="90" viewBox="0 0 80 80" aria-hidden="true">
         <path className="christmas-drift" d="M0 80 L0 69 Q18 63 38 69 Q56 74 72 79 L74 80z" />
@@ -308,6 +376,9 @@ export function ChristmasCorner() {
         <circle className="christmas-coal" cx="26" cy="55" r="1" />
         <path className="christmas-nose" d="M26 31 l7 1.5 l-7 1.5z" />
       </svg>
+      <Robin random={random} />
+      <CountdownTag now={now} />
+      <Footprints />
       <svg className="christmas-tree" width="66" height="92" viewBox="0 0 60 84" aria-hidden="true">
         <path className="christmas-drift" d="M0 84 L0 82 Q12 79 28 77 Q44 75 60 76 L60 84z" />
         <rect className="christmas-trunk" x="27" y="69" width="6" height="10" rx="1" />
@@ -322,17 +393,8 @@ export function ChristmasCorner() {
           d="M6 71.6 Q12 69.6 17 72.4 M41 72.6 Q47 70 54 71.6 M11 54.6 Q16 52.6 20 55.2 M40 55.4 Q45 53 49 54.6 M16 37.6 Q21 35.8 24 38.2"
         />
         <path className="christmas-garland" d="M11 63 Q30 71.5 49 61.5 M15 46.5 Q30 53.5 45 45.5 M19.5 31.5 Q30 36.5 40.5 30.5" />
-        <circle className="christmas-tone-0 christmas-ornament" cx="18" cy="68" r="2.1" />
-        <circle className="christmas-tone-3 christmas-ornament" cx="40" cy="67" r="2.1" />
-        <circle className="christmas-tone-1 christmas-ornament" cx="29" cy="59" r="2" />
-        <circle className="christmas-tone-2 christmas-ornament" cx="22" cy="51" r="1.9" />
-        <circle className="christmas-tone-0 christmas-ornament" cx="37" cy="50" r="1.9" />
-        <circle className="christmas-tone-3 christmas-ornament" cx="27" cy="35" r="1.7" />
-        <circle className="christmas-tone-1 christmas-ornament" cx="34" cy="24" r="1.6" />
-        <path
-          className="christmas-star"
-          d="M30 3.2 L31.9 8 L37 8.2 L33 11.3 L34.4 16.2 L30 13.4 L25.6 16.2 L27 11.3 L23 8.2 L28.1 8 Z"
-        />
+        <Ornaments random={random} />
+        <TreeStar />
         <rect className="christmas-tone-0 christmas-paper" x="13" y="74" width="9" height="7" rx="1" />
         <path className="christmas-ribbon" d="M16.8 74h1.4v7h-1.4z M13 77h9v1.2h-9z" />
         <rect className="christmas-tone-3 christmas-paper" x="38" y="75.5" width="8" height="6" rx="1" />

@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Dispatch, SetStateAction } from "react";
 import { commands, type SubmitItemResult, type TestCase } from "../../bindings";
+import { celebrate } from "../../lib/celebrate";
 import { toast } from "../../lib/toast";
 import { fileName, fileOwners, loadWatches, patchWatch, saveWatches, type WatchedFile } from "../../lib/fileSync";
 import { loadDraftQueue, saveDraftQueue } from "../../hooks/useQueue";
@@ -33,13 +34,17 @@ export type Outcome = {
   since?: string;
   /** The PBI's test case ids before this upload - set by a submit. */
   preExisting?: number[];
+  /** Set only by the real submit path: when every case went up, the upload
+   * is marked with a little celebration. A hold Check (which only claims
+   * cases found in Azure DevOps) never sets it. */
+  celebrate?: boolean;
 };
 
 /** Everything a finished submit owes the user, wherever they are now.
  * Runs inside the mutation promise, so navigating away cannot skip it. */
 export function applyOutcome(
   { qc, org, project, setFailedRows, setFailedReasons, setUploadedIds }: OutcomeContext,
-  { results, sent, sentFor, skipped, prevQueue, since, preExisting }: Outcome,
+  { results, sent, sentFor, skipped, prevQueue, since, preExisting, celebrate: celebrates }: Outcome,
 ) {
   // Only what Azure DevOps confirmed counts as done. "unknown" is neither
   // done nor failed: it may exist, so it is held until someone checks.
@@ -88,6 +93,9 @@ export function applyOutcome(
         ? `${ok} test case(s) processed, ${skipped} already up to date.`
         : `${ok} test case(s) processed.`,
     );
+    // Every case went up in a real upload: the Christmas scenery marks it
+    // (nothing listens otherwise).
+    if (celebrates && ok > 0) celebrate();
   } else if (failedCount > 0) {
     toast.warning(`${ok} processed, ${failedCount} failed - the failed items are marked in the queue.`);
   }
