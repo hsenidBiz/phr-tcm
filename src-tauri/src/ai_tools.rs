@@ -253,8 +253,8 @@ pub const CRYSTAL_TOOLS: &[&str] = &[
     "replace_in_report",
 ];
 
-/// The Seeder module's tools (cycle clean-up through the PMS seeder). None yet.
-pub const SEEDER_TOOLS: &[&str] = &[];
+/// The Seeder module's tools (cycle clean-up through the PMS seeder).
+pub const SEEDER_TOOLS: &[&str] = &["get_cycle_cleanup", "list_cleanup_cycles", "delete_cleanup_cycle"];
 
 /// The module a tool belongs to; `None` for a tool that is part of Core.
 /// One function, read by `tools/list`, the call-time refusal, the skill

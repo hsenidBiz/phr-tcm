@@ -153,6 +153,8 @@ pub(crate) async fn end_discovery_keeping<B: DiscoveryBrowser>(slot: &mut Option
     finish_recording(slot).await;
     let summary = finish_mapping(slot);
     let explore = finish_explore(slot);
+    // Kept or not, the browser carries no tag into what comes next.
+    clean_up_before_it_goes(slot).await;
     let (lifted, assistants) = match slot.as_mut() {
         Some(b) => {
             let assistants = b.opened_by_assistant();
@@ -192,6 +194,7 @@ pub(crate) async fn close_discovery<B: DiscoveryBrowser>(
     finish_recording(slot).await;
     let summary = finish_mapping(slot);
     let explore = finish_explore(slot);
+    clean_up_before_it_goes(slot).await;
     if let Some(browser) = slot.take() {
         browser.close();
     }
@@ -296,12 +299,25 @@ pub fn after_ended_discovery(ended: bool, said: &str) -> String {
     }
 }
 
+/// Delete the performance cycles the session in `slot` made through the PMS
+/// seeder, while the browser's cookies still work. The ONE call every end
+/// path makes - ending a discovery (kept or closed), closing a browser,
+/// releasing it, resetting it, replacing it - before the browser is kept
+/// for what comes next or goes. A slot with no open tag of its own costs no
+/// request, and a clean-up never fails the end (`seeder::session::clean_up_slot`).
+pub async fn clean_up_before_it_goes<B: DiscoveryBrowser>(slot: &mut Option<B>) {
+    let Some(browser) = slot.as_mut() else { return };
+    let Some(cx) = browser.seeder_cx() else { return };
+    crate::seeder::session::clean_up_slot(browser.parts().driver, &cx.data_dir, &cx.env, &*cx.store, cx.slot).await;
+}
+
 /// Close whatever browser `slot` holds - a discovery ends with it. Whether
 /// there was one.
 pub async fn close_browser_in<B: DiscoveryBrowser>(slot: &mut Option<B>) -> bool {
     finish_recording(slot).await;
     finish_mapping(slot);
     finish_explore(slot);
+    clean_up_before_it_goes(slot).await;
     match slot.take() {
         Some(browser) => {
             // Closing waits for the browser's processes to go: off the

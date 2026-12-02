@@ -82,7 +82,7 @@ pub const ACTION_KINDS: &[&str] = &[
 /// `get_guide` (topic autorun) with `quick: true` answers on its own.
 pub fn autorun_guide() -> String {
     let mut out = String::from("# Writing an Auto Test action script\n\n");
-    out.push_str(QUICK_RULES);
+    out.push_str(&quick_rules());
     out.push('\n');
     out.push_str(&crate::browser::viewport::size_in_force(GUIDE_BODY));
     out.push_str(&actions_at_a_glance());
@@ -157,8 +157,51 @@ pub fn guide_overview(quick: &str, full: &str) -> String {
 /// here is also in the full guide, in the section it belongs to;
 /// `tests/suite/autorun_guide.rs` holds the two together.
 pub fn quick_rules() -> String {
-    QUICK_RULES.to_string()
+    quick_rules_with(crate::modules::on(crate::modules::Module::Seeder))
 }
+
+/// The Quick rules, with the one line about performance cycles only while
+/// the Seeder module is on (`seeder_on`): a machine that is not offered the
+/// module is never told it exists.
+pub fn quick_rules_with(seeder_on: bool) -> String {
+    let mut out = QUICK_RULES.to_string();
+    if seeder_on {
+        out.push_str(SEEDER_QUICK_RULE);
+    }
+    out
+}
+
+const SEEDER_QUICK_RULE: &str = "- Performance cycles you make must carry the tag from get_cycle_cleanup (scripts: cleanup pms_cycles); TCM deletes them when you finish.\n";
+
+/// What `get_guide` (topic seeder) answers: how a script or a discovery that
+/// makes PMS performance cycles gets them deleted afterwards.
+pub fn seeder_guide() -> String {
+    SEEDER_GUIDE.to_string()
+}
+
+const SEEDER_GUIDE: &str = r##"# Cleaning up performance cycles
+
+A case or a discovery that creates PMS performance cycles can have them deleted afterwards. TCM deletes only the cycles whose names end in a tag it issued itself; nothing else is ever touched, and this is never for another module's data.
+
+## In a script
+
+- Opt the script in with `cleanup: ["pms_cycles"]` when it makes performance cycles. Without it nothing is cleaned up. A script that opted in must use `{{run.tag}}` at least once.
+- Name each cycle `{{seeder.cycle_prefix}}TCM <words> {{run.tag}}`: the site's prefix, `TCM `, anything you like, then the run's tag as the last word. The placeholders work only in a script that opted in.
+- A case that opted in is Blocked, before any step, when the seeder is not ready (not a test environment, no key, not switched on for the site, not signed in).
+- The clean-up runs after the case, however it ended.
+
+## In a discovery or an explore session
+
+- Call `get_cycle_cleanup` first. It says whether the seeder is up and gives this session's prefix, tag and an example name. Type that example name (or one that matches its `name_pattern`) when you create a cycle. If the status is not up, do not create cycles.
+- Clean-up is automatic: when you end the discovery or explore session, close the browser or reset it, TCM deletes the cycles that carry your tag.
+- `list_cleanup_cycles` lists the live cycles with a tag from this machine, marked this session's, another TCM case's or session's, or closed.
+- To delete one by hand, call `delete_cleanup_cycle` with `dry_run: true` first, read the rows it would remove, then call it again without `dry_run`. It refuses any cycle whose name does not end in a tag TCM issued.
+
+## Never
+
+- Never put another module's data, or a person's own cycles, in a cycle named with a TCM tag.
+- Never guess a tag: only the one `get_cycle_cleanup` gave you, or the run's `{{run.tag}}`.
+"##;
 
 const QUICK_RULES: &str = r##"## Quick rules
 

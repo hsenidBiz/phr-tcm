@@ -173,10 +173,10 @@ pub fn note_call_for_tool(
     tool: Option<&str>,
     now_ms: u64,
 ) -> Option<String> {
-    use crate::ai_tools::{API_TEMPLATE_TOOLS, AUTORUN_TOOLS};
+    use crate::ai_tools::{API_TEMPLATE_TOOLS, AUTORUN_TOOLS, SEEDER_TOOLS};
     let label = crate::autorun::agents::note_call(caller, headers, now_ms);
     if let (crate::autorun::agents::Caller::Agent(key), Some(tool)) = (caller, tool) {
-        if key.name.is_none() && !AUTORUN_TOOLS.contains(&tool) && !API_TEMPLATE_TOOLS.contains(&tool) {
+        if key.name.is_none() && !AUTORUN_TOOLS.contains(&tool) && !API_TEMPLATE_TOOLS.contains(&tool) && !SEEDER_TOOLS.contains(&tool) {
             crate::autorun::agents::touch_named_of(&key.id, now_ms);
         }
     }

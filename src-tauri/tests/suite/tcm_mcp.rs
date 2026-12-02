@@ -980,7 +980,7 @@ fn an_ordinary_tool_gets_the_switched_off_sentence_whatever_is_on() {
 }
 
 use std::collections::BTreeSet;
-use v2_lib::ai_tools::{API_TEMPLATE_TOOLS as API_TOOLS, AUTORUN_TOOLS, CRYSTAL_TOOLS, DB_TOOLS};
+use v2_lib::ai_tools::{API_TEMPLATE_TOOLS as API_TOOLS, AUTORUN_TOOLS, CRYSTAL_TOOLS, DB_TOOLS, SEEDER_TOOLS};
 use v2_lib::mcp::tool_policy_from;
 
 /// The proxy is its own process and cannot read the app's modules; the
@@ -998,9 +998,9 @@ fn the_proxy_takes_the_modules_from_the_app() {
     let (off, on) =
         tool_policy_from(Ok((200, r#"{"disabled":[],"modules":["db_access","auto_run","a_module_from_later"],"network_tools":true}"#.into())));
     assert_eq!(on, [Module::DbAccess, Module::AutoRun].into_iter().collect(), "an unknown name is ignored");
-    // Crystal Reports is not named either, so its tools are off with them.
-    let expected: Vec<String> = API_TOOLS.iter().chain(CRYSTAL_TOOLS).map(|s| s.to_string()).collect();
-    assert_eq!(off, expected, "API Templates and Crystal Reports off: exactly their tools");
+    // Crystal Reports and Seeder are not named either, so their tools are off with them.
+    let expected: Vec<String> = API_TOOLS.iter().chain(CRYSTAL_TOOLS).chain(SEEDER_TOOLS).map(|s| s.to_string()).collect();
+    assert_eq!(off, expected, "API Templates, Crystal Reports and Seeder off: exactly their tools");
 }
 
 /// The answer is mended like a stored choice: a module whose parent is
@@ -1026,6 +1026,7 @@ fn an_older_absent_or_confused_app_offers_no_module_tools() {
     module_tools.extend(API_TOOLS.iter().map(|s| s.to_string()));
     module_tools.extend(DB_TOOLS.iter().map(|s| s.to_string()));
     module_tools.extend(CRYSTAL_TOOLS.iter().map(|s| s.to_string()));
+    module_tools.extend(SEEDER_TOOLS.iter().map(|s| s.to_string()));
     let replies: Vec<Result<(u16, String), String>> = vec![
         Ok((200, r#"{"disabled":[],"modules":[]}"#.to_string())),
         Ok((200, r#"{"disabled":[],"autorun":true}"#.to_string())),
@@ -1750,7 +1751,7 @@ fn the_guide_tool_offers_a_topic_only_while_its_row_is_on() {
     assert!(guide_offered("autorun", &only_shared));
     assert_eq!(
         offered_topics(&[]),
-        vec!["writing", "autorun", "api_templates", "reports", "playwright_skills", "playwright_repo"]
+        vec!["writing", "autorun", "api_templates", "reports", "playwright_skills", "playwright_repo", "seeder"]
     );
 }
 
@@ -2765,13 +2766,15 @@ fn the_guide_tool_refuses_a_missing_or_unknown_topic() {
         let v: serde_json::Value = serde_json::from_str(&handle_message(&req, "1.0.0", &call).unwrap()).unwrap();
         assert_eq!(v["result"]["isError"], true, "{args}: {v}");
         let text = v["result"]["content"][0]["text"].as_str().unwrap();
-        for topic in GUIDE_TOPICS {
+        // The held-back module's topic is named only while it is offered.
+        for topic in GUIDE_TOPICS.into_iter().filter(|t| *t != "seeder") {
             assert!(text.contains(&format!("\"{topic}\"")), "{args}: names {topic}: {text}");
         }
+        assert!(!text.contains("seeder"), "{args}: names the locked module: {text}");
     }
     assert_eq!(posted.get(), 0, "nothing reached the app");
 
-    assert_eq!(GUIDE_TOPICS, ["writing", "autorun", "api_templates", "reports", "playwright_skills", "playwright_repo"]);
+    assert_eq!(GUIDE_TOPICS, ["writing", "autorun", "api_templates", "reports", "playwright_skills", "playwright_repo", "seeder"]);
     assert_eq!(guide_topic_module("playwright_skills"), Ok(Some(Module::AutoRun)));
     assert_eq!(guide_topic_module("playwright_repo"), Ok(Some(Module::AutoRun)));
     assert_eq!(guide_topic_module("writing"), Ok(None));

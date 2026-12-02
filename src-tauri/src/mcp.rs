@@ -449,6 +449,35 @@ fn schema(props: serde_json::Value, required: &[&str]) -> serde_json::Value {
     serde_json::json!({ "type": "object", "properties": props, "required": required })
 }
 
+/// The Seeder module's tools, built apart from the main list (`all`): that
+/// literal is already as large as the macro recursion limit allows. They are
+/// offered only while the module is on, like every module's tools.
+fn seeder_tool_entries() -> Vec<serde_json::Value> {
+    serde_json::json!([
+            {
+                "name": "get_cycle_cleanup",
+                "description": "Before you create performance cycles in the app, ask how to name them so Test Case Manager can delete them when you finish. Answers whether the PMS seeder is up for the environment your Auto Test browser is signed in to (`status` is \"up\", or the sentence that says what to do first), the site's name prefix, a tag for this session (issued on the first call, the same on every call after it, one per browser) and the exact name pattern, with an example name to type. Every cycle you create must carry the tag. The cycles that carry it are deleted when you end the discovery or explore session, close the browser or reset it. Needs a browser from start_autorun_discovery, signed in to a test environment that has a seeder key.",
+                "inputSchema": schema(serde_json::json!({}), &[]),
+            },
+            {
+                "name": "list_cleanup_cycles",
+                "description": "The live performance cycles whose names carry a Test Case Manager tag from this machine, each with its id, name, status and `owner`: \"this session\", \"another TCM case or session\" or \"closed\" (the tag's session is over, so the cycle was not cleaned up). Cycles whose tag this machine never issued, and a person's own cycles, are left out. Uses your Auto Test browser's sign-in.",
+                "inputSchema": schema(serde_json::json!({}), &[]),
+            },
+            {
+                "name": "delete_cleanup_cycle",
+                "description": "Delete one performance cycle that carries a Test Case Manager tag from this machine, with everything the seeder removes with it. Anything else is refused. Call it with dry_run true first: it reports, per table, how many rows would go, and deletes nothing. Then call it again without dry_run to delete. The deletion is permanent. Uses your Auto Test browser's sign-in.",
+                "inputSchema": schema(serde_json::json!({
+                    "cycle_id": { "type": "integer", "description": "The cycle's id, from list_cleanup_cycles." },
+                    "dry_run": { "type": "boolean", "description": "true: report what would be deleted and delete nothing (default false)." },
+                }), &["cycle_id"]),
+            }
+    ])
+    .as_array()
+    .cloned()
+    .unwrap_or_default()
+}
+
 /// The `cases` a quirk can be tied to when it is recorded on its own: the
 /// cases and steps it explains, each step one that failed in its case's
 /// newest run.
@@ -645,7 +674,7 @@ fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool, all_projec
          its \"Transform ops\" part. There is no op for `comment`: it is the developer's field and is never written \
          by an assistant. A key an op does not read is reported in `ignored`, never silently dropped."
     );
-    let all = serde_json::json!({ "tools": [
+    let mut all = serde_json::json!({ "tools": [
         {
             "name": "begin_test_case_writing",
             "description": "START HERE for any test-case writing job, before reading specs or drafting anything. Call it with only `feature` first: it returns the questions to put to the developer in chat (what the file is called, which spec documents are authoritative, whether to check a PBI for duplicates, tags/module/status, what is out of scope) plus this org's real Module values. Ask them those questions - do not answer them yourself - then call this tool again with their answers. It checks the paths and values actually exist, and returns a plan file for them to approve. If the job is for a PBI and you are the assistant the person talks to, call `get_current_pbi` before it (a subagent never asks: it uses the PBI id it was given): if the developer named no PBI and TCM has one selected, say \"PBI <id>, <title>, is selected in TCM - is that the one?\" and wait for their yes; if they named a different one, ask which to use; if TCM has none, find it with `search_pbis` or ask for the id. Do not write a single test case until it returns status \"ready\" and the developer has agreed to the plan.",
@@ -1592,6 +1621,9 @@ fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool, all_projec
             }), &["path"]),
         },
     ]});
+    if let Some(list) = all["tools"].as_array_mut() {
+        list.extend(seeder_tool_entries());
+    }
     let tools: Vec<serde_json::Value> = all["tools"]
         .as_array()
         .cloned()
@@ -1637,11 +1669,11 @@ fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool, all_projec
 /// full caller, name included, so a subagent that named itself on one of
 /// those two and not the other would read another job.
 fn with_agent_property(tools: &mut serde_json::Value) {
-    use crate::ai_tools::{API_TEMPLATE_TOOLS, AUTORUN_TOOLS};
+    use crate::ai_tools::{API_TEMPLATE_TOOLS, AUTORUN_TOOLS, SEEDER_TOOLS};
     let Some(list) = tools["tools"].as_array_mut() else { return };
     for t in list {
         let name = t["name"].as_str().unwrap_or_default();
-        if !(AUTORUN_TOOLS.contains(&name) || API_TEMPLATE_TOOLS.contains(&name)) {
+        if !(AUTORUN_TOOLS.contains(&name) || API_TEMPLATE_TOOLS.contains(&name) || SEEDER_TOOLS.contains(&name)) {
             continue;
         }
         if let Some(props) = t["inputSchema"]["properties"].as_object_mut() {
@@ -1719,7 +1751,8 @@ pub fn refusal_text_for(name: &str, on: &BTreeSet<Module>, unlocked: bool) -> St
 }
 
 /// The topics `get_guide` answers, in the order its description gives them.
-pub const GUIDE_TOPICS: [&str; 6] = ["writing", "autorun", "api_templates", "reports", "playwright_skills", "playwright_repo"];
+pub const GUIDE_TOPICS: [&str; 7] =
+    ["writing", "autorun", "api_templates", "reports", "playwright_skills", "playwright_repo", "seeder"];
 
 /// The module a guide topic belongs to - the module its own guide tool had
 /// before the four became `get_guide` - or None for Core's writing guide.
@@ -1730,6 +1763,7 @@ pub fn guide_topic_module(topic: &str) -> Result<Option<Module>, ()> {
         "autorun" | "playwright_skills" | "playwright_repo" => Ok(Some(Module::AutoRun)),
         "api_templates" => Ok(Some(Module::ApiTemplates)),
         "reports" => Ok(Some(Module::CrystalReports)),
+        "seeder" => Ok(Some(Module::Seeder)),
         _ => Err(()),
     }
 }
@@ -1739,7 +1773,7 @@ pub fn guide_topic_module(topic: &str) -> Result<Option<Module>, ()> {
 /// which two rows share, and the network tools). Empty for Core's writing
 /// guide, which nothing switches off.
 fn guide_row(topic: &str) -> Vec<&'static str> {
-    use crate::ai_tools::{API_TEMPLATE_TOOLS, AUTORUN_TOOLS, CRYSTAL_TOOLS, NETWORK_TOOLS};
+    use crate::ai_tools::{API_TEMPLATE_TOOLS, AUTORUN_TOOLS, CRYSTAL_TOOLS, NETWORK_TOOLS, SEEDER_TOOLS};
     let own = |tools: &'static [&'static str]| -> Vec<&'static str> {
         tools.iter().copied().filter(|t| *t != "record_quirk" && !NETWORK_TOOLS.contains(t)).collect()
     };
@@ -1747,6 +1781,7 @@ fn guide_row(topic: &str) -> Vec<&'static str> {
         "autorun" | "playwright_skills" | "playwright_repo" => own(AUTORUN_TOOLS),
         "api_templates" => own(API_TEMPLATE_TOOLS),
         "reports" => own(CRYSTAL_TOOLS),
+        "seeder" => own(SEEDER_TOOLS),
         _ => Vec::new(),
     }
 }
@@ -1775,6 +1810,7 @@ fn guide_sentence(topic: &str) -> &'static str {
         "playwright_skills" => "\"playwright_skills\": the team's Playwright repo's skills, read fresh from the repo set on the Playwright tab (you cannot open it; if the repo needs changing, ask the person. If the app is in Basic mode, ask the person to turn Basic mode off in Settings.): alone it lists them, `skill` gives one, with how its steps map onto Test Case Manager's tools.",
         "playwright_repo" => "\"playwright_repo\": the team's Playwright repo's own files, read fresh: alone its CLAUDE.md (long: in pages, `page` picks one; the first says how many there are), `file` one of its agent files or gen-test.md, the per-case rules /tcm:gen-tests follows.",
         "api_templates" => "\"api_templates\": building an API template - the format, placeholders and captures, the workflow, this project's account keys and sign-in origin; read it before your first prove_api_template.",
+        "seeder" => "\"seeder\": getting the performance cycles a script or a discovery creates deleted afterwards - when to opt a script in, how to name the cycles, and what to call in a discovery; read it before you create a performance cycle.",
         "reports" => "\"reports\": working with Crystal Reports - the IR, units (twips), edit ops, the layout plan and the limits; read it before your first edit_report.",
         _ => "",
     }
@@ -2704,6 +2740,7 @@ fn tools_call_outcome(params: &serde_json::Value, call: BridgeCall, healer_keeps
             "autorun" => autorun_guide_call(args, call),
             "api_templates" => call("GET", "/api-template-guide", ""),
             "reports" => call("GET", "/crystal-guide", ""),
+            "seeder" => call("GET", "/seeder-guide", ""),
             "playwright_skills" => call("GET", &pw_route("/autorun-pw-skills", "skill", &args["skill"]), ""),
             "playwright_repo" => call("GET", &pw_repo_route(&args["file"], &args["page"]), ""),
             // Refused before the match by `guide_refusal`; said again here
@@ -3031,6 +3068,9 @@ fn tools_call_outcome(params: &serde_json::Value, call: BridgeCall, healer_keeps
         // drop one - the same pattern as `check_spec_coverage`.
         "db_lookup" => call("POST", "/db-lookup", &args.to_string()),
         "db_query" => call("POST", "/db-query", &args.to_string()),
+        "get_cycle_cleanup" => call("POST", "/seeder-cleanup", "{}"),
+        "list_cleanup_cycles" => call("POST", "/seeder-cycles", "{}"),
+        "delete_cleanup_cycle" => call("POST", "/seeder-cycle-drop", &args.to_string()),
         // The Crystal Reports routes read their fields out of the body, so
         // the arguments object travels whole, like the database tools'.
         // `create` makes a blank report first: the new route takes the path

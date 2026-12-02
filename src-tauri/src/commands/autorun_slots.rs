@@ -53,6 +53,8 @@ pub fn need_of(method: &str, path: &str) -> Option<Need> {
             | "/autorun-headers"
             | "/autorun-cookies"
             | "/autorun-cookie"
+            | "/seeder-cleanup"
+            | "/seeder-cycle-drop"
             | "/api-template-send"
             | "/api-template-explore-undo",
         ) => Some(Need::Act),
@@ -70,7 +72,8 @@ pub fn need_of(method: &str, path: &str) -> Option<Need> {
             | "/autorun-requests-export"
             | "/autorun-component-save"
             | "/autorun-validation-rule"
-            | "/autorun-explore-change",
+            | "/autorun-explore-change"
+            | "/seeder-cycles",
         ) => Some(Need::Read),
         _ => None,
     }

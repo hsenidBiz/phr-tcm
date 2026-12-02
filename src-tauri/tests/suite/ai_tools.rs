@@ -539,6 +539,7 @@ fn the_repo_commands_land_under_the_repos_dot_claude() {
 use std::collections::BTreeSet;
 use v2_lib::ai_tools::{
     effective_disabled_for, module_of_tool, API_TEMPLATE_TOOLS, AUTORUN_TOOLS, CORE_TOOLS, CRYSTAL_TOOLS, DB_TOOLS,
+    SEEDER_TOOLS,
 };
 use v2_lib::modules::{apply, Module};
 
@@ -676,6 +677,7 @@ fn each_module_off_disables_exactly_its_tools() {
         (Module::ApiTemplates, API_TEMPLATE_TOOLS),
         (Module::DbAccess, DB_TOOLS),
         (Module::CrystalReports, CRYSTAL_TOOLS),
+        (Module::Seeder, SEEDER_TOOLS),
     ] {
         // Only `m` off - a state the tree forbids for DbAccess and AutoRun,
         // used here to show each module removes its own tools and no other.
@@ -707,7 +709,8 @@ fn database_access_off_takes_the_auto_run_family_tools_with_it() {
     let mut expected = strings(AUTORUN_TOOLS);
     expected.extend(strings(API_TEMPLATE_TOOLS));
     expected.extend(strings(DB_TOOLS));
-    assert_eq!(off, expected, "Crystal Reports hangs off Core, so its tools stay");
+    expected.extend(strings(SEEDER_TOOLS));
+    assert_eq!(off, expected, "Crystal Reports hangs off Core, so its tools stay; Seeder hangs off Auto Test");
 }
 
 /// The core set can never be switched off - whatever the frontend's list
@@ -739,6 +742,7 @@ fn the_effective_disabled_set_follows_the_modules_and_protects_the_core() {
     module_tools.extend(strings(API_TEMPLATE_TOOLS));
     module_tools.extend(strings(DB_TOOLS));
     module_tools.extend(strings(CRYSTAL_TOOLS));
+    module_tools.extend(strings(SEEDER_TOOLS));
     assert_eq!(effective_disabled_for(&[], &none), module_tools);
     assert_eq!(
         effective_disabled_for(&["optimize_cases".into(), "merge_case_files".into()], &none),

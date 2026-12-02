@@ -52,6 +52,13 @@ pub trait DiscoveryBrowser {
     fn browser(&mut self) -> Option<crate::browser::launch::Browser> {
         None
     }
+    /// What the PMS seeder clean-up needs to know about this browser: its
+    /// slot, the environment it is signed in to and where the key lives
+    /// (`seeder::session::SeederCx`). `None` - the default, and the real
+    /// answer while the Seeder module is off - means nothing to clean up.
+    fn seeder_cx(&mut self) -> Option<crate::seeder::session::SeederCx> {
+        None
+    }
 }
 
 /// Said in place of an answer from a held browser that had gone: the app

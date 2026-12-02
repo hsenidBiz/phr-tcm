@@ -1307,6 +1307,9 @@ impl crate::ai_bridge::DiscoveryBrowser for Session {
     fn browser(&mut self) -> Option<Browser> {
         Some(self.kind)
     }
+    fn seeder_cx(&mut self) -> Option<crate::seeder::session::SeederCx> {
+        crate::seeder::session::context_for_slot(self.slot.index() as u16)
+    }
 }
 
 /// Open the supervised browser into `slot`, which is slot number `n`'s
@@ -1334,6 +1337,9 @@ async fn open_into(
     if by == OpenedBy::Person {
         crate::commands::autorun_slots::unbind(n);
     }
+    // A browser this one replaces carries its session's cycles away with it:
+    // they are cleaned up first, while its cookies still work.
+    crate::ai_bridge::clean_up_before_it_goes(slot).await;
     if let Some(old) = slot.take() {
         close_session(old);
     }

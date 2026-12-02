@@ -63,6 +63,7 @@ mod guide_routes;
 mod replay;
 mod report_tools;
 mod run_results;
+mod seeder_routes;
 mod server;
 mod template_routes;
 mod test_file_routes;
@@ -89,6 +90,7 @@ pub use self::guide_routes::*;
 pub use self::replay::*;
 pub use self::report_tools::*;
 pub use self::run_results::*;
+pub use self::seeder_routes::*;
 pub use self::server::*;
 pub use self::template_routes::*;
 pub use self::test_file_routes::*;
@@ -1178,6 +1180,13 @@ pub async fn route_as(
         // chose and the write switch beside it - never by the build kind.
         ("POST", "/db-lookup") => db_lookup(ctx, body).await,
         ("POST", "/db-query") => db_query(ctx, body).await,
+        // The Seeder routes: the module's (the guard above). They speak to
+        // the PMS seeder with the cookies of the caller's own browser, and
+        // only about cycles whose names end in a tag this machine issued.
+        ("POST", "/seeder-cleanup") => Box::pin(seeder_cleanup(slot)).await,
+        ("POST", "/seeder-cycles") => Box::pin(seeder_cycles(slot)).await,
+        ("POST", "/seeder-cycle-drop") => Box::pin(seeder_cycle_drop(slot, body)).await,
+        ("GET", "/seeder-guide") => seeder_guide_route(),
         // The Crystal Reports routes: the module's (the guard above). They
         // act on the one report TCM has open and on report files on this
         // machine, so none of them needs a signed-in client; an accepted
