@@ -335,19 +335,33 @@ pub const RULES_HOLD: &str =
 /// given, and a later one has them cut out for `RULES_HOLD` (never the
 /// Quick rules section asked for by name, which is nothing else). Only a
 /// tracked session leaves anything out.
-fn leave_out_given_rules<N: RoleNotes>(result: &mut serde_json::Value, agent: Option<&str>, session: &mut N) {
-    let quick = crate::autorun::guide::quick_rules();
+/// Where the Quick rules sit in `text`, as (start, end). Found by the fixed
+/// text alone - this runs in the `--mcp` proxy, which never runs setup and so
+/// disagrees with the app about whether the seeder line is there - and the
+/// seeder line is taken with them when it follows.
+pub fn quick_rules_span(text: &str) -> Option<(usize, usize)> {
+    let quick = crate::autorun::guide::quick_rules_with(false);
     let quick = quick.trim_end();
+    let at = text.find(quick)?;
+    let mut end = at + quick.len();
+    let rule = crate::autorun::guide::SEEDER_QUICK_RULE.trim_end();
+    if let Some(after) = text[end..].strip_prefix('\n').and_then(|t| t.strip_prefix(rule)) {
+        end = text.len() - after.len();
+    }
+    Some((at, end))
+}
+
+fn leave_out_given_rules<N: RoleNotes>(result: &mut serde_json::Value, agent: Option<&str>, session: &mut N) {
     let Some(text) = result["content"][0]["text"].as_str().map(str::to_string) else { return };
-    let Some(at) = text.find(quick) else { return };
+    let Some((at, end)) = quick_rules_span(&text) else { return };
     if !session.quick_rules_given(agent) {
         return;
     }
-    let rest = format!("{}{}", &text[..at], &text[at + quick.len()..]);
+    let rest = format!("{}{}", &text[..at], &text[end..]);
     if rest.trim().is_empty() {
         return;
     }
-    let cut = format!("{}{RULES_HOLD}{}", &text[..at], &text[at + quick.len()..]);
+    let cut = format!("{}{RULES_HOLD}{}", &text[..at], &text[end..]);
     result["content"][0]["text"] = serde_json::Value::String(cut);
 }
 

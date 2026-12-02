@@ -117,6 +117,9 @@ impl DiscoveryBrowser for Fake {
     fn seeder_cx(&mut self) -> Option<SeederCx> {
         self.cx.clone()
     }
+    fn opened_by_assistant(&mut self) -> bool {
+        true
+    }
 }
 
 fn browser(log: &Arc<Mutex<Vec<String>>>, cx: Option<SeederCx>, discovering: bool) -> Option<Fake> {
@@ -563,4 +566,40 @@ async fn clean_up_slot_never_errors_without_a_key() {
     let trace = trace_in(&dir);
     assert!(trace.leftovers.iter().any(|l| l.tag == tag && l.reason.contains("seeder key")), "{trace:?}");
     assert_eq!(trace.open_tags().len(), 1, "the person's tag is not this slot's");
+}
+
+#[tokio::test]
+async fn resetting_a_browser_with_a_tag_and_no_discovery_cleans_before_the_reset() {
+    let _on = crate::serial::crystal_on();
+    let log = Arc::new(Mutex::new(vec![]));
+    let dir = TempDir::new();
+    let mut trace = Trace::default();
+    let tag = open_tag(&mut trace, 0);
+    save(&trace_path(dir.path(), ENV_ID), &trace).unwrap();
+    let server = seeder(&[(40, &format!("{PREFIX}TCM Cycle {tag}"))], log.clone()).await;
+    let mut slot = browser(&log, Some(cx(&dir, &server, 0)), false);
+    let root = tempfile::tempdir().unwrap();
+    v2_lib::autorun::recipe::save_recipe(root.path(), "acme", "Web", &crate::common::menu_recipe()).unwrap();
+    let quick = v2_lib::browser::timing::Timing { action_ms: 300, expect_ms: 300, nav_ms: 300, poll_ms: 20, highlight_ms: 0, lease_wait_ms: 300 };
+
+    v2_lib::commands::autorun::reset_in_for_assistant(&mut slot, root.path(), "acme", "Web", &quick).await;
+    let seen = log.lock().unwrap().clone();
+    assert_eq!(&seen[..2], ["cookies read", "delete 40"], "{seen:?}");
+    assert!(trace_in(&dir).open_tags().is_empty());
+}
+
+#[test]
+fn the_given_rules_are_found_with_or_without_the_seeder_line() {
+    use v2_lib::autorun::guide::quick_rules_with;
+    for (seeder, tail) in [(false, "after"), (true, "after")] {
+        let quick = quick_rules_with(seeder);
+        let text = format!("before
+{}
+{tail}", quick.trim_end());
+        let (at, end) = v2_lib::mcp::quick_rules_span(&text).unwrap();
+        assert_eq!(format!("{}{}", &text[..at], &text[end..]), format!("before
+
+{tail}"), "seeder {seeder}");
+    }
+    assert_eq!(v2_lib::mcp::quick_rules_span("no rules here"), None);
 }

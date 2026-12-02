@@ -54,6 +54,8 @@ async fn cycle_cleanup<D: crate::browser::cdp::Driver>(d: &mut D, cx: &SeederCx)
     let file = trace_path(&cx.data_dir, &cx.env.id);
     let mut trace = load(&file);
     let mine = Owner::Session { slot: cx.slot };
+    // An open tag already in this slot is reused, even one an earlier session
+    // left behind: intended, it cleans the old cycles sooner.
     let tag = match trace.open_tags().iter().find(|t| t.owner == mine) {
         Some(t) => t.tag.clone(),
         None => {

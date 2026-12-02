@@ -274,6 +274,7 @@ pub async fn discover_start_in<B: DiscoveryBrowser>(
             }
         }
     };
+    clean_up_before_it_goes(slot).await;
     if let Some(browser) = slot.take() {
         browser.close();
     }

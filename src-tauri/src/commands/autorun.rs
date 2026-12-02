@@ -1917,6 +1917,9 @@ pub async fn reset_in_for_assistant<B: crate::ai_bridge::DiscoveryBrowser>(
         Ok(recipe) => recipe,
         Err(why) => return (409, why),
     };
+    // A held browser that holds a tag but is in no discovery is cleaned too:
+    // `end_discovery_keeping` returns before its own clean-up with none going.
+    crate::ai_bridge::clean_up_before_it_goes(slot).await;
     let ended = crate::ai_bridge::end_discovery_keeping(slot, true).await;
     let summary = match ended {
         // Its guard would not lift, so its browser was closed.

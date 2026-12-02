@@ -171,7 +171,7 @@ pub fn quick_rules_with(seeder_on: bool) -> String {
     out
 }
 
-const SEEDER_QUICK_RULE: &str = "- Performance cycles you make must carry the tag from get_cycle_cleanup (scripts: cleanup pms_cycles); TCM deletes them when you finish.\n";
+pub const SEEDER_QUICK_RULE: &str = "- Performance cycles you make must carry the tag from get_cycle_cleanup (scripts: cleanup pms_cycles); TCM deletes them when you finish.\n";
 
 /// What `get_guide` (topic seeder) answers: how a script or a discovery that
 /// makes PMS performance cycles gets them deleted afterwards.
