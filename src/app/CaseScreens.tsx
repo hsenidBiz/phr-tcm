@@ -109,7 +109,12 @@ export default function CaseScreens({
         {/* The Settings button shows in Basic mode too; only the switch is left out of it. */}
         {section === "autorun" && modules.has("auto_run") && (
           <div className="ml-auto flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => setAutoRunSettingsOpen(true)}>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label="Auto Test settings"
+              onClick={() => setAutoRunSettingsOpen(true)}
+            >
               <IconSettings aria-hidden />
               Settings
             </Button>

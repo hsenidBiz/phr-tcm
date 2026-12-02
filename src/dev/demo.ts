@@ -371,6 +371,12 @@ const scripts = new Map<number, DemoScript>([
             { kind: "fill", selector: role("textbox", "Email"), value: "locked.user@example.test" },
             { kind: "click", selector: role("button", "Sign in") },
             { kind: "expect_contains_text", selector: role("alert", ""), value: "locked" },
+            {
+              kind: "expect_database",
+              sql: "SELECT status FROM users WHERE email = 'locked.user@example.test'",
+              column: "status",
+              equals: "Locked",
+            },
           ],
         },
       ],
@@ -1869,6 +1875,21 @@ function applyPatches() {
       });
       return ok({ dropped: [] as string[], made });
     },
+    // The run plan the order window and the unattended window ask for: the
+    // first case alone, the rest after one pause that changes a setting.
+    autoRunPlan: (_o: string, _p: string, _scope: unknown, ids: number[]) => {
+      const order = [...(ids ?? [])];
+      if (order.length < 2) return ok({ order, phases: [order], pauses: [], counts: null, saved: true });
+      return ok({
+        order,
+        phases: [[order[0]], order.slice(1)],
+        pauses: [{ batch: 2, before_case_id: order[1], set: [["Approval workflow", "OFF"]] as [string, string][], names: [], changed_by: [] }],
+        counts: null,
+        saved: true,
+      });
+    },
+    // No sign-in has been checked in the sample app.
+    autoRunSignInChecks: () => ok({}),
     autoRunLoadScript: (caseId: number) => ok(scripts.get(caseId) ?? null),
     autoRunLoadScripts: (caseIds: number[]) =>
       ok((caseIds ?? []).map((id) => ({ case_id: id, script: scripts.get(id) ?? null, error: null }))),

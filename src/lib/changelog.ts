@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.5",
+    date: "2026-12-02",
+    items: [
+      "The Christmas theme has more to look at: a star on the tree, icicles, a robin, footprints in the snow, stockings on the side bar, northern lights, a countdown to Christmas, and a little celebration when your test cases upload.",
+      "The Christmas tree now stands in front of the page instead of behind it.",
+      "How To Use has an updated Auto Test page for both Basic and Advanced, with new sections on execution order and Auto Test settings, database checks, the Areas and Check sign-in windows, and corrections where it no longer matched the app.",
+    ],
+  },
+  {
     version: "2.5.1-beta.4",
     date: "2026-11-30",
     items: [
