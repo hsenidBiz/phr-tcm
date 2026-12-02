@@ -349,16 +349,18 @@ export function ChristmasCorner({ random = Math.random, now }: { random?: Random
   );
 }
 
-// A thin bank of snow in a 400 x 14 box stretched to the column's width; the
-// bumps are uneven so it never reads as a flat strip. Sparkles are fixed-size
+// A thin bank of snow in a 400 x 14 box stretched to the space between the two
+// drifts' tails; the surface stays between y 2.5 and 9 (explicit curves, no
+// reflected segments) so it is always visibly there. Sparkles are fixed-size
 // dots spread by percentage.
-const BANK_PATH = "M0 14 L0 8 Q24 3.5 58 7 T128 6 T196 8.5 T262 5 T334 7.5 T400 6 L400 14z";
+const BANK_PATH =
+  "M0 14 L0 9 C40 6 70 3 110 4 C150 5 180 8 220 6 C260 4 290 2.5 330 4 C360 5.5 385 7 400 9 L400 14z";
 const SPARKS = [
-  { left: "9%", bottom: 7 },
-  { left: "27%", bottom: 8 },
-  { left: "44%", bottom: 6 },
-  { left: "63%", bottom: 8 },
-  { left: "81%", bottom: 6 },
+  { left: "12%", bottom: 3 },
+  { left: "28%", bottom: 2 },
+  { left: "45%", bottom: 3 },
+  { left: "63%", bottom: 2 },
+  { left: "80%", bottom: 3 },
 ] as const;
 
 /** The corner's pieces; mounted only while the theme is on, so every timer in

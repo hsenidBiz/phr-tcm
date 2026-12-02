@@ -2239,6 +2239,13 @@ table {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 62%, transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 62%, transparent 100%);
 }
+.christmas-aurora-field {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: 0;
+  bottom: 0;
+}
 .christmas-aurora-haze {
   position: absolute;
   inset: 10% 0 25% 0;
@@ -2541,12 +2548,13 @@ table {
   stroke-linecap: round;
 }
 /* A thin, uneven bank of light snow along the bottom of the content column,
-   joining the snowman's drift to the tree's (the same colour as both). Static,
+   joining the snowman's drift to the tree's (the same colour as both); it starts
+   and ends under the two drifts' thin tails, so no overlap shows as a seam. Static,
    takes no click, in front of the page like the two corners. */
 .christmas-snowbank {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 82px;
+  right: 72px;
   bottom: 0;
   height: 13px;
   z-index: 10;
@@ -2577,14 +2585,11 @@ table {
   display: flex;
   flex-direction: column;
   align-items: center;
-  opacity: 1;
+  opacity: 0;
   transition: opacity 0.3s ease-out;
 }
-.christmas-tag.is-out {
-  opacity: 0;
-}
 .christmas-tag.is-in {
-  animation: christmas-tag-in 0.3s ease-out;
+  opacity: 1;
 }
 .christmas-tag-string {
   width: 1px;
@@ -2707,14 +2712,6 @@ table {
     opacity: 0.4;
   }
 }
-@keyframes christmas-tag-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 @keyframes christmas-trail-rise {
   from {
     transform: translate3d(0, 110px, 0);
@@ -2800,8 +2797,7 @@ table {
   .christmas-trail,
   .christmas-spark,
   .christmas-confetti,
-  .christmas-curtain,
-  .christmas-tag.is-in {
+  .christmas-curtain {
     animation: none;
   }
   .christmas-curtain {

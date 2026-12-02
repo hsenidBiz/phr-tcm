@@ -197,7 +197,6 @@ test("under reduced motion the tag appears and disappears at once, with no fade"
   expect(tag(container)?.textContent).toBe("23 days to go till Christmas");
   act(() => void vi.advanceTimersByTime(5001));
   expect(tag(container)).toBeNull();
-  expect(reduce).toMatch(/\.christmas-tag\.is-in[^{}]*\{[^}]*animation: none/);
   expect(reduce).toMatch(/\.christmas-tag \{[^}]*transition: none/);
   plain.remove();
 });
@@ -278,4 +277,92 @@ test("a glint brightens: lighter fill, never less opaque", () => {
   const at = css.indexOf("@keyframes christmas-glint {");
   const body = css.slice(at, css.indexOf("\n}\n", at));
   expect(body).not.toContain("opacity");
+});
+
+// The bank's drawn height (px) at fraction f of its width, from its declared
+// path (M / L / C / Q segments, absolute, in a 400 x 14 box drawn 13px tall).
+function bankThickness(d: string): (f: number) => number {
+  const tokens = d.match(/[MLCQz]|-?\d+(?:\.\d+)?/g)!;
+  const segs: { x0: number; y0: number; pts: number[][] }[] = [];
+  let i = 0;
+  let cx = 0;
+  let cy = 0;
+  while (i < tokens.length) {
+    const c = tokens[i++];
+    if (c === "z") break;
+    const n = c === "C" ? 3 : c === "Q" ? 2 : 1;
+    const pts: number[][] = [];
+    for (let k = 0; k < n; k++) pts.push([Number(tokens[i++]), Number(tokens[i++])]);
+    if (c !== "M") segs.push({ x0: cx, y0: cy, pts });
+    [cx, cy] = pts[n - 1];
+  }
+  const h = Number(rule(".christmas-snowbank").match(/height: (\d+)px/)![1]);
+  return (f) => {
+    const x = f * 400;
+    let best = 14;
+    for (const { x0, y0, pts } of segs) {
+      const all = [[x0, y0], ...pts];
+      for (let t = 0; t <= 1; t += 0.01) {
+        let p = all;
+        while (p.length > 1) p = p.slice(1).map((q, j) => [p[j][0] + (q[0] - p[j][0]) * t, p[j][1] + (q[1] - p[j][1]) * t]);
+        if (Math.abs(p[0][0] - x) < 2) best = Math.min(best, p[0][1]);
+      }
+    }
+    return ((14 - best) * h) / 14;
+  };
+}
+
+test("the snow bank is drawn with explicit segments (no reflected T), at least 3px thick across its width", () => {
+  const { container } = render(<ChristmasCorner />);
+  const d = container.querySelector(".christmas-snowbank path")!.getAttribute("d")!;
+  expect(d).not.toMatch(/[Tt]/);
+  const thick = bankThickness(d);
+  for (let f = 0.01; f <= 0.99; f += 0.01) expect(thick(f), `at ${f.toFixed(2)}`).toBeGreaterThanOrEqual(3);
+  // Between the ends it stands clearly: 5px or more.
+  for (let f = 0.1; f <= 0.9; f += 0.01) expect(thick(f), `at ${f.toFixed(2)}`).toBeGreaterThanOrEqual(5);
+});
+
+test("the bank ends under the drifts' tails, not through them, and every sparkle is inside the snow", () => {
+  const r = rule(".christmas-snowbank");
+  expect(r).not.toMatch(/left: 0[;p]/);
+  expect(r).not.toMatch(/right: 0[;p]/);
+  expect(r).toMatch(/left: \d+px/);
+  expect(r).toMatch(/right: \d+px/);
+  const { container } = render(<ChristmasCorner />);
+  const thick = bankThickness(container.querySelector(".christmas-snowbank path")!.getAttribute("d")!);
+  for (const s of container.querySelectorAll<HTMLElement>(".christmas-snowbank-spark")) {
+    const f = parseFloat(s.style.left) / 100;
+    expect(parseFloat(s.style.bottom) + 2, s.style.left).toBeLessThanOrEqual(thick(f));
+  }
+});
+
+test("the northern lights' field is 120% of the column wide, clipped by the column-wide box", () => {
+  const { container } = render(<ChristmasCorner />);
+  const field = container.querySelector(".christmas-aurora > .christmas-aurora-field");
+  expect(field).not.toBeNull();
+  expect(field!.querySelectorAll(".christmas-curtain")).toHaveLength(4);
+  expect(rule(".christmas-aurora-field")).toMatch(/left: -10%/);
+  expect(rule(".christmas-aurora-field")).toMatch(/right: -10%/);
+  expect(rule(".christmas-aurora")).toContain("overflow: hidden");
+  expect(rule(".christmas-aurora")).toMatch(/left: 0/);
+});
+
+test("a press during the tag's fade-out reverses the same fade: no keyframe restarts it from transparent", () => {
+  vi.useFakeTimers({ toFake: [...FAKE] });
+  vi.setSystemTime(local(12, 2));
+  expect(css).not.toContain("christmas-tag-in");
+  expect(rule(".christmas-tag")).toContain("opacity: 0");
+  expect(rule(".christmas-tag.is-in")).toContain("opacity: 1");
+  expect(rule(".christmas-tag")).toContain("transition: opacity");
+  const { container, plain, onSnowman } = mountWithSnowman();
+  onSnowman();
+  const el = tag(container)!;
+  act(() => void vi.advanceTimersByTime(5100));
+  expect(tag(container)).toBe(el);
+  expect(el.classList.contains("is-out")).toBe(true);
+  onSnowman();
+  // The same element goes back to is-in: the transition reverses from where it is.
+  expect(tag(container)).toBe(el);
+  expect(el.classList.contains("is-in")).toBe(true);
+  plain.remove();
 });

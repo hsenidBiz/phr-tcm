@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBriefState, useHit, useReducedMotion } from "../decorShared";
 
 /** A small hanging tag by the snowman counting the days to Christmas. It is
@@ -21,6 +21,7 @@ export function countdownText(date: Date): string | null {
 }
 
 export const SHOW_MS = 5000;
+/** The fade: the same 0.3 s as .christmas-tag's transition in index.css. */
 export const FADE_MS = 300;
 const realNow = () => new Date();
 
@@ -56,9 +57,24 @@ export default function CountdownTag({
     return () => clearTimeout(timer);
   }, [shown, mounted, reduced]);
 
+  // One transition both ways: a fresh tag mounts transparent (is-out), a style
+  // flush commits that, and only then does it turn is-in; a press during the
+  // fade-out takes the same path, so the fade reverses from where it is.
+  const root = useRef<HTMLDivElement>(null);
+  const [lit, setLit] = useState(false);
+  useLayoutEffect(() => {
+    if (!shown) {
+      setLit(false);
+      return;
+    }
+    if (!mounted) return;
+    void root.current?.offsetWidth;
+    setLit(true);
+  }, [shown, mounted]);
+
   if (!mounted || !text) return null;
   return (
-    <div className={`christmas-tag ${shown ? "is-in" : "is-out"}`} aria-hidden="true">
+    <div ref={root} className={`christmas-tag ${shown && lit ? "is-in" : "is-out"}`} aria-hidden="true">
       <span className="christmas-tag-string" />
       <span className="christmas-tag-label">{text}</span>
     </div>
