@@ -28,7 +28,7 @@ pub fn norm_name(s: &str) -> String {
 /// `{{now:...}}` are not: nothing in Auto Test fills them in.
 pub fn is_data_placeholder(name: &str) -> bool {
     let n = name.trim();
-    n.starts_with("fixture.") || n.starts_with("setup.")
+    n.starts_with("fixture.") || n.starts_with("setup.") || crate::seeder::case::is_run_placeholder(n)
 }
 
 /// A name or a selector cut where its data placeholders are.

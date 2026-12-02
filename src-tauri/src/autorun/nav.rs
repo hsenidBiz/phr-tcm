@@ -1722,7 +1722,8 @@ pub fn check_areas(nav: &NavFile, scripts: &[CaseScript]) -> Result<(), String> 
 /// preconditions that name a flow, a stage and a value the project has
 /// (`preconditions::check_saved`), needed records that name saved setups
 /// with a database find rule (`needs_records::check_saved`), and a setup and fixture placeholders
-/// naming fixtures and outputs the project has (`setup::check_saved`).
+/// naming fixtures and outputs the project has (`setup::check_saved`), and the
+/// cycle clean-up opt-in with its two placeholders (`seeder::case::check_saved`).
 /// The one call every save path makes (the
 /// Script editor, a JSON import, the assistant's `save_autorun_script`, a
 /// repair included).
@@ -1734,7 +1735,8 @@ pub fn check_project_rules(root: &Path, org: &str, project: &str, scripts: &[Cas
     super::page_errors::check_saved(scripts)?;
     super::preconditions::check_saved(root, org, project, scripts)?;
     super::needs_records::check_saved(root, org, project, scripts)?;
-    super::setup::check_saved_all(root, org, project, scripts)
+    super::setup::check_saved_all(root, org, project, scripts)?;
+    crate::seeder::case::check_saved_all(scripts)
 }
 
 /// What an assistant's guide gains for this project: the module-screen

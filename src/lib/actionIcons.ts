@@ -175,6 +175,7 @@ export {
   CirclePlay as IconModuleAutoRun,
   Braces as IconModuleApiTemplates,
   FlaskConical as IconModulePlaywright,
+  Sprout as IconModuleSeeder,
 
   // Re-reading a login's password from the environment's database table
   // (Accounts' Sync Database): a database with an arrow down.

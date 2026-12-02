@@ -334,7 +334,7 @@ pub(crate) fn repair_source(
 /// Compared the way the declared-edit gate compares steps - by
 /// `step_signature`, so JSON formatting does not count as a change -
 /// plus the fields outside the steps a save can carry, `title`,
-/// `account`, `no_save`, `preconditions`, `setup` and `area` (a blank area is no
+/// `account`, `no_save`, `preconditions`, `setup`, `cleanup` and `area` (a blank area is no
 /// area; case does not tell two area names apart). `no_save` counts: a re-send that leaves it
 /// out of a script marked Must not save is a repair turning it off, which
 /// the gate refuses - never a quiet "unchanged". Positional rather than keyed by step number, so a bundle
@@ -351,6 +351,7 @@ pub(crate) fn unchanged_script(old: &crate::autorun::CaseScript, sent: &crate::a
         && old.preconditions == sent.preconditions
         && old.needs_records.iter().all(|n| sent.needs_records.contains(n))
         && old.setup == sent.setup
+        && old.cleanup == sent.cleanup
         && old.area_name().map(crate::autorun::nav::module_key) == sent.area_name().map(crate::autorun::nav::module_key)
         && old.steps.len() == sent.steps.len()
         && old.steps.iter().zip(&sent.steps).all(|(a, b)| {

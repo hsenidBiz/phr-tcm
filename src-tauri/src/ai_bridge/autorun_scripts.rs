@@ -24,6 +24,10 @@ pub(crate) async fn autorun_component_save(
     if let Some(r) = v.get("actions").and_then(crate::autorun::forbidden_fixes::forbidden_in) {
         return (400, r);
     }
+    // Cycle clean-up and its placeholders belong to a script, never a component.
+    if let Err(why) = crate::seeder::case::check_component(&v) {
+        return (400, why);
+    }
     // What is sent to be saved is held to what a script's is: no discovery-only
     // action, whether named or in its stand-in's disguise.
     for action in v.get("actions").and_then(serde_json::Value::as_array).into_iter().flatten() {
@@ -253,7 +257,13 @@ pub fn autorun_script_read_at(root: &std::path::Path, target: &str) -> (u16, Str
         Err(refused) => return refused,
     };
     match crate::autorun::store::load_script(root, case_id) {
-        Ok(Some(script)) => (200, serde_json::to_string_pretty(&script).unwrap_or_default()),
+        Ok(Some(mut script)) => {
+            // While the Seeder module is off nothing an assistant reads names it.
+            if !crate::modules::on(crate::modules::Module::Seeder) {
+                script.cleanup.clear();
+            }
+            (200, serde_json::to_string_pretty(&script).unwrap_or_default())
+        }
         Ok(None) => (404, crate::autorun::store::no_script(case_id)),
         Err(e) => {
             crate::applog::warn(format!("Auto Test: the script of case {case_id} could not be read: {e}"));

@@ -1307,6 +1307,9 @@ impl crate::ai_bridge::DiscoveryBrowser for Session {
     fn browser(&mut self) -> Option<Browser> {
         Some(self.kind)
     }
+    fn seeder_cx(&mut self) -> Option<crate::seeder::session::SeederCx> {
+        crate::seeder::session::context_for_slot(self.slot.index() as u16)
+    }
 }
 
 /// Open the supervised browser into `slot`, which is slot number `n`'s
@@ -1334,6 +1337,9 @@ async fn open_into(
     if by == OpenedBy::Person {
         crate::commands::autorun_slots::unbind(n);
     }
+    // A browser this one replaces carries its session's cycles away with it:
+    // they are cleaned up first, while its cookies still work.
+    crate::ai_bridge::clean_up_before_it_goes(slot).await;
     if let Some(old) = slot.take() {
         close_session(old);
     }
@@ -1911,6 +1917,9 @@ pub async fn reset_in_for_assistant<B: crate::ai_bridge::DiscoveryBrowser>(
         Ok(recipe) => recipe,
         Err(why) => return (409, why),
     };
+    // A held browser that holds a tag but is in no discovery is cleaned too:
+    // `end_discovery_keeping` returns before its own clean-up with none going.
+    crate::ai_bridge::clean_up_before_it_goes(slot).await;
     let ended = crate::ai_bridge::end_discovery_keeping(slot, true).await;
     let summary = match ended {
         // Its guard would not lift, so its browser was closed.
@@ -2620,6 +2629,11 @@ pub(crate) async fn replay_supervised(
     // first (`replay_to_checked`): the tabs left are this case's.
     session.tabs_case = Some(case_id);
     // A case's setup runs in a browser of its own, the one last chosen.
+    // What the replay cleans performance cycles up with, for this slot: read
+    // only when the case opted in, so a plain case costs nothing.
+    replay_to::state(n).set_seeder(
+        saved.as_ref().filter(|s| !s.cleanup.is_empty()).and_then(|_| crate::seeder::session::context_for_slot(n.index() as u16)),
+    );
     let mut setup_browsers = crate::commands::autorun_replay::RealBrowsers::new(
         crate::browser::launch::Browser::from_name(&store::last_browser(&root)),
         false,
@@ -3315,6 +3329,7 @@ pub fn save_script_from_editor(
         unfired_guards: Vec::new(),
         cleared_defect: None,
         flaky: None,
+        cleanup: Vec::new(),
     });
     let CaseScript {
         // The editor's own.
@@ -3354,11 +3369,16 @@ pub fn save_script_from_editor(
         // The stored script's. Only the assistant writes a setup, so the
         // webview can never change a fixture or write an old one back.
         setup,
+        // The stored script's, unless the editor sent none: a person can
+        // remove an opt-in here and never add one (only the assistant, or an
+        // import, writes it).
+        cleanup,
         fail_on_unexpected_dialog,
         page_errors,
         ignore_page_errors,
     } = stored;
     script.setup = setup;
+    script.cleanup = if script.cleanup.is_empty() { Vec::new() } else { cleanup };
     script.unfired_guards = unfired_guards
         .into_iter()
         .filter(|e| script.steps.iter().any(|s| crate::autorun::seen_check::guard_entries(s).contains(e)))

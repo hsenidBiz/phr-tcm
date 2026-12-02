@@ -5,12 +5,13 @@ import {
   IconModuleAutoRun,
   IconModuleDatabase,
   IconModulePlaywright,
+  IconModuleSeeder,
   IconModuleWritingStyle,
   IconReport,
 } from "../../lib/actionIcons";
 import { cn } from "../../lib/cn";
 import { useExtrasUnlocked } from "../../lib/extras";
-import { UNLOCK_ONLY_MODULE, type Module } from "../../lib/modules";
+import { UNLOCK_ONLY_MODULES, type Module } from "../../lib/modules";
 import { MODULE_INFO, STATUS_OFF, STATUS_ON, infoOf, statusLocked } from "./modulesCopy";
 import PowerCore from "./PowerCore";
 
@@ -19,7 +20,7 @@ import PowerCore from "./PowerCore";
 // measuring. The core's centre, and each card's top centre, in px: cards in a
 // row share a top edge whatever their height. The core sits low enough that
 // its rings (they grow to about 61px from the orb's centre) stay on the board.
-const BOARD = { w: 800, h: 750 };
+const BOARD = { w: 900, h: 750 };
 const CORE_AT = { x: 400, y: 106, tail: 166 };
 const AT: Record<Module, { x: number; y: number }> = {
   db_access: { x: 230, y: 195 },
@@ -30,6 +31,9 @@ const AT: Record<Module, { x: number; y: number }> = {
   // The right column under Writing Style, a little below Auto Test's row so its
   // path has room to sweep across (see `pathFor`); clear of Playwright below.
   crystal_reports: { x: 590, y: 395 },
+  // Auto Test's third child, on the row beside API Templates and Playwright
+  // (three 280px cards need the board's 900px).
+  seeder: { x: 750, y: 565 },
 };
 
 /** The board grows to fill its area (and shrinks a little before it
@@ -66,6 +70,7 @@ const ICON: Record<Module, ComponentType<{ className?: string; "aria-hidden"?: b
   api_templates: IconModuleApiTemplates,
   playwright: IconModulePlaywright,
   crystal_reports: IconReport,
+  seeder: IconModuleSeeder,
 };
 
 /** How long the light takes to run a path, and when the card lights. */
@@ -79,14 +84,14 @@ const DRAIN_MS = 600;
 const DRAIN_STEP_MS = 450;
 
 /** The most pixels the electric layer draws a frame. The canvas renders at
- * its real on-screen size (the board is 800x750 units, shown at up to 1.8x),
+ * its real on-screen size (the board is 900x750 units, shown at up to 1.8x),
  * so a large board is about 1.9M px at 1x; this caps it a little under that,
  * to go easier on a software renderer. */
 const ELECTRIC_PIXEL_BUDGET = 1_600_000;
 /** How finely the board picture is traced (its long side, px): the board's
- * widest on-screen size (800 x 1.8), so curves stay smooth when it is scaled
- * up. A multiple of 16, so the 800x750 board rasterises to whole pixels both
- * ways (1440x1350) and maps back onto the board exactly. A trace at this size
+ * long side at 1.6 units a pixel, so curves stay smooth when it is scaled
+ * up. A multiple of 16, so the 900x750 board rasterises to whole pixels both
+ * ways (1440x1200) and maps back onto the board exactly. A trace at this size
  * takes some 70ms, once per change of the lit set. */
 const ELECTRIC_RASTER = 1440;
 
@@ -341,7 +346,7 @@ export default function ModuleTree({
   // The module only an unlocked machine is offered has no card and no line
   // while this one is locked.
   const unlocked = useExtrasUnlocked();
-  const offered = useMemo(() => MODULE_INFO.filter((i) => unlocked || i.module !== UNLOCK_ONLY_MODULE), [unlocked]);
+  const offered = useMemo(() => MODULE_INFO.filter((i) => unlocked || !UNLOCK_ONLY_MODULES.includes(i.module)), [unlocked]);
   const { lit, running, flashing, draining } = useLit(modules, hydrated);
   const { height, refFor } = useHeights();
   const { frame, scale } = useFit();

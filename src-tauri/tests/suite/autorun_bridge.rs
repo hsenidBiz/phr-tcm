@@ -3667,6 +3667,7 @@ fn the_active_environment_says_when_it_has_no_database_or_address() {
         active_session_query: String::new(),
         reset_expired_passwords: false,
         account_lookup: Default::default(),
+        seeder: Default::default(),
     };
     let text = active_environment_section(&env, None);
     assert!(text.contains("\"Scratch\""), "{text}");
@@ -3693,6 +3694,7 @@ fn the_active_environment_says_when_its_database_is_gone() {
         active_session_query: String::new(),
         reset_expired_passwords: false,
         account_lookup: Default::default(),
+        seeder: Default::default(),
     };
     let text = active_environment_section(&env, None);
     assert!(text.contains("Its database is not set up any more."), "{text}");
@@ -3920,7 +3922,7 @@ fn scripted(case_id: i32) -> CaseScript {
         needs_state: Default::default(),
         saved_at: None,
         fail_on_unexpected_dialog: false,
-        page_errors: None, ignore_page_errors: vec![], organization: None, project: None, checked: false, checks: 0, given_up: Vec::new(), unfired_guards: Vec::new(), cleared_defect: None, flaky: None,
+        page_errors: None, ignore_page_errors: vec![], organization: None, project: None, checked: false, checks: 0, given_up: Vec::new(), unfired_guards: Vec::new(), cleared_defect: None, flaky: None, cleanup: Vec::new(),
     }
 }
 

@@ -5,6 +5,7 @@
 // the JSON itself - the full detail, and what Save writes - and Back to
 // readable view returns once the JSON parses.
 
+import { useModule } from "../../lib/modules";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -169,6 +170,13 @@ function ScriptEditorBody({
   const [removedNeeds, setRemovedNeeds] = useState<NeededRecord[]>([]);
   const sameNeed = (a: NeededRecord, b: NeededRecord) => a.setup === b.setup && a.why === b.why;
   const needsRecords = (existing.data?.needs_records ?? []).filter((n) => !removedNeeds.some((r) => sameNeed(r, n)));
+  // The performance-cycle clean-up the script opted in to: shown as a note,
+  // and removed (never added) here, taking effect on Save.
+  const [cleanupRemoved, setCleanupRemoved] = useState(false);
+  const cleansUp = (existing.data?.cleanup ?? []).includes("pms_cycles");
+  // Named on screen only where the module is offered; the opt-in is carried
+  // through a save either way, so Rust never clears what this screen cannot show.
+  const seederOffered = useModule("seeder");
   const [putBack, setPutBack] = useState<number[]>([]);
   const preconditionRepairs = existing.data?.precondition_repairs ?? [];
   const putBackList = putBackPreconditions(existing.data?.preconditions ?? [], preconditionRepairs, putBack);
@@ -296,6 +304,9 @@ function ScriptEditorBody({
       // Carried through, less any removed here (the save checks them
       // again).
       ...(preconditions.length ? { preconditions: preconditions.map(({ p }) => p) } : {}),
+      // Cleared when the person removed the note's clean-up; otherwise carried
+      // as the script has it (Rust keeps the stored one either way).
+      ...(cleansUp ? { cleanup: cleanupRemoved ? [] : (existing.data?.cleanup ?? []) } : {}),
       // No `setup`: only the assistant writes one, and Rust keeps the one
       // stored for the case whatever a save sends.
       ...(changes.length ? { changes } : {}),
@@ -489,6 +500,25 @@ function ScriptEditorBody({
               );
             })}
           </ul>
+        </div>
+      )}
+
+      {cleansUp && seederOffered && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="min-w-0 break-words text-muted">
+            {cleanupRemoved ? "Will stop cleaning up performance cycles when you save." : "Cleans up performance cycles"}
+          </span>
+          {!readOnly && !cleanupRemoved && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Remove cycle clean-up"
+              onClick={() => setCleanupRemoved(true)}
+            >
+              <IconRemove aria-hidden />
+              Remove
+            </Button>
+          )}
         </div>
       )}
 

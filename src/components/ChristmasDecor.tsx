@@ -8,7 +8,7 @@ import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, u
  * Santa's sleigh and two reindeer crossing the top of the window now and
  * then (dropping presents that fade as they fall), and (ChristmasCorner)
  * snow falling over the content area (unless the Snow switch is off) with a snowman in its bottom-left
- * corner and a decorated tree in its bottom-right one, behind the page. All colours come
+ * corner and a decorated tree in its bottom-right one, both in front of the page. All colours come
  * from the theme through the .christmas-* classes in index.css. It is
  * decoration: aria-hidden, takes no height, and takes no click itself
  * (pointer-events none everywhere). A bauble answers a press on the page

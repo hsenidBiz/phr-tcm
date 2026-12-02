@@ -268,7 +268,7 @@ fn secret_placeholder_in(v: &str) -> bool {
 
 /// `steps` with every string value's placeholders that `vars` names filled
 /// in, as text; everything else as it was.
-fn substitute_steps(steps: &[StepScript], vars: &BTreeMap<String, Value>) -> Result<Vec<StepScript>, String> {
+pub(crate) fn substitute_steps(steps: &[StepScript], vars: &BTreeMap<String, Value>) -> Result<Vec<StepScript>, String> {
     fn walk(v: &Value, vars: &BTreeMap<String, Value>) -> Value {
         match v {
             Value::String(s) => Value::String(exec::substitute_str(s, vars)),
@@ -738,6 +738,15 @@ fn remembered(case_id: i32) -> Option<BTreeMap<String, Value>> {
 /// (`remember`). `Err` is the Blocked sentence for a value still missing.
 /// A step with none of our placeholders comes back as it is.
 pub fn resolve_step(root: &Path, org: &str, project: &str, case_id: i32, step: &StepScript) -> Result<StepScript, String> {
+    resolve_step_in(root, org, project, 0, case_id, step)
+}
+
+/// `resolve_step` for a step run in browser slot `slot`: the run tag a replay
+/// kept is that slot's.
+pub fn resolve_step_in(root: &Path, org: &str, project: &str, slot: u16, case_id: i32, step: &StepScript) -> Result<StepScript, String> {
+    // The tag and prefix the case's replay issued, in a script that cleans up
+    // performance cycles: `{{run.tag}}` and `{{seeder.cycle_prefix}}`.
+    let step = &crate::seeder::case::fill_step(slot, case_id, step)?;
     let one = std::slice::from_ref(step);
     let filled = if refs(one).is_empty() {
         step.clone()

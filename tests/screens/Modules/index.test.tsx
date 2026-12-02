@@ -33,7 +33,7 @@ function electricPaths(): string[] | null {
   const src = el.getAttribute("data-src")!;
   expect(src.startsWith(SVG_URL)).toBe(true);
   const svg = decodeURIComponent(src.slice(SVG_URL.length));
-  expect(svg).toContain('viewBox="0 0 800 750"');
+  expect(svg).toContain('viewBox="0 0 900 750"');
   return [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
 }
 
@@ -69,9 +69,10 @@ function show(on: Module[], onBack = vi.fn(), unlocked = true) {
 
 const sw = (name: RegExp | string) => screen.getByRole("switch", { name });
 
-test("lists the six modules with their statuses", () => {
+test("lists the seven modules with their statuses", () => {
   show(["db_access"]);
-  expect(screen.getAllByRole("switch")).toHaveLength(6);
+  expect(screen.getAllByRole("switch")).toHaveLength(7);
+  expect(sw(/^Seeder/)).toHaveAccessibleName("Seeder Locked · needs Auto Test");
   // Crystal Reports hangs off Core, so it is never locked.
   expect(sw(/^Crystal Reports/)).toHaveAccessibleName("Crystal Reports Off · click to switch on");
   expect(sw(/^Crystal Reports/)).not.toHaveAttribute("aria-disabled", "true");
@@ -238,16 +239,16 @@ test("a path runs from the parent card's bottom edge to the child card's top edg
 
 test("no two cards overlap", () => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(140);
-  show(["crystal_reports"]);
+  show(["crystal_reports", "seeder"]);
   const rect = (m: Module) => {
     const el = document.querySelector<HTMLElement>(`[data-module="${m}"]`)!;
     const left = parseFloat(el.style.left) - 140;
     return { m, left, right: left + 280, top: parseFloat(el.style.top), bottom: parseFloat(el.style.top) + 140 };
   };
-  const cards = (["db_access", "writing_style", "auto_run", "api_templates", "playwright", "crystal_reports"] as Module[]).map(rect);
+  const cards = (["db_access", "writing_style", "auto_run", "api_templates", "playwright", "crystal_reports", "seeder"] as Module[]).map(rect);
   for (const a of cards) {
     expect(a.left, a.m).toBeGreaterThanOrEqual(0);
-    expect(a.right, a.m).toBeLessThanOrEqual(800);
+    expect(a.right, a.m).toBeLessThanOrEqual(900);
     expect(a.bottom, a.m).toBeLessThanOrEqual(750);
     for (const b of cards) {
       if (a.m >= b.m) continue;
@@ -258,6 +259,8 @@ test("no two cards overlap", () => {
   // It still ends on the top centre of its own card.
   const d = document.querySelector(`[data-edge-line="crystal_reports"]`)!.getAttribute("d")!;
   expect(d.endsWith(`${rect("crystal_reports").left + 140},${rect("crystal_reports").top}`)).toBe(true);
+  const ds = document.querySelector(`[data-edge-line="seeder"]`)!.getAttribute("d")!;
+  expect(ds.endsWith(`${rect("seeder").left + 140},${rect("seeder").top}`)).toBe(true);
   vi.restoreAllMocks();
 });
 
@@ -618,9 +621,19 @@ test("a locked machine has no card and no line for it", () => {
   expect(screen.queryByText(/Crystal Reports/)).not.toBeInTheDocument();
 });
 
+test("a locked machine has no Seeder card or line either", () => {
+  show(["db_access", "auto_run", "seeder"], vi.fn(), false);
+  expect(screen.getAllByRole("switch")).toHaveLength(5);
+  expect(screen.queryByRole("switch", { name: /^Seeder/ })).not.toBeInTheDocument();
+  expect(document.querySelector('[data-module="seeder"]')).toBeNull();
+  expect(document.querySelector('[data-edge-line="seeder"]')).toBeNull();
+  expect(screen.queryByText(/Seeder/)).not.toBeInTheDocument();
+});
+
 test("an unlocked machine shows it", () => {
   show(["db_access", "crystal_reports"], vi.fn(), true);
-  expect(screen.getAllByRole("switch")).toHaveLength(6);
+  expect(screen.getAllByRole("switch")).toHaveLength(7);
+  expect(sw(/^Seeder/)).toBeInTheDocument();
   expect(sw(/^Crystal Reports/)).toBeInTheDocument();
   expect(document.querySelector('[data-edge-line="crystal_reports"]')).not.toBeNull();
 });

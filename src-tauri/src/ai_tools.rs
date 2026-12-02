@@ -253,6 +253,9 @@ pub const CRYSTAL_TOOLS: &[&str] = &[
     "replace_in_report",
 ];
 
+/// The Seeder module's tools (cycle clean-up through the PMS seeder).
+pub const SEEDER_TOOLS: &[&str] = &["get_cycle_cleanup", "list_cleanup_cycles", "delete_cleanup_cycle"];
+
 /// The module a tool belongs to; `None` for a tool that is part of Core.
 /// One function, read by `tools/list`, the call-time refusal, the skill
 /// writer and the `--mcp` proxy, so no path can disagree with another
@@ -267,6 +270,8 @@ pub fn module_of_tool(name: &str) -> Option<crate::modules::Module> {
         Some(Module::DbAccess)
     } else if CRYSTAL_TOOLS.contains(&name) {
         Some(Module::CrystalReports)
+    } else if SEEDER_TOOLS.contains(&name) {
+        Some(Module::Seeder)
     } else {
         None
     }
@@ -274,7 +279,7 @@ pub fn module_of_tool(name: &str) -> Option<crate::modules::Module> {
 
 /// Every tool that belongs to a module, in the order above.
 pub fn module_tools() -> impl Iterator<Item = &'static str> {
-    AUTORUN_TOOLS.iter().chain(API_TEMPLATE_TOOLS).chain(DB_TOOLS).chain(CRYSTAL_TOOLS).copied()
+    AUTORUN_TOOLS.iter().chain(API_TEMPLATE_TOOLS).chain(DB_TOOLS).chain(CRYSTAL_TOOLS).chain(SEEDER_TOOLS).copied()
 }
 
 /// Whether this process is a development build: `cargo test` and

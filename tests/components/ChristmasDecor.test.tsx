@@ -270,11 +270,12 @@ test("C2.m3: a present's fall ends fully faded, and presents are off under reduc
   expect(reduce).toMatch(/\.christmas-presents[^{}]*\{[^}]*display: none/);
 });
 
-test("C2.m4: the tree stands bottom-right, behind the page so buttons there sit over it", () => {
+test("C2.m4: the tree stands bottom-right, in front of the page like the snowman, and takes no clicks", () => {
   const tree = rule(".christmas-tree");
   expect(tree).toContain("right:");
   expect(tree).toContain("bottom: 0");
-  expect(tree).toContain("z-index: -1");
+  expect(tree).toContain("z-index: 10");
+  expect(rule(".christmas-snowman")).toContain("z-index: 10");
   expect(tree).toContain("pointer-events: none");
   const app = readFileSync(resolve(__dirname, "../../src/App.tsx"), "utf8");
   expect(app).toMatch(/className="relative isolate flex min-w-0 flex-1 flex-col"/);

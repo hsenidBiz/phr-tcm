@@ -54,6 +54,12 @@ export const MODULE_INFO: readonly ModuleInfo[] = [
     description:
       "Lets your AI assistant open, format and preview Crystal Reports files, and change the stored procedures behind them, on the dev login (which the server must let create, update and delete).",
   },
+  {
+    module: "seeder",
+    name: "Seeder",
+    parent: "auto_run",
+    description: "Deletes the performance cycles Auto Test makes, through the PMS seeder.",
+  },
 ];
 
 export const CORE_NAME = "Core";

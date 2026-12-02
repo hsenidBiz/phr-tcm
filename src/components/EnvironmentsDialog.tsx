@@ -12,8 +12,10 @@ import { commands, type EnvInput, type EnvListView, type EnvView } from "../bind
 import { IconAdd, IconCancel, IconClear, IconConfirm, IconCopyFromEnvironment, IconEdit, IconRemove } from "../lib/actionIcons";
 import { saveSelectedDb } from "../lib/dbServer";
 import { useAppSimpleMode } from "../lib/appSimpleMode";
+import { useModule } from "../lib/modules";
 import { envKeys, useEnvironments } from "../lib/environments";
 import CopyAutoRunDialog from "./CopyAutoRunDialog";
+import SeederCard from "./environments/SeederCard";
 import { Button } from "./ui/button";
 import Combobox from "./ui/combobox";
 import { Input, Textarea } from "./ui/input";
@@ -61,6 +63,8 @@ type Form = {
   lookup_username_column: string;
   /** Empty: the app detects it. */
   lookup_password_column: string;
+  /** The PMS seeder's address; empty derives it from the website address. */
+  seeder_address: string;
 };
 
 /** What each query box says under it. */
@@ -127,10 +131,13 @@ function formFor(env: EnvView): Form {
     lookup_table: env.account_lookup.table ?? DEFAULT_LOOKUP_TABLE,
     lookup_username_column: env.account_lookup.username_column ?? DEFAULT_LOOKUP_USERNAME_COLUMN,
     lookup_password_column: env.account_lookup.password_column ?? "",
+    seeder_address: env.seeder?.pms_address ?? "",
   };
 }
 
-function inputFor(form: Form): EnvInput {
+/** `withSeeder` only while the Seeder card is on screen: left out, a save
+ * keeps whatever the environment holds. */
+function inputFor(form: Form, withSeeder: boolean): EnvInput {
   return {
     id: form.id,
     name: form.name,
@@ -153,6 +160,7 @@ function inputFor(form: Form): EnvInput {
       username_column: form.lookup_username_column.trim(),
       password_column: form.lookup_password_column.trim(),
     },
+    ...(withSeeder ? { seeder: { pms_address: form.seeder_address.trim() } } : {}),
   };
 }
 
@@ -168,6 +176,7 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
     queryFn: async () => (await commands.dbDatabases()) ?? [],
   });
   const appSimple = useAppSimpleMode().on;
+  const seederOn = useModule("seeder");
   const [form, setForm] = useState<Form | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [copyInto, setCopyInto] = useState<EnvView | null>(null);
@@ -245,6 +254,7 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
       lookup_table: DEFAULT_LOOKUP_TABLE,
       lookup_username_column: DEFAULT_LOOKUP_USERNAME_COLUMN,
       lookup_password_column: DEFAULT_LOOKUP_PASSWORD_COLUMN,
+      seeder_address: "",
     });
   };
 
@@ -263,7 +273,7 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
   const save = () =>
     run(async () => {
       if (!form) return;
-      const res = await commands.envSave(inputFor(form));
+      const res = await commands.envSave(inputFor(form, seederOn && form.id !== ""));
       if (res.status === "error") throw new Error(res.error);
       take(res.data);
       // The card shows the active environment's database, so changing the
@@ -601,6 +611,14 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
               </div>
             ) : (
               <p className="text-xs text-faint">Save the environment first, then set its default password.</p>
+            )}
+
+            {seederOn && editing && (
+              <SeederCard
+                env={editing}
+                address={form.seeder_address}
+                onAddress={(v) => setForm({ ...form, seeder_address: v })}
+              />
             )}
 
             <div className="flex justify-end gap-2">

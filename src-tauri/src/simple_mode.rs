@@ -9,7 +9,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::app_settings::{AppSettings, AutorunMode};
-use crate::modules::{Module, HIDDEN_UNTIL_UNLOCKED};
+use crate::modules::{held_back, Module};
 
 /// What `set_app_simple_mode` answers: the settings as saved, and the names
 /// of the modules that could not be switched on (empty when all came on).
@@ -54,9 +54,9 @@ pub fn settle_simple_mode(saved: Option<bool>, new_install: bool) -> Option<bool
     saved.or(Some(new_install))
 }
 
-/// The modules missing from `on`, parents first, never the held-back one.
+/// The modules missing from `on`, parents first, never a held-back one.
 pub fn modules_to_switch_on(on: &BTreeSet<Module>) -> Vec<Module> {
-    Module::ALL.into_iter().filter(|m| *m != HIDDEN_UNTIL_UNLOCKED && !on.contains(m)).collect()
+    Module::ALL.into_iter().filter(|m| !held_back(*m) && !on.contains(m)).collect()
 }
 
 /// Whether `dir` is a first launch. Must be asked BEFORE anything at

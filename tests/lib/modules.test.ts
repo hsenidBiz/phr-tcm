@@ -13,6 +13,7 @@ import {
   SIMPLE_HIDDEN_SECTIONS,
   shouldLeaveHidden,
   subscribeModules,
+  UNLOCK_ONLY_MODULES,
 } from "../../src/lib/modules";
 import { resetAppSimpleModeStore, setAppSimpleModeForTest } from "../../src/lib/appSimpleMode";
 
@@ -21,6 +22,12 @@ afterEach(() => {
   resetModulesStore();
   resetAppSimpleModeStore();
   localStorage.removeItem("tcm-v2-dev-capture");
+});
+
+test("both held-back modules are unlock-only", () => {
+  expect([...UNLOCK_ONLY_MODULES].sort()).toEqual(["crystal_reports", "seeder"]);
+  expect(ALL_MODULES).toContain("seeder");
+  expect(sectionModule("autorun")).toBe("auto_run");
 });
 
 test("nothing is on, and nothing is hydrated, until Rust has answered", () => {
@@ -82,8 +89,9 @@ test("a read that answers after a save does not undo it", async () => {
 
 test("capture mode reports every module on but the held-back one, hydrated, whatever Rust says", () => {
   localStorage.setItem("tcm-v2-dev-capture", "on");
-  expect([...modulesSnapshot()].sort()).toEqual(ALL_MODULES.filter((m) => m !== "crystal_reports").sort());
+  expect([...modulesSnapshot()].sort()).toEqual(ALL_MODULES.filter((m) => !UNLOCK_ONLY_MODULES.includes(m)).sort());
   expect(modulesSnapshot().has("crystal_reports")).toBe(false);
+  expect(modulesSnapshot().has("seeder")).toBe(false);
   expect(modulesHydratedSnapshot()).toBe(true);
 });
 
