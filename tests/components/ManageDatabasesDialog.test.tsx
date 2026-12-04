@@ -4,9 +4,17 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { DbDatabase } from "../../src/bindings";
 
 const forgetLogin = vi.fn();
+// Two environments share "dev-read"; a third uses the other database.
+const ENVS = [
+  { id: "env-1", name: "Default", db_id: "dev-read" },
+  { id: "env-2", name: "QA", db_id: "dev-read" },
+  { id: "env-3", name: "Other", db_id: "custom-1a2b3c4d" },
+];
 vi.mock("../../src/bindings", () => ({
   commands: {
     dbForgetLogin: (...a: unknown[]) => forgetLogin(...a),
+    envList: async () => ({ status: "ok", data: { active: "env-1", playwright_export: "", environments: ENVS } }),
+    dbDatabases: async () => [],
     dbRemoveCustom: vi.fn(),
     dbWriteVerdicts: async () => [],
     dbCheckWrite: vi.fn(),
@@ -91,21 +99,21 @@ test("a refusal is shown on the row and nothing is toasted", async () => {
   expect(toastSuccess).not.toHaveBeenCalled();
 });
 
-test("removing the chosen database's login turns its write switch off; another's leaves it", async () => {
+test("removing a login turns writes off in every environment that uses that database, active or not", async () => {
   forgetLogin.mockResolvedValue({ status: "ok", data: { ...WITH_LOGIN, user: "", has_password: false } });
-  const { saveDbWrites, saveSelectedDb, dbWritesSnapshot } = await import("../../src/lib/dbServer");
-  saveSelectedDb("custom-1a2b3c4d");
-  saveDbWrites(true);
+  localStorage.setItem("tcm-v2-db-writes:env-1", "1");
+  localStorage.setItem("tcm-v2-db-writes:env-2", "1");
+  localStorage.setItem("tcm-v2-db-writes:env-3", "1");
   open();
+  // The environments are in before the click.
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remove login for Dev - read only" })).toBeInTheDocument());
+  await new Promise((r) => setTimeout(r, 50));
   fireEvent.click(screen.getByRole("button", { name: "Remove login for Dev - read only" }));
   fireEvent.click(screen.getByRole("button", { name: "Remove login" }));
   await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-  expect(dbWritesSnapshot()).toBe(true);
-  toastSuccess.mockReset();
-  saveSelectedDb("dev-read");
-  fireEvent.click(screen.getByRole("button", { name: "Remove login for Dev - read only" }));
-  fireEvent.click(screen.getByRole("button", { name: "Remove login" }));
-  await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-  expect(dbWritesSnapshot()).toBe(false);
-  saveSelectedDb("");
+  expect(localStorage.getItem("tcm-v2-db-writes:env-1")).toBeNull();
+  expect(localStorage.getItem("tcm-v2-db-writes:env-2")).toBeNull();
+  // An environment on another database keeps its switch.
+  expect(localStorage.getItem("tcm-v2-db-writes:env-3")).toBe("1");
+  localStorage.clear();
 });

@@ -14,6 +14,7 @@ import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/cn";
 import { siteName } from "../lib/siteName";
 import {
+  dbWritesAnywhere,
   dbWritesSnapshot,
   forgetDbConfig,
   forgetDbWritesEverywhere,
@@ -211,11 +212,22 @@ export default function AiBridge() {
   const [confirmingForget, setConfirmingForget] = useState(false);
   const forgetTitleId = useId();
   // What "Forget login settings" would remove, from what the card already has.
-  const savedLogins = allDbs.filter((d) => d.has_password || d.user);
-  const nothingToForget = savedLogins.length === 0 && !dbId;
+  // Strictly what `forget_all` changes: a database you added goes (with its
+  // login), your own database loses its login, and a built-in one you saved
+  // a login over goes back to its built-in login. A built-in one nobody
+  // changed is not touched, so it is not listed.
+  const forgetRemoved = allDbs.filter((d) => !d.shipped && d.id !== "own");
+  const forgetOwn = allDbs.filter((d) => d.id === "own" && d.has_password);
+  const forgetReverted = allDbs.filter((d) => d.shipped && d.customised);
+  const forgetCount = forgetRemoved.length + forgetOwn.length + forgetReverted.length;
   // The environments: which one is active, its address, and the database
-  // it uses - the card above Database Access card mirrors the active one.
+  // it uses - the card above the Database Access card mirrors the active one.
   const envs = useEnvironments();
+  // Environments that use a database Forget removes: they need another one.
+  const forgetOrphans = (envs.data?.environments ?? []).filter((e) => forgetRemoved.some((d) => d.id === e.db_id));
+  const forgetNoAskEnvs = (envs.data?.environments ?? []).filter((e) => e.db_auto_approve);
+  const nothingToForget =
+    forgetCount === 0 && !dbId && !dbWritesAnywhere() && forgetNoAskEnvs.length === 0;
   const activeEnv = envs.data?.environments.find((e) => e.id === envs.data?.active) ?? null;
   const dbGone = activeDbMissing(
     envs.data,
@@ -411,6 +423,20 @@ export default function AiBridge() {
     forgetDbConfig();
     forgetDbWritesEverywhere();
     let failed: string | null = null;
+    // "Run changes without asking" goes off in every environment too, through
+    // the same command the switch uses, so each AI tool's own "always allow"
+    // is taken out the way the switch takes it out. Otherwise it would come
+    // back on by itself once writes are switched on again.
+    for (const e of forgetNoAskEnvs) {
+      try {
+        const r = await commands.setDbAutoApprove(e.id, false, global ? null : workingDir || null);
+        if (r.status === "error") failed ??= r.error;
+      } catch (err) {
+        failed ??= err instanceof Error ? err.message : String(err);
+      }
+    }
+    setNoAskNotes([]);
+    void qc.invalidateQueries({ queryKey: envKeys.list });
     try {
       const res = await commands.forgetDbCredentials();
       if (res.status === "error") failed = res.error;
@@ -676,7 +702,7 @@ export default function AiBridge() {
             type="button"
             className="text-[11px] text-faint underline-offset-2 hover:text-danger hover:underline disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-faint disabled:hover:no-underline"
             disabled={nothingToForget}
-            title={nothingToForget ? "No login is saved and no database is chosen, so there is nothing to forget." : undefined}
+            title={nothingToForget ? "No database was added, no built-in login was changed, and no switch is on, so there is nothing to forget." : undefined}
             onClick={() => setConfirmingForget(true)}
           >
             Forget login settings
@@ -694,14 +720,46 @@ export default function AiBridge() {
             className="flex max-h-[80vh] w-[460px] max-w-full flex-col gap-3 p-4"
           >
             <h2 id={forgetTitleId} className="text-sm font-semibold text-text">
-              Forget {savedLogins.length} saved {savedLogins.length === 1 ? "login" : "logins"}?
+              {forgetCount > 0
+                ? `Forget login settings for ${forgetCount} ${forgetCount === 1 ? "database" : "databases"}?`
+                : "Forget login settings?"}
             </h2>
             <div className="min-h-0 space-y-2 overflow-y-auto text-xs text-muted">
-              {savedLogins.length > 0 && (
+              {forgetRemoved.length > 0 && (
                 <div>
-                  <p>The saved logins of:</p>
+                  <p>Databases you added: these are removed, with their logins.</p>
                   <ul className="list-disc pl-5 text-text">
-                    {savedLogins.map((d) => (
+                    {forgetRemoved.map((d) => (
+                      <li key={d.id}>{d.label}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {forgetOrphans.length > 0 && (
+                <div>
+                  <p>Environments that use one of them will need a database picked again:</p>
+                  <ul className="list-disc pl-5 text-text">
+                    {forgetOrphans.map((e) => (
+                      <li key={e.id}>{e.name}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {forgetOwn.length > 0 && (
+                <div>
+                  <p>Your own database: its login is removed and the database stays.</p>
+                  <ul className="list-disc pl-5 text-text">
+                    {forgetOwn.map((d) => (
+                      <li key={d.id}>{d.label}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {forgetReverted.length > 0 && (
+                <div>
+                  <p>Built-in databases with a login you saved: their own login goes back to the built-in one.</p>
+                  <ul className="list-disc pl-5 text-text">
+                    {forgetReverted.map((d) => (
                       <li key={d.id}>{d.label}</li>
                     ))}
                   </ul>
@@ -713,7 +771,7 @@ export default function AiBridge() {
                 environment.
               </p>
               <p className="text-faint">
-                This cannot be undone. The databases themselves stay, so a login can be saved again.
+                This cannot be undone. Built-in databases stay and keep signing in with their built-in logins.
               </p>
             </div>
             <div className="flex justify-end gap-2">

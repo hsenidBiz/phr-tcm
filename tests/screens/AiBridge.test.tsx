@@ -536,7 +536,7 @@ function dbMocks(extra: (cmd: string, args: unknown) => unknown = () => undefine
   mockIPC((cmd, args) => {
     if (cmd === "bridge_status") return { port: 51234, mcp_exe: "C:\\apps\\tcm\\v2.exe" };
     if (cmd === "detect_ai_tools") return DB_TOOLS;
-    if (cmd === "db_databases") return DATABASES;
+    if (cmd === "db_databases") return extra(cmd, args) ?? DATABASES;
     if (cmd.startsWith("db_") && verdictAnswer(cmd, args) !== undefined) return verdictAnswer(cmd, args);
     return extra(cmd, args);
   });
@@ -1626,18 +1626,45 @@ test("the tab says Claude Code and Cursor are told to allow the Auto Test tools 
   expect(screen.getByText(line)).toBeInTheDocument();
 });
 
-/// Forgetting takes every saved login, the choice and permission to write
-/// with it. Leaving writes standing would hand the next database a
-/// decision nobody made about it.
-test("Forget login settings wipes the saved logins, the choice and the write switch", async () => {
+/// What Forget changes: a database you added (removed, with its login) and a
+/// built-in one with a login saved over it (back to the built-in login).
+const ADDED_DB = {
+  id: "custom-1a2b3c4d", label: "Staging", shipped: false, server: "stg.example.internal", port: null,
+  database: "Hr", user: "stg_user", trust_cert: false, has_password: true, customised: true,
+};
+const FORGET_DBS = [
+  ...DATABASES.map((d) => (d.id === "dev-login" ? { ...d, customised: true } : d)),
+  ADDED_DB,
+];
+
+/// Forgetting takes the logins you saved, the choice and permission to write
+/// with it, in every environment. Leaving writes standing would hand the next
+/// database a decision nobody made about it.
+test("Forget login settings wipes the saved logins, the choice, the write switches and Run changes without asking", async () => {
   localStorage.setItem("tcm-v2-db-writes", "1");
+  localStorage.setItem("tcm-v2-db-writes:env-00000002", "1");
   localStorage.setItem("tcm-v2-db-selected", "dev-login");
   localStorage.setItem(
     "tcm-v2-db-mcp",
     JSON.stringify({ exe_path: "C:/x.exe", db_type: "mssql", schema_filter: "" }),
   );
   let forgot = 0;
-  dbMocks((cmd) => {
+  const approve: unknown[] = [];
+  dbMocks((cmd, args) => {
+    if (cmd === "db_databases") return FORGET_DBS;
+    if (cmd === "env_list") {
+      return {
+        active: ENV_DEFAULT.id,
+        environments: [
+          { ...ENV_DEFAULT, db_id: "dev-login", db_auto_approve: true },
+          { ...ENV_QA, db_auto_approve: true },
+        ],
+      };
+    }
+    if (cmd === "set_db_auto_approve") {
+      approve.push(args);
+      return [];
+    }
     if (cmd === "forget_db_credentials") {
       forgot += 1;
       return null;
@@ -1646,15 +1673,27 @@ test("Forget login settings wipes the saved logins, the choice and the write swi
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   render(<Toaster />);
 
+  // The environments and the databases are both in before the dialog opens.
+  await screen.findByRole("button", { name: "Manage databases (5)" });
+  await waitFor(() => expect(envCard()).toHaveTextContent("Default"));
   fireEvent.click(await screen.findByRole("button", { name: "Forget login settings" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget 3 saved logins?" });
+  const dialog = await screen.findByRole("dialog", { name: "Forget login settings for 2 databases?" });
   expect(forgot).toBe(0);
   fireEvent.click(within(dialog).getByRole("button", { name: "Forget" }));
   await waitFor(() => expect(forgot).toBe(1));
   expect(await screen.findByText("Database settings forgotten.")).toBeInTheDocument();
   expect(localStorage.getItem("tcm-v2-db-writes")).toBeNull();
+  expect(localStorage.getItem("tcm-v2-db-writes:env-00000002")).toBeNull();
   expect(localStorage.getItem("tcm-v2-db-mcp")).toBeNull();
   expect(localStorage.getItem("tcm-v2-db-selected")).toBeNull();
+  // Run changes without asking goes off in every environment that had it on.
+  expect(approve).toHaveLength(2);
+  expect(approve).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ envId: ENV_DEFAULT.id, on: false }),
+      expect.objectContaining({ envId: ENV_QA.id, on: false }),
+    ]),
+  );
 });
 
 // ------------------------------------------------------- writing style
@@ -2478,40 +2517,62 @@ test("the bottom row of the card has Forget login settings on the left and Manag
   expect(forget.compareDocumentPosition(manage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-test("Forget login settings asks first, lists the saved logins, and Cancel changes nothing", async () => {
+test("Forget login settings asks first, says what is removed and what is not, and Cancel changes nothing", async () => {
   localStorage.setItem("tcm-v2-db-selected", "dev-login");
   let forgot = 0;
   dbMocks((cmd) => {
+    if (cmd === "db_databases") return FORGET_DBS;
+    // QA uses the added database, so it will need another picked.
+    if (cmd === "env_list") {
+      return { active: ENV_DEFAULT.id, environments: [{ ...ENV_DEFAULT, db_id: "dev-login" }, { ...ENV_QA, db_id: ADDED_DB.id }] };
+    }
     if (cmd === "forget_db_credentials") {
       forgot += 1;
       return null;
     }
   });
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  // The environments and the databases are both in before the dialog opens.
+  await screen.findByRole("button", { name: "Manage databases (5)" });
+  await waitFor(() => expect(envCard()).toHaveTextContent("Default"));
   fireEvent.click(await screen.findByRole("button", { name: "Forget login settings" }));
-  const dialog = await screen.findByRole("dialog", { name: "Forget 3 saved logins?" });
-  for (const label of ["Dev - read only", "Dev - dev login", "QA - read only"]) {
-    expect(within(dialog).getByText(label)).toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog", { name: "Forget login settings for 2 databases?" });
+  // Added: removed with its login. Customised built-in: back to built-in.
+  expect(dialog.textContent).toMatch(/Databases you added: these are removed, with their logins/);
+  expect(within(dialog).getByText("Staging")).toBeInTheDocument();
+  expect(dialog.textContent).toMatch(/Environments that use one of them will need a database picked again/);
+  expect(within(dialog).getByText("QA")).toBeInTheDocument();
+  expect(dialog.textContent).toMatch(/their own login goes back to the built-in one/);
+  expect(within(dialog).getByText("Dev - dev login")).toBeInTheDocument();
+  // Built-in databases nobody changed are not listed, and they stay.
+  for (const label of ["Dev - read only", "QA - read only", "Your own database"]) {
+    expect(within(dialog).queryByText(label)).not.toBeInTheDocument();
   }
-  expect(within(dialog).queryByText("Your own database")).not.toBeInTheDocument();
-  expect(dialog.textContent).toMatch(/Dev - dev login/);
+  expect(dialog.textContent).toMatch(/Built-in databases stay/);
+  expect(dialog.textContent).not.toMatch(/databases themselves stay/);
   expect(dialog.textContent).toMatch(/every\s+environment/);
   expect(dialog.textContent).toMatch(/cannot be undone/);
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Forget 3 saved logins?" })).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Forget login settings for 2 databases?" })).not.toBeInTheDocument(),
+  );
   expect(forgot).toBe(0);
   expect(localStorage.getItem("tcm-v2-db-selected")).toBe("dev-login");
 });
 
-test("Forget login settings is disabled, with a reason, when there is nothing to forget", async () => {
-  mockIPC((cmd) => {
-    if (cmd === "bridge_status") return { port: 51234, mcp_exe: "C:\apps\tcm\v2.exe" };
-    if (cmd === "detect_ai_tools") return DB_TOOLS;
-    if (cmd === "db_databases") return DATABASES.map((d) => ({ ...d, user: "", has_password: false }));
-    return [];
-  });
+test("on a fresh install, with only built-in databases, there is nothing to forget and the line is disabled", async () => {
+  // The built-in logins are never touched by Forget, so they do not count.
+  dbMocks();
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   const btn = await screen.findByRole("button", { name: "Forget login settings" });
   await waitFor(() => expect(btn).toBeDisabled());
   expect(btn).toHaveAttribute("title", expect.stringMatching(/nothing to forget/));
+});
+
+test("a write switch left on in another environment makes Forget available again", async () => {
+  localStorage.setItem("tcm-v2-db-writes:env-00000002", "1");
+  dbMocks();
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  const btn = await screen.findByRole("button", { name: "Forget login settings" });
+  await waitFor(() => expect(btn).not.toBeDisabled());
 });

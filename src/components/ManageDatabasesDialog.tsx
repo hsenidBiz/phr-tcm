@@ -2,7 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { commands, type DbDatabase } from "../bindings";
 import { IconAdd, IconCancel, IconEdit, IconRefresh, IconRemove, IconRemoveLogin } from "../lib/actionIcons";
-import { forgetRemovedDb, forgetSelectedDbWrites } from "../lib/dbServer";
+import { forgetRemovedDb, forgetWritesForDatabase } from "../lib/dbServer";
+import { useEnvironments } from "../lib/environments";
 import {
   DB_VERDICTS_KEY,
   checkedAtTitle,
@@ -29,6 +30,7 @@ import { Modal } from "./ui/modal";
  */
 export function ManageDatabasesDialog({ databases, onClose }: { databases: DbDatabase[]; onClose: () => void }) {
   const qc = useQueryClient();
+  const envs = useEnvironments();
   const titleId = useId();
   const [filter, setFilter] = useState("");
   const [adding, setAdding] = useState(false);
@@ -85,8 +87,9 @@ export function ManageDatabasesDialog({ databases, onClose }: { databases: DbDat
         return;
       }
       // The login the server's write answer and the write switch were about
-      // is gone: the switch must not carry over to a login saved later.
-      forgetSelectedDbWrites(d.id);
+      // is gone: in every environment that uses this database the switch
+      // must not carry over to a login saved later.
+      forgetWritesForDatabase(d.id, envs.data?.environments ?? []);
       toast.success(`Removed the login for ${d.label}.`);
       await qc.invalidateQueries({ queryKey: ["db-databases"] });
       void qc.invalidateQueries({ queryKey: DB_VERDICTS_KEY });

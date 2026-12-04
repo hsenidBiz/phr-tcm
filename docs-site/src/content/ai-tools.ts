@@ -267,7 +267,9 @@ export const aiBridge: Screen = {
       group: "company-database",
       locate: { text: "Signs in as portal_devlogin" },
       name: "Signs in as",
-      does: "The user the chosen database signs in as, or **No login saved**. The password is never shown.",
+      does:
+        "The user the chosen database signs in as, or **No login saved**. The password is never shown. " +
+        "In Basic mode the card also lists the chosen database's connection details under **Connection**: its server and port, its database, the environments that use it (**Used by**) and who it signs in as.",
     },
     {
       id: "manage-databases",
@@ -277,7 +279,8 @@ export const aiBridge: Screen = {
       name: "Manage databases",
       does:
         "Opens the list of every saved database, with the number saved in brackets. Filter it by name or server. **Edit** opens that database's login, and **Recheck** asks the server again what the login may do (the row says **Can write**, **Read only** or **Not checked**, and the time of the last check shows when you point at it). " +
-        "**Add database** adds one of your own, which can be deleted again; the ones that come with the app cannot be deleted.",
+        "**Add database** adds one of your own, which can be deleted again; the ones that come with the app cannot be deleted. " +
+        "**Remove login** on a row that has a login asks first, then clears that one database's saved user and password and keeps the database, so you can save a login again. It turns **Create, update and delete** off in every environment that uses that database. For a database that comes with the app, **Reset** in its credentials window brings its built-in login back.",
     },
     {
       id: "writes",
@@ -308,7 +311,8 @@ export const aiBridge: Screen = {
       locate: { role: "button", name: "Forget login settings" },
       name: "Forget login settings",
       does:
-        "Removes the database logins saved on this computer (they are kept in Windows Credential Manager), clears the card's settings and the chosen database, and turns **Create, update and delete** off in every environment.",
+        "Asks first, and the window lists what will change: the databases you added (these are removed, with their logins, and any environment that used one will need a database picked again), your own database's login, and the built-in databases you saved a login over (their login goes back to the built-in one). Built-in databases nobody changed are left alone. " +
+        "Forgetting also clears the card's settings and the chosen database, and turns **Create, update and delete** and **Run changes without asking** off in every environment. It cannot be undone. The line is greyed out when there is nothing to forget.",
     },
     {
       id: "breakdown",

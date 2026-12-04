@@ -490,6 +490,9 @@ fn forget_login_clears_one_login_and_keeps_the_database() {
     let a = add_custom(&s, "Staging", &login("someone")).unwrap();
     let b = add_custom(&s, "QA box", &login("other")).unwrap();
     let d = forget_login(&s, &a.id).unwrap();
+    // The stored string no longer holds the password.
+    let stored = s.get(&format!("tcm-v2/db/{}", a.id)).unwrap().unwrap();
+    assert!(!stored.contains("pw-9"), "the old password is still stored");
     assert_eq!((d.label.as_str(), d.server.as_str(), d.port, d.database.as_str()), ("Staging", "db.example", Some(1444), "Hr"));
     assert!(!d.has_password && d.user.is_empty() && !d.shipped);
     // It signs in as nobody now, and the list still names it.

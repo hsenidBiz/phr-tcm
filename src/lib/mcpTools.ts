@@ -675,7 +675,7 @@ export const RENAMED_TOOLS: Readonly<Record<string, string>> = {
   clear_autorun_cookies: "autorun_cookies",
 };
 
-/** Whether the Database Access module is on: the Database Access module is on.
+/** Whether the Database Access module is on.
  * Auto Test's precondition checks follow it - while it is off, none is run. */
 export function dbReadAccessOn(): boolean {
   return modulesSnapshot().has("db_access");

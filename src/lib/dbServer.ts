@@ -8,7 +8,7 @@
 // Rust once and then deletes.
 
 import { commands } from "../bindings";
-import { BRIDGE_SWITCH_KEYS, envScopedKey, subscribeActiveEnv } from "./activeEnv";
+import { BRIDGE_SWITCH_KEYS, envKeyFor, envScopedKey, subscribeActiveEnv } from "./activeEnv";
 import { logUi } from "./uiLog";
 
 /** What older versions kept: the settings for registering a separate
@@ -83,12 +83,34 @@ export function forgetRemovedDb(id: string): void {
   if (loadSelectedDb() === id) saveSelectedDb("");
 }
 
-/** After one database's saved login is removed: when it is the chosen
- * database, the write switch goes off with the login it was decided for, so
- * a login saved later starts read-only. Another database's removal leaves
- * the switch alone, and the choice itself stays (the database does). */
-export function forgetSelectedDbWrites(id: string): void {
+/** After one database's saved login is removed: the write switch goes off in
+ * EVERY environment that uses that database (`envs`: id and database id),
+ * active or not, so a login saved later starts read-only wherever it is
+ * used. The chosen database is the active environment's, so that one is
+ * covered even when the environment list is not to hand. Other databases'
+ * switches are left alone, and the choice itself stays (the database does). */
+export function forgetWritesForDatabase(id: string, envs: { id: string; db_id: string }[]): void {
+  try {
+    for (const e of envs) {
+      if (e.db_id === id) localStorage.removeItem(envKeyFor(BRIDGE_SWITCH_KEYS.dbWrites, e.id));
+    }
+  } catch {
+    // storage unavailable -> nothing was stored to remove either
+  }
   if (loadSelectedDb() === id) saveDbWrites(false);
+  else notify();
+}
+
+/** Whether the create/update/delete switch is on in any environment. */
+export function dbWritesAnywhere(): boolean {
+  const base = BRIDGE_SWITCH_KEYS.dbWrites;
+  try {
+    return Object.keys(localStorage).some(
+      (k) => (k === base || k.startsWith(`${base}:`)) && localStorage.getItem(k) === "1",
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function loadSelectedDb(): string {
