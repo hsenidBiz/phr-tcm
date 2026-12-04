@@ -259,12 +259,12 @@ pub fn suite_refused(base_url: &str, org: &str, project: &str, area: &str) -> St
     format!("suite-refused:{base_url}|{org}|{project}|{area}")
 }
 
-/// How long the Playwright tab reuses a clone's `playwright test --list`
-/// output, kept with the clone's fingerprint (durable tier, and the session
-/// tier so the disk copy is read once). Listing compiles every spec, so the
-/// tree is not listed again for each run or after a restart; a changed
-/// fingerprint, the Runner's Refresh, or a run's dry count catches a stale listing.
-pub const PW_LIST_TTL: Duration = Duration::from_secs(8 * 60 * 60);
+/// The Playwright tab reuses a clone's `playwright test --list` output,
+/// kept with the clone's fingerprint (durable tier, and the session tier so
+/// the disk copy is read once), with no age limit. Listing compiles every
+/// spec, so the tree is not listed again for each run or after a restart; a
+/// changed fingerprint, the Runner's Refresh, or a run's dry count catches a
+/// stale listing.
 
 /// A kept listing this size (bytes, serialized) or larger stays in memory
 /// only: the durable file is written whole on every change.

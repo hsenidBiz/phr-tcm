@@ -959,6 +959,26 @@ fn a_listing_kept_on_disk_is_used_while_the_clone_is_unchanged() {
 }
 
 #[test]
+fn a_listing_kept_on_disk_days_ago_is_still_used_while_the_clone_is_unchanged() {
+    let _held_browsers = crate::serial::held_browsers();
+    let _slot = crate::serial::pw_repo();
+    let json = parse_list_stdout(&saved("list.json")).unwrap();
+    let (show, _rx) = collect();
+
+    // Only the durable entry is there, stamped three days old.
+    let d = clone();
+    let print = runner::fingerprint_hash(&runner::fingerprint(d.path()));
+    let three_days_ms = 3 * 24 * 60 * 60 * 1000;
+    v2_lib::cache::put_at(
+        &kept_key(d.path()),
+        &(print, runner::kept_listing(&json)),
+        v2_lib::cache::now_ms() - three_days_ms,
+    );
+    let never = |_: &[String]| -> Result<Launch, String> { panic!("nothing is listed while the clone is unchanged") };
+    assert_eq!(runner::list(d.path(), false, &show, &never).unwrap().tests.len(), 5);
+}
+
+#[test]
 fn a_kept_listing_of_a_changed_clone_is_forgotten() {
     let _held_browsers = crate::serial::held_browsers();
     let _slot = crate::serial::pw_repo();
