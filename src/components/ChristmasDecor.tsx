@@ -349,11 +349,11 @@ export function ChristmasCorner({ random = Math.random, now }: { random?: Random
 }
 
 // A thin bank of snow in a 400 x 14 box stretched to the space between the two
-// drifts' tails; the surface stays between y 2.5 and 9 (explicit curves, no
+// drifts, meeting each at its own surface height (see .christmas-snowbank); the surface stays between y 2.5 and 9 (explicit curves, no
 // reflected segments) so it is always visibly there. Sparkles are fixed-size
 // dots spread by percentage.
 const BANK_PATH =
-  "M0 14 L0 9 C40 6 70 3 110 4 C150 5 180 8 220 6 C260 4 290 2.5 330 4 C360 5.5 385 7 400 9 L400 14z";
+  "M0 14 L0 6.91 C30 8.2 70 4 110 4 C150 5 180 8 220 6 C260 4 290 2.5 330 4 C360 5.5 380 8.2 400 7.45 L400 14z";
 const SPARKS = [
   { left: "12%", bottom: 3 },
   { left: "28%", bottom: 2 },
@@ -390,7 +390,7 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
         ))}
       </div>
       <svg ref={snowman} className="christmas-snowman" width="90" height="90" viewBox="0 0 80 80" aria-hidden="true">
-        <path className="christmas-drift" d="M0 80 L0 69 Q18 63 38 69 Q56 74 72 79 L74 80z" />
+        <path className="christmas-drift" d="M0 80 L0 69 Q18 63 38 69 Q47.27 71.58 56 74.15 L56 80z" />
         <path className="christmas-arm" d="M17 45 L8 36 M35 45 L44 39" />
         <circle className="christmas-snow-body" cx="26" cy="62" r="12" />
         <circle className="christmas-snow-body" cx="26" cy="44" r="9" />
@@ -405,7 +405,7 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
       <Robin random={random} />
       <CountdownTag now={now} target={snowman} />
       <svg className="christmas-tree" width="66" height="92" viewBox="0 0 60 84" aria-hidden="true">
-        <path className="christmas-drift" d="M0 84 L0 82 Q12 79 28 77 Q44 75 60 76 L60 84z" />
+        <path className="christmas-drift" d="M20 84 L20 78.47 Q23.2 77.6 28 77 Q44 75 60 76 L60 84z" />
         <rect className="christmas-trunk" x="27" y="69" width="6" height="10" rx="1" />
         <path className="christmas-pine" d="M5 72 L30 43 L55 72 Q30 77.5 5 72z" />
         <path className="christmas-pine-light" d="M30 43 L14 63 Q20 66 26 64z" />

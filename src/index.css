@@ -2422,23 +2422,24 @@ table {
   stroke-linecap: round;
 }
 /* A thin, uneven bank of light snow along the bottom of the content column,
-   joining the snowman's drift to the tree's (the same colour as both); it starts
-   and ends under the two drifts' thin tails, so no overlap shows as a seam. Static,
-   takes no click, in front of the page like the two corners. */
+   joining the snowman's drift to the tree's (the same colour as both) as ONE
+   surface. The bank does not overlap either drift - the fills are translucent,
+   so an overlap shows as a brighter wedge. It starts at x 63px, exactly where
+   the snowman's drift is cut (x 56 of its 80 units, 1.125px each) and at that
+   drift's own surface height and slope, and it ends at 51.95px from the right,
+   exactly where the tree's drift begins (x 20 of its 60 units, 1.0952px each, plus the 0.14px its box centres it by),
+   at that drift's surface height. The edges where they meet are whole pixels,
+   so no seam shows (at 5x a faint dark hairline can appear where two
+   translucent edges abut at a fractional device pixel). Static, takes no click, in front of the page like the two
+   corners. */
 .christmas-snowbank {
   position: absolute;
-  left: 82px;
-  right: 72px;
+  left: 63px;
+  right: 51.95px;
   bottom: 0;
   height: 13px;
   z-index: 10;
   pointer-events: none;
-  /* Both ends fade out over 20px, under the drifts' tails. The bank's ends are
-     vertical cuts 4-5px tall beside drifts that are 1-2px thick there, and
-     the two fills are translucent, so a hard end shows as a step and the
-     overlap as a darker seam; a fade leaves neither. */
-  -webkit-mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 20px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 20px), transparent 100%);
 }
 .christmas-snowbank svg {
   display: block;
