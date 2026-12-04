@@ -7,7 +7,7 @@
 // the moment Set succeeds, and a row only ever learns whether one is set.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { commands, type EnvInput, type EnvListView, type EnvView } from "../bindings";
 import { IconAdd, IconCancel, IconClear, IconConfirm, IconCopyFromEnvironment, IconEdit, IconRemove } from "../lib/actionIcons";
 import { saveSelectedDb } from "../lib/dbServer";
@@ -328,12 +328,19 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
       await qc.invalidateQueries({ queryKey: envKeys.list });
     });
 
+  const formTitleId = useId();
+  const listTitleId = useId();
+  const closeForm = () => {
+    setForm(null);
+    setPassword("");
+    setProblem("");
+  };
   const editing = form ? list.find((e) => e.id === form.id) : undefined;
 
   return (
-    <Modal onClose={onClose} className="flex max-h-[85vh] w-full max-w-2xl flex-col gap-3 p-5">
+    <Modal onClose={onClose} labelledBy={listTitleId} className="flex max-h-[85vh] w-full max-w-2xl flex-col gap-3 p-5">
       <div>
-        <h2 className="text-sm font-semibold text-text">Environments</h2>
+        <h2 id={listTitleId} className="text-sm font-semibold text-text">Environments</h2>
         <p className="mt-1 text-xs text-muted">
           An environment is a website address, the database it uses and a default password for its
           accounts. Each keeps its own accounts and saved sign-ins.
@@ -414,11 +421,33 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
           ))}
         </ul>
 
-        {form && (
-          <div className="space-y-3 rounded-md border border-border bg-surface-2/40 p-3">
-            <h3 className="text-xs font-semibold text-text">
+      </div>
+
+      {problem && !form && (
+        <p role="alert" className="text-xs text-danger">
+          {problem}
+        </p>
+      )}
+      <div className="flex items-center justify-between gap-2">
+        <Button size="sm" variant="outline" disabled={form !== null} onClick={startAdd}>
+          <IconAdd aria-hidden />
+          Add environment
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          <IconCancel aria-hidden />
+          Close
+        </Button>
+      </div>
+      {form && (
+        <Modal
+          onClose={closeForm}
+          labelledBy={formTitleId}
+          className="flex max-h-[85vh] w-full max-w-xl flex-col gap-3 p-5"
+        >
+          <div className="min-h-0 flex-1 space-y-3 overflow-auto">
+            <h2 id={formTitleId} className="text-sm font-semibold text-text">
               {form.id ? `Edit ${editing?.name ?? "environment"}` : "New environment"}
-            </h3>
+            </h2>
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted">Name</span>
               <Input
@@ -625,39 +654,24 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => {
-                  setForm(null);
-                  setPassword("");
-                  setProblem("");
-                }}
+                onClick={closeForm}
               >
                 <IconCancel aria-hidden />
-                Discard
+                Cancel
               </Button>
               <Button size="sm" disabled={busy || lookupInvalid} onClick={save}>
                 <IconConfirm aria-hidden />
-                Save environment
+                Save
               </Button>
             </div>
           </div>
-        )}
-      </div>
-
-      {problem && (
-        <p role="alert" className="text-xs text-danger">
-          {problem}
-        </p>
+          {problem && (
+            <p role="alert" className="text-xs text-danger">
+              {problem}
+            </p>
+          )}
+        </Modal>
       )}
-      <div className="flex items-center justify-between gap-2">
-        <Button size="sm" variant="outline" disabled={form !== null} onClick={startAdd}>
-          <IconAdd aria-hidden />
-          Add environment
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          <IconCancel aria-hidden />
-          Close
-        </Button>
-      </div>
       {copyInto && <CopyAutoRunDialog target={copyInto} onClose={() => setCopyInto(null)} />}
     </Modal>
   );

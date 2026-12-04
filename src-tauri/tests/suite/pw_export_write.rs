@@ -1420,7 +1420,7 @@ fn quirks_that_travel_with_a_case_are_counted_by_the_export_rule() {
 }
 
 #[test]
-fn a_case_not_passed_twice_in_a_row_warns_but_still_exports() {
+fn a_case_whose_newest_run_did_not_pass_warns() {
     let fx = Fx::new();
     let open = json!([{ "step_number": 1, "actions": [click_named("Open")] }]);
     let case = |id: i32| store::save_script(
@@ -1430,26 +1430,28 @@ fn a_case_not_passed_twice_in_a_row_warns_but_still_exports() {
             "steps": open.clone()
         })).unwrap(),
     ).unwrap();
-    let note = "not yet passed twice in a row in TCM".to_string();
-    // One run, passed: not twice yet.
+    let note = "not yet passed in TCM".to_string();
+    // No run at all.
     case(210);
-    fx.run("t210a", "5", 210, "Passed");
+    // (The latest-run rule, `verdict_fails`, is what refuses such a case; the
+    // warning itself never does.)
     assert_eq!(warnings_of(&fx, &[210], 210), vec![note.clone()]);
-    assert!(preview_of(&fx, 210).exportable);
-    // The newest two both passed.
-    fx.run("t210b", "6", 210, "Passed");
-    assert!(warnings_of(&fx, &[210], 210).is_empty());
-    // The newest passed, the one before it did not.
+    // One Passed run is enough: no warning, and it exports.
     case(211);
-    fx.run("t211a", "5", 211, "Failed");
-    fx.run("t211b", "6", 211, "Passed");
-    assert_eq!(warnings_of(&fx, &[211], 211), vec![note.clone()]);
-    // Older failures beyond the newest two do not count.
+    fx.run("t211a", "5", 211, "Passed");
+    assert!(warnings_of(&fx, &[211], 211).is_empty());
+    assert!(preview_of(&fx, 211).exportable);
+    // The newest failed, an older one passed.
     case(212);
-    fx.run("t212a", "4", 212, "Failed");
-    fx.run("t212b", "5", 212, "Passed");
-    fx.run("t212c", "6", 212, "Passed");
-    assert!(warnings_of(&fx, &[212], 212).is_empty());
+    fx.run("t212a", "5", 212, "Passed");
+    fx.run("t212b", "6", 212, "Failed");
+    assert_eq!(warnings_of(&fx, &[212], 212), vec![note.clone()]);
+    // The newest passed, an older one failed.
+    case(213);
+    fx.run("t213a", "5", 213, "Failed");
+    fx.run("t213b", "6", 213, "Passed");
+    assert!(warnings_of(&fx, &[213], 213).is_empty());
+    assert!(preview_of(&fx, 213).exportable);
 }
 
 #[test]

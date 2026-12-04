@@ -941,7 +941,14 @@ pub fn reset_db_credentials(secrets: State<'_, DbSecrets>, id: String) -> Result
     credentials::reset(&*secrets.0, &id)
 }
 
-/// Every saved login off this machine - part of "Forget them".
+/// One database's saved login off this machine; the database stays.
+#[tauri::command]
+#[specta::specta]
+pub fn db_forget_login(secrets: State<'_, DbSecrets>, id: String) -> Result<DbDatabase, String> {
+    credentials::forget_login(&*secrets.0, &id)
+}
+
+/// Every saved login off this machine - part of "Forget login settings".
 #[tauri::command]
 #[specta::specta]
 pub fn forget_db_credentials(secrets: State<'_, DbSecrets>) -> Result<(), String> {

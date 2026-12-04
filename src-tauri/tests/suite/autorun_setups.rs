@@ -688,7 +688,7 @@ async fn the_database_rule_is_run_once_at_save_when_it_can() {
     let (status, said) = setup_save_for(dir.path(), ORG, PROJECT, "a", &body(), None::<&Fake>, 5).await;
     assert_eq!(status, 200, "{said}");
     let v: Value = serde_json::from_str(&said).unwrap();
-    assert_eq!(v["database_checked"], "not run: Database Read Access is off");
+    assert_eq!(v["database_checked"], "not run: the Database Access module is off");
     assert_eq!(v["saved"], "Leave type");
     assert_eq!(v["actions"], 4);
     assert_eq!(v["returns"], "leave type");

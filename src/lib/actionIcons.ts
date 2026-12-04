@@ -86,6 +86,10 @@ export {
   // The magnifier at the start of every search box (components/ui/search-input).
   Search as IconSearch,
   Trash2 as IconRemove,
+  // Taking one database's saved login away while the database stays
+  // (Manage databases): a person with a cross, since it is the sign-in
+  // that goes, not the database.
+  UserX as IconRemoveLogin,
   // Taking a note out of use while keeping it to bring back (Auto Test's
   // Known quirks) - an archive box, since nothing is deleted.
   Archive as IconRetire,

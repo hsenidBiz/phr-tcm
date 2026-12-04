@@ -1,4 +1,4 @@
-// The Database Read Access card's local choices: which database the app's own
+// The Database Access card's local choices: which database the app's own
 // database tools use, and whether they may write.
 //
 // None of it is secret. Each database's login lives in Windows Credential
@@ -8,7 +8,7 @@
 // Rust once and then deletes.
 
 import { commands } from "../bindings";
-import { BRIDGE_SWITCH_KEYS, envScopedKey, subscribeActiveEnv } from "./activeEnv";
+import { BRIDGE_SWITCH_KEYS, envKeyFor, envScopedKey, subscribeActiveEnv } from "./activeEnv";
 import { logUi } from "./uiLog";
 
 /** What older versions kept: the settings for registering a separate
@@ -63,7 +63,7 @@ function legacyConnectionString(blob: Record<string, unknown> | null): string {
   return typeof cs === "string" ? cs.trim() : "";
 }
 
-/** The local half of "Forget them": the choice of database, and whatever an
+/** The local half of "Forget login settings": the choice of database, and whatever an
  * older version left under the legacy key. The saved logins are Rust's,
  * wiped by `forgetDbCredentials`. */
 export function forgetDbConfig(): void {
@@ -81,6 +81,36 @@ export function forgetDbConfig(): void {
  * pointing the tools at an id this build no longer knows. */
 export function forgetRemovedDb(id: string): void {
   if (loadSelectedDb() === id) saveSelectedDb("");
+}
+
+/** After one database's saved login is removed: the write switch goes off in
+ * EVERY environment that uses that database (`envs`: id and database id),
+ * active or not, so a login saved later starts read-only wherever it is
+ * used. The chosen database is the active environment's, so that one is
+ * covered even when the environment list is not to hand. Other databases'
+ * switches are left alone, and the choice itself stays (the database does). */
+export function forgetWritesForDatabase(id: string, envs: { id: string; db_id: string }[]): void {
+  try {
+    for (const e of envs) {
+      if (e.db_id === id) localStorage.removeItem(envKeyFor(BRIDGE_SWITCH_KEYS.dbWrites, e.id));
+    }
+  } catch {
+    // storage unavailable -> nothing was stored to remove either
+  }
+  if (loadSelectedDb() === id) saveDbWrites(false);
+  else notify();
+}
+
+/** Whether the create/update/delete switch is on in any environment. */
+export function dbWritesAnywhere(): boolean {
+  const base = BRIDGE_SWITCH_KEYS.dbWrites;
+  try {
+    return Object.keys(localStorage).some(
+      (k) => (k === base || k.startsWith(`${base}:`)) && localStorage.getItem(k) === "1",
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function loadSelectedDb(): string {
@@ -131,7 +161,7 @@ export function dbWritesSnapshot(): boolean {
   return loadDbWrites();
 }
 
-/** The write switch off in EVERY environment - what "Forget them" leaves:
+/** The write switch off in EVERY environment - what "Forget login settings" leaves:
  * the logins it wipes are every database's, and a switch left on anywhere
  * would hand a login saved later a decision nobody made about it. */
 export function forgetDbWritesEverywhere(): void {

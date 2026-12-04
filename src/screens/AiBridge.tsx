@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Database, FolderOpen, Globe } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import Combobox from "../components/ui/combobox";
 import { toast } from "../lib/toast";
 import { commands, type AutoApproveOutcome, type EnvListView } from "../bindings";
@@ -9,10 +9,12 @@ import { copyText } from "../lib/clipboard";
 import { ManageDatabasesDialog } from "../components/ManageDatabasesDialog";
 import EnvironmentsDialog, { RECIPE_ADDRESS } from "../components/EnvironmentsDialog";
 import { Button } from "../components/ui/button";
+import { Modal } from "../components/ui/modal";
 import { Switch } from "../components/ui/switch";
 import { cn } from "../lib/cn";
 import { siteName } from "../lib/siteName";
 import {
+  dbWritesAnywhere,
   dbWritesSnapshot,
   forgetDbConfig,
   forgetDbWritesEverywhere,
@@ -62,10 +64,12 @@ import {
 } from "../lib/aiScope";
 import {
   IconAbout,
+  IconCancel,
   IconConfirm,
   IconCopy,
   IconEdit,
   IconRefresh,
+  IconRemove,
   IconRegister,
   IconUnregister,
 } from "../lib/actionIcons";
@@ -205,9 +209,26 @@ export default function AiBridge() {
   // an environment that uses a database is exactly what refuses its removal.
   const allDbs = databases.data ?? [];
   const [managingDbs, setManagingDbs] = useState(false);
+  const [confirmingForget, setConfirmingForget] = useState(false);
+  const forgetTitleId = useId();
+  // What "Forget login settings" would remove, from what the card already has.
+  // Strictly what `forget_all` changes: a database you added goes (with its
+  // login), your own database is cleared (server, database and login - it
+  // shows as not set up again), and a built-in one you saved a login over
+  // goes back to its built-in login. A built-in one nobody
+  // changed is not touched, so it is not listed.
+  const forgetRemoved = allDbs.filter((d) => !d.shipped && d.id !== "own");
+  const forgetOwn = allDbs.filter((d) => d.id === "own" && d.customised);
+  const forgetReverted = allDbs.filter((d) => d.shipped && d.customised);
+  const forgetCount = forgetRemoved.length + forgetOwn.length + forgetReverted.length;
   // The environments: which one is active, its address, and the database
-  // it uses - the card above Database Read Access mirrors the active one.
+  // it uses - the card above the Database Access card mirrors the active one.
   const envs = useEnvironments();
+  // Environments that use a database Forget removes: they need another one.
+  const forgetOrphans = (envs.data?.environments ?? []).filter((e) => forgetRemoved.some((d) => d.id === e.db_id));
+  const forgetNoAskEnvs = (envs.data?.environments ?? []).filter((e) => e.db_auto_approve);
+  const nothingToForget =
+    forgetCount === 0 && !dbId && !dbWritesAnywhere() && forgetNoAskEnvs.length === 0;
   const activeEnv = envs.data?.environments.find((e) => e.id === envs.data?.active) ?? null;
   const dbGone = activeDbMissing(
     envs.data,
@@ -403,6 +424,20 @@ export default function AiBridge() {
     forgetDbConfig();
     forgetDbWritesEverywhere();
     let failed: string | null = null;
+    // "Run changes without asking" goes off in every environment too, through
+    // the same command the switch uses, so each AI tool's own "always allow"
+    // is taken out the way the switch takes it out. Otherwise it would come
+    // back on by itself once writes are switched on again.
+    for (const e of forgetNoAskEnvs) {
+      try {
+        const r = await commands.setDbAutoApprove(e.id, false, global ? null : workingDir || null);
+        if (r.status === "error") failed ??= r.error;
+      } catch (err) {
+        failed ??= err instanceof Error ? err.message : String(err);
+      }
+    }
+    setNoAskNotes([]);
+    void qc.invalidateQueries({ queryKey: envKeys.list });
     try {
       const res = await commands.forgetDbCredentials();
       if (res.status === "error") failed = res.error;
@@ -519,12 +554,248 @@ export default function AiBridge() {
   // Basic mode has no breakdown card, so the stack on the right holds only
   // module cards: two columns at 2xl, not three, and with no module card
   // showing there is no right column at all. Off: the classes of old.
-  const showRight = !simple || autoRunOn || dbOn || apiTemplatesOn;
+  const showRight = !simple || autoRunOn;
   const gridClass = !simple
     ? "grid max-w-lg gap-6 lg:max-w-6xl lg:grid-cols-2 lg:items-start 2xl:max-w-none 2xl:grid-cols-3"
     : showRight
       ? "grid max-w-lg gap-6 lg:max-w-6xl lg:grid-cols-2 lg:items-start 2xl:max-w-none 2xl:grid-cols-2"
       : "grid max-w-lg gap-6 lg:max-w-6xl lg:grid-cols-1 lg:items-start";
+
+  const usedBy = selectedDb
+    ? (envs.data?.environments ?? []).filter((e) => e.db_id === selectedDb.id).map((e) => e.name)
+    : [];
+  const dbCard = dbOn ? (
+      <section
+        data-tour="ai-db"
+        className={`space-y-3 rounded-md border border-border bg-surface p-4${simple ? " lg:col-span-full" : ""}`}
+      >
+        <div className="flex items-center gap-2">
+          <Database size={14} className="shrink-0 text-muted" />
+          <h2 className="text-sm font-semibold text-text">Database Access</h2>
+        </div>
+        <p className="text-xs text-muted">
+          The database you choose here is the one this app&apos;s own database tools
+          use. They are on while the Database Access module is on, and an assistant
+          can then find the table behind a screen and read it while it writes cases.
+        </p>
+
+        <div className={simple ? "grid gap-6 lg:grid-cols-2" : undefined}>
+        <div className="space-y-2">
+          {/* Which database, by id. Its login is Rust's, kept in Windows
+              Credential Manager: the card says who signs in, and never
+              holds the password or a connection string. */}
+          <label className="block text-xs text-muted">
+            Database
+            <Combobox
+              ariaLabel="Database"
+              className="mt-1 w-full"
+              placeholder="Pick a database…"
+              value={dbId}
+              items={(databases.data ?? []).map((d) => ({ value: d.id, label: d.label }))}
+              loading={databases.isPending}
+              onChange={chooseDb}
+            />
+          </label>
+          <p className="min-h-4 truncate text-xs text-muted">
+            {selectedDb && (selectedDb.user ? `Signs in as ${selectedDb.user}` : "No login saved")}
+          </p>
+
+          {/* The only switch. Reading is the Database Access module being
+              on; writing is its own decision and lives
+              here, beside the database it applies to, because that is
+              what decides whether it may be made at all.
+
+              Shown only for a login the server lets write: the app refuses
+              such a write anyway (both doors - this switch AND the
+              server's verdict). The stored choice is kept while hidden, so
+              going back to a login that can write restores it. */}
+          {!simple && !showWriteSwitches && writeNote && (
+            <p role="status" className="text-[11px] text-faint">
+              {writeNote}
+            </p>
+          )}
+          {showWriteSwitches && (
+          <div className="space-y-1 rounded-md border border-border/60 p-2">
+            {envScope}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted">
+                Create, update and delete
+              </span>
+              <Switch
+                ariaLabel="Create, update and delete"
+                checked={dbWrites}
+                onCheckedChange={setDbWrites}
+              />
+            </div>
+            <p role="status" className="text-[11px] text-faint">
+              {verdict?.reason}
+            </p>
+            <p className="text-[11px] text-faint">
+              Needs a login the server lets create, update and delete, and every
+              statement is written to the log.
+            </p>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-xs font-medium text-muted">Run changes without asking</span>
+              <Switch
+                ariaLabel="Run database changes without asking"
+                checked={noAsk && writesLive}
+                disabled={!writesLive || !activeEnv}
+                onCheckedChange={(on) => void setNoAsk(on)}
+              />
+            </div>
+            <p className="text-[11px] text-faint">
+              Your AI tools run database changes without stopping to ask you first. They
+              still try each batch as a dry run before saving it.
+            </p>
+          </div>
+          )}
+          {/* A tool the app could not update is named whatever the verdict
+              is: an assistant could otherwise still be allowed to run
+              changes unasked. */}
+          {noAskNotes.length > 0 && (
+            <ul className="space-y-0.5 text-[11px] text-warning">
+              {noAskNotes.map((o) => (
+                <li key={o.tool}>{o.note}</li>
+              ))}
+            </ul>
+          )}
+          {/* Not tied to the switch above: the Auto Test and API template
+              tools' "always allow" follows the modules, and the tools
+              switched off in the list below. Hidden from the help site's
+              shots, like the other Auto Test content (isCaptureMode). */}
+          {!simple && autoRunOn && !isCaptureMode() && (
+            <p className="text-[11px] text-faint">
+              With Auto Test on, Claude Code and Cursor are told to allow the Auto Test tools (and, with
+              API Templates on, the template tools) without asking.
+            </p>
+          )}
+        </div>
+        {simple && (
+          <div className="space-y-2" data-testid="db-connection">
+            <h3 className="text-xs font-semibold text-text">Connection</h3>
+            {selectedDb ? (
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs">
+                <dt className="text-muted">Server</dt>
+                <dd className="min-w-0 break-all font-mono text-text">
+                  {selectedDb.server}
+                  {selectedDb.port != null ? `:${selectedDb.port}` : ""}
+                </dd>
+                <dt className="text-muted">Database</dt>
+                <dd className="min-w-0 break-all font-mono text-text">{selectedDb.database}</dd>
+                <dt className="text-muted">Used by</dt>
+                <dd className="min-w-0 text-text">
+                  {usedBy.length > 0 ? usedBy.join(", ") : <span className="text-faint">No environment</span>}
+                </dd>
+                <dt className="text-muted">Signs in as</dt>
+                <dd className="min-w-0 break-all text-text">
+                  {selectedDb.user || <span className="text-faint">No login saved</span>}
+                </dd>
+              </dl>
+            ) : (
+              <p className="text-xs text-muted">Pick a database to see its connection.</p>
+            )}
+          </div>
+        )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            className="text-[11px] text-faint underline-offset-2 hover:text-danger hover:underline disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:text-faint disabled:hover:no-underline"
+            disabled={nothingToForget}
+            title={nothingToForget ? "No database was added, no built-in login was changed, and no switch is on, so there is nothing to forget." : undefined}
+            onClick={() => setConfirmingForget(true)}
+          >
+            Forget login settings
+          </button>
+          <Button size="sm" variant="outline" onClick={() => setManagingDbs(true)}>
+            <IconEdit aria-hidden />
+            Manage databases ({allDbs.length})
+          </Button>
+        </div>
+        {managingDbs && <ManageDatabasesDialog databases={allDbs} onClose={() => setManagingDbs(false)} />}
+        {confirmingForget && (
+          <Modal
+            onClose={() => setConfirmingForget(false)}
+            labelledBy={forgetTitleId}
+            className="flex max-h-[80vh] w-[460px] max-w-full flex-col gap-3 p-4"
+          >
+            <h2 id={forgetTitleId} className="text-sm font-semibold text-text">
+              {forgetCount > 0
+                ? `Forget login settings for ${forgetCount} ${forgetCount === 1 ? "database" : "databases"}?`
+                : "Forget login settings?"}
+            </h2>
+            <div className="min-h-0 space-y-2 overflow-y-auto text-xs text-muted">
+              {forgetRemoved.length > 0 && (
+                <div>
+                  <p>Databases you added: these are removed, with their logins.</p>
+                  <ul className="list-disc pl-5 text-text">
+                    {forgetRemoved.map((d) => (
+                      <li key={d.id}>{d.label}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {forgetOrphans.length > 0 && (
+                <div>
+                  <p>Environments that use one of them will need a database picked again:</p>
+                  <ul className="list-disc pl-5 text-text">
+                    {forgetOrphans.map((e) => (
+                      <li key={e.id}>{e.name}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {forgetOwn.length > 0 && (
+                <div>
+                  <p>Your own database: its server, database and login are cleared, so it shows as not set up.</p>
+                  <ul className="list-disc pl-5 text-text">
+                    {forgetOwn.map((d) => (
+                      <li key={d.id}>{d.label}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {forgetReverted.length > 0 && (
+                <div>
+                  <p>Built-in databases with a login you saved: their own login goes back to the built-in one.</p>
+                  <ul className="list-disc pl-5 text-text">
+                    {forgetReverted.map((d) => (
+                      <li key={d.id}>{d.label}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {dbId && <p>The database chosen on this card{selectedDb ? `: ${selectedDb.label}` : ""}.</p>}
+              <p>
+                The Create, update and delete and Run changes without asking switches, in every
+                environment.
+              </p>
+              <p className="text-faint">
+                This cannot be undone. Built-in databases stay and keep signing in with their built-in logins.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="outline" onClick={() => setConfirmingForget(false)}>
+                <IconCancel aria-hidden />
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => {
+                  setConfirmingForget(false);
+                  void forgetDb();
+                }}
+              >
+                <IconRemove aria-hidden />
+                Forget
+              </Button>
+            </div>
+          </Modal>
+        )}
+      </section>
+  ) : null;
 
   return (
     // Two columns once there is room (the window floor is 900px, so
@@ -803,7 +1074,7 @@ export default function AiBridge() {
       {/* B holds only module cards. With none of them on it is left out, so
           the breakdown (C) moves up to the second column instead of leaving
           it empty. */}
-      {(autoRunOn || dbOn || apiTemplatesOn) && (
+      {(autoRunOn || (!simple && (dbOn || apiTemplatesOn))) && (
       <div className="flex min-w-0 flex-col gap-6">
       {autoRunOn && (
       <section className="space-y-3 rounded-md border border-border bg-surface p-4">
@@ -847,130 +1118,7 @@ export default function AiBridge() {
       </section>
       )}
 
-      {dbOn && (
-      <section data-tour="ai-db" className="space-y-3 rounded-md border border-border bg-surface p-4">
-        <div className="flex items-center gap-2">
-          <Database size={14} className="shrink-0 text-muted" />
-          <h2 className="text-sm font-semibold text-text">Database Read Access</h2>
-        </div>
-        <p className="text-xs text-muted">
-          The database you choose here is the one this app&apos;s own database tools
-          use. They are on while the Database Access module is on, and an assistant
-          can then find the table behind a screen and read it while it writes cases.
-        </p>
-
-        <div className="space-y-2">
-          {/* Which database, by id. Its login is Rust's, kept in Windows
-              Credential Manager: the card says who signs in, and never
-              holds the password or a connection string. */}
-          <label className="block text-xs text-muted">
-            Database
-            <Combobox
-              ariaLabel="Database"
-              className="mt-1 w-full"
-              placeholder="Pick a database…"
-              value={dbId}
-              items={(databases.data ?? []).map((d) => ({ value: d.id, label: d.label }))}
-              loading={databases.isPending}
-              onChange={chooseDb}
-            />
-          </label>
-          <p className="min-h-4 truncate text-xs text-muted">
-            {selectedDb && (selectedDb.user ? `Signs in as ${selectedDb.user}` : "No login saved")}
-          </p>
-
-          <div className="flex">
-            <Button size="sm" variant="outline" onClick={() => setManagingDbs(true)}>
-              <IconEdit aria-hidden />
-              Manage databases ({allDbs.length})
-            </Button>
-          </div>
-          {managingDbs && <ManageDatabasesDialog databases={allDbs} onClose={() => setManagingDbs(false)} />}
-
-          {/* The only switch. Reading is the Database Access module being
-              on; writing is its own decision and lives
-              here, beside the database it applies to, because that is
-              what decides whether it may be made at all.
-
-              Shown only for a login the server lets write: the app refuses
-              such a write anyway (both doors - this switch AND the
-              server's verdict). The stored choice is kept while hidden, so
-              going back to a login that can write restores it. */}
-          {!showWriteSwitches && writeNote && (
-            <p role="status" className="text-[11px] text-faint">
-              {writeNote}
-            </p>
-          )}
-          {showWriteSwitches && (
-          <div className="space-y-1 rounded-md border border-border/60 p-2">
-            {envScope}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted">
-                Create, update and delete
-              </span>
-              <Switch
-                ariaLabel="Create, update and delete"
-                checked={dbWrites}
-                onCheckedChange={setDbWrites}
-              />
-            </div>
-            <p role="status" className="text-[11px] text-faint">
-              {verdict?.reason}
-            </p>
-            <p className="text-[11px] text-faint">
-              Needs a login the server lets create, update and delete, and every
-              statement is written to the log.
-            </p>
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-xs font-medium text-muted">Run changes without asking</span>
-              <Switch
-                ariaLabel="Run database changes without asking"
-                checked={noAsk && writesLive}
-                disabled={!writesLive || !activeEnv}
-                onCheckedChange={(on) => void setNoAsk(on)}
-              />
-            </div>
-            <p className="text-[11px] text-faint">
-              Your AI tools run database changes without stopping to ask you first. They
-              still try each batch as a dry run before saving it.
-            </p>
-          </div>
-          )}
-          {/* A tool the app could not update is named whatever the verdict
-              is: an assistant could otherwise still be allowed to run
-              changes unasked. */}
-          {noAskNotes.length > 0 && (
-            <ul className="space-y-0.5 text-[11px] text-warning">
-              {noAskNotes.map((o) => (
-                <li key={o.tool}>{o.note}</li>
-              ))}
-            </ul>
-          )}
-          {/* Not tied to the switch above: the Auto Test and API template
-              tools' "always allow" follows the modules, and the tools
-              switched off in the list below. Hidden from the help site's
-              shots, like the other Auto Test content (isCaptureMode). */}
-          {autoRunOn && !isCaptureMode() && (
-            <p className="text-[11px] text-faint">
-              With Auto Test on, Claude Code and Cursor are told to allow the Auto Test tools (and, with
-              API Templates on, the template tools) without asking.
-            </p>
-          )}
-        </div>
-
-        <p className="text-[11px] text-faint">
-          Logins are kept in Windows Credential Manager and the other settings on this
-          machine.{" "}
-          <button
-            className="underline underline-offset-2 hover:text-danger"
-            onClick={() => void forgetDb()}
-          >
-            Forget them
-          </button>
-          .
-        </p>
-      </section>
-      )}
+      {!simple && dbCard}
 
       {/* Proving and running a template writes test data through the
           application's own endpoints - a decision separate from whether
@@ -1070,7 +1218,7 @@ export default function AiBridge() {
           )}
           {dbOn && (
           <li>
-            <span className="font-medium text-text">Database Read Access</span> — find the tables behind a topic and check a value in the database you chose. It can only look, unless you allow changes beside that connection. Off: no database tools.
+            <span className="font-medium text-text">Database Access</span> — find the tables behind a topic and check a value in the database you chose. It can only look, unless you allow changes beside that connection. Off: no database tools.
           </li>
           )}
           {toolShown("save_autorun_script") && (
@@ -1094,6 +1242,8 @@ export default function AiBridge() {
       )}
       </div>
       )}
+      {/* Basic mode: the database card has the width, below the columns. */}
+      {simple && dbCard}
     </div>
   );
 }

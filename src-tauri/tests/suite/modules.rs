@@ -310,8 +310,8 @@ fn the_writing_guide_drops_the_custom_style_with_writing_style_off() {
     );
 }
 
-/// Preconditions are read only while the AI Bridge tab's Database Read
-/// Access switch is on AND the Database Access module is on.
+/// Preconditions are read only while the AI Bridge tab's Database
+/// Access card switch is on AND the Database Access module is on.
 #[test]
 fn preconditions_need_database_access_as_well_as_the_switch() {
     use v2_lib::autorun::preconditions::read_access_with;

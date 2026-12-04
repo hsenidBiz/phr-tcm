@@ -120,8 +120,8 @@ test("start sends the selection, the browser and the watch choice", async () => 
   });
 });
 
-test("the run is told Database Read Access is off, so it checks no precondition", async () => {
-  // Database Read Access is the Database Access module being on.
+test("the run is told the Database Access module is off, so it checks no precondition", async () => {
+  // The Database Access module being on is what lets a database precondition be checked.
   setModulesForTest(["auto_run"]);
   const calls: { dbReadAccess: boolean }[] = [];
   mockIPC(

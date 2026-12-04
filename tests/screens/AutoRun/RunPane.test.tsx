@@ -608,8 +608,8 @@ test("a case with no preconditions is never checked", async () => {
 
 const NOT_CHECKED = "preconditions were not checked: the Database Access module is off in Settings";
 
-test("with Database Read Access off the case says its preconditions were not checked and carries on", async () => {
-  // Database Read Access is the Database Access module being on.
+test("with the Database Access module off the case says its preconditions were not checked and carries on", async () => {
+  // The Database Access module being on is what lets a database precondition be checked.
   setModulesForTest(["auto_run"]);
   const s = mockPreconditions({ blocked: null, notice: NOT_CHECKED });
   renderPane([{ id: 1, title: "Open a published cycle" }]);
@@ -732,8 +732,8 @@ test("a pane opened for a replay starts it at once, for that case and step, with
   expect(r.named("auto_run_open_browser")).toHaveLength(0);
 });
 
-test("the replay is told Database Read Access is off", async () => {
-  // Database Read Access is the Database Access module being on.
+test("the replay is told the Database Access module is off", async () => {
+  // The Database Access module being on is what lets a database precondition be checked.
   setModulesForTest(["auto_run"]);
   const r = mockReplay();
   renderReplay(2);

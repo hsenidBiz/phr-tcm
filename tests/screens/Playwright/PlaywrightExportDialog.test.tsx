@@ -662,7 +662,7 @@ test("a case's warnings show under its row, for exportable and refused cases, an
   const warned = {
     ...PREVIEW,
     cases: [
-      { ...PREVIEW.cases[0], warnings: ["step 2 appears to publish - irreversible", "not yet passed twice in a row in TCM"] },
+      { ...PREVIEW.cases[0], warnings: ["step 2 appears to publish - irreversible", "not yet passed in TCM"] },
       { ...PREVIEW.cases[1], warnings: ["1 TCM quirk travels with this case"] },
       PREVIEW.cases[2],
     ],
@@ -670,7 +670,7 @@ test("a case's warnings show under its row, for exportable and refused cases, an
   const { calls } = mount({ pw_export_write: () => ({ files: [], cases: [], user_keys: [], missing_navigation: [], sections: [], record_error: null, skipped: [] }) }, warned);
   const ok = await screen.findByRole("checkbox", { name: /Create a cycle/ });
   const row = ok.closest("label") as HTMLElement;
-  for (const w of ["step 2 appears to publish - irreversible", "not yet passed twice in a row in TCM"]) {
+  for (const w of ["step 2 appears to publish - irreversible", "not yet passed in TCM"]) {
     const line = within(row).getByText(w);
     expect(line).toHaveClass("text-warning");
     // The warning icon is decoration: the sentence is what is read out.
@@ -678,7 +678,7 @@ test("a case's warnings show under its row, for exportable and refused cases, an
   }
   // A case that cannot go still shows what it carries; one with none shows nothing.
   expect(screen.getByText("1 TCM quirk travels with this case")).toHaveClass("text-warning");
-  expect(screen.queryAllByText(/appears to|TCM quirk|passed twice/)).toHaveLength(3);
+  expect(screen.queryAllByText(/appears to|TCM quirk|not yet passed/)).toHaveLength(3);
   // Export is untouched by them.
   const exportBtn = screen.getByRole("button", { name: "Export (1)" });
   expect(exportBtn).toBeEnabled();

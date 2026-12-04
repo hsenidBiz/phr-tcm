@@ -1829,7 +1829,7 @@ async fn every_precondition_done_lets_the_case_run() {
     assert_eq!(run.cases[0].notice, None, "checked, so nothing to say");
 }
 
-/// While Database Read Access is off no precondition is asked: the case
+/// While the Database Access module is off no precondition is asked: the case
 /// with preconditions runs, carrying the notice, and the one without
 /// carries none.
 #[tokio::test]

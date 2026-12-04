@@ -64,7 +64,7 @@ pub fn objects_need_module(unlocked: bool) -> String {
 /// The one sentence a write on a read-only connection comes back with. It
 /// names the connection to switch to and where to switch it, because that
 /// is the only thing the person can act on.
-pub const READ_ONLY_SENTENCE: &str = "this connection is read only: INSERT/UPDATE/DELETE need a login the server lets create, update and delete - pick one, or press Recheck, under Database Read Access on the AI Bridge tab";
+pub const READ_ONLY_SENTENCE: &str = "this connection is read only: INSERT/UPDATE/DELETE need a login the server lets create, update and delete - pick one, or press Recheck, under the Database Access card on the AI Bridge tab";
 
 /// Said when a login the server lets write, but that is not the dev login,
 /// sends a procedure, view or function: no module switch will help.

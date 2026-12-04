@@ -185,7 +185,7 @@ export default function RunPane({
   /** The current case's preconditions, checked once per browser before its
    * sign-in. "blocked" carries the sentence: the case never signs in and
    * none of its steps can run. `notice` is said and the case goes on (the
-   * checks were skipped while Database Read Access is off). */
+   * checks were skipped while the Database Access module is off). */
   const [pre, setPre] = useState<{ state: "idle" | "checking" | "blocked"; reason: string; notice: string }>({
     state: "idle",
     reason: "",
@@ -626,7 +626,7 @@ export default function RunPane({
     // A case its preconditions blocked says so the way an unattended run
     // does: proposed Blocked, with the sentence. The verdict stays theirs.
     ...(pre.state === "blocked" ? { proposed: "Blocked", reason: pre.reason } : {}),
-    // Checks skipped while Database Read Access was off: said on the record
+    // Checks skipped while the Database Access module was off: said on the record
     // too, as an unattended run says it.
     ...(pre.notice ? { notice: pre.notice } : {}),
     // Page errors a flagging script met, as an unattended run counts them.

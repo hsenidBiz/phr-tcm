@@ -149,7 +149,7 @@ pub fn setups_list_for(root: &std::path::Path, org: &str, project: &str) -> (u16
 /// `save_setup`: a range of the owner's kept actions saved as a named setup
 /// with a find rule. Everything is checked against files and memory on this
 /// machine; the one thing that runs is the database find rule, once, as a
-/// SELECT, when `rows` is given (Database Read Access is on). A body that is
+/// SELECT, when `rows` is given (the Database Access module is on). A body that is
 /// not a save ask is 400 in serde's words.
 pub async fn setup_save_for<S: crate::autorun::setup_find::RowSource>(
     root: &std::path::Path,
@@ -229,7 +229,7 @@ pub async fn setup_save_for<S: crate::autorun::setup_find::RowSource>(
     let database_checked = match &built.setup.find.database {
         None => None,
         Some(db) => Some(match rows {
-            None => "not run: Database Read Access is off",
+            None => "not run: the Database Access module is off",
             Some(rows) => match setup_find::find_in_database(rows, db, &prefix).await {
                 setup_find::DbOutcome::Found(_) => "found",
                 setup_find::DbOutcome::NotFound => "not found",

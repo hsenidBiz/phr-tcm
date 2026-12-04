@@ -28,13 +28,13 @@ use sqlcmd::{Connection, Runner};
 /// Said when no connection has been chosen. It names the card, because
 /// that is the only thing the person reading it can act on.
 pub const NO_CONNECTION: &str =
-    "no database connection is chosen - pick one under Database Read Access on the AI Bridge tab";
+    "no database connection is chosen - pick one under the Database Access card on the AI Bridge tab";
 
 /// Said when Your own database is chosen but no login is saved for it. The
 /// choice has been made, so NO_CONNECTION's "pick one" would point at the
 /// wrong control: what is missing is the login.
 pub const NO_LOGIN_SAVED: &str =
-    "no login is saved for this database yet - save one with its Edit button under Database Read Access on the AI Bridge tab";
+    "no login is saved for this database yet - save one with its Edit button under the Database Access card on the AI Bridge tab";
 
 /// Said when the statement would write and the switch for that is off.
 /// Separate from the guard's read-only sentence: one says "this connection
@@ -42,7 +42,7 @@ pub const NO_LOGIN_SAVED: &str =
 /// person to switch connections when the switch is the problem sends them
 /// to the wrong control.
 pub const WRITES_OFF: &str =
-    "create, update and delete are switched off - turn them on under Database Read Access on the AI Bridge tab";
+    "create, update and delete are switched off - turn them on under the Database Access card on the AI Bridge tab";
 
 /// Whether `c`'s user id ends in `_devlogin` (trimmed, any case): the only
 /// logins that may change procedures, views and functions.
@@ -103,7 +103,7 @@ pub fn connection(store: Option<&dyn super::SecretStore>, id: Option<&str>) -> R
     // The error names the missing key and nothing else - the rest of that
     // string is a credential, and this sentence is shown to a person.
     sqlcmd::parse_connection(&chosen)
-        .map_err(|why| format!("{why} - choose a connection under Database Read Access on the AI Bridge tab"))
+        .map_err(|why| format!("{why} - choose a connection under the Database Access card on the AI Bridge tab"))
 }
 
 /// Tables a lookup returns when the call does not say.

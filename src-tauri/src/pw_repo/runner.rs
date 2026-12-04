@@ -913,7 +913,8 @@ fn capture(args: &[String], show: &Sink, launch: Starter) -> Result<String, Stri
 
 /// The clone's tests: the kept listing unless `refresh`, else a new one.
 /// The listing is kept in memory and on disk (it survives a restart), and
-/// used only while the clone's `fingerprint` is the one it was listed at.
+/// used only while the clone's `fingerprint` is the one it was listed at -
+/// it has no age limit, the fingerprint alone says whether it is stale.
 /// Only what the tree reads is kept (`kept_listing`), with a hash of the
 /// fingerprint (`fingerprint_hash`); a listing of `PW_LIST_PERSIST_MAX`
 /// bytes or more is kept in memory only, and the disk keeps one clone's
@@ -922,14 +923,13 @@ fn capture(args: &[String], show: &Sink, launch: Starter) -> Result<String, Stri
 pub fn list(clone: &Path, refresh: bool, show: &Sink, launch: Starter) -> Result<TestTree, String> {
     let key = keys::pw_list(&clone.to_string_lossy());
     let print = fingerprint_hash(&fingerprint(clone));
-    let ttl_ms = keys::PW_LIST_TTL.as_millis() as u64;
     let kept = |print: &str| -> Option<Arc<Value>> {
-        if let Some((was, v)) = cache::session_fresh::<(String, Arc<Value>)>(&key, keys::PW_LIST_TTL) {
+        if let Some((was, v)) = cache::session_fresh::<(String, Arc<Value>)>(&key, keys::SESSION_MAX_AGE) {
             if was == print {
                 return Some(v);
             }
         }
-        let (was, v) = cache::fresh::<(String, Value)>(&key, ttl_ms)?;
+        let (was, v) = cache::get::<(String, Value)>(&key)?;
         if was != print {
             // The clone changed since: the kept listing is of no more use.
             cache::forget(&key);

@@ -28,7 +28,7 @@ test("Rust's own fixed sentences are shown as they are", async () => {
     "sqlcmd is not installed on this machine - install it with `winget install sqlcmd` (or the SQL Server command line tools), then try again";
   expect(await failWith("w1", notInstalled)).toBe(notInstalled);
   const noLogin =
-    "no login is saved for this database yet - save one with its Edit button under Database Read Access on the AI Bridge tab";
+    "no login is saved for this database yet - save one with its Edit button under the Database Access card on the AI Bridge tab";
   expect(await failWith("w2", noLogin)).toBe(noLogin);
 });
 

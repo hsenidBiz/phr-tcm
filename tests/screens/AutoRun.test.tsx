@@ -1359,10 +1359,10 @@ test("with a site address, a sign-in and an account the Setup panel starts as a 
   expect(tab("Test cases")).toHaveAttribute("aria-selected", "true");
   expect((await screen.findAllByText("No script yet. An assistant writes it.")).length).toBeGreaterThan(0);
   const summary = within(setupPanel()).getByRole("list", { name: "Setup summary" });
-  expect(await within(summary).findByText("https://qa.example.com/")).toBeInTheDocument();
-  // The address is shown whole - never cut short with an ellipsis, and not
+  expect(await within(summary).findByText("https://qa.example.com")).toBeInTheDocument();
+  // The site is shown whole - never cut short with an ellipsis, and not
   // left to a hover tooltip. It breaks inside the URL if it must wrap.
-  const address = within(summary).getByText("https://qa.example.com/");
+  const address = within(summary).getByText("https://qa.example.com");
   expect(address).not.toHaveClass("truncate");
   expect(address).not.toHaveAttribute("title");
   // It wraps at its own punctuation (a <wbr> after each / . ? & =), never
@@ -1485,7 +1485,7 @@ test("a failed accounts read shows in the Setup summary and flags the panel", as
   expect(summaryLine("Accounts")).toHaveTextContent("AccountsCould not be read, needs a look");
   // What is known is still said.
   expect(summaryLine("Environment")).toHaveTextContent("EnvironmentQA, ready");
-  expect(summaryLine("Site address")).toHaveTextContent("https://qa.example.com/");
+  expect(summaryLine("Site address")).toHaveTextContent("https://qa.example.com");
   // Flagging is not opening: the panel is still a summary.
   expect(within(setupPanel()).getByRole("button", { name: "Show setup details" })).toBeInTheDocument();
   expect(tab("Test cases")).toHaveAttribute("aria-selected", "true");
@@ -1651,7 +1651,7 @@ test("the Setup panel shows the environment and its database, all six rows, and 
     expect(within(panel).getByRole("group", { name })).toBeInTheDocument();
   }
   expect(within(panel).getByText(/\/tcm:setup/)).toBeInTheDocument();
-  expect(await within(panel).findByText("https://qa.example.com/")).toBeInTheDocument();
+  expect(await within(panel).findByText("https://qa.example.com")).toBeInTheDocument();
   expect(within(panel).getByText("Built-in")).toBeInTheDocument();
 });
 
