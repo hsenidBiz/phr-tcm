@@ -87,6 +87,24 @@ impl std::fmt::Debug for Connection {
 /// missing key names itself and nothing else: the error is shown to a
 /// person, and the rest of the string is a credential.
 pub fn parse_connection(connection_string: &str) -> Result<Connection, String> {
+    let c = read_connection(connection_string);
+    for (name, value) in [
+        ("Server", &c.server),
+        ("Database", &c.database),
+        ("User Id", &c.user),
+        ("Password", &c.password),
+    ] {
+        if value.is_empty() {
+            return Err(format!("the connection string has no {name}="));
+        }
+    }
+    Ok(c)
+}
+
+/// `parse_connection` without requiring any key: a missing one reads as
+/// empty. For showing what a string holds (a login taken out of it keeps
+/// its server), never for signing in.
+pub fn read_connection(connection_string: &str) -> Connection {
     let mut server = String::new();
     let mut database = String::new();
     let mut user = String::new();
@@ -116,17 +134,7 @@ pub fn parse_connection(connection_string: &str) -> Result<Connection, String> {
         }
     }
 
-    for (name, value) in [
-        ("Server", &server),
-        ("Database", &database),
-        ("User Id", &user),
-        ("Password", &password),
-    ] {
-        if value.is_empty() {
-            return Err(format!("the connection string has no {name}="));
-        }
-    }
-    Ok(Connection { server, database, user, password, trust_cert })
+    Connection { server, database, user, password, trust_cert }
 }
 
 /// The environment variable that decides where sqlcmd is, overriding the

@@ -230,6 +230,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             ai_tools::test_db_connection,
             ai_tools::reset_db_credentials,
             ai_tools::forget_db_credentials,
+            ai_tools::db_forget_login,
             ai_tools::import_legacy_db_connection,
             environments::env_list,
             environments::env_save,

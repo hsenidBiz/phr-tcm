@@ -83,6 +83,14 @@ export function forgetRemovedDb(id: string): void {
   if (loadSelectedDb() === id) saveSelectedDb("");
 }
 
+/** After one database's saved login is removed: when it is the chosen
+ * database, the write switch goes off with the login it was decided for, so
+ * a login saved later starts read-only. Another database's removal leaves
+ * the switch alone, and the choice itself stays (the database does). */
+export function forgetSelectedDbWrites(id: string): void {
+  if (loadSelectedDb() === id) saveDbWrites(false);
+}
+
 export function loadSelectedDb(): string {
   try {
     return localStorage.getItem(SELECTED_KEY) ?? "";

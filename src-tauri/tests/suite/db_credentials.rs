@@ -482,3 +482,53 @@ fn an_add_whose_list_cannot_be_saved_leaves_no_login_behind() {
     assert!(!err.contains(&list.display().to_string()), "{err}");
     assert_eq!(s.targets("tcm-v2/db/").unwrap(), Vec::<String>::new(), "the login stayed behind");
 }
+
+#[test]
+fn forget_login_clears_one_login_and_keeps_the_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = listed(&dir);
+    let a = add_custom(&s, "Staging", &login("someone")).unwrap();
+    let b = add_custom(&s, "QA box", &login("other")).unwrap();
+    let d = forget_login(&s, &a.id).unwrap();
+    assert_eq!((d.label.as_str(), d.server.as_str(), d.port, d.database.as_str()), ("Staging", "db.example", Some(1444), "Hr"));
+    assert!(!d.has_password && d.user.is_empty() && !d.shipped);
+    // It signs in as nobody now, and the list still names it.
+    assert_eq!(resolve(&s, &a.id).unwrap(), None);
+    assert!(databases(&s).iter().any(|x| x.id == a.id && !x.has_password));
+    // Another database's login is untouched.
+    let other = databases(&s).into_iter().find(|x| x.id == b.id).unwrap();
+    assert!(other.has_password && other.user == "other");
+    // A login can be saved again, but a blank password has nothing to keep.
+    assert_eq!(
+        save(&s, &a.id, &own("db.example", Some(1444), "Hr", "again", None)).unwrap_err(),
+        "Enter a password."
+    );
+    let back = save(&s, &a.id, &own("db.example", Some(1444), "Hr", "again", Some("pw-2"))).unwrap();
+    assert!(back.has_password && back.user == "again");
+}
+
+#[test]
+fn forget_login_on_a_shipped_database_keeps_its_place_and_reset_brings_the_login_back() {
+    let s = MemoryStore::default();
+    let first = DB_PRESETS[0];
+    let d = forget_login(&s, first.id).unwrap();
+    let want = v2_lib::db::parse_connection(first.connection_string).unwrap();
+    assert!(d.shipped && d.server.starts_with(want.server.split(',').next().unwrap()) && d.database == want.database);
+    assert!(!d.has_password && d.user.is_empty());
+    assert_eq!(resolve(&s, first.id).unwrap(), None);
+    // The next database is still on its shipped login.
+    assert!(resolve(&s, DB_PRESETS[1].id).unwrap().is_some());
+    // Typing only a user name must not quietly take the shipped password.
+    assert_eq!(save(&s, first.id, &form("someone", None)).unwrap_err(), "Enter a password.");
+    reset(&s, first.id).unwrap();
+    assert!(resolve(&s, first.id).unwrap().is_some());
+}
+
+#[test]
+fn forget_login_refuses_an_unknown_id_and_is_harmless_with_no_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = listed(&dir);
+    assert_eq!(forget_login(&s, "custom-00000000").unwrap_err(), "That database is not one the app knows.");
+    let d = forget_login(&s, OWN_ID).unwrap();
+    assert!(!d.has_password && d.id == OWN_ID);
+}

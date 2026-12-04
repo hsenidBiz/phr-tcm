@@ -458,6 +458,8 @@ export const commands = {
 	resetDbCredentials: (id: string) => typedError<DbDatabase, string>(__TAURI_INVOKE("reset_db_credentials", { id })),
 	/**  Every saved login off this machine - part of "Forget them". */
 	forgetDbCredentials: () => typedError<null, string>(__TAURI_INVOKE("forget_db_credentials")),
+	/**  One database's saved login off this machine; the database stays. */
+	dbForgetLogin: (id: string) => typedError<DbDatabase, string>(__TAURI_INVOKE("db_forget_login", { id })),
 	/**
 	 *  The one-time move of a connection string the webview kept before
 	 *  databases had ids. Answers the id the card should now select.

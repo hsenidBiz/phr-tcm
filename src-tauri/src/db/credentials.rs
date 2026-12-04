@@ -242,7 +242,15 @@ fn build(
 /// no login saved).
 pub fn resolve(store: &dyn SecretStore, id: &str) -> Result<Option<String>, String> {
     known(store, id)?;
-    saved_or_shipped(store, id)
+    // A login taken out (`forget_login`) is no login: callers say so.
+    Ok(saved_or_shipped(store, id)?.filter(|c| !login_removed(c)))
+}
+
+/// A stored string that keeps a place (server and database) but has no user
+/// and no password: what `forget_login` leaves.
+fn login_removed(connection_string: &str) -> bool {
+    let c = crate::db::sqlcmd::read_connection(connection_string);
+    !c.server.is_empty() && !c.database.is_empty() && c.user.is_empty() && c.password.is_empty()
 }
 
 /// `resolve` for an id already known to be known.
@@ -260,7 +268,12 @@ fn saved_or_shipped(store: &dyn SecretStore, id: &str) -> Result<Option<String>,
 /// signs in, not where the app connects.
 pub fn apply_form(store: &dyn SecretStore, id: &str, form: &DbCredentialsForm) -> Result<String, String> {
     known(store, id)?;
-    let current = saved_or_shipped(store, id)?.and_then(|c| parse_connection(&c).ok());
+    let saved = saved_or_shipped(store, id)?;
+    // No password to keep after `forget_login`: not the shipped one either.
+    if form.password.as_deref().is_none_or(str::is_empty) && saved.as_deref().is_some_and(login_removed) {
+        return Err("Enter a password.".into());
+    }
+    let current = saved.and_then(|c| parse_connection(&c).ok());
     form_to_string(shipped(id), current, form)
 }
 
@@ -352,6 +365,30 @@ pub fn reset(store: &dyn SecretStore, id: &str) -> Result<DbDatabase, String> {
         return Err("Only a shipped database has a default to go back to.".into());
     }
     store.remove(&target(id))?;
+    view(store, id)
+}
+
+/// Take this database's saved login (user and password) away and keep the
+/// rest: label, server, port, database and certificate setting. A shipped
+/// database keeps its shipped place and is left with no login until one is
+/// saved again or "Reset" brings the shipped one back; an own database that
+/// has no login saved is left as it is. Nothing here logs the login.
+pub fn forget_login(store: &dyn SecretStore, id: &str) -> Result<DbDatabase, String> {
+    let _held = catalog::lock();
+    known(store, id)?;
+    if let Some(current) = saved_or_shipped(store, id)? {
+        // The server's answer about this login goes with it.
+        if let Ok(c) = parse_connection(&current) {
+            super::permissions::forget(&c);
+        }
+        let c = crate::db::sqlcmd::read_connection(&current);
+        let mut kept = format!("Server={};Database={};User Id=;Password=", c.server, c.database);
+        if c.trust_cert {
+            kept.push_str(";TrustServerCertificate=True");
+        }
+        store.put(&target(id), &kept)?;
+        crate::applog::info("database logins: removed one saved login");
+    }
     view(store, id)
 }
 
@@ -541,7 +578,7 @@ fn view_as(store: &dyn SecretStore, id: &str, label: &str) -> Result<DbDatabase,
     let preset = shipped(id);
     // A string that does not parse shows empty fields rather than failing
     // the whole list: the person can still see it and save over it.
-    let parsed = saved_or_shipped(store, id)?.and_then(|c| parse_connection(&c).ok());
+    let parsed = saved_or_shipped(store, id)?.map(|c| crate::db::sqlcmd::read_connection(&c));
     let (server, port) = parsed.as_ref().map(|c| split_server(&c.server)).unwrap_or_default();
     Ok(DbDatabase {
         id: id.to_string(),

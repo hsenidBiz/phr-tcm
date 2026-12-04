@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { commands, type DbDatabase } from "../bindings";
-import { IconAdd, IconCancel, IconEdit, IconRefresh, IconRemove } from "../lib/actionIcons";
-import { forgetRemovedDb } from "../lib/dbServer";
+import { IconAdd, IconCancel, IconEdit, IconRefresh, IconRemove, IconRemoveLogin } from "../lib/actionIcons";
+import { forgetRemovedDb, forgetSelectedDbWrites } from "../lib/dbServer";
 import {
+  DB_VERDICTS_KEY,
   checkedAtTitle,
   recheckDb,
   statusOf,
@@ -34,6 +35,7 @@ export function ManageDatabasesDialog({ databases, onClose }: { databases: DbDat
   const [editingId, setEditingId] = useState<string | null>(null);
   const editing = databases.find((d) => d.id === editingId) ?? null;
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [forgettingLogin, setForgettingLogin] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
   const verdicts = useDbWriteVerdicts(true);
@@ -65,6 +67,29 @@ export function ManageDatabasesDialog({ databases, onClose }: { databases: DbDat
       forgetRemovedDb(d.id);
       toast.success(`Removed ${d.label}.`);
       await qc.invalidateQueries({ queryKey: ["db-databases"] });
+    } catch (e) {
+      setProblem({ id: d.id, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeLogin = async (d: DbDatabase) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const res = await commands.dbForgetLogin(d.id);
+      setForgettingLogin(null);
+      if (res.status === "error") {
+        setProblem({ id: d.id, text: res.error });
+        return;
+      }
+      // The login the server's write answer and the write switch were about
+      // is gone: the switch must not carry over to a login saved later.
+      forgetSelectedDbWrites(d.id);
+      toast.success(`Removed the login for ${d.label}.`);
+      await qc.invalidateQueries({ queryKey: ["db-databases"] });
+      void qc.invalidateQueries({ queryKey: DB_VERDICTS_KEY });
     } catch (e) {
       setProblem({ id: d.id, text: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -121,6 +146,20 @@ export function ManageDatabasesDialog({ databases, onClose }: { databases: DbDat
                 <Button size="sm" variant="ghost" aria-label={`Edit ${d.label}`} onClick={() => setEditingId(d.id)}>
                   <IconEdit aria-hidden />
                 </Button>
+                {hasLogin && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Remove login for ${d.label}`}
+                    onClick={() => {
+                      setProblem(null);
+                      setDeleting(null);
+                      setForgettingLogin(d.id);
+                    }}
+                  >
+                    <IconRemoveLogin aria-hidden />
+                  </Button>
+                )}
                 {!d.shipped && (
                   <Button
                     size="sm"
@@ -128,6 +167,7 @@ export function ManageDatabasesDialog({ databases, onClose }: { databases: DbDat
                     aria-label={`Delete ${d.label}`}
                     onClick={() => {
                       setProblem(null);
+                      setForgettingLogin(null);
                       setDeleting(d.id);
                     }}
                   >
@@ -147,6 +187,21 @@ export function ManageDatabasesDialog({ databases, onClose }: { databases: DbDat
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(d)}>
                     <IconRemove aria-hidden />
                     Remove
+                  </Button>
+                </div>
+              )}
+              {forgettingLogin === d.id && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2">
+                  <span className="min-w-0 flex-1 text-xs text-text">
+                    Remove the saved login for {d.label}? The database stays, so you can save a login again.
+                  </span>
+                  <Button size="sm" variant="ghost" onClick={() => setForgettingLogin(null)}>
+                    <IconCancel aria-hidden />
+                    Cancel
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void removeLogin(d)}>
+                    <IconRemoveLogin aria-hidden />
+                    Remove login
                   </Button>
                 </div>
               )}
