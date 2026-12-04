@@ -2433,6 +2433,12 @@ table {
   height: 13px;
   z-index: 10;
   pointer-events: none;
+  /* Both ends fade out over 20px, under the drifts' tails. The bank's ends are
+     vertical cuts 4-5px tall beside drifts that are 1-2px thick there, and
+     the two fills are translucent, so a hard end shows as a step and the
+     overlap as a darker seam; a fade leaves neither. */
+  -webkit-mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, black 20px, black calc(100% - 20px), transparent 100%);
 }
 .christmas-snowbank svg {
   display: block;

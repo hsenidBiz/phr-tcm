@@ -383,7 +383,7 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
       {!snowOff && <Snowfall className="christmas-snow" />}
       <div className="christmas-snowbank" aria-hidden="true">
         <svg viewBox="0 0 400 14" preserveAspectRatio="none">
-          <path className="christmas-drift" d={BANK_PATH} />
+          <path className="christmas-drift" shapeRendering="geometricPrecision" d={BANK_PATH} />
         </svg>
         {SPARKS.map((s) => (
           <span key={s.left} className="christmas-snowbank-spark" style={{ left: s.left, bottom: s.bottom }} />
