@@ -340,6 +340,18 @@ export function breakableUrl(url: string): ReactNode[] {
   return url.split(/(?<=[/.?&=])/).flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
 }
 
+/** The part of a web address that names the site - scheme, host and port,
+ * as `https://qa.example.com` - without the page it opens on. Text that is
+ * not a web address comes back as it is. */
+export function siteOrigin(url: string): string {
+  try {
+    const { origin } = new URL(url);
+    return origin && origin !== "null" ? origin : url;
+  } catch {
+    return url;
+  }
+}
+
 /** How many names a summary line spells out before "and N more". */
 const NAMES_IN_SUMMARY = 3;
 
@@ -409,7 +421,7 @@ function summaryLines(
         : ["warning", "Could not be read"]
       : s.knownSiteUrl === ""
         ? ["missing", "Not set up yet"]
-        : ["ready", s.site.start_url || s.knownSiteUrl];
+        : ["ready", siteOrigin(s.site.start_url || s.knownSiteUrl)];
   const signIn: [Status, string] =
     s.signIn === "none"
       ? ["missing", pickProject]
@@ -779,7 +791,7 @@ export default function SetupPanel({
                     <span className="text-danger">The environments could not be read</span>
                   ) : site.start_url ? (
                     <>
-                      <span className="id-mono break-all">{site.start_url}</span>
+                      <span className="id-mono break-all">{siteOrigin(site.start_url)}</span>
                       {extraSites > 0 && (
                         <span className="ml-2 text-xs text-faint">+{plural(extraSites, "allowed site")}</span>
                       )}
