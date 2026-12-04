@@ -27,6 +27,22 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.8",
+    date: "2026-12-05",
+    items: [
+      "The Runner tab keeps its list of Playwright scripts until something in the scripts folder changes, so it opens quickly again after a day away.",
+      "Exporting a case to Playwright needs only its latest TCM run to have passed, not two passes in a row.",
+      "Database Read Access is now called Database Access. In Basic mode it uses the full width and shows the connection: server, database, which environments use it and who it signs in as.",
+      "Manage databases moved to the bottom right of the Database Access card, and \"Forget login settings\" is now one clickable line. It asks first and lists exactly what it will clear.",
+      "Each database in Manage databases has a Remove login button, to forget just that database's saved login.",
+      "Edit in Edit environments now opens the environment in its own window, with Cancel and Save.",
+      "The Site address line in the Auto Test Setup panel shows just the site, not the page it opens on.",
+      "HRM is chosen as your home project by default when you have it; otherwise you pick one as before.",
+      "Counts now roll up digit by digit, like a wheel turning, instead of just changing.",
+      "The holiday theme no longer has the northern lights, and its snow runs smoothly from the tree and the snowman into the snow along the bottom.",
+    ],
+  },
+  {
     version: "2.5.1-beta.7",
     date: "2026-12-02",
     items: [
