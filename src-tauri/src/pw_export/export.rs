@@ -717,8 +717,8 @@ fn verdicts_of(runs: &[LocalRun], id: i32) -> Vec<&str> {
 /// and which is listed among `listed`: what its steps appear to do
 /// (`script_warnings`), state it needs that another listed case changes,
 /// the quirks that travel with it (the rule the write uses,
-/// `quirk_entries`), and a verdict history short of two Passed runs in a
-/// row. None of them refuses the case.
+/// `quirk_entries`), and a case whose newest run did not pass (or that has
+/// no run). None of them refuses the case.
 fn warnings_for(ctx: &Ctx, id: i32, script: &CaseScript, listed: &[(i32, &CaseScript)]) -> Vec<String> {
     let mut out = script_warnings(script);
     out.extend(needs_warnings(id, script, listed));
@@ -729,9 +729,8 @@ fn warnings_for(ctx: &Ctx, id: i32, script: &CaseScript, listed: &[(i32, &CaseSc
             n => out.push(format!("{n} TCM quirks travel with this case")),
         }
     }
-    let verdicts = verdicts_of(&ctx.runs, id);
-    if verdicts.len() < 2 || verdicts[..2].iter().any(|v| *v != "Passed") {
-        out.push("not yet passed twice in a row in TCM".to_string());
+    if verdicts_of(&ctx.runs, id).first() != Some(&"Passed") {
+        out.push("not yet passed in TCM".to_string());
     }
     out
 }
