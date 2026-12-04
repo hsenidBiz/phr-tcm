@@ -94,7 +94,7 @@ test("a save leaves the seeder settings out while the card is hidden", async () 
   setModulesForTest(["db_access", "auto_run"]);
   const { calls } = mount({ env_save: () => ({ active: "env-00000002", environments: [env(false)] }) });
   await openEdit();
-  fireEvent.click(await screen.findByRole("button", { name: "Save environment" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   const input = calls.find((c) => c.cmd === "env_save")!.args.env as Record<string, unknown>;
   expect("seeder" in input).toBe(false);

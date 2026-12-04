@@ -657,11 +657,11 @@ export default function EnvironmentsDialog({ onClose }: { onClose: () => void })
                 onClick={closeForm}
               >
                 <IconCancel aria-hidden />
-                Discard
+                Cancel
               </Button>
               <Button size="sm" disabled={busy || lookupInvalid} onClick={save}>
                 <IconConfirm aria-hidden />
-                Save environment
+                Save
               </Button>
             </div>
           </div>

@@ -93,7 +93,7 @@ test("adding with an empty name shows the command's refusal inline", async () =>
   });
   await screen.findByText("QA");
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Save environment" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
   expect(await screen.findByText("an environment needs a name")).toBeInTheDocument();
   // The form stays open for a fix.
   expect(screen.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
@@ -113,7 +113,7 @@ test("a new environment is saved with an empty id and the form's fields", async 
   fireEvent.change(screen.getByRole("textbox", { name: "Also allowed" }), {
     target: { value: "https://login.example.com\n\n https://cdn.example.com " },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   expect(calls.find((c) => c.cmd === "env_save")!.args.env).toEqual({
     id: "",
@@ -140,13 +140,13 @@ test("the two sign-in queries are boxes that start empty, show an edited environ
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   expect(((await screen.findByRole("textbox", { name: "Password expiry query" })) as HTMLTextAreaElement).value).toBe("");
   expect((screen.getByRole("textbox", { name: "Active session query" }) as HTMLTextAreaElement).value).toBe("");
-  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit QA" }));
   const expiry = (await screen.findByRole("textbox", { name: "Password expiry query" })) as HTMLTextAreaElement;
   expect(expiry.value).toContain("{users}");
   expect((screen.getByRole("textbox", { name: "Active session query" }) as HTMLTextAreaElement).value).toContain("{user}");
   fireEvent.change(expiry, { target: { value: "SELECT 1 FROM t WHERE u IN ({users})" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   const sent = calls.find((c) => c.cmd === "env_save")!.args.env as { password_expiry_query: string; active_session_query: string };
   expect(sent.password_expiry_query).toBe("SELECT 1 FROM t WHERE u IN ({users})");
@@ -163,7 +163,7 @@ test("a refused query shows the command's sentence and the form stays open", asy
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), { target: { value: "Staging" } });
   fireEvent.change(screen.getByRole("textbox", { name: "Password expiry query" }), { target: { value: "DELETE FROM t" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText(/is one SELECT statement/)).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Password expiry query" })).toBeInTheDocument();
 });
@@ -180,7 +180,7 @@ test("an environment's Test name prefix starts at AUTOTEST, is saved as typed an
   expect(field.value).toBe("AUTOTEST");
   fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Staging" } });
   fireEvent.change(field, { target: { value: "x" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("the test name prefix must be 3 to 20 letters, digits or -")).toBeInTheDocument();
   expect((calls.find((c) => c.cmd === "env_save")!.args.env as { test_prefix: string }).test_prefix).toBe("x");
   // The form stays open for a fix.
@@ -205,7 +205,7 @@ test("Also allowed is off until there is a website address, and nothing stale is
     screen.getByText("Also allowed needs a website address - until then the sign-in recipe's are used."),
   ).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   expect((calls.find((c) => c.cmd === "env_save")!.args.env as { allowed_origins: string[] }).allowed_origins).toEqual([]);
 
@@ -296,7 +296,7 @@ test("renaming the active environment whose database is gone never writes that i
   await screen.findByText("QA");
   fireEvent.click(screen.getByRole("button", { name: "Edit Default" }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), { target: { value: "Default renamed" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Name" })).not.toBeInTheDocument());
   expect(localStorage.getItem("tcm-v2-db-selected")).toBeNull();
 });
@@ -309,7 +309,7 @@ test("a rename of the active environment leaves a chosen database on the card al
   await screen.findByText("QA");
   fireEvent.click(screen.getByRole("button", { name: "Edit Default" }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), { target: { value: "Dev" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Name" })).not.toBeInTheDocument());
   expect(localStorage.getItem("tcm-v2-db-selected")).toBe("qa-read");
 });
@@ -322,7 +322,7 @@ test("moving the active environment to another existing database moves the card"
   fireEvent.click(screen.getByRole("button", { name: "Edit Default" }));
   fireEvent.click(await screen.findByRole("combobox", { name: "Environment database" }));
   fireEvent.click(await screen.findByRole("option", { name: "QA - read only" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(localStorage.getItem("tcm-v2-db-selected")).toBe("qa-read"));
 });
 
@@ -469,7 +469,7 @@ test("the reset switch shows only for a saved test environment, is off by defaul
   fireEvent.click(await screen.findByRole("button", { name: "Edit Default" }));
   await screen.findByRole("textbox", { name: "Name" });
   expect(screen.queryByRole("switch", { name: "Reset expired passwords" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit QA" }));
   const sw = await screen.findByRole("switch", { name: "Reset expired passwords" });
   expect(sw.getAttribute("aria-checked")).toBe("false");
@@ -481,7 +481,7 @@ test("the reset switch shows only for a saved test environment, is off by defaul
     expect(screen.getByRole("switch", { name: "Reset expired passwords" }).getAttribute("aria-checked")).toBe("true"),
   );
   // A save of the form never carries it.
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   expect(Object.keys(calls.find((c) => c.cmd === "env_save")!.args.env as object)).not.toContain("reset_expired_passwords");
 });
@@ -501,12 +501,12 @@ test("the account lookup starts with PeoplesHR's table, shows an edited environm
   expect((screen.getByRole("textbox", { name: "Password column" }) as HTMLInputElement).value).toBe("USRACC_PASSWORD");
   // The default, and what is detected when it is empty, is said under it.
   expect(screen.getByText(/Empty on a custom table means detect it/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   fireEvent.click(await screen.findByRole("button", { name: "Edit QA" }));
   expect(((await screen.findByRole("textbox", { name: "Account table" })) as HTMLInputElement).value).toBe("dbo.Users");
   fireEvent.change(screen.getByRole("textbox", { name: "Password column" }), { target: { value: " [Pwd] " } });
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   const sent = calls.find((c) => c.cmd === "env_save")!.args.env as { account_lookup: unknown };
   expect(sent.account_lookup).toEqual({ table: "dbo.Users", username_column: "Login", password_column: "[Pwd]" });
@@ -516,7 +516,7 @@ test("a table or column that is not a plain name is said inline and cannot be sa
   const { calls } = mount();
   await screen.findByText("QA");
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
-  const save = await screen.findByRole("button", { name: "Save environment" });
+  const save = await screen.findByRole("button", { name: "Save" });
   expect(save).toBeEnabled();
 
   fireEvent.change(screen.getByRole("textbox", { name: "Account table" }), { target: { value: "x; DROP TABLE y" } });
@@ -600,7 +600,7 @@ test("Basic mode hides the reset switch, both queries and the account lookup, an
   for (const [role, name] of FOUR) expect(screen.queryByRole(role, { name })).toBeNull();
   expect(screen.queryByText("Account lookup")).toBeNull();
   expect(screen.getByRole("switch", { name: "Test environment" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Save environment" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   const sent = calls.find((c) => c.cmd === "env_save")!.args.env as {
     password_expiry_query: string;
@@ -633,14 +633,14 @@ test("a bad saved lookup value cannot disable Save while Basic mode hides the fi
   mount({}, [DEFAULT, bad]);
   fireEvent.click(await screen.findByRole("button", { name: "Edit QA" }));
   await screen.findByRole("textbox", { name: "Account table" });
-  expect(screen.getByRole("button", { name: "Save environment" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   cleanup();
   clearMocks();
   setAppSimpleModeForTest(true);
   mount({}, [DEFAULT, bad]);
   fireEvent.click(await screen.findByRole("button", { name: "Edit QA" }));
   await screen.findByRole("textbox", { name: "Name" });
-  expect(screen.getByRole("button", { name: "Save environment" })).not.toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled();
 });
 
 // Editing or adding opens its own window on top of the list.
@@ -652,12 +652,12 @@ test("Edit opens a second dialog titled with the environment, over the list", as
   expect(screen.getByRole("dialog", { name: "Environments" })).toBeInTheDocument();
 });
 
-test("Discard closes only the form window and saves nothing", async () => {
+test("Cancel closes only the form window and saves nothing", async () => {
   const { calls } = mount({});
   await screen.findByText("QA");
   fireEvent.click(screen.getByRole("button", { name: "Edit QA" }));
   const form = await screen.findByRole("dialog", { name: "Edit QA" });
-  fireEvent.click(within(form).getByRole("button", { name: "Discard" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit QA" })).not.toBeInTheDocument());
   expect(screen.getByRole("dialog", { name: "Environments" })).toBeInTheDocument();
   expect(calls.some((c) => c.cmd === "env_save")).toBe(false);
@@ -678,7 +678,7 @@ test("Save saves and closes only the form window", async () => {
   await screen.findByText("QA");
   fireEvent.click(screen.getByRole("button", { name: "Edit QA" }));
   const form = await screen.findByRole("dialog", { name: "Edit QA" });
-  fireEvent.click(within(form).getByRole("button", { name: "Save environment" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit QA" })).not.toBeInTheDocument());
   expect(screen.getByRole("dialog", { name: "Environments" })).toBeInTheDocument();
@@ -692,7 +692,7 @@ test("focus goes into the form window and comes back to the row's Edit button", 
   fireEvent.click(edit);
   const form = await screen.findByRole("dialog", { name: "Edit QA" });
   await waitFor(() => expect(form.contains(document.activeElement)).toBe(true));
-  fireEvent.click(within(form).getByRole("button", { name: "Discard" }));
+  fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit QA" })).not.toBeInTheDocument());
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit QA" })));
 });
