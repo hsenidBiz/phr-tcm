@@ -642,3 +642,57 @@ test("a bad saved lookup value cannot disable Save while Basic mode hides the fi
   await screen.findByRole("textbox", { name: "Name" });
   expect(screen.getByRole("button", { name: "Save environment" })).not.toBeDisabled();
 });
+
+// Editing or adding opens its own window on top of the list.
+test("Edit opens a second dialog titled with the environment, over the list", async () => {
+  mount({});
+  await screen.findByText("QA");
+  fireEvent.click(screen.getByRole("button", { name: "Edit QA" }));
+  expect(await screen.findByRole("dialog", { name: "Edit QA" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Environments" })).toBeInTheDocument();
+});
+
+test("Discard closes only the form window and saves nothing", async () => {
+  const { calls } = mount({});
+  await screen.findByText("QA");
+  fireEvent.click(screen.getByRole("button", { name: "Edit QA" }));
+  const form = await screen.findByRole("dialog", { name: "Edit QA" });
+  fireEvent.click(within(form).getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit QA" })).not.toBeInTheDocument());
+  expect(screen.getByRole("dialog", { name: "Environments" })).toBeInTheDocument();
+  expect(calls.some((c) => c.cmd === "env_save")).toBe(false);
+});
+
+test("Escape closes only the form window", async () => {
+  mount({});
+  await screen.findByText("QA");
+  fireEvent.click(screen.getByRole("button", { name: "Edit QA" }));
+  await screen.findByRole("dialog", { name: "Edit QA" });
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit QA" })).not.toBeInTheDocument());
+  expect(screen.getByRole("dialog", { name: "Environments" })).toBeInTheDocument();
+});
+
+test("Save saves and closes only the form window", async () => {
+  const { calls } = mount({});
+  await screen.findByText("QA");
+  fireEvent.click(screen.getByRole("button", { name: "Edit QA" }));
+  const form = await screen.findByRole("dialog", { name: "Edit QA" });
+  fireEvent.click(within(form).getByRole("button", { name: "Save environment" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "env_save")).toBe(true));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit QA" })).not.toBeInTheDocument());
+  expect(screen.getByRole("dialog", { name: "Environments" })).toBeInTheDocument();
+});
+
+test("focus goes into the form window and comes back to the row's Edit button", async () => {
+  mount({});
+  await screen.findByText("QA");
+  const edit = screen.getByRole("button", { name: "Edit QA" });
+  edit.focus();
+  fireEvent.click(edit);
+  const form = await screen.findByRole("dialog", { name: "Edit QA" });
+  await waitFor(() => expect(form.contains(document.activeElement)).toBe(true));
+  fireEvent.click(within(form).getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit QA" })).not.toBeInTheDocument());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit QA" })));
+});
