@@ -456,7 +456,7 @@ export const commands = {
 } | null) => typedError<string, string>(__TAURI_INVOKE("test_db_connection", { id, form })),
 	/**  A shipped database back to its shipped login. */
 	resetDbCredentials: (id: string) => typedError<DbDatabase, string>(__TAURI_INVOKE("reset_db_credentials", { id })),
-	/**  Every saved login off this machine - part of "Forget them". */
+	/**  Every saved login off this machine - part of "Forget login settings". */
 	forgetDbCredentials: () => typedError<null, string>(__TAURI_INVOKE("forget_db_credentials")),
 	/**  One database's saved login off this machine; the database stays. */
 	dbForgetLogin: (id: string) => typedError<DbDatabase, string>(__TAURI_INVOKE("db_forget_login", { id })),
