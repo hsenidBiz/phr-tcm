@@ -280,12 +280,17 @@ test("the summary counts up from 0 when Overview opens, and again each time it i
   const structure = await screen.findByRole("region", { name: "Repo structure" });
   const value = () => within(structure).getByText("features").previousElementSibling as HTMLElement;
   /** The digits on screen, and what a screen reader gets. */
-  const seen = () => value().querySelector("[aria-hidden]")?.textContent ?? value().textContent;
+  const seen = () =>
+    value().querySelector("[data-roll]")
+      ? [...value().querySelectorAll("[data-shown]")].map((n) => n.getAttribute("data-shown")).join("")
+      : value().textContent;
   const heard = () => value().querySelector(".sr-only")?.textContent ?? value().textContent;
   expect(seen()).toBe("0");
   expect(heard()).toBe("3");
   run(0);
-  run(COUNT_MS);
+  run(0);
+  expect(seen()).toBe("3");
+  await waitFor(() => expect(value().textContent).toBe("3"), { timeout: COUNT_MS + 1500 });
   expect(value().textContent).toBe("3");
 
   // Away and back: it counts again.
@@ -293,8 +298,9 @@ test("the summary counts up from 0 when Overview opens, and again each time it i
   fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
   expect(seen()).toBe("0");
   expect(heard()).toBe("3");
-  run(1000);
-  run(1000 + COUNT_MS);
+  run(0);
+  run(0);
+  await waitFor(() => expect(value().textContent).toBe("3"), { timeout: COUNT_MS + 1500 });
   expect(value().textContent).toBe("3");
 });
 
