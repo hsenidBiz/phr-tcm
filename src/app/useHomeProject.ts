@@ -54,8 +54,12 @@ export function useHomeProject({
   // project: that project, in both modes (the selector hides). Projects shown
   // together with several and no home yet: the one project that already has
   // Auto Test files (asked once per organization, and only when exactly one
-  // does); otherwise the first PBI picked decides (setPbi).
+  // does); otherwise the first PBI picked decides (setPbi). Before either, a
+  // project named HRM is the home project when there is none yet.
   const askedAutorunHome = useRef<string | null>(null);
+  // HRM is looked for once per organization, when its project list first
+  // arrives: a person who clears the project later is not sent back to it.
+  const askedHrm = useRef<string | null>(null);
   useEffect(() => {
     if (tourOpen || !signedIn || !org || !projects.data) return;
     const names = projects.data.map((p) => p.name);
@@ -65,6 +69,19 @@ export function useHomeProject({
         else setProject(names[0]);
       }
       return;
+    }
+    // No home project chosen or saved yet, and a project named HRM (any
+    // case): that one. Without HRM the rules below apply unchanged.
+    if (askedHrm.current !== org) {
+      askedHrm.current = org;
+      if (!homeProject && !isCaptureMode()) {
+        const hrm = names.find((n) => n.trim().toLowerCase() === "hrm");
+        if (hrm) {
+          if (allProjects) setHomeProjectRaw(hrm);
+          else setProject(hrm);
+          return;
+        }
+      }
     }
     if (!allProjects || homeProject || names.length < 2) return;
     if (askedAutorunHome.current === org) return;

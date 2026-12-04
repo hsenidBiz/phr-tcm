@@ -748,16 +748,16 @@ test("a fresh install takes its home project from the first PBI", async () => {
     if (cmd === "list_projects")
       return [
         { id: "p1", name: "Web" },
-        { id: "p2", name: "HRM" },
+        { id: "p2", name: "Ledger" },
       ];
     if (cmd === "search_pbis_all")
-      return [{ id: 9, title: "Login flow", work_item_type: "Product Backlog Item", project: "HRM" }];
+      return [{ id: 9, title: "Login flow", work_item_type: "Product Backlog Item", project: "Ledger" }];
   });
   renderApp();
   await screen.findByText("a@b.com");
 
   await pickPbiFromBar("login", /Login flow/);
-  await vi.waitFor(() => expect(storedPrefs().project).toBe("HRM"));
+  await vi.waitFor(() => expect(storedPrefs().project).toBe("Ledger"));
   expect(storedPrefs().pbi?.id).toBe(9);
 });
 
@@ -771,18 +771,18 @@ test("the first PBI that becomes the home project says so", async () => {
       if (cmd === "list_projects")
         return [
           { id: "p1", name: "Web" },
-          { id: "p2", name: "HRM" },
+          { id: "p2", name: "Ledger" },
         ];
       if (cmd === "search_pbis_all")
-        return [{ id: 9, title: "Login flow", work_item_type: "Product Backlog Item", project: "HRM" }];
+        return [{ id: 9, title: "Login flow", work_item_type: "Product Backlog Item", project: "Ledger" }];
     });
     renderApp();
     await screen.findByText("a@b.com");
     await pickPbiFromBar("login", /Login flow/);
-    await vi.waitFor(() => expect(storedPrefs().project).toBe("HRM"));
+    await vi.waitFor(() => expect(storedPrefs().project).toBe("Ledger"));
     const told = info.mock.calls.filter((c) => String(c[0]).startsWith("Home project set to"));
     expect(told).toHaveLength(1);
-    expect(told[0][0]).toBe("Home project set to HRM. Change it in Settings.");
+    expect(told[0][0]).toBe("Home project set to Ledger. Change it in Settings.");
   } finally {
     info.mockRestore();
   }
@@ -818,18 +818,18 @@ test("a fresh install with Auto Test files in one project takes that project as 
     if (cmd === "list_projects")
       return [
         { id: "p1", name: "Web" },
-        { id: "p2", name: "HRM" },
+        { id: "p2", name: "Ledger" },
       ];
     if (cmd === "projects_with_autorun_files") {
       probes.push(args as Record<string, unknown>);
-      return ["HRM"];
+      return ["Ledger"];
     }
   });
   renderApp();
   await screen.findByText("a@b.com");
-  await vi.waitFor(() => expect(storedPrefs().project).toBe("HRM"));
+  await vi.waitFor(() => expect(storedPrefs().project).toBe("Ledger"));
   expect(probes).toHaveLength(1);
-  expect(probes[0]).toEqual({ organization: "acme", projects: ["Web", "HRM"] });
+  expect(probes[0]).toEqual({ organization: "acme", projects: ["Web", "Ledger"] });
 });
 
 test("an install that already has a home project is not asked about Auto Test files", async () => {
@@ -852,6 +852,56 @@ test("an install that already has a home project is not asked about Auto Test fi
   });
   expect(asked).not.toContain("projects_with_autorun_files");
   expect(storedPrefs().project).toBe("Web");
+});
+
+test("a fresh install with an HRM project takes it as home, whatever the case", async () => {
+  localStorage.setItem("tcm-v2-tour-done", "yes");
+  signedInMocks((cmd) => {
+    if (cmd === "list_projects")
+      return [
+        { id: "p1", name: "Web" },
+        { id: "p2", name: " Hrm " },
+      ];
+  });
+  renderApp();
+  await screen.findByText("a@b.com");
+  await vi.waitFor(() => expect(storedPrefs().project).toBe(" Hrm "));
+});
+
+test("a saved home project stays when HRM is there too", async () => {
+  savedPrefs();
+  localStorage.setItem("tcm-v2-tour-done", "yes");
+  const asked: string[] = [];
+  signedInMocks((cmd) => {
+    asked.push(cmd);
+    if (cmd === "list_projects")
+      return [
+        { id: "p1", name: "Web" },
+        { id: "p2", name: "HRM" },
+      ];
+  });
+  renderApp();
+  await screen.findByText("a@b.com");
+  await vi.waitFor(() => expect(asked).toContain("list_projects"));
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  expect(storedPrefs().project).toBe("Web");
+});
+
+test("with no HRM the single Auto Test files project is still the default home", async () => {
+  localStorage.setItem("tcm-v2-tour-done", "yes");
+  signedInMocks((cmd) => {
+    if (cmd === "list_projects")
+      return [
+        { id: "p1", name: "Web" },
+        { id: "p2", name: "Payroll" },
+      ];
+    if (cmd === "projects_with_autorun_files") return ["Payroll"];
+  });
+  renderApp();
+  await screen.findByText("a@b.com");
+  await vi.waitFor(() => expect(storedPrefs().project).toBe("Payroll"));
 });
 
 test("exactly one project is chosen for you", async () => {
@@ -1438,7 +1488,7 @@ test("a late Auto Test files answer for an old organization is ignored", async (
     if (cmd === "list_projects")
       return [
         { id: "p1", name: "Web" },
-        { id: "p2", name: "HRM" },
+        { id: "p2", name: "Ledger" },
       ];
     if (cmd === "projects_with_autorun_files") {
       probes += 1;
@@ -1458,7 +1508,7 @@ test("a late Auto Test files answer for an old organization is ignored", async (
   await vi.waitFor(() => expect(probes).toBe(2));
 
   await act(async () => {
-    answerFirst(["HRM"]);
+    answerFirst(["Ledger"]);
     await new Promise((r) => setTimeout(r, 30));
   });
   expect(storedPrefs().org).toBe("other");
