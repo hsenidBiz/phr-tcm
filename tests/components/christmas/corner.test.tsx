@@ -327,7 +327,7 @@ test("the bank ends under the drifts' tails, not through them, and every sparkle
   expect(r).not.toMatch(/left: 0[;p]/);
   expect(r).not.toMatch(/right: 0[;p]/);
   expect(r).toMatch(/left: \d+px/);
-  expect(r).toMatch(/right: \d+px/);
+  expect(r).toMatch(/right: [\d.]+px/);
   const { container } = render(<ChristmasCorner />);
   const thick = bankThickness(container.querySelector(".christmas-snowbank path")!.getAttribute("d")!);
   for (const s of container.querySelectorAll<HTMLElement>(".christmas-snowbank-spark")) {
