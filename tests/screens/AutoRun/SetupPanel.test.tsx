@@ -35,6 +35,8 @@ function mount(opts: {
   discovering?: () => boolean;
   project?: string;
   recipeError?: boolean;
+  /** The environment's start address; a plain site root by default. */
+  startUrl?: string;
   /** The project's Known quirks, as the app would answer. */
   quirks?: { id: string; text: string; status: string }[];
 }) {
@@ -52,7 +54,7 @@ function mount(opts: {
           {
             id: "qa",
             name: "QA",
-            start_url: "https://qa.example.com/",
+            start_url: opts.startUrl ?? "https://qa.example.com/",
             allowed_origins: [],
             db_id: null,
             test_environment: false,
@@ -116,6 +118,20 @@ test("the collapsed summary in Simple leaves the same rows out", async () => {
   for (const name of ["Discovery", "Components", "Known quirks", "Fixtures"]) {
     expect(within(summary).queryByText(name)).not.toBeInTheDocument();
   }
+});
+
+test("the site address shows only the site, not the page it opens on", async () => {
+  mount({ mode: "advanced", startUrl: "https://qa.example.com:8443/hr/home/index?tab=1" });
+  const summary = await within(panel()).findByRole("list", { name: "Setup summary" });
+  const line = await within(summary).findByText("Site address");
+  const item = line.closest("li")!;
+  await waitFor(() => expect(item.textContent).toContain("https://qa.example.com:8443"));
+  expect(item.textContent).not.toContain("/hr/home");
+
+  await expand();
+  const full = within(panel()).getByRole("group", { name: "Site address" });
+  await waitFor(() => expect(full.textContent).toContain("https://qa.example.com:8443"));
+  expect(full.textContent).not.toContain("/hr/home");
 });
 
 test("Advanced shows all of them, as today", async () => {

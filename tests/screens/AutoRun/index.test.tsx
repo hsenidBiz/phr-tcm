@@ -1492,8 +1492,8 @@ test("the Setup card names the active environment, and its Site address row the 
   expect(await within(row("Environment")).findByText("QA")).toBeInTheDocument();
   // The environment's address, not the recipe's.
   const site = row("Site address");
-  expect(await within(site).findByText("https://qa.example.com/start")).toBeInTheDocument();
-  expect(within(site).queryByText("https://hr.example.internal/login")).not.toBeInTheDocument();
+  expect(await within(site).findByText("https://qa.example.com")).toBeInTheDocument();
+  expect(within(site).queryByText("https://hr.example.internal")).not.toBeInTheDocument();
   expect(within(site).getByText(/\+1 allowed site/)).toBeInTheDocument();
 });
 
@@ -1506,7 +1506,7 @@ test("an environment with no address of its own shows the recipe's address", asy
   await screen.findByText("Login - valid credentials");
   openSetup();
   expect(await within(row("Environment")).findByText("QA")).toBeInTheDocument();
-  expect(await within(row("Site address")).findByText("https://hr.example.internal/login")).toBeInTheDocument();
+  expect(await within(row("Site address")).findByText("https://hr.example.internal")).toBeInTheDocument();
 });
 
 
@@ -1575,7 +1575,7 @@ test("with no saved recipe the built-in signs in at the environment's address", 
   await screen.findByText("Alpha check");
   openSetup();
   expect(await within(row("Environment")).findByText("QA")).toBeInTheDocument();
-  expect(await within(row("Site address")).findByText("https://qa.example.com/start")).toBeInTheDocument();
+  expect(await within(row("Site address")).findByText("https://qa.example.com")).toBeInTheDocument();
   expect(within(row("Sign-in")).getByText("Built-in")).toBeInTheDocument();
   // Recording or editing saves the project's own recipe, which replaces it.
   expect(within(row("Sign-in")).getByRole("button", { name: "Record sign-in" })).toBeEnabled();
@@ -1593,7 +1593,7 @@ test("the Setup card reads a project that is set up", async () => {
   openSetup();
 
   const site = row("Site address");
-  expect(await within(site).findByText("https://hr.example.internal/login")).toBeInTheDocument();
+  expect(await within(site).findByText("https://hr.example.internal")).toBeInTheDocument();
   expect(within(site).getByText("+1 allowed site")).toBeInTheDocument();
   expect(within(row("Sign-in")).getByText("Recipe saved")).toBeInTheDocument();
   expect(within(row("Sign-in")).getByRole("button", { name: "Edit sign-in recipe" })).toBeInTheDocument();
@@ -1619,7 +1619,7 @@ test("saving a new site address writes it to the active environment, not the rec
 
   openSetup();
   // No address of its own yet: the row shows the recipe's.
-  expect(await within(row("Site address")).findByText("https://hr.example.internal/login")).toBeInTheDocument();
+  expect(await within(row("Site address")).findByText("https://hr.example.internal")).toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: "Edit site address" }));
   expect(await screen.findByRole("heading", { name: "Site address" })).toBeInTheDocument();
   const start = screen.getByRole("textbox", { name: "Start address" }) as HTMLInputElement;
@@ -1643,7 +1643,7 @@ test("saving a new site address writes it to the active environment, not the rec
   await waitFor(() =>
     expect(screen.queryByRole("heading", { name: "Site address" })).not.toBeInTheDocument(),
   );
-  expect(await within(row("Site address")).findByText("https://people.example.org/")).toBeInTheDocument();
+  expect(await within(row("Site address")).findByText("https://people.example.org")).toBeInTheDocument();
   expect(within(row("Site address")).getByText("+2 allowed sites")).toBeInTheDocument();
 });
 
