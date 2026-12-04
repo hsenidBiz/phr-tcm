@@ -213,11 +213,12 @@ export default function AiBridge() {
   const forgetTitleId = useId();
   // What "Forget login settings" would remove, from what the card already has.
   // Strictly what `forget_all` changes: a database you added goes (with its
-  // login), your own database loses its login, and a built-in one you saved
-  // a login over goes back to its built-in login. A built-in one nobody
+  // login), your own database is cleared (server, database and login - it
+  // shows as not set up again), and a built-in one you saved a login over
+  // goes back to its built-in login. A built-in one nobody
   // changed is not touched, so it is not listed.
   const forgetRemoved = allDbs.filter((d) => !d.shipped && d.id !== "own");
-  const forgetOwn = allDbs.filter((d) => d.id === "own" && d.has_password);
+  const forgetOwn = allDbs.filter((d) => d.id === "own" && d.customised);
   const forgetReverted = allDbs.filter((d) => d.shipped && d.customised);
   const forgetCount = forgetRemoved.length + forgetOwn.length + forgetReverted.length;
   // The environments: which one is active, its address, and the database
@@ -747,7 +748,7 @@ export default function AiBridge() {
               )}
               {forgetOwn.length > 0 && (
                 <div>
-                  <p>Your own database: its login is removed and the database stays.</p>
+                  <p>Your own database: its server, database and login are cleared, so it shows as not set up.</p>
                   <ul className="list-disc pl-5 text-text">
                     {forgetOwn.map((d) => (
                       <li key={d.id}>{d.label}</li>

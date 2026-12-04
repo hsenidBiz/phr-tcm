@@ -2560,6 +2560,20 @@ test("Forget login settings asks first, says what is removed and what is not, an
   expect(localStorage.getItem("tcm-v2-db-selected")).toBe("dev-login");
 });
 
+test("your own database is listed once it is set up, even after its login was removed", async () => {
+  // Remove login keeps its server and database; Forget clears all of it.
+  const own = { ...FORGET_DBS.find((d) => d.id === "own")!, server: "my-sql", database: "hr", customised: true, has_password: false };
+  dbMocks((cmd) => {
+    if (cmd === "db_databases") return FORGET_DBS.map((d) => (d.id === "own" ? own : d));
+  });
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  await screen.findByRole("button", { name: "Manage databases (5)" });
+  fireEvent.click(await screen.findByRole("button", { name: "Forget login settings" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget login settings for 3 databases?" });
+  expect(within(dialog).getByText("Your own database")).toBeInTheDocument();
+  expect(dialog.textContent).toMatch(/its server, database and login are cleared/);
+});
+
 test("on a fresh install, with only built-in databases, there is nothing to forget and the line is disabled", async () => {
   // The built-in logins are never touched by Forget, so they do not count.
   dbMocks();
