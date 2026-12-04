@@ -5,7 +5,6 @@ import Celebration from "./christmas/Celebration";
 import CountdownTag from "./christmas/CountdownTag";
 import Fireworks from "./christmas/Fireworks";
 import Icicles from "./christmas/Icicles";
-import NorthernLights from "./christmas/NorthernLights";
 import Robin from "./christmas/Robin";
 import { TreeStar, useGlintIndex } from "./christmas/TreeStar";
 import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, useThemeIs } from "./decorShared";
@@ -14,8 +13,8 @@ import { HitContext, useBriefState, useDecorPresses, useHit, useReducedMotion, u
  * bar's bottom edge (with icicles hanging from the wire), baubles and a sprig
  * of mistletoe hanging under it, Santa's sleigh and two reindeer crossing the
  * top of the window now and then (dropping presents that fade as they fall),
- * fireworks on New Year's Eve, and (ChristmasCorner) northern lights behind
- * the page, snow falling over the content area (unless the Snow switch is
+ * fireworks on New Year's Eve, and (ChristmasCorner)
+ * snow falling over the content area (unless the Snow switch is
  * off) with a snowman in its bottom-left corner and a decorated tree in its
  * bottom-right one, both in front of the page, joined by a thin bank of snow
  * along the bottom. The corner's smaller pieces
@@ -380,7 +379,6 @@ function CornerScene({ random, now }: { random: Random; now?: () => Date }) {
 
   return (
     <>
-      <NorthernLights />
       <Celebration random={random} />
       {!snowOff && <Snowfall className="christmas-snow" />}
       <div className="christmas-snowbank" aria-hidden="true">

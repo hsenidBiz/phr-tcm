@@ -336,17 +336,6 @@ test("the bank ends under the drifts' tails, not through them, and every sparkle
   }
 });
 
-test("the northern lights' field is 120% of the column wide, clipped by the column-wide box", () => {
-  const { container } = render(<ChristmasCorner />);
-  const field = container.querySelector(".christmas-aurora > .christmas-aurora-field");
-  expect(field).not.toBeNull();
-  expect(field!.querySelectorAll(".christmas-curtain")).toHaveLength(4);
-  expect(rule(".christmas-aurora-field")).toMatch(/left: -10%/);
-  expect(rule(".christmas-aurora-field")).toMatch(/right: -10%/);
-  expect(rule(".christmas-aurora")).toContain("overflow: hidden");
-  expect(rule(".christmas-aurora")).toMatch(/left: 0/);
-});
-
 test("a press during the tag's fade-out reverses the same fade: no keyframe restarts it from transparent", () => {
   vi.useFakeTimers({ toFake: [...FAKE] });
   vi.setSystemTime(local(12, 2));
