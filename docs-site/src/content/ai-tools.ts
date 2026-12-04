@@ -57,7 +57,11 @@ export const aiBridge: Screen = {
     },
     {
       id: API,
-      route: [NAV, { scrollTo: { role: "switch", name: "API templates (create, edit and delete)" } }],
+      route: [
+        NAV,
+        { scrollTo: { role: "switch", name: "API templates (create, edit and delete)" } },
+        { scrollTo: { role: "heading", name: "AI Tools Breakdown" } },
+      ],
       alt: "Further down the AI Bridge tab, down to the AI Tools Breakdown",
     },
     {
@@ -311,7 +315,7 @@ export const aiBridge: Screen = {
       locate: { role: "button", name: "Forget login settings" },
       name: "Forget login settings",
       does:
-        "Asks first, and the window lists what will change: the databases you added (these are removed, with their logins, and any environment that used one will need a database picked again), your own database's login, and the built-in databases you saved a login over (their login goes back to the built-in one). Built-in databases nobody changed are left alone. " +
+        "Asks first, and the window lists what will change: the databases you added (these are removed, with their logins, and any environment that used one will need a database picked again), your own database (its server, database and login are cleared), and the built-in databases you saved a login over (their login goes back to the built-in one). Built-in databases nobody changed are left alone. " +
         "Forgetting also clears the card's settings and the chosen database, and turns **Create, update and delete** and **Run changes without asking** off in every environment. It cannot be undone. The line is greyed out when there is nothing to forget.",
     },
     {
