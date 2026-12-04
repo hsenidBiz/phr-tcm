@@ -2,9 +2,9 @@ import { expect, test } from "vitest";
 import { ALL_MODULES, SIMPLE_HIDDEN_SECTIONS } from "../../src/lib/modules";
 import { TOUR_STEPS, tourDestination, tourStepsFor } from "../../src/tour/tourScript";
 
-test("the Database Read Access stop needs Database Access", () => {
+test("the Database Access stop needs Database Access", () => {
   const off = tourStepsFor(new Set());
-  expect(off.some((s) => s.title === "Database Read Access")).toBe(false);
+  expect(off.some((s) => s.title === "Database Access")).toBe(false);
   expect(off.length).toBe(TOUR_STEPS.length - 1);
   const on = tourStepsFor(new Set(["db_access"] as const));
   expect(on).toEqual(TOUR_STEPS);

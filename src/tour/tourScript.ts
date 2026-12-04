@@ -171,7 +171,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     anchor: "ai-db",
     module: "db_access",
-    title: "Database Read Access",
+    title: "Database Access",
     body: "Your assistant can look up tables and check real data while it writes, using the connection you choose here.",
   },
   {

@@ -81,7 +81,7 @@ test("the selected database and the write switch notify, so App can re-push them
   expect(seen).toHaveBeenCalledTimes(3);
 });
 
-/// "Forget them" takes the choice and whatever an older version left under
+/// "Forget login settings" takes the choice and whatever an older version left under
 /// the legacy key.
 test("forgetting clears the choice and the legacy key", () => {
   saveSelectedDb("dev-read");

@@ -238,7 +238,7 @@ test("no row carries a module's tool, and the quirk tool is never on a disabled 
     setModulesForTest([...modules]);
     const listed = visibleRows().flatMap((r) => r.names);
     for (const name of moduleTools) expect(listed, `${name} with ${modules.join("+") || "no module"}`).not.toContain(name);
-    expect(visibleRows().some((r) => ["Auto Test scripts", "API templates", "Database Read Access", "Crystal Reports"].includes(r.label))).toBe(false);
+    expect(visibleRows().some((r) => ["Auto Test scripts", "API templates", "Database Access", "Crystal Reports"].includes(r.label))).toBe(false);
   }
   saveDisabledTools(["record_quirk", "get_tags"]);
   expect(loadDisabledTools()).toEqual(["get_tags"]);
@@ -437,9 +437,9 @@ test("a tool's module is the mirror of Rust's module_of_tool", () => {
   expect(moduleOfTool("get_test_cases")).toBeNull();
 });
 
-/// Database Read Access is the module being on: the person's old switch for
+/// Database Access is the module being on: the person's old switch for
 /// it is gone, and an old saved list naming it changes nothing.
-test("Database Read Access follows its module alone", () => {
+test("Database Access follows its module alone", () => {
   setModulesForTest([]);
   expect(dbReadAccessOn()).toBe(false);
   setModulesForTest(["db_access"]);
@@ -470,7 +470,7 @@ test("capture mode hides the Auto Test and API template tools, everything on", (
   // The database tools are documented and shown by their card and the
   // breakdown, not by a row.
   expect(toolShown("db_query")).toBe(true);
-  expect(visibleRows().some((r) => r.label === "Database Read Access")).toBe(false);
+  expect(visibleRows().some((r) => r.label === "Database Access")).toBe(false);
 
   localStorage.removeItem("tcm-v2-dev-capture");
   expect(toolShown("save_autorun_script")).toBe(true);

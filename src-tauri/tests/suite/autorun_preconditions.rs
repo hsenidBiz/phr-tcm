@@ -288,7 +288,7 @@ fn no_database_blocks_a_case_with_preconditions_and_never_one_without() {
     assert_eq!(block(check_case(&no_db, dir.path(), "acme", "Web", &[])), PreconditionCheck::default());
 }
 
-/// While Database Read Access is off nothing is asked, the case is not
+/// While the Database Access module is off nothing is asked, the case is not
 /// Blocked, and it says so - but only a case that has preconditions.
 #[test]
 fn with_reading_off_nothing_is_asked_and_the_case_goes_on_saying_so() {

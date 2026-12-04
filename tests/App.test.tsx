@@ -2227,8 +2227,8 @@ test("every stop rings an area that is there, with something in it", async () =>
 
 // A fresh install starts with no module on, and the tour runs for new users:
 // the stop for a card that is not there is skipped, not described. (With
-// every module on, the route test above rings the Database Read Access card.)
-test("the tour skips the Database Read Access stop while Database Access is off", async () => {
+// every module on, the route test above rings the Database Access card.)
+test("the tour skips the Database Access stop while Database Access is off", async () => {
   mockIPC((cmd) => {
     if (cmd === "resume_session") return { signed_in: true, account: "a@b.com" };
     if (cmd === "check_update") return null;
@@ -2254,7 +2254,7 @@ test("the tour skips the Database Read Access stop while Database Access is off"
     await act(async () => {});
   }
   expect(screen.queryByText(`${total} / ${total}`)).toBeInTheDocument();
-  expect(seen.join(" | ")).not.toContain("Database Read Access");
+  expect(seen.join(" | ")).not.toContain("Database Access");
   fireEvent.click(screen.getByText("Skip tour"));
 }, 45_000);
 

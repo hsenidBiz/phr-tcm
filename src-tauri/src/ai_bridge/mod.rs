@@ -139,7 +139,7 @@ pub struct BridgeContext {
     /// none is set - in which case a writing job cannot start, because
     /// there is nowhere agreed for its file to go.
     pub working_dir: Option<String>,
-    /// The database chosen under Database Read Access, by id, or None when none
+    /// The database chosen on the Database Access card, by id, or None when none
     /// is - in which case both database tools refuse. Only the id travels
     /// here: the login it stands for is resolved from `db_secrets` each time
     /// a database tool runs, so a login saved a moment ago applies to the

@@ -88,7 +88,7 @@ export const aiBridge: Screen = {
       title: "API templates",
       summary: "Whether an assistant may create and change test data on your site with API templates. Shown while the API Templates module is on, in Settings, under General, on the **Modules** page.",
     },
-    { id: "company-database", title: "Database Read Access", summary: "The one database the assistants' tools work with, and how they sign in to it." },
+    { id: "company-database", title: "Database Access", summary: "The one database the assistants' tools work with, and how they sign in to it." },
     { id: "tools-breakdown", title: "AI Tools Breakdown", summary: "What each tool does, in plain words." },
   ],
   controls: [
@@ -305,8 +305,8 @@ export const aiBridge: Screen = {
       id: "forget",
       shot: TAB,
       group: "company-database",
-      locate: { role: "button", name: "Forget them" },
-      name: "Forget them",
+      locate: { role: "button", name: "Forget login settings" },
+      name: "Forget login settings",
       does:
         "Removes the database logins saved on this computer (they are kept in Windows Credential Manager), clears the card's settings and the chosen database, and turns **Create, update and delete** off in every environment.",
     },

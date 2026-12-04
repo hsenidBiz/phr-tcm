@@ -150,7 +150,7 @@ test("the AI Tools Breakdown card names every MCP tool", async () => {
   // getting rid of.
   // "Find a PBI", not "Find a work item": the query filters on work item
   // type = Product Backlog Item, so it never returns a bug or a task.
-  for (const label of ["Test Suites", "Run results", "Project tags", "Find a PBI", "Project wiki", "Auto Test scripts", "API templates", "Database Read Access"]) {
+  for (const label of ["Test Suites", "Run results", "Project tags", "Find a PBI", "Project wiki", "Auto Test scripts", "API templates", "Database Access"]) {
     expect(within(card).getByText(label)).toBeInTheDocument();
   }
   for (const label of [
@@ -240,7 +240,7 @@ test("with every module off, only the always-there cards and tools remain", asyn
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
 
   await screen.findByText("Tools an assistant may use");
-  expect(screen.queryByRole("heading", { name: "Database Read Access" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Database Access" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Writing style" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Environment" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "API templates" })).not.toBeInTheDocument();
@@ -248,9 +248,9 @@ test("with every module off, only the always-there cards and tools remain", asyn
   // No tool row of any module, and no breakdown entry for one.
   expect(screen.queryByLabelText("Auto Test scripts")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("API templates")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Database Read Access")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Database Access")).not.toBeInTheDocument();
   expect(screen.queryByText(/Auto Test stays something you drive by hand/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/^Database Read Access:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Database Access:/)).not.toBeInTheDocument();
   // The reading tools that need no module are still switchable.
   expect(screen.getByLabelText("Project wiki")).toBeInTheDocument();
 });
@@ -268,8 +268,8 @@ test("each card appears with its own module and no other, and no module adds a t
   await screen.findByText("Tools an assistant may use");
 
   act(() => setModulesForTest(["db_access"]));
-  expect(screen.getByRole("heading", { name: "Database Read Access" })).toBeInTheDocument();
-  expect(screen.queryByRole("switch", { name: "Database Read Access" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Database Access" })).toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Database Access" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Writing style" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Environment" })).not.toBeInTheDocument();
 
@@ -543,7 +543,7 @@ function dbMocks(extra: (cmd: string, args: unknown) => unknown = () => undefine
 }
 
 function dbCard(): HTMLElement {
-  return screen.getByRole("heading", { name: "Database Read Access" }).closest("section")!;
+  return screen.getByRole("heading", { name: "Database Access" }).closest("section")!;
 }
 
 /// Opens Manage databases from the card and answers its dialog.
@@ -1131,14 +1131,14 @@ test("the tool list offers only the switchable tools, by their human names", asy
   expect(screen.queryByText("always on")).not.toBeInTheDocument();
   // Five rows, with every module on: the wiki search and its page reader
   // share one switch, so do the suite search and its case reader. The tools
-  // of a module (Auto Test, API templates, Database Read Access and the
+  // of a module (Auto Test, API templates, Database Access and the
   // rest) have no row: the module being on is their switch.
   expect(screen.getByLabelText("Project tags")).toBeInTheDocument();
   expect(screen.getByLabelText("Project wiki")).toBeInTheDocument();
   expect(screen.getByLabelText("Test Suites")).toBeInTheDocument();
   expect(screen.getByLabelText("Run results")).toBeInTheDocument();
   expect(screen.getByLabelText("Find a PBI")).toBeInTheDocument();
-  for (const label of ["Auto Test scripts", "API templates", "Database Read Access", "Crystal Reports"]) {
+  for (const label of ["Auto Test scripts", "API templates", "Database Access", "Crystal Reports"]) {
     expect(within(toolSection).queryByText(label), label).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: label }), label).not.toBeInTheDocument();
   }
@@ -1249,9 +1249,7 @@ test("the database card offers no separate database server", async () => {
   }
   expect(within(card).queryByRole("button", { name: /register/i })).not.toBeInTheDocument();
   expect(card.textContent).not.toMatch(/MCP server|DBMCPServer|Unregister/);
-  expect(within(card).getByText(/Logins are kept in Windows Credential Manager/)).toHaveTextContent(
-    "Logins are kept in Windows Credential Manager and the other settings on this machine. Forget them.",
-  );
+  expect(within(card).getByRole("button", { name: "Forget login settings" })).toBeInTheDocument();
 });
 
 // ------------------------------------- the old database server's leftovers
@@ -1631,7 +1629,7 @@ test("the tab says Claude Code and Cursor are told to allow the Auto Test tools 
 /// Forgetting takes every saved login, the choice and permission to write
 /// with it. Leaving writes standing would hand the next database a
 /// decision nobody made about it.
-test("Forget them wipes the saved logins, the choice and the write switch", async () => {
+test("Forget login settings wipes the saved logins, the choice and the write switch", async () => {
   localStorage.setItem("tcm-v2-db-writes", "1");
   localStorage.setItem("tcm-v2-db-selected", "dev-login");
   localStorage.setItem(
@@ -1648,7 +1646,10 @@ test("Forget them wipes the saved logins, the choice and the write switch", asyn
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   render(<Toaster />);
 
-  fireEvent.click(await screen.findByText("Forget them"));
+  fireEvent.click(await screen.findByRole("button", { name: "Forget login settings" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget 3 saved logins?" });
+  expect(forgot).toBe(0);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Forget" }));
   await waitFor(() => expect(forgot).toBe(1));
   expect(await screen.findByText("Database settings forgotten.")).toBeInTheDocument();
   expect(localStorage.getItem("tcm-v2-db-writes")).toBeNull();
@@ -2420,4 +2421,97 @@ test("the grid keeps three columns at 2xl with Basic mode off, two with it on, a
   const none = screen.getByTestId("ai-bridge-grid").className;
   expect(none).toContain("lg:grid-cols-1");
   expect(none).not.toContain("lg:grid-cols-2");
+});
+
+// Basic mode gives the Database Access card the width and shows what it is
+// connected to (never a password or a connection string); Advanced keeps
+// the notes Basic drops.
+function renderDbBridge(simple: boolean, selected = "dev-read") {
+  setAppSimpleModeForTest(simple);
+  localStorage.setItem("tcm-v2-db-selected", selected);
+  dbMocks((cmd) => {
+    if (cmd === "env_list") return { active: ENV_DEFAULT.id, environments: [ENV_DEFAULT, ENV_QA] };
+    return undefined;
+  });
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+}
+
+test("Basic mode shows the chosen database's connection on the Database Access card", async () => {
+  renderDbBridge(true);
+  const card = (await screen.findByRole("heading", { name: "Database Access" })).closest("section")!;
+  expect(card.className).toContain("lg:col-span-full");
+  await within(card).findByText("sgdev01db02.cloud");
+  const conn = within(card).getByTestId("db-connection");
+  expect(within(conn).getByText("Server")).toBeInTheDocument();
+  expect(within(conn).getByText("sgdev01db02.cloud")).toBeInTheDocument();
+  expect(within(conn).getByText("hrmmain")).toBeInTheDocument();
+  expect(within(conn).getByText("Default")).toBeInTheDocument();
+  expect(within(conn).queryByText("QA")).not.toBeInTheDocument();
+  expect(within(conn).getByText("sgdev01db02_readonly")).toBeInTheDocument();
+  expect(conn.textContent).not.toMatch(/password|Password=|Server=/i);
+});
+
+test("Basic mode says to pick a database when none is chosen", async () => {
+  renderDbBridge(true, "");
+  expect(await screen.findByText("Pick a database to see its connection.")).toBeInTheDocument();
+});
+
+test("Basic mode drops the read-only note and the Auto Test allow note; Advanced keeps both", async () => {
+  const line = /With Auto Test on, Claude Code and Cursor are told to allow the Auto Test tools/;
+  renderDbBridge(true);
+  await screen.findByText("Server");
+  expect(screen.queryByText("This login can only read this database.")).not.toBeInTheDocument();
+  expect(screen.queryByText(line)).not.toBeInTheDocument();
+  cleanup();
+  renderDbBridge(false);
+  expect(await screen.findByText("This login can only read this database.")).toBeInTheDocument();
+  expect(screen.getByText(line)).toBeInTheDocument();
+  expect(screen.queryByTestId("db-connection")).not.toBeInTheDocument();
+});
+
+test("the bottom row of the card has Forget login settings on the left and Manage databases on the right", async () => {
+  renderDbBridge(false);
+  const card = (await screen.findByRole("heading", { name: "Database Access" })).closest("section")!;
+  const forget = await within(card).findByRole("button", { name: "Forget login settings" });
+  const manage = within(card).getByRole("button", { name: /^Manage databases/ });
+  expect(forget.parentElement).toBe(manage.parentElement);
+  expect(forget.compareDocumentPosition(manage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("Forget login settings asks first, lists the saved logins, and Cancel changes nothing", async () => {
+  localStorage.setItem("tcm-v2-db-selected", "dev-login");
+  let forgot = 0;
+  dbMocks((cmd) => {
+    if (cmd === "forget_db_credentials") {
+      forgot += 1;
+      return null;
+    }
+  });
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  fireEvent.click(await screen.findByRole("button", { name: "Forget login settings" }));
+  const dialog = await screen.findByRole("dialog", { name: "Forget 3 saved logins?" });
+  for (const label of ["Dev - read only", "Dev - dev login", "QA - read only"]) {
+    expect(within(dialog).getByText(label)).toBeInTheDocument();
+  }
+  expect(within(dialog).queryByText("Your own database")).not.toBeInTheDocument();
+  expect(dialog.textContent).toMatch(/Dev - dev login/);
+  expect(dialog.textContent).toMatch(/every\s+environment/);
+  expect(dialog.textContent).toMatch(/cannot be undone/);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Forget 3 saved logins?" })).not.toBeInTheDocument());
+  expect(forgot).toBe(0);
+  expect(localStorage.getItem("tcm-v2-db-selected")).toBe("dev-login");
+});
+
+test("Forget login settings is disabled, with a reason, when there is nothing to forget", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "bridge_status") return { port: 51234, mcp_exe: "C:\apps\tcm\v2.exe" };
+    if (cmd === "detect_ai_tools") return DB_TOOLS;
+    if (cmd === "db_databases") return DATABASES.map((d) => ({ ...d, user: "", has_password: false }));
+    return [];
+  });
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  const btn = await screen.findByRole("button", { name: "Forget login settings" });
+  await waitFor(() => expect(btn).toBeDisabled());
+  expect(btn).toHaveAttribute("title", expect.stringMatching(/nothing to forget/));
 });
