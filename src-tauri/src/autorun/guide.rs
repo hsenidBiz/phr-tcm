@@ -2604,7 +2604,7 @@ builds, the range (`from` and `to`), the typed values that become inputs (mark a
 `unique`, so each run makes a new one), and always a find rule. A find rule only looks for records
 named with the test name prefix: a `database` SELECT that uses `{prefix}` outside quotes and names
 its id and name columns, a `browser` list of actions that ends in a check using `{prefix}`, or
-both. The database rule is used while Database Read Access is on; otherwise the browser rule is
+both. The database rule is used while the Database Access module is on; otherwise the browser rule is
 used, and with neither the run is refused. Aim a browser rule's last check at the record's own
 name (its name cell or title), not at a whole row or table: the run reads the first line of what
 the check matches as the record's name. Read the places the save answer says each input

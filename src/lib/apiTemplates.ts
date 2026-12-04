@@ -3,7 +3,7 @@
 // own endpoints.
 //
 // A separate decision from whether the API template tools are reachable at
-// all (they are, while the API Templates module is on) - the same shape as the Database Read Access card's create/update/delete
+// all (they are, while the API Templates module is on) - the same shape as the Database Access card's create/update/delete
 // switch (dbServer.ts), which this file mirrors.
 
 import { BRIDGE_SWITCH_KEYS, envKeyFor, envScopedKey, subscribeActiveEnv } from "./activeEnv";

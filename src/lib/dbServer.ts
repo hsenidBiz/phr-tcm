@@ -1,4 +1,4 @@
-// The Database Read Access card's local choices: which database the app's own
+// The Database Access card's local choices: which database the app's own
 // database tools use, and whether they may write.
 //
 // None of it is secret. Each database's login lives in Windows Credential
@@ -63,7 +63,7 @@ function legacyConnectionString(blob: Record<string, unknown> | null): string {
   return typeof cs === "string" ? cs.trim() : "";
 }
 
-/** The local half of "Forget them": the choice of database, and whatever an
+/** The local half of "Forget login settings": the choice of database, and whatever an
  * older version left under the legacy key. The saved logins are Rust's,
  * wiped by `forgetDbCredentials`. */
 export function forgetDbConfig(): void {
@@ -139,7 +139,7 @@ export function dbWritesSnapshot(): boolean {
   return loadDbWrites();
 }
 
-/** The write switch off in EVERY environment - what "Forget them" leaves:
+/** The write switch off in EVERY environment - what "Forget login settings" leaves:
  * the logins it wipes are every database's, and a switch left on anywhere
  * would hand a login saved later a decision nobody made about it. */
 export function forgetDbWritesEverywhere(): void {

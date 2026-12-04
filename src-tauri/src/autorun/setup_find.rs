@@ -26,7 +26,7 @@ pub const PREFIX: &str = "{prefix}";
 pub const BROWSER_FIND_MAX: usize = 10;
 pub const ONLY_TEST_RECORDS: &str =
     "A find rule must look only for records named with the test prefix.";
-pub const DATABASE_OFF: &str = "This setup checks the database for an existing record, and Database Read Access is off on the AI Bridge tab. Ask the person to switch it on.";
+pub const DATABASE_OFF: &str = "This setup checks the database for an existing record, and the Database Access module is off in Settings. Ask the person to switch it on.";
 pub const NEEDS_A_FIND_RULE: &str =
     "A setup needs a find rule: a database SELECT, a browser check, or both.";
 

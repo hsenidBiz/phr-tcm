@@ -550,7 +550,7 @@ fn a_retried_case_is_labelled_and_names_its_first_try() {
     assert!(!other.contains("Retried"), "{other}");
 }
 
-/// A case whose preconditions were skipped while Database Read Access was
+/// A case whose preconditions were skipped while the Database Access module was
 /// off says so in its section; a case without a notice says nothing.
 #[test]
 fn a_case_with_a_notice_shows_it_in_its_section() {

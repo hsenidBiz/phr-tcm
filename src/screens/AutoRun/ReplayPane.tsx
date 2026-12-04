@@ -300,7 +300,7 @@ function RunWindow({ run }: { run: BackgroundRun }) {
       browserName,
       watch,
       retryTransient,
-      // Preconditions follow Database Read Access: off, none is checked.
+      // Preconditions follow the Database Access module: off, none is checked.
       dbReadAccess: dbReadAccessOn(),
     });
   };

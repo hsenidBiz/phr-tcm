@@ -441,8 +441,8 @@ pub fn environment_db(
     Ok(SqlcmdStageDb { runner: crate::db::RealRunner, exe, conn })
 }
 
-/// Whether preconditions may be read: the AI Bridge tab's Database Read
-/// Access switch (`switch`) AND the Database Access module (`db_on`). Both
+/// Whether preconditions may be read: the AI Bridge tab's Database
+/// Access card switch (`switch`) AND the Database Access module (`db_on`). Both
 /// explicit so every combination is testable.
 pub fn read_access_with(switch: bool, db_on: bool) -> bool {
     switch && db_on
