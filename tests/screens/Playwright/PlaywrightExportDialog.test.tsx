@@ -317,7 +317,7 @@ test("a_saved_user_the_clone_no_longer_has_is_shown_with_a_hint", async () => {
 const IN_REPO = {
   ...PREVIEW,
   cases: [
-    { ...PREVIEW.cases[0], in_repo: false, repo_note: null, from_app: false },
+    { ...PREVIEW.cases[0], in_repo: false, repo_note: null, repo_folders: [], from_app: false },
     {
       case_id: 13,
       title: "Close the cycle",
@@ -328,6 +328,7 @@ const IN_REPO = {
       add_user_command: null,
       in_repo: true,
       repo_note: "in wizard.md and specs/wizard.spec.ts",
+      repo_folders: [],
       from_app: false,
       has_script: true,
       warnings: [],
@@ -345,6 +346,7 @@ const IN_REPO = {
       add_user_command: null,
       in_repo: true,
       repo_note: "in wizard.md and index.json",
+      repo_folders: [],
       from_app: true,
       has_script: true,
       warnings: [],
@@ -401,6 +403,7 @@ test("a case the repo excludes is unticked, cannot be ticked and is never sent",
         add_user_command: null,
         in_repo: true,
         repo_note: "Excluded in the repo (in pc-cycle-setup.md)",
+        repo_folders: [],
         from_app: false,
         excluded: true,
         has_script: true,
@@ -778,6 +781,8 @@ const groupCase = (case_id: number, title: string, section_clicks: string[]) => 
   area: "Wizard",
   needs_folder: true,
   section_clicks,
+  in_repo: false,
+  repo_folders: [] as string[],
 });
 const GROUP_PREVIEW = {
   ...PREVIEW,
@@ -901,6 +906,7 @@ test("cases already in the repo keep their folder when their area becomes a grou
     needs_folder: false,
     seg: kept,
     in_repo,
+    repo_folders: in_repo ? [kept] : [],
   });
   const preview = {
     ...PREVIEW,
@@ -930,4 +936,27 @@ test("cases already in the repo keep their folder when their area becomes a grou
   await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
   const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { cases: Record<string, unknown> };
   expect(Object.keys(map.cases).sort()).toEqual(["41", "42"]);
+});
+
+test("a case in the repo that is filed in another folder is not kept: it gets a suggestion", async () => {
+  const saved = `${WIZARD_PARENT}/DW-competencies`;
+  const elsewhere = {
+    ...groupCase(50, "Goal groups - filed elsewhere", ["Goal groups"]),
+    exportable: true,
+    reason: null,
+    needs_folder: false,
+    seg: saved,
+    in_repo: true,
+    repo_folders: ["sl/admin/performance/somewhere-else"],
+  };
+  const preview = { ...PREVIEW, areas: ["Wizard"], map: { areas: { Wizard: { path: saved } }, accounts: {} }, cases: [elsewhere] };
+  mount(GROUP_CASE_HANDLERS, preview);
+  await screen.findByRole("combobox", { name: "Folder for Wizard" });
+  await offered("Folder for Wizard");
+  fireEvent.click(screen.getByRole("combobox", { name: "Placement for Wizard" }));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Group of folders" }));
+  expect(await screen.findByRole("checkbox", { name: "DW-competencies in Wizard" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "DW-goal-groups in Wizard" }));
+  expect(screen.queryByText(/^Keeps /)).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Use the suggested folder for #50" })).toBeInTheDocument();
 });

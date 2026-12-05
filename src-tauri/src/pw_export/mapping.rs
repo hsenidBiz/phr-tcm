@@ -203,9 +203,13 @@ impl Placement {
 /// Where an area (or Module) is placed: its own entry, else one spelled
 /// the same but for case and outer spaces.
 pub fn placed<'m>(map: &'m ExportMap, name: &str) -> Option<&'m AreaPlacement> {
-    map.areas
-        .get(name)
-        .or_else(|| map.areas.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(name.trim())).map(|(_, v)| v))
+    map.areas.get(name).or_else(|| map.areas.iter().find(|(k, _)| same_area_name(k, name)).map(|(_, v)| v))
+}
+
+/// Two area names are the same when they differ only in letter case (every
+/// letter, not just ASCII) or outer spaces. The webview compares the same way.
+pub fn same_area_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
 }
 
 /// When a save turns an area from one folder (`old`) into a group (`new`),
@@ -235,7 +239,7 @@ pub fn pin_on_grouping(old: &ExportMap, new: &mut ExportMap, presence: &crate::p
             }
             let here = found.sections.iter().any(|s| {
                 crate::pw_repo::layout::test_case_file(s).is_some_and(|f| {
-                    f.len() == want.len() && f.iter().zip(&want).all(|(a, b)| a.eq_ignore_ascii_case(b))
+                    f.len() == want.len() && f.iter().zip(&want).all(|(a, b)| a.to_lowercase() == b.to_lowercase())
                 })
             });
             if here {

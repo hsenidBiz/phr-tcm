@@ -254,3 +254,28 @@ fn pinning_does_nothing_unless_a_folder_becomes_a_group() {
     assert!(v2_lib::pw_export::mapping::pin_on_grouping(&ExportMap::default(), &mut new, &presence).is_empty());
     assert!(new.cases.is_empty());
 }
+
+#[test]
+fn an_area_is_found_whatever_its_case_and_an_exact_key_wins() {
+    use v2_lib::pw_export::mapping::{placed, same_area_name};
+    let mut map = ExportMap::default();
+    map.areas.insert("Évaluations".into(), placement("a/eval").into());
+    assert_eq!(placed(&map, " évaluations "), Some(&AreaPlacement::Folder(placement("a/eval"))));
+    assert!(same_area_name(" ÉVALUATIONS", "évaluations "));
+    assert!(!same_area_name("Evaluations", "évaluations"));
+
+    map.areas.insert("évaluations".into(), placement("b/other").into());
+    assert_eq!(placed(&map, "évaluations"), Some(&AreaPlacement::Folder(placement("b/other"))));
+}
+
+#[test]
+fn pinning_folds_the_case_of_every_letter_in_a_folder() {
+    let (old, mut new) = pin_maps(
+        placement("sl/\u{c9}valuations").into(),
+        AreaPlacement::Group(group("sl", &["\u{e9}valuations", "other"])),
+    );
+    let mut presence = v2_lib::pw_repo::presence::Presence::default();
+    presence.cases.insert(1, pin_found(&[pin_section("sl/\u{e9}valuations")], &[]));
+    assert_eq!(v2_lib::pw_export::mapping::pin_on_grouping(&old, &mut new, &presence), vec![1]);
+    assert_eq!(new.cases[&1], placement("sl/\u{c9}valuations"));
+}

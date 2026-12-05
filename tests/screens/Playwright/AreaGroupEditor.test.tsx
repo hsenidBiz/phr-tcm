@@ -62,6 +62,11 @@ test("a parent with no feature folders says so", () => {
   expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
 });
 
+test("no hint about missing folders until a parent is picked", () => {
+  render(<AreaGroupEditor area="Wizard" group={{ parent: "", members: [] }} featurePaths={FEATURES} disabled={false} onChange={vi.fn()} />);
+  expect(screen.queryByText("This folder has no feature folders in the clone.")).not.toBeInTheDocument();
+});
+
 test("tick matching ticks every folder starting with the text and never unticks", () => {
   const onChange = mount(["strategic-objectives"]);
   const text = screen.getByRole("textbox", { name: "Tick folders in Wizard starting with" });

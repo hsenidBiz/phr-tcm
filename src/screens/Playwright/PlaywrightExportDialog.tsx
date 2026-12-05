@@ -357,13 +357,16 @@ export default function PlaywrightExportDialog({
   /**
    * The folder a case already in the repo keeps when the save turns its area
    * from one folder into a group (the save pins it there), or null. Judged by
-   * the saved placement: once saved, the case has its own folder.
+   * the saved placement: once saved, the case has its own folder. Only a case
+   * the clone files under that very folder is pinned, so any other is judged
+   * like a new one.
    */
   const keptFolderOf = (c: PreviewCase): string | null => {
     if (c.excluded || !c.in_repo || c.case_id in own) return null;
     const saved = placementIn(preview?.map.areas ?? undefined, c);
     if (!saved || isGroup(saved) || !groupOf(c)) return null;
-    return tidy(saved.path);
+    const folder = tidy(saved.path);
+    return c.repo_folders.some((f) => f.toLowerCase() === folder.toLowerCase()) ? folder : null;
   };
   /** A grouped case's suggested folder (a full path), when it has no folder of its own yet. */
   const groupSuggestionFor = (c: PreviewCase, group: FolderGroup): string | null => {

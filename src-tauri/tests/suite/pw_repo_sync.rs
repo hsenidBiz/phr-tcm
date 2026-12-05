@@ -1125,6 +1125,41 @@ fn add_new_leaves_out_a_case_that_cannot_go_and_writes_the_rest() {
     assert_eq!(snapshot(c), before);
 }
 
+#[test]
+fn add_new_skips_a_case_in_a_grouped_area_that_has_no_folder() {
+    let sx = every_state();
+    // 27 is new, passed, and in an area that is a group of folders with no
+    // folder of its own for 27: it cannot go. 23 can.
+    sx.fx.click_script(27, "Twenty seven", "admin", "Unplaced");
+    sx.fx.run("r27", "9", 27, "Passed");
+    sx.stamp(27);
+    let mut map = v2_lib::pw_export::mapping::load(sx.root(), ORG, PROJECT).unwrap();
+    map.areas.insert(
+        "Unplaced".into(),
+        v2_lib::pw_export::mapping::AreaPlacement::Group(v2_lib::pw_export::mapping::FolderGroup {
+            parent: "sl/admin/performance".into(),
+            members: vec!["proficiency-levels".into(), "DW-goal-groups".into()],
+        }),
+    );
+    v2_lib::pw_export::mapping::save(sx.root(), ORG, PROJECT, &map).unwrap();
+    let r = v2_lib::pw_export::export::add_new_with(
+        sx.root(),
+        sx.dir.path(),
+        ORG,
+        PROJECT,
+        &[23, 27],
+        &sx.fx.clone_path(),
+        &sx.fx.modules.borrow(),
+        &docs(&[(23, "Twenty three"), (27, "Twenty seven")]),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(r.cases.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![23]);
+    assert_eq!(r.skipped.len(), 1, "{:?}", r.skipped);
+    assert_eq!(r.skipped[0].0, 27);
+    assert!(r.skipped[0].1.contains("group of folders"), "{}", r.skipped[0].1);
+}
+
 const EXCLUDED_26: &str = "## Excluded 26 \u{2014} Twenty six\n\nLeft out on purpose.\n";
 
 #[test]

@@ -7145,6 +7145,11 @@ export type PreviewCase = {
 	in_repo: boolean,
 	/**  Where the repo has it, short: "in competencies.md and specs/competencies.spec.ts". */
 	repo_note: string | null,
+	/**
+	 *  The folders (segments joined with "/") of every test-case file the
+	 *  repo has the case under, each once. Empty when it is not in the repo.
+	 */
+	repo_folders: string[],
 	/**  The Sync record has an export of it by this app. */
 	from_app: boolean,
 	/**
