@@ -15,7 +15,7 @@ use super::handover::{
     baseline_doc, handover_for, needs_warnings, order_note, script_warnings, uses_for, HandoverInput, BASELINE_DOC_REL,
     ORDER_PROPOSAL,
 };
-use super::mapping::{self, AreaPlacement, ExportMap, Placement};
+use super::mapping::{self, same_area_name, AreaPlacement, ExportMap, Placement};
 use super::test_case::{self, AdoRows, CaseDoc};
 use super::translate::{self, RawSpecInput};
 use crate::autorun::divergences;
@@ -830,7 +830,7 @@ pub fn preview_with(
         }
         let script = named.map(|n| n.map(|(script, _)| script));
         if let Some(Ok((name, _, _))) = script.as_ref().ok().and_then(Option::as_ref).map(|s| route(&ctx, id, s)) {
-            if placed(&ctx.map, &name).is_none() && !suggested.keys().any(|k| k.eq_ignore_ascii_case(&name)) {
+            if placed(&ctx.map, &name).is_none() && !suggested.keys().any(|k| same_area_name(k, &name)) {
                 if let Some(p) = Placement::suggest(&name, &features) {
                     suggested.insert(name, p);
                 }

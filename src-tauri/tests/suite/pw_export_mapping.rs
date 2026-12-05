@@ -254,3 +254,16 @@ fn pinning_does_nothing_unless_a_folder_becomes_a_group() {
     assert!(v2_lib::pw_export::mapping::pin_on_grouping(&ExportMap::default(), &mut new, &presence).is_empty());
     assert!(new.cases.is_empty());
 }
+
+#[test]
+fn an_area_is_found_whatever_its_case_and_an_exact_key_wins() {
+    use v2_lib::pw_export::mapping::{placed, same_area_name};
+    let mut map = ExportMap::default();
+    map.areas.insert("Évaluations".into(), placement("a/eval").into());
+    assert_eq!(placed(&map, " évaluations "), Some(&AreaPlacement::Folder(placement("a/eval"))));
+    assert!(same_area_name(" ÉVALUATIONS", "évaluations "));
+    assert!(!same_area_name("Evaluations", "évaluations"));
+
+    map.areas.insert("évaluations".into(), placement("b/other").into());
+    assert_eq!(placed(&map, "évaluations"), Some(&AreaPlacement::Folder(placement("b/other"))));
+}
