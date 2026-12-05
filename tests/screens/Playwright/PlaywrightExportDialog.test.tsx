@@ -317,7 +317,7 @@ test("a_saved_user_the_clone_no_longer_has_is_shown_with_a_hint", async () => {
 const IN_REPO = {
   ...PREVIEW,
   cases: [
-    { ...PREVIEW.cases[0], in_repo: false, repo_note: null, from_app: false },
+    { ...PREVIEW.cases[0], in_repo: false, repo_note: null, repo_folders: [], from_app: false },
     {
       case_id: 13,
       title: "Close the cycle",
@@ -328,6 +328,7 @@ const IN_REPO = {
       add_user_command: null,
       in_repo: true,
       repo_note: "in wizard.md and specs/wizard.spec.ts",
+      repo_folders: [],
       from_app: false,
       has_script: true,
       warnings: [],
@@ -345,6 +346,7 @@ const IN_REPO = {
       add_user_command: null,
       in_repo: true,
       repo_note: "in wizard.md and index.json",
+      repo_folders: [],
       from_app: true,
       has_script: true,
       warnings: [],
@@ -401,6 +403,7 @@ test("a case the repo excludes is unticked, cannot be ticked and is never sent",
         add_user_command: null,
         in_repo: true,
         repo_note: "Excluded in the repo (in pc-cycle-setup.md)",
+        repo_folders: [],
         from_app: false,
         excluded: true,
         has_script: true,
@@ -778,6 +781,8 @@ const groupCase = (case_id: number, title: string, section_clicks: string[]) => 
   area: "Wizard",
   needs_folder: true,
   section_clicks,
+  in_repo: false,
+  repo_folders: [] as string[],
 });
 const GROUP_PREVIEW = {
   ...PREVIEW,

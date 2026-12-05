@@ -239,7 +239,7 @@ pub fn pin_on_grouping(old: &ExportMap, new: &mut ExportMap, presence: &crate::p
             }
             let here = found.sections.iter().any(|s| {
                 crate::pw_repo::layout::test_case_file(s).is_some_and(|f| {
-                    f.len() == want.len() && f.iter().zip(&want).all(|(a, b)| a.eq_ignore_ascii_case(b))
+                    f.len() == want.len() && f.iter().zip(&want).all(|(a, b)| a.to_lowercase() == b.to_lowercase())
                 })
             });
             if here {
