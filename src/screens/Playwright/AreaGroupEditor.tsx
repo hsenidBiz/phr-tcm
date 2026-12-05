@@ -63,7 +63,7 @@ export default function AreaGroupEditor({
           if (parent !== group.parent) onChange({ parent, members: [] });
         }}
       />
-      {folders.length === 0 && <Hint>This folder has no feature folders in the clone.</Hint>}
+      {group.parent.trim() !== "" && folders.length === 0 && <Hint>This folder has no feature folders in the clone.</Hint>}
       <div className="flex items-center gap-2">
         <Input
           type="text"
