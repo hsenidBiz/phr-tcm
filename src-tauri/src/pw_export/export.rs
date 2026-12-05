@@ -268,9 +268,34 @@ pub fn needs_folder_reason(area: &str) -> String {
 /// Where an area (or Module) is placed: its own entry, else one spelled
 /// the same but for case and outer spaces.
 fn placed<'m>(map: &'m ExportMap, name: &str) -> Option<&'m AreaPlacement> {
-    map.areas
-        .get(name)
-        .or_else(|| map.areas.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(name.trim())).map(|(_, v)| v))
+    mapping::placed(map, name)
+}
+
+/// Saves the export map. Every area and case is checked first; when an area
+/// turns from a folder into a group, the cases the clone already holds under
+/// that folder are pinned to it (`mapping::pin_on_grouping`) before the write.
+/// Nothing is written when any step fails.
+pub fn save_map_checked(root: &Path, org: &str, project: &str, clone_path: &str, map: &ExportMap) -> Result<(), String> {
+    for (area, placement) in &map.areas {
+        placement.validate().map_err(|e| format!("Area \"{area}\": {e}"))?;
+    }
+    for (id, placement) in &map.cases {
+        placement.validate().map_err(|e| format!("Case {id}: {e}"))?;
+    }
+    let old = mapping::load(root, org, project)?;
+    let mut new = map.clone();
+    let grouped = map.areas.iter().find(|(k, v)| {
+        matches!(v, AreaPlacement::Group(_)) && matches!(mapping::placed(&old, k), Some(AreaPlacement::Folder(_)))
+    });
+    if let Some((area, _)) = grouped {
+        let repo = open(Path::new(clone_path)).map_err(|_| {
+            format!(
+                "The Playwright clone could not be read, so the cases already exported for \"{area}\" could not be kept in their folders. Choose the clone folder and save again."
+            )
+        })?;
+        mapping::pin_on_grouping(&old, &mut new, &presence::scan_repo(&repo));
+    }
+    mapping::save(root, org, project, &new)
 }
 
 /// The names the dialog places: the recorded areas, or - in a project with

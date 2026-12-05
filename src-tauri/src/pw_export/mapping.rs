@@ -200,6 +200,55 @@ impl Placement {
     }
 }
 
+/// Where an area (or Module) is placed: its own entry, else one spelled
+/// the same but for case and outer spaces.
+pub fn placed<'m>(map: &'m ExportMap, name: &str) -> Option<&'m AreaPlacement> {
+    map.areas
+        .get(name)
+        .or_else(|| map.areas.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(name.trim())).map(|(_, v)| v))
+}
+
+/// When a save turns an area from one folder (`old`) into a group (`new`),
+/// every case already filed in the clone under that folder is given that
+/// folder as its own (`new.cases`), so it never becomes "needs a folder".
+/// A case that already has its own folder is left alone, and so is one the
+/// clone does not file under that folder (Excluded ones included). Returns
+/// the pinned ids, sorted.
+pub fn pin_on_grouping(old: &ExportMap, new: &mut ExportMap, presence: &crate::pw_repo::presence::Presence) -> Vec<i32> {
+    let mut folders: Vec<Placement> = Vec::new();
+    for (key, area) in &new.areas {
+        if !matches!(area, AreaPlacement::Group(_)) {
+            continue;
+        }
+        if let Some(AreaPlacement::Folder(p)) = placed(old, key) {
+            if !folders.contains(p) {
+                folders.push(p.clone());
+            }
+        }
+    }
+    let mut pinned: Vec<i32> = Vec::new();
+    for p in folders {
+        let want: Vec<&str> = p.path.split('/').collect();
+        for (id, found) in &presence.cases {
+            if new.cases.contains_key(id) {
+                continue;
+            }
+            let here = found.sections.iter().any(|s| {
+                crate::pw_repo::layout::test_case_file(s).is_some_and(|f| {
+                    f.len() == want.len() && f.iter().zip(&want).all(|(a, b)| a.eq_ignore_ascii_case(b))
+                })
+            });
+            if here {
+                new.cases.insert(*id, p.clone());
+                pinned.push(*id);
+            }
+        }
+    }
+    pinned.sort_unstable();
+    pinned.dedup();
+    pinned
+}
+
 /// Held across anything that reads then writes the export records as a
 /// whole: Save map, a folder rename's placements, and a change of the export
 /// environment (which moves them). Lock order: this, then the switch lock,

@@ -175,3 +175,82 @@ fn a_folder_group_is_validated() {
     // A member need not exist anywhere: groups are checked by shape only.
     assert!(AreaPlacement::Group(group("sl/admin/performance", &["DW-gone", "strategic-objectives"])).validate().is_ok());
 }
+
+const PIN_OLD: &str = "sl/admin/performance/DW-competencies";
+
+fn pin_section(folder: &str) -> String {
+    format!("suites/{folder}/test-cases/x.md")
+}
+
+fn pin_found(sections: &[String], excluded: &[String]) -> v2_lib::pw_repo::presence::Found {
+    v2_lib::pw_repo::presence::Found {
+        sections: sections.to_vec(),
+        excluded_in: excluded.to_vec(),
+        ..Default::default()
+    }
+}
+
+fn pin_maps(old_area: AreaPlacement, new_area: AreaPlacement) -> (ExportMap, ExportMap) {
+    let mut old = ExportMap::default();
+    old.areas.insert("Wizard".into(), old_area);
+    let mut new = ExportMap::default();
+    new.areas.insert("Wizard".into(), new_area);
+    (old, new)
+}
+
+#[test]
+fn pinning_keeps_exported_cases_where_they_are_when_an_area_becomes_a_group() {
+    let (old, mut new) = pin_maps(
+        placement(PIN_OLD).into(),
+        AreaPlacement::Group(group("sl/admin/performance", &["DW-goal-groups"])),
+    );
+    new.cases.insert(4, placement("sl/admin/elsewhere"));
+    let mut presence = v2_lib::pw_repo::presence::Presence::default();
+    presence.cases.insert(1, pin_found(&[pin_section(PIN_OLD)], &[]));
+    presence.cases.insert(2, pin_found(&[pin_section("sl/admin/other")], &[]));
+    presence.cases.insert(3, pin_found(&[], &[pin_section(PIN_OLD)]));
+    presence.cases.insert(4, pin_found(&[pin_section(PIN_OLD)], &[]));
+    presence.cases.insert(5, pin_found(&[pin_section("sl/admin/performance/dw-competencies")], &[]));
+    let pinned = v2_lib::pw_export::mapping::pin_on_grouping(&old, &mut new, &presence);
+    assert_eq!(pinned, vec![1, 5]);
+    assert_eq!(new.cases[&1], placement(PIN_OLD));
+    assert_eq!(new.cases[&5], placement(PIN_OLD));
+    assert_eq!(new.cases[&4].path, "sl/admin/elsewhere");
+    assert!(!new.cases.contains_key(&2) && !new.cases.contains_key(&3));
+}
+
+#[test]
+fn pinning_matches_the_area_key_ignoring_case_and_outer_spaces() {
+    let (old, mut new) = pin_maps(
+        placement(PIN_OLD).into(),
+        AreaPlacement::Group(group("sl/admin/performance", &["DW-goal-groups"])),
+    );
+    let old = {
+        let mut o = ExportMap::default();
+        o.areas.insert(" wizard ".into(), old.areas["Wizard"].clone());
+        o
+    };
+    let mut presence = v2_lib::pw_repo::presence::Presence::default();
+    presence.cases.insert(1, pin_found(&[pin_section(PIN_OLD)], &[]));
+    assert_eq!(v2_lib::pw_export::mapping::pin_on_grouping(&old, &mut new, &presence), vec![1]);
+}
+
+#[test]
+fn pinning_does_nothing_unless_a_folder_becomes_a_group() {
+    let mut presence = v2_lib::pw_repo::presence::Presence::default();
+    presence.cases.insert(1, pin_found(&[pin_section(PIN_OLD)], &[]));
+    let g = || AreaPlacement::Group(group("sl/admin/performance", &["DW-goal-groups"]));
+    let cases = [
+        pin_maps(placement(PIN_OLD).into(), placement("sl/admin/performance/other").into()),
+        pin_maps(g(), g()),
+    ];
+    for (old, mut new) in cases {
+        let before = new.cases.clone();
+        assert!(v2_lib::pw_export::mapping::pin_on_grouping(&old, &mut new, &presence).is_empty());
+        assert_eq!(new.cases, before);
+    }
+    let mut new = ExportMap::default();
+    new.areas.insert("Wizard".into(), g());
+    assert!(v2_lib::pw_export::mapping::pin_on_grouping(&ExportMap::default(), &mut new, &presence).is_empty());
+    assert!(new.cases.is_empty());
+}

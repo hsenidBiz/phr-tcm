@@ -1586,3 +1586,64 @@ fn the_area_is_named_even_when_the_case_fails_for_another_reason() {
     assert!(!pc.exportable && !pc.needs_folder);
     assert_eq!(pc.area.as_deref(), Some("Definition Wizard"));
 }
+
+fn grouped_map(fx: &Fx) -> v2_lib::pw_export::mapping::ExportMap {
+    use v2_lib::pw_export::mapping::{AreaPlacement, FolderGroup};
+    let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    map.areas.insert(
+        "Definition Wizard".into(),
+        AreaPlacement::Group(FolderGroup {
+            parent: "sl/admin/performance".into(),
+            members: vec!["proficiency-levels".into(), "DW-goal-groups".into()],
+        }),
+    );
+    map
+}
+
+#[test]
+fn saving_a_group_pins_the_areas_exported_cases_and_they_export_again() {
+    use v2_lib::pw_export::export::save_map_checked;
+    let fx = Fx::new();
+    fx.good(96, "Exported before");
+    export(&fx, &[96], &docs(&[(96, "Exported before")])).unwrap();
+    fx.good(97, "Never exported");
+    let map = grouped_map(&fx);
+    save_map_checked(fx.root.path(), ORG, PROJECT, &fx.clone_path(), &map).unwrap();
+    let saved = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    assert_eq!(saved.cases[&96].path, "sl/admin/performance/proficiency-levels");
+    assert!(!saved.cases.contains_key(&97));
+    let pc = preview_of(&fx, 96);
+    assert!(!pc.needs_folder && pc.seg.as_deref() == Some("sl/admin/performance/proficiency-levels"));
+    assert!(preview_of(&fx, 97).needs_folder);
+}
+
+#[test]
+fn saving_a_group_without_a_readable_clone_is_refused_and_writes_nothing() {
+    use v2_lib::pw_export::export::save_map_checked;
+    let fx = Fx::new();
+    let map = grouped_map(&fx);
+    let file = v2_lib::pw_export::mapping::path(fx.root.path(), ORG, PROJECT);
+    let before = fs::read(&file).ok();
+    let err = save_map_checked(fx.root.path(), ORG, PROJECT, "", &map).unwrap_err();
+    assert_eq!(
+        err,
+        "The Playwright clone could not be read, so the cases already exported for \"Definition Wizard\" could not be kept in their folders. Choose the clone folder and save again."
+    );
+    assert_eq!(fs::read(&file).ok(), before);
+    // A save that keeps the area a folder does not read the clone.
+    let kept = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    save_map_checked(fx.root.path(), ORG, PROJECT, "", &kept).unwrap();
+}
+
+#[test]
+fn a_bad_placement_still_refuses_the_whole_save() {
+    use v2_lib::pw_export::export::save_map_checked;
+    let fx = Fx::new();
+    let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    let file = v2_lib::pw_export::mapping::path(fx.root.path(), ORG, PROJECT);
+    let before = fs::read(&file).ok();
+    map.cases.insert(5, Placement { path: "sl/_x".into() });
+    let err = save_map_checked(fx.root.path(), ORG, PROJECT, &fx.clone_path(), &map).unwrap_err();
+    assert!(err.starts_with("Case 5: "), "{err}");
+    assert_eq!(fs::read(&file).ok(), before);
+}
