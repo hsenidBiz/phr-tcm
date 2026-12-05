@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.10",
+    date: "2026-12-05",
+    items: [
+      "Export to Playwright: \"Keeps <folder> when you save\" now shows only for a case the repo files in that folder. A case filed elsewhere gets a suggested folder instead.",
+      "Export to Playwright: area and folder names match regardless of letter case for accented letters too.",
+      "Export to Playwright: the \"no feature folders\" hint waits until a parent folder is picked.",
+    ],
+  },
+  {
     version: "2.5.1-beta.9",
     date: "2026-12-05",
     items: [
