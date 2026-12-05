@@ -255,6 +255,7 @@ mod pw_export_clone;
 mod pw_export_env;
 mod pw_export_handover;
 mod pw_export_mapping;
+mod pw_export_sections;
 mod pw_export_tables;
 mod pw_export_test_case;
 mod pw_export_translate;

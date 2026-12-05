@@ -51,6 +51,9 @@ pub struct PreviewCase {
     /// The case's area is a group of folders and the case has no folder of
     /// its own yet: the person must choose one before it can be exported.
     pub needs_folder: bool,
+    /// The labels of the clicks that open the script's section (at most
+    /// `sections::MAX_SECTION_CLICKS`), whenever the script is available.
+    pub section_clicks: Vec<String>,
     pub user_key: Option<String>,
     pub add_user_command: Option<String>,
     /// The repo already has this case (`pw_repo::presence`): the export
@@ -584,6 +587,7 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
         seg: None,
         area: None,
         needs_folder: false,
+        section_clicks: Vec::new(),
         user_key: None,
         add_user_command: None,
         in_repo: false,
@@ -610,6 +614,7 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
         return fail(pc, "no script - record or write one in Auto Test".into());
     };
     pc.has_script = true;
+    pc.section_clicks = super::sections::section_clicks(&script);
     pc.title = script.title.clone();
     if let Ok((name, _, _)) = route(ctx, id, &script) {
         pc.area = Some(name);

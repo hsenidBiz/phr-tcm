@@ -1647,3 +1647,11 @@ fn a_bad_placement_still_refuses_the_whole_save() {
     assert!(err.starts_with("Case 5: "), "{err}");
     assert_eq!(fs::read(&file).ok(), before);
 }
+
+#[test]
+fn the_preview_carries_each_cases_section_clicks() {
+    let fx = Fx::new();
+    fx.script(95, "Edit", "admin", "Definition Wizard", json!([{ "kind": "click", "selector": { "role": "tab", "name": "Goal groups" } }]));
+    fx.run("r95", "5", 95, "Passed");
+    assert_eq!(preview_of(&fx, 95).section_clicks, vec!["Goal groups".to_string()]);
+}
