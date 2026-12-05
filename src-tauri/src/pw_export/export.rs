@@ -15,7 +15,7 @@ use super::handover::{
     baseline_doc, handover_for, needs_warnings, order_note, script_warnings, uses_for, HandoverInput, BASELINE_DOC_REL,
     ORDER_PROPOSAL,
 };
-use super::mapping::{self, ExportMap, Placement};
+use super::mapping::{self, AreaPlacement, ExportMap, Placement};
 use super::test_case::{self, AdoRows, CaseDoc};
 use super::translate::{self, RawSpecInput};
 use crate::autorun::divergences;
@@ -45,6 +45,12 @@ pub struct PreviewCase {
     pub exportable: bool,
     pub reason: Option<String>,
     pub seg: Option<String>,
+    /// The area the case starts in (as the export places it), whenever one
+    /// could be worked out, even when the case is refused for another reason.
+    pub area: Option<String>,
+    /// The case's area is a group of folders and the case has no folder of
+    /// its own yet: the person must choose one before it can be exported.
+    pub needs_folder: bool,
     pub user_key: Option<String>,
     pub add_user_command: Option<String>,
     /// The repo already has this case (`pw_repo::presence`): the export
@@ -254,9 +260,14 @@ fn bare_return_to_area(script: &CaseScript) -> bool {
         .any(|a| matches!(a, Action::ReturnToArea { .. }) && a.area_named().is_none())
 }
 
+/// Why a case in a group-of-folders area cannot be written yet.
+pub fn needs_folder_reason(area: &str) -> String {
+    format!("area \"{area}\" is a group of folders - choose which of its folders this case goes to")
+}
+
 /// Where an area (or Module) is placed: its own entry, else one spelled
 /// the same but for case and outer spaces.
-fn placed<'m>(map: &'m ExportMap, name: &str) -> Option<&'m Placement> {
+fn placed<'m>(map: &'m ExportMap, name: &str) -> Option<&'m AreaPlacement> {
     map.areas
         .get(name)
         .or_else(|| map.areas.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(name.trim())).map(|(_, v)| v))
@@ -546,6 +557,8 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
         exportable: false,
         reason: None,
         seg: None,
+        area: None,
+        needs_folder: false,
         user_key: None,
         add_user_command: None,
         in_repo: false,
@@ -573,6 +586,9 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
     };
     pc.has_script = true;
     pc.title = script.title.clone();
+    if let Ok((name, _, _)) = route(ctx, id, &script) {
+        pc.area = Some(name);
+    }
 
     // The person's verdict on the newest run that holds the case.
     if let Some(why) = verdict_fails(&ctx.runs, id) {
@@ -605,13 +621,19 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
             own.clone()
         }
         None => {
-            let Some(placement) = placed(&ctx.map, &area_name).cloned() else {
+            let Some(area) = placed(&ctx.map, &area_name).cloned() else {
                 return fail(pc, format!("area \"{area_name}\" is not placed yet - choose where it goes in the clone"));
             };
-            if let Err(e) = placement.validate() {
+            if let Err(e) = area.validate() {
                 return fail(pc, format!("area \"{area_name}\" has a placement that is not valid: {e}"));
             }
-            placement
+            match area {
+                AreaPlacement::Folder(placement) => placement,
+                AreaPlacement::Group(_) => {
+                    pc.needs_folder = true;
+                    return fail(pc, needs_folder_reason(&area_name));
+                }
+            }
         }
     };
     pc.seg = Some(placement.seg().to_string());

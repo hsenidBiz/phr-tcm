@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use v2_lib::app_settings::AppSettings;
-use v2_lib::pw_export::mapping::{load, save, ExportMap, Placement};
+use v2_lib::pw_export::mapping::{load, save, AreaPlacement, ExportMap, FolderGroup, Placement};
 
 fn placement(path: &str) -> Placement {
     Placement { path: path.into() }
@@ -15,7 +15,7 @@ fn a_missing_map_is_empty_and_a_saved_one_reads_back() {
     assert_eq!(load(d.path(), "org", "proj").unwrap(), ExportMap::default());
 
     let mut map = ExportMap::default();
-    map.areas.insert("Definition Wizard".into(), placement("sl/admin/performance/definition-wizard"));
+    map.areas.insert("Definition Wizard".into(), placement("sl/admin/performance/definition-wizard").into());
     let mut env = BTreeMap::new();
     env.insert("automation".to_string(), "AutomationSL.performance-management.general".to_string());
     map.accounts.insert("env-1".into(), env);
@@ -40,7 +40,7 @@ fn an_old_placement_reads_as_its_path() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, r#"{"areas":{"A":{"side":"admin","module":"performance","feature":"a"}}}"#).unwrap();
     let map = load(d.path(), "org", "proj").unwrap();
-    assert_eq!(map.areas["A"].path, "sl/admin/performance/a");
+    assert_eq!(map.areas["A"], AreaPlacement::Folder(placement("sl/admin/performance/a")));
     save(d.path(), "org", "proj", &map).unwrap();
     assert!(std::fs::read_to_string(&file).unwrap().contains("\"path\": \"sl/admin/performance/a\""));
 }
@@ -116,5 +116,62 @@ fn the_component_map_round_trips() {
     std::fs::write(&file, r#"{"areas":{"A":{"path":"sl/admin/m/a"}}}"#).unwrap();
     let old = load(d.path(), "org", "proj").unwrap();
     assert!(old.components.is_empty());
-    assert_eq!(old.areas["A"].path, "sl/admin/m/a");
+    assert_eq!(old.areas["A"], AreaPlacement::Folder(placement("sl/admin/m/a")));
+}
+
+fn group(parent: &str, members: &[&str]) -> FolderGroup {
+    FolderGroup { parent: parent.into(), members: members.iter().map(|m| m.to_string()).collect() }
+}
+
+#[test]
+fn a_folder_group_round_trips_and_writes_parent_and_members() {
+    let d = tempfile::tempdir().unwrap();
+    let mut map = ExportMap::default();
+    map.areas.insert(
+        "Definition Wizard".into(),
+        AreaPlacement::Group(group("sl/admin/performance", &["DW-competencies", "strategic-objectives"])),
+    );
+    map.areas.insert("Leave".into(), placement("sl/self/leave/apply-leave").into());
+    save(d.path(), "org", "proj", &map).unwrap();
+    let v: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(v2_lib::pw_export::mapping::path(d.path(), "org", "proj")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        v["areas"]["Definition Wizard"],
+        serde_json::json!({"parent": "sl/admin/performance", "members": ["DW-competencies", "strategic-objectives"]})
+    );
+    assert_eq!(v["areas"]["Leave"], serde_json::json!({"path": "sl/self/leave/apply-leave"}));
+    assert_eq!(load(d.path(), "org", "proj").unwrap(), map);
+}
+
+#[test]
+fn a_saved_map_from_before_groups_still_loads() {
+    let d = tempfile::tempdir().unwrap();
+    let file = v2_lib::pw_export::mapping::path(d.path(), "org", "proj");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        r#"{"areas":{"A":{"path":"sl/admin/x"},"B":{"side":"admin","module":"m","feature":"f"}},"cases":{"7":{"path":"sl/admin/y"}}}"#,
+    )
+    .unwrap();
+    let map = load(d.path(), "org", "proj").unwrap();
+    assert_eq!(map.areas["A"], AreaPlacement::Folder(placement("sl/admin/x")));
+    assert_eq!(map.areas["B"], AreaPlacement::Folder(placement("sl/admin/m/f")));
+    assert_eq!(map.cases[&7], placement("sl/admin/y"));
+    save(d.path(), "org", "proj", &map).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(v["areas"]["A"], serde_json::json!({"path": "sl/admin/x"}));
+}
+
+#[test]
+fn a_folder_group_is_validated() {
+    let err = |g: FolderGroup| AreaPlacement::Group(g).validate().unwrap_err();
+    assert!(err(group("  ", &["a"])).contains("no parent folder"));
+    assert!(err(group("sl/admin/performance", &[])).contains("has no folders ticked"));
+    assert!(err(group("sl/admin/performance", &["DW-a/x"])).contains("is not a single folder name"));
+    assert!(err(group("sl/admin/performance", &["DW-a", "dw-A"])).contains("twice"));
+    assert!(AreaPlacement::Group(group("sl/admin/performance", &["_hidden"])).validate().is_err());
+    // A member need not exist anywhere: groups are checked by shape only.
+    assert!(AreaPlacement::Group(group("sl/admin/performance", &["DW-gone", "strategic-objectives"])).validate().is_ok());
 }

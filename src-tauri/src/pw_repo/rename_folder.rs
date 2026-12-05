@@ -24,7 +24,7 @@
 //! belong to this clone: the project has a Sync record for it.
 
 use super::layout::{self, CONTENT_DIRS, SHARED};
-use crate::pw_export::mapping::{self, ExportMap, Placement};
+use crate::pw_export::mapping::{self, AreaPlacement, ExportMap, FolderGroup, Placement};
 use crate::pw_repo::sync;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -628,7 +628,23 @@ fn names_component(map: &ExportMap, comp: &Option<(String, Option<String>)>) -> 
 }
 
 fn touches(map: &ExportMap, from: &[String], comp: &Option<(String, Option<String>)>) -> bool {
-    map.areas.values().chain(map.cases.values()).any(|p| within(&split(&p.path), from)) || names_component(map, comp)
+    map.areas.values().any(|a| match a {
+        AreaPlacement::Folder(p) => within(&split(&p.path), from),
+        AreaPlacement::Group(g) => {
+            within(&split(&g.parent), from) || g.members.iter().any(|m| within(&split(&g.member_path(m)), from))
+        }
+    }) || map.cases.values().any(|p| within(&split(&p.path), from))
+        || names_component(map, comp)
+}
+
+/// Whether two folder paths are the same folder (case-insensitively, as `within` is).
+fn same_folder(a: &[String], b: &[String]) -> bool {
+    a.len() == b.len() && within(a, b)
+}
+
+/// `to` is directly under the group's parent: the member keeps its parent.
+fn stays_under_parent(g: &FolderGroup, to: &[String]) -> bool {
+    !to.is_empty() && same_folder(&to[..to.len() - 1], &split(&g.parent))
 }
 
 fn push_unique(breaks: &mut Vec<RenameBreak>, file: &str, what: &str) {
@@ -814,9 +830,39 @@ pub fn check(
     let comp = component_change(&from_p, &to_p);
     let mut tcm_updates = Vec::new();
     for (path, map) in &own.found {
-        for (area, p) in &map.areas {
-            if within(&split(&p.path), &from_p) {
-                tcm_updates.push(format!("Export to Playwright places the area \"{area}\" in this folder."));
+        for (area, a) in &map.areas {
+            match a {
+                AreaPlacement::Folder(p) => {
+                    if within(&split(&p.path), &from_p) {
+                        tcm_updates.push(format!("Export to Playwright places the area \"{area}\" in this folder."));
+                    }
+                }
+                AreaPlacement::Group(g) => {
+                    if within(&split(&g.parent), &from_p) {
+                        tcm_updates.push(format!(
+                            "Export to Playwright places the area \"{area}\" in a group of folders under this folder."
+                        ));
+                        continue;
+                    }
+                    for m in &g.members {
+                        if !same_folder(&split(&g.member_path(m)), &from_p) {
+                            continue;
+                        }
+                        if stays_under_parent(g, &to_p) {
+                            tcm_updates.push(format!(
+                                "Export to Playwright's group of folders for the area \"{area}\" includes this folder."
+                            ));
+                        } else {
+                            push_unique(
+                                &mut breaks,
+                                &file_name(path),
+                                &format!(
+                                    "Lists this folder in the group of folders for the area \"{area}\", which it would no longer be under."
+                                ),
+                            );
+                        }
+                    }
+                }
             }
         }
         for (id, p) in &map.cases {
@@ -897,7 +943,39 @@ pub fn rename(
         if !touches(&map, &from_p, &comp) {
             continue;
         }
-        for p in map.areas.values_mut().chain(map.cases.values_mut()) {
+        for a in map.areas.values_mut() {
+            match a {
+                AreaPlacement::Folder(p) => {
+                    let now = split(&p.path);
+                    if within(&now, &from_p) {
+                        *p = Placement { path: moved(&now, &from_p, &to_p).join("/") };
+                        updated += 1;
+                    }
+                }
+                AreaPlacement::Group(g) => {
+                    let parent = split(&g.parent);
+                    if within(&parent, &from_p) {
+                        g.parent = moved(&parent, &from_p, &to_p).join("/");
+                        updated += 1;
+                    } else if stays_under_parent(g, &to_p) {
+                        let new_name = to_p[to_p.len() - 1].clone();
+                        let parent_path = g.parent.clone();
+                        let probe = FolderGroup { parent: parent_path, members: Vec::new() };
+                        let mut changed = false;
+                        for m in g.members.iter_mut() {
+                            if same_folder(&split(&probe.member_path(m)), &from_p) {
+                                *m = new_name.clone();
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            updated += 1;
+                        }
+                    }
+                }
+            }
+        }
+        for p in map.cases.values_mut() {
             let now = split(&p.path);
             if within(&now, &from_p) {
                 *p = Placement { path: moved(&now, &from_p, &to_p).join("/") };

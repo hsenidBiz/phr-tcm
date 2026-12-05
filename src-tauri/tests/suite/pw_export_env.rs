@@ -209,7 +209,7 @@ fn renaming_a_repo_folder_moves_placements_in_the_export_environment_while_anoth
     let rec = v2_lib::pw_repo::sync::record_path(sync.path(), &clone.path().to_string_lossy(), "org", "proj");
     std::fs::write(rec, "{}").unwrap();
     let mut map = ExportMap::default();
-    map.areas.insert("Perf".into(), Placement { path: "sl/admin/performance".into() });
+    map.areas.insert("Perf".into(), Placement { path: "sl/admin/performance".into() }.into());
     // Saved while `b` is allowed, as the commands do.
     {
         let _allowed = roots::allow_writes_to(&rb);
@@ -231,7 +231,7 @@ fn renaming_a_repo_folder_moves_placements_in_the_export_environment_while_anoth
     assert_eq!(done.placements_updated, 1);
     assert!(done.warning.is_none(), "{:?}", done.warning);
     let moved = mapping::load(&rb, "org", "proj").unwrap();
-    assert_eq!(moved.areas["Perf"].path, "sl/admin/perf");
+    assert_eq!(moved.areas["Perf"], Placement { path: "sl/admin/perf".into() }.into());
 }
 
 #[test]

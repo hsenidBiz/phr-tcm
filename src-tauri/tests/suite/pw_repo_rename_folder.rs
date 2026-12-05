@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use v2_lib::pw_export::mapping::{self, ExportMap, Placement};
+use v2_lib::pw_export::mapping::{self, AreaPlacement, ExportMap, FolderGroup, Placement};
 use v2_lib::pw_repo::rename_folder::{check, rename, RenameCheck, CAPITALS_ONLY, SHARED_REFUSED};
 
 /// A fake clone with a `performance` feature, a neighbour and the repo's own
@@ -241,10 +241,10 @@ fn dependencies_git_and_build_output_are_not_read() {
 
 fn save_map(f: &Fake) {
     let mut map = ExportMap::default();
-    map.areas.insert("Performance".into(), placed("sl/admin/performance"));
-    map.areas.insert("Other".into(), placed("sl/admin/other"));
-    map.areas.insert("Sub".into(), placed("sl/admin/performance/sub"));
-    map.cases.insert(7, placed("sl/admin/performance"));
+    map.areas.insert("Performance".into(), placed("sl/admin/performance").into());
+    map.areas.insert("Other".into(), placed("sl/admin/other").into());
+    map.areas.insert("Sub".into(), placed("sl/admin/performance/sub").into());
+    map.cases.insert(7, placed("sl/admin/performance").into());
     mapping::save(f.maps.path(), "org", "proj", &map).unwrap();
     belongs(f, "org", "proj");
 }
@@ -300,9 +300,9 @@ fn a_confirmed_rename_moves_the_folder_and_the_placements_and_rewrites_no_source
     );
     assert_eq!(before.len(), tree(f.clone.path()).len());
     let map = mapping::load(f.maps.path(), "org", "proj").unwrap();
-    assert_eq!(map.areas["Performance"].path, "sl/admin/perf");
-    assert_eq!(map.areas["Sub"].path, "sl/admin/perf/sub");
-    assert_eq!(map.areas["Other"].path, "sl/admin/other");
+    assert_eq!(map.areas["Performance"], placed("sl/admin/perf").into());
+    assert_eq!(map.areas["Sub"], placed("sl/admin/perf/sub").into());
+    assert_eq!(map.areas["Other"], placed("sl/admin/other").into());
     assert_eq!(map.cases[&7].path, "sl/admin/perf");
 }
 
@@ -625,7 +625,7 @@ fn only_export_settings_that_belong_to_this_clone_are_moved() {
     save_map(&f);
     // A second project, exported to some other clone: no record for this one.
     let mut other = ExportMap::default();
-    other.areas.insert("Elsewhere".into(), placed("sl/admin/performance"));
+    other.areas.insert("Elsewhere".into(), placed("sl/admin/performance").into());
     mapping::save(f.maps.path(), "org", "other-proj", &other).unwrap();
     let c = run_check(&f, "sl/admin/performance", "sl/admin/perf");
     assert_eq!(c.tcm_updates.len(), 3);
@@ -633,7 +633,7 @@ fn only_export_settings_that_belong_to_this_clone_are_moved() {
     let done = rename_ok(&f, "sl/admin/performance", "sl/admin/perf", false).unwrap();
     assert_eq!(done.placements_updated, 3);
     assert_eq!(fs::read(mapping::path(f.maps.path(), "org", "other-proj")).unwrap(), before);
-    assert_eq!(mapping::load(f.maps.path(), "org", "proj").unwrap().areas["Performance"].path, "sl/admin/perf");
+    assert_eq!(mapping::load(f.maps.path(), "org", "proj").unwrap().areas["Performance"], placed("sl/admin/perf").into());
 }
 
 #[test]
@@ -657,4 +657,72 @@ fn the_rename_holds_the_run_slot_and_frees_it_on_every_path() {
     };
     assert!(early().is_err());
     assert!(process::running_now().is_none());
+}
+
+fn save_group_map(f: &Fake) {
+    let mut map = ExportMap::default();
+    map.areas.insert(
+        "Wizard".into(),
+        AreaPlacement::Group(FolderGroup { parent: "sl/admin".into(), members: vec!["performance".into(), "other".into()] }),
+    );
+    mapping::save(f.maps.path(), "org", "proj", &map).unwrap();
+    belongs(f, "org", "proj");
+}
+
+fn group_of(f: &Fake) -> FolderGroup {
+    match mapping::load(f.maps.path(), "org", "proj").unwrap().areas.remove("Wizard").unwrap() {
+        AreaPlacement::Group(g) => g,
+        other => panic!("not a group: {other:?}"),
+    }
+}
+
+#[test]
+fn renaming_a_groups_parent_moves_the_group() {
+    let f = fake();
+    save_group_map(&f);
+    let c = run_check(&f, "sl/admin", "sl/staff");
+    assert!(
+        c.tcm_updates.contains(&"Export to Playwright places the area \"Wizard\" in a group of folders under this folder.".to_string()),
+        "{:?}",
+        c.tcm_updates
+    );
+    let done = rename_ok(&f, "sl/admin", "sl/staff", true).unwrap();
+    assert_eq!(done.placements_updated, 1);
+    assert_eq!(
+        group_of(&f),
+        FolderGroup { parent: "sl/staff".into(), members: vec!["performance".into(), "other".into()] }
+    );
+}
+
+#[test]
+fn renaming_a_member_in_place_renames_it_in_the_group() {
+    let f = fake();
+    save_group_map(&f);
+    let c = run_check(&f, "sl/admin/other", "sl/admin/others");
+    assert!(
+        c.tcm_updates.contains(&"Export to Playwright's group of folders for the area \"Wizard\" includes this folder.".to_string()),
+        "{:?}",
+        c.tcm_updates
+    );
+    assert!(c.breaks.is_empty(), "{:?}", c.breaks);
+    let done = rename_ok(&f, "sl/admin/other", "sl/admin/others", true).unwrap();
+    assert_eq!(done.placements_updated, 1);
+    assert_eq!(group_of(&f).members, vec!["performance".to_string(), "others".to_string()]);
+}
+
+#[test]
+fn moving_a_member_out_of_its_parent_is_a_break_and_keeps_the_name() {
+    let f = fake();
+    write(f.clone.path(), "suites/sl/self/.gitkeep", "");
+    save_group_map(&f);
+    let c = run_check(&f, "sl/admin/other", "sl/self/other");
+    assert!(
+        c.breaks.iter().any(|b| b.what
+            == "Lists this folder in the group of folders for the area \"Wizard\", which it would no longer be under."),
+        "{:?}",
+        c.breaks
+    );
+    assert!(rename_ok(&f, "sl/admin/other", "sl/self/other", false).is_err());
+    rename_ok(&f, "sl/admin/other", "sl/self/other", true).unwrap();
+    assert_eq!(group_of(&f).members, vec!["performance".to_string(), "other".to_string()]);
 }
