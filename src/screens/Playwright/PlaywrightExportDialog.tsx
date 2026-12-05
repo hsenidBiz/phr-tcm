@@ -336,11 +336,13 @@ export default function PlaywrightExportDialog({
    * written first, then ignoring case and outer spaces, as the export does).
    * Null when that field is empty or the area is a group of folders.
    */
-  const areaPlacementOf = (c: PreviewCase): AreaPlacement | undefined => {
-    if (!c.area || !areas) return undefined;
-    const key = c.area in areas ? c.area : Object.keys(areas).find((k) => k.trim().toLowerCase() === c.area?.trim().toLowerCase());
-    return key === undefined ? undefined : areas[key];
+  const placementIn = (map: Record<string, AreaPlacement> | undefined, c: PreviewCase): AreaPlacement | undefined => {
+    if (!c.area || !map) return undefined;
+    const area = c.area;
+    const key = Object.prototype.hasOwnProperty.call(map, area) ? area : Object.keys(map).find((k) => k.trim().toLowerCase() === area.trim().toLowerCase());
+    return key === undefined ? undefined : map[key];
   };
+  const areaPlacementOf = (c: PreviewCase): AreaPlacement | undefined => placementIn(areas ?? undefined, c);
   const areaFolderOf = (c: PreviewCase): string | null => {
     if (!c.seg) return null;
     const p = areaPlacementOf(c);
@@ -352,9 +354,20 @@ export default function PlaywrightExportDialog({
     const p = areaPlacementOf(c);
     return p && isGroup(p) ? p : null;
   };
+  /**
+   * The folder a case already in the repo keeps when the save turns its area
+   * from one folder into a group (the save pins it there), or null. Judged by
+   * the saved placement: once saved, the case has its own folder.
+   */
+  const keptFolderOf = (c: PreviewCase): string | null => {
+    if (c.excluded || !c.in_repo || c.case_id in own) return null;
+    const saved = placementIn(preview?.map.areas ?? undefined, c);
+    if (!saved || isGroup(saved) || !groupOf(c)) return null;
+    return tidy(saved.path);
+  };
   /** A grouped case's suggested folder (a full path), when it has no folder of its own yet. */
   const groupSuggestionFor = (c: PreviewCase, group: FolderGroup): string | null => {
-    if (c.excluded || !c.has_script || c.case_id in own) return null;
+    if (c.excluded || !c.has_script || c.case_id in own || keptFolderOf(c) !== null) return null;
     const member = suggestMember(c.section_clicks ?? [], c.title, group.members, presentMembers(group, featurePaths));
     return member ? `${group.parent}/${member.member}` : null;
   };
@@ -376,8 +389,14 @@ export default function PlaywrightExportDialog({
   const groupFolderLine = (c: PreviewCase, group: FolderGroup) => {
     const id = c.case_id;
     const paths = presentMembers(group, featurePaths).map((m) => `${group.parent}/${m}`);
-    const picked = id in own ? own[id] : "";
-    const outside = picked !== "" && !paths.includes(picked);
+    const own_ = id in own ? own[id] : "";
+    const lower = (v: string) => v.toLowerCase();
+    // A pinned folder that differs from a member only in letter case is that member.
+    const matched = paths.find((p) => lower(p) === lower(own_));
+    const picked = matched ?? own_;
+    const absent = own_ !== "" && !matched && structure.data !== undefined && group.members.some((m) => lower(`${group.parent}/${m}`) === lower(own_));
+    const outside = own_ !== "" && !matched && !absent && !group.members.some((m) => lower(`${group.parent}/${m}`) === lower(own_));
+    const kept = picked === "" ? keptFolderOf(c) : null;
     const suggested = picked === "" ? groupSuggestionFor(c, group) : null;
     return (
       <div className="ml-[6.75rem] space-y-1">
@@ -404,7 +423,7 @@ export default function PlaywrightExportDialog({
                 {p}
               </option>
             ))}
-            {outside && <option value={picked}>{picked}</option>}
+            {(outside || absent) && <option value={picked}>{picked}</option>}
           </Select>
           {suggested && (
             <>
@@ -425,7 +444,11 @@ export default function PlaywrightExportDialog({
             </>
           )}
         </div>
-        {picked === "" && <p className="text-xs text-warning">Needs a folder</p>}
+        {picked === "" && kept === null && <p className="text-xs text-warning">Needs a folder</p>}
+        {kept !== null && (
+          <p className="text-xs text-faint">{kept ? `Keeps ${kept} when you save` : "Keeps its folder when you save"}</p>
+        )}
+        {absent && <p className="text-xs text-warning">Not in the clone</p>}
         {outside && <p className="text-xs text-warning">Outside the area's group of folders</p>}
       </div>
     );

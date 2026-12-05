@@ -855,3 +855,79 @@ test("an own folder outside the group is kept and said", async () => {
   expect(select).toHaveTextContent("sl/admin/other");
   expect(within(caseRowOf(32)).getByText("Outside the area's group of folders")).toBeInTheDocument();
 });
+
+test("an own folder that is a group member missing from the clone says so, not Outside", async () => {
+  mount(GROUP_CASE_HANDLERS, {
+    ...GROUP_PREVIEW,
+    map: {
+      areas: { Wizard: { parent: WIZARD_PARENT, members: ["DW-competencies", "gone-folder"] } },
+      cases: { 32: { path: `${WIZARD_PARENT}/gone-folder` } },
+      accounts: {},
+    },
+  });
+  await screen.findByRole("combobox", { name: "Folder for #32" });
+  const row = caseRowOf(32);
+  expect(await within(row).findByText("Not in the clone")).toHaveClass("text-warning");
+  expect(within(row).queryByText("Outside the area's group of folders")).not.toBeInTheDocument();
+});
+
+test("an own folder that differs from a member only in letter case is not Outside", async () => {
+  mount(GROUP_CASE_HANDLERS, {
+    ...GROUP_PREVIEW,
+    map: { ...GROUP_PREVIEW.map, cases: { 32: { path: `${WIZARD_PARENT}/dw-competencies` } } },
+  });
+  fireEvent.click(await screen.findByRole("combobox", { name: "Folder for #32" }));
+  // The clone's folders have arrived once the group's own folders are listed.
+  await within(screen.getByRole("listbox")).findByRole("option", { name: `${WIZARD_PARENT}/DW-competencies` });
+  fireEvent.click(folderField("Folder for #32"));
+  const row = caseRowOf(32);
+  expect(within(row).queryByText("Outside the area's group of folders")).not.toBeInTheDocument();
+  expect(within(row).queryByText("Not in the clone")).not.toBeInTheDocument();
+});
+
+test("an area named like an object member does not break the dialog", async () => {
+  mount({}, { ...PREVIEW, cases: [{ ...PREVIEW.cases[0], area: "constructor" }] });
+  expect(await screen.findByRole("checkbox", { name: /Create a cycle/ })).toBeInTheDocument();
+});
+
+const exportableRowOf = (id: number) => folderField(`Folder for #${id}`).closest('[class~="space-y-1"]') as HTMLElement;
+
+test("cases already in the repo keep their folder when their area becomes a group, and are never suggested", async () => {
+  const kept = `${WIZARD_PARENT}/DW-competencies`;
+  const row = (case_id: number, title: string, in_repo: boolean) => ({
+    ...groupCase(case_id, title, ["Goal groups"]),
+    exportable: true,
+    reason: null,
+    needs_folder: false,
+    seg: kept,
+    in_repo,
+  });
+  const preview = {
+    ...PREVIEW,
+    areas: ["Wizard"],
+    map: { areas: { Wizard: { path: kept } }, accounts: {} },
+    cases: [row(40, "Goal groups - already filed", true), row(41, "Goal groups - add", false), row(42, "Strategic objectives - edit", false)],
+  };
+  const { calls } = mount(GROUP_CASE_HANDLERS, preview);
+  await screen.findByRole("combobox", { name: "Folder for Wizard" });
+  // The group is seeded from the clone's folders, so they must have arrived.
+  await offered("Folder for Wizard");
+  fireEvent.click(screen.getByRole("combobox", { name: "Placement for Wizard" }));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Group of folders" }));
+  // The area's own folder is ticked for the group; the others are ticked by hand.
+  expect(await screen.findByRole("checkbox", { name: "DW-competencies in Wizard" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("checkbox", { name: "DW-goal-groups in Wizard" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "strategic-objectives in Wizard" }));
+  expect(screen.getByRole("checkbox", { name: "DW-goal-groups in Wizard" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("checkbox", { name: "strategic-objectives in Wizard" })).toHaveAttribute("aria-checked", "true");
+  // The in-repo case shows where it stays; the other two are the only suggestions.
+  expect(await screen.findByText(`Keeps ${kept} when you save`)).toBeInTheDocument();
+  expect(within(exportableRowOf(40)).queryByText("Needs a folder")).not.toBeInTheDocument();
+  expect(within(exportableRowOf(40)).queryByText(/^Suggested:/)).not.toBeInTheDocument();
+  expect(within(exportableRowOf(41)).getByText("Needs a folder", { selector: "p" })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Use 2 suggested folders" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { cases: Record<string, unknown> };
+  expect(Object.keys(map.cases).sort()).toEqual(["41", "42"]);
+});

@@ -291,7 +291,8 @@ pub fn save_map_checked(root: &Path, org: &str, project: &str, clone_path: &str,
         matches!(v, AreaPlacement::Group(_)) && matches!(mapping::placed(&old, k), Some(AreaPlacement::Folder(_)))
     });
     if let Some((area, _)) = grouped {
-        let repo = open(Path::new(clone_path)).map_err(|_| {
+        let repo = open(Path::new(clone_path)).map_err(|e| {
+            crate::applog::warn(format!("pw-export: the clone could not be read to keep exported cases in their folders: {e}"));
             format!(
                 "The Playwright clone could not be read, so the cases already exported for \"{area}\" could not be kept in their folders. Choose the clone folder and save again."
             )
