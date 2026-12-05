@@ -3369,6 +3369,14 @@ export type AppSettings = {
 	autorun_browsers?: number,
 };
 
+/**
+ *  What an export area maps to: one folder (`{path}`, or the older
+ *  `{side, module, feature}`) or a `FolderGroup` (`{parent, members}`).
+ *  Untagged on the wire, so a map saved before groups existed loads
+ *  unchanged and a folder area is written exactly as it always was.
+ */
+export type AreaPlacement = Placement | FolderGroup;
+
 /**  Whether the account's menu leads to the area that was asked for. */
 export type AreaReach = 
 /**  The walk arrived where the area was recorded to arrive. */
@@ -5423,7 +5431,7 @@ export type Expect_Serialize = {
  *  for. A component not listed is not mapped.
  */
 export type ExportMap = {
-	areas?: { [key in string]: Placement },
+	areas?: { [key in string]: AreaPlacement },
 	/**
 	 *  Cases placed apart from the rest of their area: case id to its own
 	 *  folder. A case not listed goes where its area does.
@@ -5709,6 +5717,18 @@ export type Flow_Serialize = {
 	sources: string[],
 	stages: Stage[],
 	saved?: FlowSaved | null,
+};
+
+/**
+ *  An area whose cases do not share one folder: several folders under one
+ *  parent, ticked by the person. Wire shape `{parent, members}`: `parent` is
+ *  the folder path under `suites/`, each member one folder name beneath it.
+ *  A group never places a case by itself - the case must be given its own
+ *  folder (`ExportMap::cases`) - so it only records the choices on offer.
+ */
+export type FolderGroup = {
+	parent: string,
+	members: string[],
 };
 
 /**
@@ -7101,6 +7121,21 @@ export type PreviewCase = {
 	exportable: boolean,
 	reason: string | null,
 	seg: string | null,
+	/**
+	 *  The area the case starts in (as the export places it), whenever one
+	 *  could be worked out, even when the case is refused for another reason.
+	 */
+	area: string | null,
+	/**
+	 *  The case's area is a group of folders and the case has no folder of
+	 *  its own yet: the person must choose one before it can be exported.
+	 */
+	needs_folder: boolean,
+	/**
+	 *  The labels of the clicks that open the script's section (at most
+	 *  `sections::MAX_SECTION_CLICKS`), whenever the script is available.
+	 */
+	section_clicks: string[],
 	user_key: string | null,
 	add_user_command: string | null,
 	/**
