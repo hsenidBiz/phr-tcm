@@ -561,22 +561,10 @@ async fn run_template_steps<D: Driver>(
     }
 }
 
-/// Runs `f` and records what it made and the run itself. See the module
-/// comment. The caller holds the one-at-a-time template slot (`run_saved`
-/// takes it).
-pub async fn run_fixture<B: Browsers>(
-    browsers: &mut B,
-    root: &Path,
-    org: &str,
-    project: &str,
-    f: &Fixture,
-    timing: &Timing,
-) -> FixtureReport {
-    run_fixture_within(browsers, root, org, project, f, timing, RUN_LIMIT, &RETRY_PAUSES, Clock::now_local()).await
-}
-
-/// `run_fixture` with the per-step limit, the retry pauses and the clock
-/// given - the way a test reaches a short pause or a known date.
+/// Runs `f` and records what it made and the run itself (see the module
+/// comment), with the per-step limit, the retry pauses and the clock given -
+/// the way a test reaches a short pause or a known date. The caller holds
+/// the one-at-a-time template slot (`run_saved` takes it).
 #[allow(clippy::too_many_arguments)]
 pub async fn run_fixture_within<B: Browsers>(
     browsers: &mut B,
