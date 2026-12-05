@@ -17,6 +17,9 @@
 // case is ticked, one in the repo is not and is skipped. Ticking one sends it
 // as chosen to replace; the write refuses a case the repo has otherwise.
 //
+// An area is one folder, or a group of folders under one parent (AreaGroupEditor)
+// when each of its cases belongs in one of them.
+//
 // A case goes to its area's folder unless it is given its own: its row shows
 // where it goes, and Own folder lets one case of an area sit apart from the
 // rest. Own folders are saved with the other mappings. When a case's title
@@ -29,8 +32,10 @@ import { useQuery } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   commands,
+  type AreaPlacement,
   type ExportMap,
   type ExportResult,
+  type FolderGroup,
   type Placement,
   type Preview,
   type PreviewCase,
@@ -45,11 +50,14 @@ import { IconBrowse, IconCancel, IconConfirm, IconCopy, IconEdit, IconExport, Ic
 import { copyText } from "../../lib/clipboard";
 import { useFieldRefs } from "../../hooks/useFieldRefs";
 import { unwrapStr } from "../../lib/ipc";
+import AreaGroupEditor from "./AreaGroupEditor";
 import FinishInRepo from "./FinishInRepo";
-import { suggestFolder } from "./folderSuggest";
+import { foldersUnder, isGroup, presentMembers } from "./folderGroups";
+import { suggestFolder, suggestMember } from "./folderSuggest";
 import NewFolder from "./NewFolder";
 import { Card, Hint, STRUCTURE_KEY, Stat, StatusBadge } from "./parts";
 
+const byName = (a: string, b: string) => a.localeCompare(b);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const NEXT_STEPS = [
@@ -95,7 +103,7 @@ export default function PlaywrightExportDialog({
    * The area rows and account picks being edited; seeded from the saved map,
    * with a suggestion for each area not placed yet (unsaved until confirmed).
    */
-  const [areas, setAreas] = useState<Record<string, Placement> | null>(null);
+  const [areas, setAreas] = useState<Record<string, AreaPlacement> | null>(null);
   const [users, setUsers] = useState<Record<string, string> | null>(null);
   /** TCM component name to the repo common component it stands for, as being edited. */
   const [comps, setComps] = useState<Record<string, string> | null>(null);
@@ -193,8 +201,15 @@ export default function PlaywrightExportDialog({
   const savedAreas = preview?.map.areas ?? {};
   const savedUsers = preview?.map.accounts?.[preview.environment] ?? {};
   const invalid = new Set<string>();
-  const draftAreas: Record<string, Placement> = {};
+  const draftAreas: Record<string, AreaPlacement> = {};
   for (const [name, p] of Object.entries(areas ?? {})) {
+    if (isGroup(p)) {
+      // A group is never blank: it needs its parent and a ticked folder.
+      const parent = p.parent.trim().replace(/[\s/]+$/, "");
+      if (parent && p.members.length > 0) draftAreas[name] = { parent, members: [...p.members].sort(byName) };
+      else invalid.add(name);
+      continue;
+    }
     const typed = p.path.trim().replace(/[\s/]+$/, "");
     if (typed) draftAreas[name] = { path: typed };
     else if (p.path.trim() || name in savedAreas) invalid.add(name);
@@ -216,11 +231,18 @@ export default function PlaywrightExportDialog({
   }
   const pathsOf = (m: Record<string, Placement | undefined>) =>
     JSON.stringify(Object.entries(m).map(([k, v]) => [k, v?.path ?? ""]).sort());
+  // A group's members compare sorted: their order is not a change.
+  const areasKey = (m: Record<string, AreaPlacement | undefined>) =>
+    JSON.stringify(
+      Object.entries(m)
+        .map(([k, v]) => [k, v && isGroup(v) ? { parent: v.parent, members: [...v.members].sort(byName) } : v])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+    );
   const unsaved =
     invalid.size > 0 ||
     invalidOwn.size > 0 ||
     pathsOf(draftCases) !== pathsOf(savedCases) ||
-    JSON.stringify(Object.entries(draftAreas).sort()) !== JSON.stringify(Object.entries(savedAreas).sort()) ||
+    areasKey(draftAreas) !== areasKey(savedAreas) ||
     JSON.stringify(Object.entries(draftUsers).sort()) !== JSON.stringify(Object.entries(savedUsers).sort()) ||
     JSON.stringify(Object.entries(draftComps).sort()) !== JSON.stringify(Object.entries(savedComps).sort());
 
@@ -275,9 +297,21 @@ export default function PlaywrightExportDialog({
     return featurePaths.length > 0 && typed !== "" && !featurePaths.includes(typed);
   };
 
-  const place = (name: string): Placement => areas?.[name] ?? { path: "" };
-  const setPlace = (name: string, patch: Partial<Placement>) =>
-    setAreas((cur) => ({ ...(cur ?? {}), [name]: { ...place(name), ...patch } }));
+  const place = (name: string): AreaPlacement => areas?.[name] ?? { path: "" };
+  const setPlace = (name: string, p: AreaPlacement) => setAreas((cur) => ({ ...(cur ?? {}), [name]: p }));
+  /** One folder to a group (its parent, with the folder ticked) and back (the first ticked folder). */
+  const changeKind = (name: string, kind: string) => {
+    const cur = place(name);
+    if (kind === "group" && !isGroup(cur)) {
+      const parts = cur.path.trim().replace(/[\s/]+$/, "").split("/");
+      const last = parts.pop() ?? "";
+      const parent = parts.join("/");
+      const listed = foldersUnder(parent, featurePaths).find((f) => f.toLowerCase() === last.toLowerCase());
+      setPlace(name, { parent, members: listed ? [listed] : [] });
+    } else if (kind === "folder" && isGroup(cur)) {
+      setPlace(name, { path: cur.members[0] && cur.parent ? `${cur.parent}/${cur.members[0]}` : "" });
+    }
+  };
 
   // A case with no Auto Test script has nothing to export: it is not listed.
   const listed = cases.filter((c) => c.has_script);
@@ -298,21 +332,49 @@ export default function PlaywrightExportDialog({
   const tidy = (path: string) => path.trim().replace(/[\s/]+$/, "");
   /**
    * The folder the case's area holds now: the area's field as edited, not as
-   * saved. The preview names a case's folder (`seg`, the saved one) but not
-   * its area, so the area is the one(s) saved at that folder. Null when that
-   * field is empty; the saved folder when the areas sharing it now differ.
+   * saved, found by the area name the script's route spells (the key as
+   * written first, then ignoring case and outer spaces, as the export does).
+   * Null when that field is empty or the area is a group of folders.
    */
+  const placementIn = (map: Record<string, AreaPlacement> | undefined, c: PreviewCase): AreaPlacement | undefined => {
+    if (!c.area || !map) return undefined;
+    const area = c.area;
+    const key = Object.prototype.hasOwnProperty.call(map, area) ? area : Object.keys(map).find((k) => k.trim().toLowerCase() === area.trim().toLowerCase());
+    return key === undefined ? undefined : map[key];
+  };
+  const areaPlacementOf = (c: PreviewCase): AreaPlacement | undefined => placementIn(areas ?? undefined, c);
   const areaFolderOf = (c: PreviewCase): string | null => {
     if (!c.seg) return null;
-    const saved = preview?.map.areas ?? {};
-    const drafts = new Set(
-      (preview?.areas ?? []).filter((n) => tidy(saved[n]?.path ?? "") === tidy(c.seg ?? "")).map((n) => tidy(areas?.[n]?.path ?? "")),
-    );
-    if (drafts.size !== 1) return c.seg;
-    return [...drafts][0] || null;
+    const p = areaPlacementOf(c);
+    if (!p || isGroup(p)) return null;
+    return tidy(p.path) || null;
+  };
+  /** The case's area as edited, when that area is a group of folders. */
+  const groupOf = (c: PreviewCase): FolderGroup | null => {
+    const p = areaPlacementOf(c);
+    return p && isGroup(p) ? p : null;
+  };
+  /**
+   * The folder a case already in the repo keeps when the save turns its area
+   * from one folder into a group (the save pins it there), or null. Judged by
+   * the saved placement: once saved, the case has its own folder.
+   */
+  const keptFolderOf = (c: PreviewCase): string | null => {
+    if (c.excluded || !c.in_repo || c.case_id in own) return null;
+    const saved = placementIn(preview?.map.areas ?? undefined, c);
+    if (!saved || isGroup(saved) || !groupOf(c)) return null;
+    return tidy(saved.path);
+  };
+  /** A grouped case's suggested folder (a full path), when it has no folder of its own yet. */
+  const groupSuggestionFor = (c: PreviewCase, group: FolderGroup): string | null => {
+    if (c.excluded || !c.has_script || c.case_id in own || keptFolderOf(c) !== null) return null;
+    const member = suggestMember(c.section_clicks ?? [], c.title, group.members, presentMembers(group, featurePaths));
+    return member ? `${group.parent}/${member.member}` : null;
   };
   /** The clone's folder a case's title points at, when it has a folder and no folder of its own. */
   const suggestionFor = (c: PreviewCase): string | null => {
+    const group = groupOf(c);
+    if (group) return groupSuggestionFor(c, group);
     const area = c.excluded || !c.has_script || c.case_id in own ? null : areaFolderOf(c);
     return area ? suggestFolder(c.title, area, featurePaths) : null;
   };
@@ -323,10 +385,81 @@ export default function PlaywrightExportDialog({
   const takeSuggestions = (picked: readonly (readonly [number, string])[]) =>
     setOwn((cur) => ({ ...cur, ...Object.fromEntries(picked) }));
 
+  /** A grouped case: pick one of the group's folders, or take the suggestion. */
+  const groupFolderLine = (c: PreviewCase, group: FolderGroup) => {
+    const id = c.case_id;
+    const paths = presentMembers(group, featurePaths).map((m) => `${group.parent}/${m}`);
+    const own_ = id in own ? own[id] : "";
+    const lower = (v: string) => v.toLowerCase();
+    // A pinned folder that differs from a member only in letter case is that member.
+    const matched = paths.find((p) => lower(p) === lower(own_));
+    const picked = matched ?? own_;
+    const absent = own_ !== "" && !matched && structure.data !== undefined && group.members.some((m) => lower(`${group.parent}/${m}`) === lower(own_));
+    const outside = own_ !== "" && !matched && !absent && !group.members.some((m) => lower(`${group.parent}/${m}`) === lower(own_));
+    const kept = picked === "" ? keptFolderOf(c) : null;
+    const suggested = picked === "" ? groupSuggestionFor(c, group) : null;
+    return (
+      <div className="ml-[6.75rem] space-y-1">
+        <div className="flex items-center gap-2">
+          <Select
+            className="min-w-0 flex-1"
+            aria-label={`Folder for #${id}`}
+            triggerClassName="py-1.5 font-mono text-xs"
+            value={picked}
+            disabled={busy}
+            onChange={(e) => {
+              const v = e.target.value;
+              setOwn((cur) => {
+                const next = { ...cur };
+                if (v === "") delete next[id];
+                else next[id] = v;
+                return next;
+              });
+            }}
+          >
+            <option value="">Choose a folder</option>
+            {paths.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+            {(outside || absent) && <option value={picked}>{picked}</option>}
+          </Select>
+          {suggested && (
+            <>
+              <span className="min-w-0 shrink truncate font-mono text-xs text-accent" title={suggested}>
+                {`Suggested: ${suggested.split("/").pop()}`}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Use the suggested folder for #${id}`}
+                title="Send this case to the suggested folder"
+                disabled={busy}
+                onClick={() => takeSuggestions([[id, suggested]])}
+              >
+                <IconConfirm aria-hidden />
+                Use
+              </Button>
+            </>
+          )}
+        </div>
+        {picked === "" && kept === null && <p className="text-xs text-warning">Needs a folder</p>}
+        {kept !== null && (
+          <p className="text-xs text-faint">{kept ? `Keeps ${kept} when you save` : "Keeps its folder when you save"}</p>
+        )}
+        {absent && <p className="text-xs text-warning">Not in the clone</p>}
+        {outside && <p className="text-xs text-warning">Outside the area's group of folders</p>}
+      </div>
+    );
+  };
+
   /** Where the case goes, and the control that gives it (or takes back) its own folder. */
   const folderLine = (c: PreviewCase) => {
     if (c.excluded) return null;
     const id = c.case_id;
+    const group = groupOf(c);
+    if (group) return groupFolderLine(c, group);
     if (!(id in own)) {
       const suggested = suggestionFor(c);
       return (
@@ -414,7 +547,7 @@ export default function PlaywrightExportDialog({
             <span className="block text-xs text-muted">{`${c.repo_note}${c.from_app ? " (exported by this app)" : ""}`}</span>
           )}
           {c.excluded && c.repo_note && <span className="block text-xs text-muted">{c.repo_note}</span>}
-          {!c.exportable && c.reason && <span className="block text-xs text-muted">{c.reason}</span>}
+          {!c.exportable && !c.needs_folder && c.reason && <span className="block text-xs text-muted">{c.reason}</span>}
           {/* Seen before anything is written; none of them stops Export. */}
           {c.warnings.map((w) => (
             <span key={w} className="flex items-start gap-1.5 text-xs text-warning">
@@ -427,6 +560,10 @@ export default function PlaywrightExportDialog({
           {c.excluded ? (
             <StatusBadge tone="muted" title={repoStatus(c)}>
               Excluded
+            </StatusBadge>
+          ) : !c.exportable && c.needs_folder ? (
+            <StatusBadge tone="warning" title={c.reason ?? undefined}>
+              Needs a folder
             </StatusBadge>
           ) : !c.exportable ? (
             <StatusBadge tone="danger" title={c.reason ?? undefined}>
@@ -579,6 +716,9 @@ export default function PlaywrightExportDialog({
                 <div className="space-y-0.5 border-b border-border px-3 py-2">
                   <Hint>{SKIP_NOTE}</Hint>
                   <Hint>Each case goes to its area's folder. Own folder sends one case somewhere else.</Hint>
+                  {listed.some((c) => groupOf(c)) && (
+                    <Hint>A case in an area with a group of folders goes to the one chosen for it.</Hint>
+                  )}
                   {suggestions.length > 1 && (
                     <Button
                       size="sm"
@@ -622,30 +762,53 @@ export default function PlaywrightExportDialog({
               >
                 <section className="space-y-2">
                   <h4 className="text-xs font-medium text-text">Areas</h4>
-                  <Hint>Where each area's specs go in the clone: the feature's folder under suites/, such as sl/admin/performance/rating-methods.</Hint>
+                  <Hint>Where each area's specs go in the clone: one feature folder under suites/, such as sl/admin/performance/rating-methods, or a group of folders under one parent when each case belongs in one of them.</Hint>
                   {preview.clone_ok && (
                     <NewFolder clone={clone} paths={featurePaths} disabled={busy} onCreated={() => void structure.refetch()} />
                   )}
                   {preview.areas.length === 0 && <Hint>No areas yet.</Hint>}
-                  {preview.areas.map((name) => (
-                    <div key={name} className="space-y-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-sm text-text">{name}</span>
-                        {invalid.has(name) && <span className="text-xs text-danger">needs a folder path</span>}
+                  {preview.areas.map((name) => {
+                    const p = place(name);
+                    return (
+                      <div key={name} className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-sm text-text">{name}</span>
+                          {invalid.has(name) && (
+                            <span className="text-xs text-danger">
+                              {isGroup(p) ? "needs a parent folder and at least one ticked folder" : "needs a folder path"}
+                            </span>
+                          )}
+                        </div>
+                        <Select
+                          aria-label={`Placement for ${name}`}
+                          triggerClassName="py-1.5 text-xs"
+                          value={isGroup(p) ? "group" : "folder"}
+                          disabled={busy}
+                          onChange={(e) => changeKind(name, e.target.value)}
+                        >
+                          <option value="folder">One folder</option>
+                          <option value="group">Group of folders</option>
+                        </Select>
+                        {isGroup(p) ? (
+                          <AreaGroupEditor area={name} group={p} featurePaths={featurePaths} disabled={busy} onChange={(g) => setPlace(name, g)} />
+                        ) : (
+                          <>
+                            <Combobox
+                              ariaLabel={`Folder for ${name}`}
+                              placeholder="sl/admin/performance/feature"
+                              allowCustom
+                              seedQuery
+                              options={featurePaths}
+                              triggerClassName="py-1.5 font-mono text-xs"
+                              value={p.path}
+                              onChange={(v) => setPlace(name, { path: v })}
+                            />
+                            {isNewFolder(p.path) && <p className="text-xs text-warning">A new folder will be created.</p>}
+                          </>
+                        )}
                       </div>
-                      <Combobox
-                        ariaLabel={`Folder for ${name}`}
-                        placeholder="sl/admin/performance/feature"
-                        allowCustom
-                        seedQuery
-                        options={featurePaths}
-                        triggerClassName="py-1.5 font-mono text-xs"
-                        value={place(name).path}
-                        onChange={(v) => setPlace(name, { path: v })}
-                      />
-                      {isNewFolder(place(name).path) && <p className="text-xs text-warning">A new folder will be created.</p>}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </section>
 
                 <section className="space-y-2 border-t border-border pt-3">

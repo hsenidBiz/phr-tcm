@@ -24,8 +24,8 @@ const PREVIEW = {
   map: { areas: {}, accounts: { other: { x: "Y" } } },
   suggested: {},
   cases: [
-    { case_id: 10, title: "Create a cycle", exportable: true, reason: null, seg: "sl/admin/pm/wizard", user_key: "REPO_ADMIN", add_user_command: null, has_script: true, warnings: [] },
-    { case_id: 11, title: "Open the report", exportable: false, reason: "its newest run did not pass", seg: null, user_key: null, add_user_command: null, has_script: true, warnings: [] },
+    { case_id: 10, title: "Create a cycle", exportable: true, reason: null, seg: "sl/admin/pm/wizard", user_key: "REPO_ADMIN", add_user_command: null, has_script: true, warnings: [], area: "Definition Wizard", needs_folder: false, section_clicks: [] },
+    { case_id: 11, title: "Open the report", exportable: false, reason: "its newest run did not pass", seg: null, user_key: null, add_user_command: null, has_script: true, warnings: [], area: null, needs_folder: false, section_clicks: [] },
     {
       case_id: 12,
       title: "Approve the plan",
@@ -36,6 +36,9 @@ const PREVIEW = {
       add_user_command: "npm run add-user -- kim <password>",
       has_script: true,
       warnings: [],
+      area: null,
+      needs_folder: false,
+      section_clicks: [],
     },
     {
       case_id: 15,
@@ -47,6 +50,9 @@ const PREVIEW = {
       add_user_command: null,
       has_script: false,
       warnings: [],
+      area: null,
+      needs_folder: false,
+      section_clicks: [],
     },
   ],
 };
@@ -325,6 +331,9 @@ const IN_REPO = {
       from_app: false,
       has_script: true,
       warnings: [],
+      area: null,
+      needs_folder: false,
+      section_clicks: [],
     },
     {
       case_id: 14,
@@ -339,6 +348,9 @@ const IN_REPO = {
       from_app: true,
       has_script: true,
       warnings: [],
+      area: null,
+      needs_folder: false,
+      section_clicks: [],
     },
   ],
 };
@@ -393,6 +405,9 @@ test("a case the repo excludes is unticked, cannot be ticked and is never sent",
         excluded: true,
         has_script: true,
         warnings: [],
+        area: null,
+        needs_folder: false,
+        section_clicks: [],
       },
     ],
   };
@@ -486,6 +501,9 @@ const row = (case_id: number, title: string, extra: Record<string, unknown> = {}
   add_user_command: null,
   has_script: true,
   warnings: [],
+  area: "Wizard",
+  needs_folder: false,
+  section_clicks: [],
   ...extra,
 });
 const SUGGEST_PREVIEW = {
@@ -684,4 +702,232 @@ test("a case's warnings show under its row, for exportable and refused cases, an
   expect(exportBtn).toBeEnabled();
   fireEvent.click(exportBtn);
   await waitFor(() => expect(calls.some((c) => c.cmd === "pw_export_write")).toBe(true));
+});
+
+// ---- Areas placed as a group of folders ----
+const GROUP_STRUCTURE = {
+  ...STRUCTURE,
+  features: [
+    feature(["sl", "admin", "pm", "wizard"]),
+    feature(["sl", "admin", "pm", "cycles"]),
+    feature(["sl", "admin", "pm", "goals"]),
+  ],
+};
+
+function mountGroups(preview: unknown = PREVIEW, handlers: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
+  return mount({ pw_repo_structure: () => GROUP_STRUCTURE, ...handlers }, preview);
+}
+
+test("an area can be made a group of folders by ticking folders under a parent", async () => {
+  const { calls } = mountGroups();
+  await screen.findByRole("checkbox", { name: /Create a cycle/ });
+  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm/wizard"));
+  fireEvent.click(screen.getByRole("combobox", { name: "Placement for Definition Wizard" }));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Group of folders" }));
+  // Seeded: the folder's parent, with the area's own folder ticked.
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Parent folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm"));
+  expect(screen.getByRole("checkbox", { name: "wizard in Definition Wizard" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("checkbox", { name: "cycles in Definition Wizard" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_save_map")).toHaveLength(1));
+  const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { areas: Record<string, unknown> };
+  expect(map.areas["Definition Wizard"]).toEqual({ parent: "sl/admin/pm", members: ["cycles", "wizard"] });
+});
+
+test("a group with no folders ticked blocks the save", async () => {
+  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["wizard"] } } } });
+  const box = await screen.findByRole("checkbox", { name: "wizard in Definition Wizard" });
+  fireEvent.click(box);
+  expect(screen.getByText("needs a parent folder and at least one ticked folder")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save mappings" })).toBeDisabled();
+});
+
+test("a saved group loads into the editor", async () => {
+  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["goals", "wizard"] } } } });
+  expect(await screen.findByRole("combobox", { name: "Placement for Definition Wizard" })).toHaveTextContent("Group of folders");
+  expect(screen.getByRole("combobox", { name: "Parent folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm");
+  expect(await screen.findByRole("checkbox", { name: "goals in Definition Wizard" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("checkbox", { name: "cycles in Definition Wizard" })).toHaveAttribute("aria-checked", "false");
+  // Loaded as saved: nothing to save yet.
+  expect(screen.queryByText("Save the mappings first")).not.toBeInTheDocument();
+});
+
+test("a saved group's member order is not an unsaved change", async () => {
+  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["wizard", "goals"] } } } });
+  await screen.findByRole("checkbox", { name: "goals in Definition Wizard" });
+  expect(screen.queryByText("Save the mappings first")).not.toBeInTheDocument();
+});
+
+// ---- Cases of an area that is a group of folders ----
+const WIZARD_PARENT = "sl/admin/performance";
+const GROUP_CASE_STRUCTURE = {
+  ...STRUCTURE,
+  features: ["DW-competencies", "DW-goal-groups", "strategic-objectives", "PC-cycles"].map((n) => feature(["sl", "admin", "performance", n])),
+};
+const groupCase = (case_id: number, title: string, section_clicks: string[]) => ({
+  case_id,
+  title,
+  exportable: false,
+  reason: 'area "Wizard" is a group of folders: this case needs one of them',
+  seg: null,
+  user_key: "REPO_ADMIN",
+  add_user_command: null,
+  has_script: true,
+  warnings: [],
+  area: "Wizard",
+  needs_folder: true,
+  section_clicks,
+});
+const GROUP_PREVIEW = {
+  ...PREVIEW,
+  areas: ["Wizard"],
+  map: {
+    ...PREVIEW.map,
+    areas: { Wizard: { parent: WIZARD_PARENT, members: ["DW-competencies", "DW-goal-groups", "strategic-objectives"] } },
+  },
+  cases: [
+    groupCase(30, "Add a thing", ["Goal groups"]),
+    groupCase(31, "Strategic objectives - edit", []),
+    groupCase(32, "Unclear", []),
+  ],
+};
+const GROUP_CASE_HANDLERS = { pw_repo_structure: () => GROUP_CASE_STRUCTURE };
+/** The row a case's number opens, found from its folder select. */
+const caseRowOf = (id: number) => folderField(`Folder for #${id}`).closest('[class~="space-y-1.5"]') as HTMLElement;
+
+test("a grouped area's case needs a folder and offers only the group's folders", async () => {
+  mount(GROUP_CASE_HANDLERS, GROUP_PREVIEW);
+  const select = await screen.findByRole("combobox", { name: "Folder for #32" });
+  const row32 = caseRowOf(32);
+  expect(within(row32).getAllByText("Needs a folder").length).toBeGreaterThanOrEqual(2);
+  expect(within(row32).queryByText("Cannot export")).not.toBeInTheDocument();
+  expect(within(row32).queryByText(GROUP_PREVIEW.cases[2].reason)).not.toBeInTheDocument();
+  fireEvent.click(select);
+  // The clone's folders arrive after the rows do.
+  await within(screen.getByRole("listbox")).findByRole("option", { name: `${WIZARD_PARENT}/strategic-objectives` });
+  const options = within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent);
+  expect(options).toEqual([
+    "Choose a folder",
+    `${WIZARD_PARENT}/DW-competencies`,
+    `${WIZARD_PARENT}/DW-goal-groups`,
+    `${WIZARD_PARENT}/strategic-objectives`,
+  ]);
+  expect(screen.queryByRole("button", { name: "Give #32 its own folder" })).not.toBeInTheDocument();
+});
+
+test("a grouped case's suggestion comes from its section click, then its title", async () => {
+  mount(GROUP_CASE_HANDLERS, GROUP_PREVIEW);
+  await screen.findByRole("combobox", { name: "Folder for #30" });
+  expect(await within(caseRowOf(30)).findByText("Suggested: DW-goal-groups")).toBeInTheDocument();
+  expect(within(caseRowOf(31)).getByText("Suggested: strategic-objectives")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use the suggested folder for #32" })).not.toBeInTheDocument();
+  expect(screen.getByText("A case in an area with a group of folders goes to the one chosen for it.")).toBeInTheDocument();
+});
+
+test("use suggested folders saves each grouped pick per case", async () => {
+  const { calls } = mount(GROUP_CASE_HANDLERS, GROUP_PREVIEW);
+  fireEvent.click(await screen.findByRole("button", { name: "Use 2 suggested folders" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { areas: unknown; cases: unknown };
+  expect(map.cases).toMatchObject({
+    30: { path: `${WIZARD_PARENT}/DW-goal-groups` },
+    31: { path: `${WIZARD_PARENT}/strategic-objectives` },
+  });
+  expect(map.areas).toEqual(GROUP_PREVIEW.map.areas);
+});
+
+test("picking a folder by hand, then choosing none, puts the case back", async () => {
+  mount(GROUP_CASE_HANDLERS, GROUP_PREVIEW);
+  fireEvent.click(await screen.findByRole("combobox", { name: "Folder for #32" }));
+  fireEvent.click(await within(screen.getByRole("listbox")).findByRole("option", { name: `${WIZARD_PARENT}/DW-competencies` }));
+  expect(folderField("Folder for #32")).toHaveTextContent(`${WIZARD_PARENT}/DW-competencies`);
+  expect(within(caseRowOf(32)).queryByText("Needs a folder", { selector: "p" })).not.toBeInTheDocument();
+  fireEvent.click(folderField("Folder for #32"));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Choose a folder" }));
+  expect(within(caseRowOf(32)).getByText("Needs a folder", { selector: "p" })).toBeInTheDocument();
+});
+
+test("an own folder outside the group is kept and said", async () => {
+  mount(GROUP_CASE_HANDLERS, { ...GROUP_PREVIEW, map: { ...GROUP_PREVIEW.map, cases: { 32: { path: "sl/admin/other" } } } });
+  const select = await screen.findByRole("combobox", { name: "Folder for #32" });
+  expect(select).toHaveTextContent("sl/admin/other");
+  expect(within(caseRowOf(32)).getByText("Outside the area's group of folders")).toBeInTheDocument();
+});
+
+test("an own folder that is a group member missing from the clone says so, not Outside", async () => {
+  mount(GROUP_CASE_HANDLERS, {
+    ...GROUP_PREVIEW,
+    map: {
+      areas: { Wizard: { parent: WIZARD_PARENT, members: ["DW-competencies", "gone-folder"] } },
+      cases: { 32: { path: `${WIZARD_PARENT}/gone-folder` } },
+      accounts: {},
+    },
+  });
+  await screen.findByRole("combobox", { name: "Folder for #32" });
+  const row = caseRowOf(32);
+  expect(await within(row).findByText("Not in the clone")).toHaveClass("text-warning");
+  expect(within(row).queryByText("Outside the area's group of folders")).not.toBeInTheDocument();
+});
+
+test("an own folder that differs from a member only in letter case is not Outside", async () => {
+  mount(GROUP_CASE_HANDLERS, {
+    ...GROUP_PREVIEW,
+    map: { ...GROUP_PREVIEW.map, cases: { 32: { path: `${WIZARD_PARENT}/dw-competencies` } } },
+  });
+  fireEvent.click(await screen.findByRole("combobox", { name: "Folder for #32" }));
+  // The clone's folders have arrived once the group's own folders are listed.
+  await within(screen.getByRole("listbox")).findByRole("option", { name: `${WIZARD_PARENT}/DW-competencies` });
+  fireEvent.click(folderField("Folder for #32"));
+  const row = caseRowOf(32);
+  expect(within(row).queryByText("Outside the area's group of folders")).not.toBeInTheDocument();
+  expect(within(row).queryByText("Not in the clone")).not.toBeInTheDocument();
+});
+
+test("an area named like an object member does not break the dialog", async () => {
+  mount({}, { ...PREVIEW, cases: [{ ...PREVIEW.cases[0], area: "constructor" }] });
+  expect(await screen.findByRole("checkbox", { name: /Create a cycle/ })).toBeInTheDocument();
+});
+
+const exportableRowOf = (id: number) => folderField(`Folder for #${id}`).closest('[class~="space-y-1"]') as HTMLElement;
+
+test("cases already in the repo keep their folder when their area becomes a group, and are never suggested", async () => {
+  const kept = `${WIZARD_PARENT}/DW-competencies`;
+  const row = (case_id: number, title: string, in_repo: boolean) => ({
+    ...groupCase(case_id, title, ["Goal groups"]),
+    exportable: true,
+    reason: null,
+    needs_folder: false,
+    seg: kept,
+    in_repo,
+  });
+  const preview = {
+    ...PREVIEW,
+    areas: ["Wizard"],
+    map: { areas: { Wizard: { path: kept } }, accounts: {} },
+    cases: [row(40, "Goal groups - already filed", true), row(41, "Goal groups - add", false), row(42, "Strategic objectives - edit", false)],
+  };
+  const { calls } = mount(GROUP_CASE_HANDLERS, preview);
+  await screen.findByRole("combobox", { name: "Folder for Wizard" });
+  // The group is seeded from the clone's folders, so they must have arrived.
+  await offered("Folder for Wizard");
+  fireEvent.click(screen.getByRole("combobox", { name: "Placement for Wizard" }));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Group of folders" }));
+  // The area's own folder is ticked for the group; the others are ticked by hand.
+  expect(await screen.findByRole("checkbox", { name: "DW-competencies in Wizard" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("checkbox", { name: "DW-goal-groups in Wizard" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "strategic-objectives in Wizard" }));
+  expect(screen.getByRole("checkbox", { name: "DW-goal-groups in Wizard" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("checkbox", { name: "strategic-objectives in Wizard" })).toHaveAttribute("aria-checked", "true");
+  // The in-repo case shows where it stays; the other two are the only suggestions.
+  expect(await screen.findByText(`Keeps ${kept} when you save`)).toBeInTheDocument();
+  expect(within(exportableRowOf(40)).queryByText("Needs a folder")).not.toBeInTheDocument();
+  expect(within(exportableRowOf(40)).queryByText(/^Suggested:/)).not.toBeInTheDocument();
+  expect(within(exportableRowOf(41)).getByText("Needs a folder", { selector: "p" })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Use 2 suggested folders" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { cases: Record<string, unknown> };
+  expect(Object.keys(map.cases).sort()).toEqual(["41", "42"]);
 });

@@ -102,15 +102,9 @@ pub fn pw_export_save_map(
 ) -> Result<(), String> {
     let _t = crate::pw_repo::timed("pw_export_save_map");
     ensure_offered()?;
-    for (area, placement) in &map.areas {
-        placement.validate().map_err(|e| format!("Area \"{area}\": {e}"))?;
-    }
-    for (id, placement) in &map.cases {
-        placement.validate().map_err(|e| format!("Case {id}: {e}"))?;
-    }
     let _records = mapping::records_lock().lock().unwrap_or_else(|e| e.into_inner());
     let root = export_root(&app)?;
-    mapping::save(&root, &organization, &project, &map)
+    export::save_map_checked(&root, &organization, &project, &clone_path(), &map)
 }
 
 /// The folder of the Sync records (`pw_repo::sync`): beside Auto Test's

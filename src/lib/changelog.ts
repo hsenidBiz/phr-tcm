@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.9",
+    date: "2026-12-05",
+    items: [
+      "Export to Playwright: an area can now go to a group of folders. Each case is matched to its folder from the section its script opens or its title, and Use suggested folders sets them all at once. Cases already in the repo keep the folder they are in.",
+    ],
+  },
+  {
     version: "2.5.1-beta.8",
     date: "2026-12-05",
     items: [

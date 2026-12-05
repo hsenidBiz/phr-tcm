@@ -80,7 +80,7 @@ impl Fx {
         write(nav::nav_path(r, ORG, PROJECT), &navjson.to_string());
 
         let mut map = ExportMap::default();
-        map.areas.insert("Definition Wizard".into(), placement());
+        map.areas.insert("Definition Wizard".into(), placement().into());
         let mut accts = BTreeMap::new();
         accts.insert("admin".to_string(), "REPO_KEY".to_string());
         accts.insert("other".to_string(), "MISSING_KEY".to_string());
@@ -593,7 +593,7 @@ fn a_project_with_no_areas_exports_with_no_menu_clicks_placed_by_module() {
     assert!(p.cases[0].reason.as_deref().unwrap_or("").contains("\"Performance\" is not placed"), "{:?}", p.cases[0]);
 
     let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
-    map.areas.insert("Performance".into(), placement());
+    map.areas.insert("Performance".into(), placement().into());
     save(fx.root.path(), ORG, PROJECT, &map).unwrap();
     let pc = preview_of(&fx, 150);
     assert!(pc.exportable, "{:?}", pc.reason);
@@ -749,7 +749,7 @@ fn place_grouped(fx: &Fx) {
     let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
     map.areas.insert(
         "Definition Wizard".into(),
-        Placement { path: "sl/admin/performance/definition-wizard/competencies".into() },
+        Placement { path: "sl/admin/performance/definition-wizard/competencies".into() }.into(),
     );
     save(fx.root.path(), ORG, PROJECT, &map).unwrap();
 }
@@ -1520,4 +1520,138 @@ fn an_excluded_case_has_no_warnings_but_one_in_the_repo_keeps_them() {
     assert!(excluded.excluded && excluded.warnings.is_empty(), "{:?}", excluded.warnings);
     assert!(present.in_repo && !present.excluded, "{present:?}");
     assert_eq!(present.warnings, vec!["step 1 appears to publish - irreversible".to_string()]);
+}
+
+fn group_area(fx: &Fx) {
+    let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    map.areas.insert(
+        "Definition Wizard".into(),
+        v2_lib::pw_export::mapping::AreaPlacement::Group(v2_lib::pw_export::mapping::FolderGroup {
+            parent: "sl/admin/performance".into(),
+            members: vec!["proficiency-levels".into(), "DW-goal-groups".into()],
+        }),
+    );
+    save(fx.root.path(), ORG, PROJECT, &map).unwrap();
+}
+
+fn set_case_folder(fx: &Fx, id: i32, path: &str) {
+    let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    map.cases.insert(id, Placement { path: path.into() });
+    save(fx.root.path(), ORG, PROJECT, &map).unwrap();
+}
+
+#[test]
+fn a_case_in_a_grouped_area_needs_a_folder_and_is_never_written() {
+    let fx = Fx::new();
+    group_area(&fx);
+    fx.good(90, "Goal groups - add");
+    let pc = preview_of(&fx, 90);
+    assert!(!pc.exportable && pc.needs_folder);
+    assert_eq!(
+        pc.reason.as_deref(),
+        Some("area \"Definition Wizard\" is a group of folders - choose which of its folders this case goes to")
+    );
+    assert_eq!(pc.seg, None);
+    assert_eq!(pc.area.as_deref(), Some("Definition Wizard"));
+    let e = export(&fx, &[90], &docs(&[(90, "Goal groups - add")])).unwrap_err();
+    assert!(e.starts_with("case 90 cannot be exported: area \"Definition Wizard\" is a group of folders"), "{e}");
+    assert!(e.ends_with("Nothing was written."), "{e}");
+    assert!(!fx.exists("suites/sl/admin/performance/DW-goal-groups"));
+}
+
+#[test]
+fn a_grouped_case_with_its_own_folder_goes_there() {
+    let fx = Fx::new();
+    group_area(&fx);
+    fx.good(91, "Proficiency levels");
+    fx.good(92, "Elsewhere");
+    set_case_folder(&fx, 91, "sl/admin/performance/proficiency-levels");
+    set_case_folder(&fx, 92, "sl/admin/other-place");
+    let pc = preview_of(&fx, 91);
+    assert!(pc.exportable && !pc.needs_folder, "{:?}", pc.reason);
+    assert_eq!(pc.seg.as_deref(), Some("sl/admin/performance/proficiency-levels"));
+    let pc = preview_of(&fx, 92);
+    assert!(pc.exportable, "{:?}", pc.reason);
+    assert_eq!(pc.seg.as_deref(), Some("sl/admin/other-place"));
+    export(&fx, &[91], &docs(&[(91, "Proficiency levels")])).unwrap();
+    assert!(fx.read_clone(MD_REL).contains("## 91 "));
+}
+
+#[test]
+fn the_area_is_named_even_when_the_case_fails_for_another_reason() {
+    let fx = Fx::new();
+    fx.click_script(93, "t", "admin", "Definition Wizard");
+    fx.run("r93", "5", 93, "Failed");
+    let pc = preview_of(&fx, 93);
+    assert!(!pc.exportable && !pc.needs_folder);
+    assert_eq!(pc.area.as_deref(), Some("Definition Wizard"));
+}
+
+fn grouped_map(fx: &Fx) -> v2_lib::pw_export::mapping::ExportMap {
+    use v2_lib::pw_export::mapping::{AreaPlacement, FolderGroup};
+    let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    map.areas.insert(
+        "Definition Wizard".into(),
+        AreaPlacement::Group(FolderGroup {
+            parent: "sl/admin/performance".into(),
+            members: vec!["proficiency-levels".into(), "DW-goal-groups".into()],
+        }),
+    );
+    map
+}
+
+#[test]
+fn saving_a_group_pins_the_areas_exported_cases_and_they_export_again() {
+    use v2_lib::pw_export::export::save_map_checked;
+    let fx = Fx::new();
+    fx.good(96, "Exported before");
+    export(&fx, &[96], &docs(&[(96, "Exported before")])).unwrap();
+    fx.good(97, "Never exported");
+    let map = grouped_map(&fx);
+    save_map_checked(fx.root.path(), ORG, PROJECT, &fx.clone_path(), &map).unwrap();
+    let saved = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    assert_eq!(saved.cases[&96].path, "sl/admin/performance/proficiency-levels");
+    assert!(!saved.cases.contains_key(&97));
+    let pc = preview_of(&fx, 96);
+    assert!(!pc.needs_folder && pc.seg.as_deref() == Some("sl/admin/performance/proficiency-levels"));
+    assert!(preview_of(&fx, 97).needs_folder);
+}
+
+#[test]
+fn saving_a_group_without_a_readable_clone_is_refused_and_writes_nothing() {
+    use v2_lib::pw_export::export::save_map_checked;
+    let fx = Fx::new();
+    let map = grouped_map(&fx);
+    let file = v2_lib::pw_export::mapping::path(fx.root.path(), ORG, PROJECT);
+    let before = fs::read(&file).ok();
+    let err = save_map_checked(fx.root.path(), ORG, PROJECT, "", &map).unwrap_err();
+    assert_eq!(
+        err,
+        "The Playwright clone could not be read, so the cases already exported for \"Definition Wizard\" could not be kept in their folders. Choose the clone folder and save again."
+    );
+    assert_eq!(fs::read(&file).ok(), before);
+    // A save that keeps the area a folder does not read the clone.
+    let kept = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    save_map_checked(fx.root.path(), ORG, PROJECT, "", &kept).unwrap();
+}
+
+#[test]
+fn a_bad_placement_still_refuses_the_whole_save() {
+    use v2_lib::pw_export::export::save_map_checked;
+    let fx = Fx::new();
+    let mut map = v2_lib::pw_export::mapping::load(fx.root.path(), ORG, PROJECT).unwrap();
+    let file = v2_lib::pw_export::mapping::path(fx.root.path(), ORG, PROJECT);
+    let before = fs::read(&file).ok();
+    map.cases.insert(5, Placement { path: "sl/_x".into() });
+    let err = save_map_checked(fx.root.path(), ORG, PROJECT, &fx.clone_path(), &map).unwrap_err();
+    assert!(err.starts_with("Case 5: "), "{err}");
+    assert_eq!(fs::read(&file).ok(), before);
+}
+
+#[test]
+fn the_preview_carries_each_cases_section_clicks() {
+    let fx = Fx::new();
+    fx.script(95, "Edit", "admin", "Definition Wizard", json!([{ "kind": "click", "selector": { "role": "tab", "name": "Goal groups" } }]));
+    fx.run("r95", "5", 95, "Passed");
+    assert_eq!(preview_of(&fx, 95).section_clicks, vec!["Goal groups".to_string()]);
 }

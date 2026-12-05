@@ -155,6 +155,9 @@ const base: CaseTemplate = {
   excluded: false,
   has_script: true,
   warnings: [],
+  area: null,
+  needs_folder: false,
+  section_clicks: [],
 };
 /** What the Export preview says of each case asked about, in turn. */
 const EXPORT_CASES: CaseTemplate[] = [

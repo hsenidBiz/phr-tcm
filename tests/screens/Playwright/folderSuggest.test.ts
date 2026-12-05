@@ -2,7 +2,7 @@
 // when it would otherwise go to its area's folder.
 
 import { expect, test } from "vitest";
-import { suggestFolder } from "../../../src/screens/Playwright/folderSuggest";
+import { suggestFolder, suggestMember } from "../../../src/screens/Playwright/folderSuggest";
 
 const AREA = "sl/admin/performance/DW-wizard-landing";
 const PATHS = [
@@ -77,4 +77,37 @@ test("a trailing slash on the area's folder is ignored", () => {
 test("nothing to choose from gives nothing", () => {
   expect(suggestFolder("Rating Methods - delete", AREA, [])).toBeNull();
   expect(suggestFolder("", AREA, PATHS)).toBeNull();
+});
+
+const DW = ["DW-competencies", "DW-goal-groups", "DW-preview", "DW-proficiency-levels"];
+
+test("suggestMember: a section click picks the member, with the common prefix ignored", () => {
+  expect(suggestMember(["Goal groups"], "Edit a thing", DW, DW)).toEqual({ member: "DW-goal-groups", from: "section" });
+});
+test("suggestMember: the title is used when no click names a member", () => {
+  expect(suggestMember(["Save"], "Proficiency Levels - add a level", DW, DW)).toEqual({ member: "DW-proficiency-levels", from: "title" });
+  expect(suggestMember([], "Nothing here", DW, DW)).toBeNull();
+});
+test("suggestMember: a click that names two members equally falls to the title", () => {
+  const m = ["DW-goal-groups", "DW-goal-weights", "DW-preview"];
+  expect(suggestMember(["Goal"], "Preview shows all", m, m)).toEqual({ member: "DW-preview", from: "title" });
+});
+test("suggestMember: a member with no prefix in a mixed group still matches", () => {
+  const m = ["DW-competencies", "DW-goal-groups", "DW-preview", "strategic-objectives"];
+  expect(suggestMember(["Competencies"], "x", m, m)).toEqual({ member: "DW-competencies", from: "section" });
+  expect(suggestMember([], "Strategic objectives - edit", m, m)).toEqual({ member: "strategic-objectives", from: "title" });
+});
+test("suggestMember: a member the clone lacks is never suggested", () => {
+  expect(suggestMember(["Preview"], "Preview", DW, DW.filter((n) => n !== "DW-preview"))).toBeNull();
+});
+test("suggestMember: a word in only half the members still counts", () => {
+  const m = ["DW-goal-groups", "DW-goal-weights", "DW-preview", "strategic-objectives"];
+  expect(suggestMember([], "Goal weights - edit", m, m)).toEqual({ member: "DW-goal-weights", from: "title" });
+  expect(suggestMember([], "Edit groups", m, m)).toBeNull();
+});
+test("a prefix the area's own folder shares with its siblings is ignored", () => {
+  const p = (n: string) => `sl/admin/performance/${n}`;
+  const paths = ["DW-competencies", "DW-goal-groups", "DW-preview", "PC-cycles", "PC-goal-plans", "strategic-objectives"].map(p);
+  expect(suggestFolder("Goal groups - add a group", p("DW-competencies"), paths)).toBe(p("DW-goal-groups"));
+  expect(suggestFolder("Preview shows every section", p("DW-competencies"), paths)).toBe(p("DW-preview"));
 });

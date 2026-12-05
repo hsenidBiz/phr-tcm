@@ -34,6 +34,92 @@ impl<'de> Deserialize<'de> for Placement {
     }
 }
 
+/// An area whose cases do not share one folder: several folders under one
+/// parent, ticked by the person. Wire shape `{parent, members}`: `parent` is
+/// the folder path under `suites/`, each member one folder name beneath it.
+/// A group never places a case by itself - the case must be given its own
+/// folder (`ExportMap::cases`) - so it only records the choices on offer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct FolderGroup {
+    pub parent: String,
+    pub members: Vec<String>,
+}
+
+impl FolderGroup {
+    /// The full folder path of one member: the parent without a trailing
+    /// `/`, then `/member`.
+    pub fn member_path(&self, member: &str) -> String {
+        format!("{}/{member}", self.parent.trim_end_matches('/'))
+    }
+
+    /// Checked by shape only: a member need not exist in the clone.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.parent.trim().is_empty() {
+            return Err("The group has no parent folder.".into());
+        }
+        if self.members.is_empty() {
+            return Err(format!("The group under \"{}\" has no folders ticked.", self.parent));
+        }
+        let mut seen: Vec<String> = Vec::new();
+        for m in &self.members {
+            if m.trim().is_empty() || m.contains('/') || m.contains('\\') {
+                return Err(format!("\"{m}\" is not a single folder name."));
+            }
+            let lower = m.to_lowercase();
+            if seen.contains(&lower) {
+                return Err(format!("The group lists \"{m}\" twice."));
+            }
+            seen.push(lower);
+            Placement { path: self.member_path(m) }.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// What an export area maps to: one folder (`{path}`, or the older
+/// `{side, module, feature}`) or a `FolderGroup` (`{parent, members}`).
+/// Untagged on the wire, so a map saved before groups existed loads
+/// unchanged and a folder area is written exactly as it always was.
+//
+// `Deserialize` is hand-written, through a `Value`, for the reason
+// `RecipeStep` (autorun/recipe.rs) is: a derived untagged `Deserialize` would
+// lose the inner error ("missing field `path`") behind "did not match any
+// variant". An object with a `members` key is a group; anything else goes to
+// `Placement`'s own deserializer.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(untagged)]
+pub enum AreaPlacement {
+    Folder(Placement),
+    Group(FolderGroup),
+}
+
+impl<'de> Deserialize<'de> for AreaPlacement {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let v = serde_json::Value::deserialize(d)?;
+        if v.get("members").is_some() {
+            serde_json::from_value::<FolderGroup>(v).map(AreaPlacement::Group).map_err(D::Error::custom)
+        } else {
+            serde_json::from_value::<Placement>(v).map(AreaPlacement::Folder).map_err(D::Error::custom)
+        }
+    }
+}
+
+impl From<Placement> for AreaPlacement {
+    fn from(p: Placement) -> Self {
+        AreaPlacement::Folder(p)
+    }
+}
+
+impl AreaPlacement {
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            AreaPlacement::Folder(p) => p.validate(),
+            AreaPlacement::Group(g) => g.validate(),
+        }
+    }
+}
+
 /// A project's export choices. `accounts[env_id][tcm_account_key]` is the
 /// clone's user key; `components[tcm_component_name]` is the folder name of
 /// the repo's common component (`suites/common-components/<name>`) it stands
@@ -41,7 +127,7 @@ impl<'de> Deserialize<'de> for Placement {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, specta::Type)]
 pub struct ExportMap {
     #[serde(default)]
-    pub areas: BTreeMap<String, Placement>,
+    pub areas: BTreeMap<String, AreaPlacement>,
     /// Cases placed apart from the rest of their area: case id to its own
     /// folder. A case not listed goes where its area does.
     #[serde(default)]
@@ -112,6 +198,55 @@ impl Placement {
         found.sort();
         found.first().map(|f| Placement { path: f.join("/") })
     }
+}
+
+/// Where an area (or Module) is placed: its own entry, else one spelled
+/// the same but for case and outer spaces.
+pub fn placed<'m>(map: &'m ExportMap, name: &str) -> Option<&'m AreaPlacement> {
+    map.areas
+        .get(name)
+        .or_else(|| map.areas.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(name.trim())).map(|(_, v)| v))
+}
+
+/// When a save turns an area from one folder (`old`) into a group (`new`),
+/// every case already filed in the clone under that folder is given that
+/// folder as its own (`new.cases`), so it never becomes "needs a folder".
+/// A case that already has its own folder is left alone, and so is one the
+/// clone does not file under that folder (Excluded ones included). Returns
+/// the pinned ids, sorted.
+pub fn pin_on_grouping(old: &ExportMap, new: &mut ExportMap, presence: &crate::pw_repo::presence::Presence) -> Vec<i32> {
+    let mut folders: Vec<Placement> = Vec::new();
+    for (key, area) in &new.areas {
+        if !matches!(area, AreaPlacement::Group(_)) {
+            continue;
+        }
+        if let Some(AreaPlacement::Folder(p)) = placed(old, key) {
+            if !folders.contains(p) {
+                folders.push(p.clone());
+            }
+        }
+    }
+    let mut pinned: Vec<i32> = Vec::new();
+    for p in folders {
+        let want: Vec<&str> = p.path.split('/').collect();
+        for (id, found) in &presence.cases {
+            if new.cases.contains_key(id) {
+                continue;
+            }
+            let here = found.sections.iter().any(|s| {
+                crate::pw_repo::layout::test_case_file(s).is_some_and(|f| {
+                    f.len() == want.len() && f.iter().zip(&want).all(|(a, b)| a.eq_ignore_ascii_case(b))
+                })
+            });
+            if here {
+                new.cases.insert(*id, p.clone());
+                pinned.push(*id);
+            }
+        }
+    }
+    pinned.sort_unstable();
+    pinned.dedup();
+    pinned
 }
 
 /// Held across anything that reads then writes the export records as a
