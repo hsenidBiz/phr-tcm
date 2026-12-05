@@ -35,6 +35,7 @@ import {
   type AreaPlacement,
   type ExportMap,
   type ExportResult,
+  type FolderGroup,
   type Placement,
   type Preview,
   type PreviewCase,
@@ -51,8 +52,8 @@ import { useFieldRefs } from "../../hooks/useFieldRefs";
 import { unwrapStr } from "../../lib/ipc";
 import AreaGroupEditor from "./AreaGroupEditor";
 import FinishInRepo from "./FinishInRepo";
-import { foldersUnder, isGroup } from "./folderGroups";
-import { suggestFolder } from "./folderSuggest";
+import { foldersUnder, isGroup, presentMembers } from "./folderGroups";
+import { suggestFolder, suggestMember } from "./folderSuggest";
 import NewFolder from "./NewFolder";
 import { Card, Hint, STRUCTURE_KEY, Stat, StatusBadge } from "./parts";
 
@@ -335,15 +336,32 @@ export default function PlaywrightExportDialog({
    * written first, then ignoring case and outer spaces, as the export does).
    * Null when that field is empty or the area is a group of folders.
    */
-  const areaFolderOf = (c: PreviewCase): string | null => {
-    if (!c.seg || !c.area || !areas) return null;
+  const areaPlacementOf = (c: PreviewCase): AreaPlacement | undefined => {
+    if (!c.area || !areas) return undefined;
     const key = c.area in areas ? c.area : Object.keys(areas).find((k) => k.trim().toLowerCase() === c.area?.trim().toLowerCase());
-    const p = key === undefined ? undefined : areas[key];
+    return key === undefined ? undefined : areas[key];
+  };
+  const areaFolderOf = (c: PreviewCase): string | null => {
+    if (!c.seg) return null;
+    const p = areaPlacementOf(c);
     if (!p || isGroup(p)) return null;
     return tidy(p.path) || null;
   };
+  /** The case's area as edited, when that area is a group of folders. */
+  const groupOf = (c: PreviewCase): FolderGroup | null => {
+    const p = areaPlacementOf(c);
+    return p && isGroup(p) ? p : null;
+  };
+  /** A grouped case's suggested folder (a full path), when it has no folder of its own yet. */
+  const groupSuggestionFor = (c: PreviewCase, group: FolderGroup): string | null => {
+    if (c.excluded || !c.has_script || c.case_id in own) return null;
+    const member = suggestMember(c.section_clicks ?? [], c.title, group.members, presentMembers(group, featurePaths));
+    return member ? `${group.parent}/${member.member}` : null;
+  };
   /** The clone's folder a case's title points at, when it has a folder and no folder of its own. */
   const suggestionFor = (c: PreviewCase): string | null => {
+    const group = groupOf(c);
+    if (group) return groupSuggestionFor(c, group);
     const area = c.excluded || !c.has_script || c.case_id in own ? null : areaFolderOf(c);
     return area ? suggestFolder(c.title, area, featurePaths) : null;
   };
@@ -354,10 +372,71 @@ export default function PlaywrightExportDialog({
   const takeSuggestions = (picked: readonly (readonly [number, string])[]) =>
     setOwn((cur) => ({ ...cur, ...Object.fromEntries(picked) }));
 
+  /** A grouped case: pick one of the group's folders, or take the suggestion. */
+  const groupFolderLine = (c: PreviewCase, group: FolderGroup) => {
+    const id = c.case_id;
+    const paths = presentMembers(group, featurePaths).map((m) => `${group.parent}/${m}`);
+    const picked = id in own ? own[id] : "";
+    const outside = picked !== "" && !paths.includes(picked);
+    const suggested = picked === "" ? groupSuggestionFor(c, group) : null;
+    return (
+      <div className="ml-[6.75rem] space-y-1">
+        <div className="flex items-center gap-2">
+          <Select
+            className="min-w-0 flex-1"
+            aria-label={`Folder for #${id}`}
+            triggerClassName="py-1.5 font-mono text-xs"
+            value={picked}
+            disabled={busy}
+            onChange={(e) => {
+              const v = e.target.value;
+              setOwn((cur) => {
+                const next = { ...cur };
+                if (v === "") delete next[id];
+                else next[id] = v;
+                return next;
+              });
+            }}
+          >
+            <option value="">Choose a folder</option>
+            {paths.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+            {outside && <option value={picked}>{picked}</option>}
+          </Select>
+          {suggested && (
+            <>
+              <span className="min-w-0 shrink truncate font-mono text-xs text-accent" title={suggested}>
+                {`Suggested: ${suggested.split("/").pop()}`}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Use the suggested folder for #${id}`}
+                title="Send this case to the suggested folder"
+                disabled={busy}
+                onClick={() => takeSuggestions([[id, suggested]])}
+              >
+                <IconConfirm aria-hidden />
+                Use
+              </Button>
+            </>
+          )}
+        </div>
+        {picked === "" && <p className="text-xs text-warning">Needs a folder</p>}
+        {outside && <p className="text-xs text-warning">Outside the area's group of folders</p>}
+      </div>
+    );
+  };
+
   /** Where the case goes, and the control that gives it (or takes back) its own folder. */
   const folderLine = (c: PreviewCase) => {
     if (c.excluded) return null;
     const id = c.case_id;
+    const group = groupOf(c);
+    if (group) return groupFolderLine(c, group);
     if (!(id in own)) {
       const suggested = suggestionFor(c);
       return (
@@ -445,7 +524,7 @@ export default function PlaywrightExportDialog({
             <span className="block text-xs text-muted">{`${c.repo_note}${c.from_app ? " (exported by this app)" : ""}`}</span>
           )}
           {c.excluded && c.repo_note && <span className="block text-xs text-muted">{c.repo_note}</span>}
-          {!c.exportable && c.reason && <span className="block text-xs text-muted">{c.reason}</span>}
+          {!c.exportable && !c.needs_folder && c.reason && <span className="block text-xs text-muted">{c.reason}</span>}
           {/* Seen before anything is written; none of them stops Export. */}
           {c.warnings.map((w) => (
             <span key={w} className="flex items-start gap-1.5 text-xs text-warning">
@@ -458,6 +537,10 @@ export default function PlaywrightExportDialog({
           {c.excluded ? (
             <StatusBadge tone="muted" title={repoStatus(c)}>
               Excluded
+            </StatusBadge>
+          ) : !c.exportable && c.needs_folder ? (
+            <StatusBadge tone="warning" title={c.reason ?? undefined}>
+              Needs a folder
             </StatusBadge>
           ) : !c.exportable ? (
             <StatusBadge tone="danger" title={c.reason ?? undefined}>
@@ -610,6 +693,9 @@ export default function PlaywrightExportDialog({
                 <div className="space-y-0.5 border-b border-border px-3 py-2">
                   <Hint>{SKIP_NOTE}</Hint>
                   <Hint>Each case goes to its area's folder. Own folder sends one case somewhere else.</Hint>
+                  {listed.some((c) => groupOf(c)) && (
+                    <Hint>A case in an area with a group of folders goes to the one chosen for it.</Hint>
+                  )}
                   {suggestions.length > 1 && (
                     <Button
                       size="sm"
