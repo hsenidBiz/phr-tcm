@@ -41,6 +41,19 @@ impl Found {
     pub fn excluded(&self) -> bool {
         !self.excluded_in.is_empty()
     }
+
+    /// The folder (segments joined with "/") of each section's test-case
+    /// file, each once.
+    pub fn folders(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for f in self.sections.iter().filter_map(|s| super::layout::test_case_file(s)) {
+            let folder = f.join("/");
+            if !out.contains(&folder) {
+                out.push(folder);
+            }
+        }
+        out
+    }
 }
 
 /// Every id the repo has, by id.

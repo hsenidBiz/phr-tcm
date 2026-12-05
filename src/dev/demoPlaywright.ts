@@ -151,6 +151,7 @@ const base: CaseTemplate = {
   add_user_command: null,
   in_repo: false,
   repo_note: null,
+  repo_folders: [],
   from_app: false,
   excluded: false,
   has_script: true,
@@ -168,7 +169,7 @@ const EXPORT_CASES: CaseTemplate[] = [
   { ...base, title: "Carry forward is capped at the set limit", exportable: false, in_repo: true, excluded: true, repo_note: "Excluded in the repo (in leave-type-rules.md)" },
   { ...base, title: "Leave balance shows on the dashboard", exportable: false, reason: "its newest run did not pass", seg: null },
   { ...base, title: "Admin can set a goal for a team", seg: "sl/admin/performance/goal-setting" },
-  { ...base, title: "A goal's weight cannot pass 100", seg: "sl/admin/performance/goal-setting", in_repo: true, repo_note: "in goal-setting.md and specs/goal-setting.spec.ts" },
+  { ...base, title: "A goal's weight cannot pass 100", seg: "sl/admin/performance/goal-setting", in_repo: true, repo_folders: ["sl/admin/performance/goal-setting"], repo_note: "in goal-setting.md and specs/goal-setting.spec.ts" },
   {
     ...base,
     title: "A supervisor approves a goal",

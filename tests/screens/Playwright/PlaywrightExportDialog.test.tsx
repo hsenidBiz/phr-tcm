@@ -901,6 +901,7 @@ test("cases already in the repo keep their folder when their area becomes a grou
     needs_folder: false,
     seg: kept,
     in_repo,
+    repo_folders: in_repo ? [kept] : [],
   });
   const preview = {
     ...PREVIEW,
@@ -930,4 +931,27 @@ test("cases already in the repo keep their folder when their area becomes a grou
   await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
   const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { cases: Record<string, unknown> };
   expect(Object.keys(map.cases).sort()).toEqual(["41", "42"]);
+});
+
+test("a case in the repo that is filed in another folder is not kept: it gets a suggestion", async () => {
+  const saved = `${WIZARD_PARENT}/DW-competencies`;
+  const elsewhere = {
+    ...groupCase(50, "Goal groups - filed elsewhere", ["Goal groups"]),
+    exportable: true,
+    reason: null,
+    needs_folder: false,
+    seg: saved,
+    in_repo: true,
+    repo_folders: ["sl/admin/performance/somewhere-else"],
+  };
+  const preview = { ...PREVIEW, areas: ["Wizard"], map: { areas: { Wizard: { path: saved } }, accounts: {} }, cases: [elsewhere] };
+  mount(GROUP_CASE_HANDLERS, preview);
+  await screen.findByRole("combobox", { name: "Folder for Wizard" });
+  await offered("Folder for Wizard");
+  fireEvent.click(screen.getByRole("combobox", { name: "Placement for Wizard" }));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Group of folders" }));
+  expect(await screen.findByRole("checkbox", { name: "DW-competencies in Wizard" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "DW-goal-groups in Wizard" }));
+  expect(screen.queryByText(/^Keeps /)).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Use the suggested folder for #50" })).toBeInTheDocument();
 });

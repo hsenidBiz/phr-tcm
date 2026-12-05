@@ -61,6 +61,9 @@ pub struct PreviewCase {
     pub in_repo: bool,
     /// Where the repo has it, short: "in competencies.md and specs/competencies.spec.ts".
     pub repo_note: Option<String>,
+    /// The folders (segments joined with "/") of every test-case file the
+    /// repo has the case under, each once. Empty when it is not in the repo.
+    pub repo_folders: Vec<String>,
     /// The Sync record has an export of it by this app.
     pub from_app: bool,
     /// The repo has it under `## Excluded <id>`: the team left it out on
@@ -593,6 +596,7 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
         add_user_command: None,
         in_repo: false,
         repo_note: None,
+        repo_folders: Vec::new(),
         from_app: false,
         excluded: false,
         has_script: false,
@@ -842,6 +846,7 @@ pub fn preview_with(
         pc.in_repo = found.has(id);
         pc.excluded = found.excluded(id);
         pc.repo_note = found.excluded_note(id).or_else(|| found.note(id));
+        pc.repo_folders = found.cases.get(&id).map(presence::Found::folders).unwrap_or_default();
         if pc.excluded {
             pc.exportable = false;
             // Never written, so nothing to warn about.

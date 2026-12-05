@@ -1655,3 +1655,14 @@ fn the_preview_carries_each_cases_section_clicks() {
     fx.run("r95", "5", 95, "Passed");
     assert_eq!(preview_of(&fx, 95).section_clicks, vec!["Goal groups".to_string()]);
 }
+
+#[test]
+fn a_case_in_the_repo_lists_the_folders_it_is_filed_under() {
+    let fx = Fx::new();
+    fx.good(241, "In a folder");
+    fx.good(242, "Not in the repo");
+    write(fx.clone.path().join("suites/a/b/test-cases/x.md"), "# X\n\n## 241 \u{2014} In a folder\n\nHere.\n");
+    let p = preview_with(fx.root.path(), ORG, PROJECT, &[241, 242], &fx.clone_path(), &fx.modules.borrow()).unwrap();
+    assert_eq!(p.cases[0].repo_folders, vec!["a/b".to_string()]);
+    assert!(p.cases[1].repo_folders.is_empty());
+}
