@@ -612,7 +612,7 @@ async fn a_browser_that_would_not_open_after_the_end_still_says_the_discovery_wa
     }
 
     // The app's own replay says it the same way.
-    let source = include_str!("../../src/commands/autorun.rs");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let open = &replay[replay.find("open_if_none(app, &mut slot, n, by.opens_as())").unwrap()..];
     let open = &open[..open.len().min(300)];

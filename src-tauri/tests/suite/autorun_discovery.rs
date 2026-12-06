@@ -1321,7 +1321,7 @@ async fn a_step_is_refused_while_a_discovery_holds_the_browser() {
     let (mut theirs, _) = slot(signin_app(true), None);
     assert_eq!(refuse_while_discovering(&mut theirs), Ok(()));
 
-    let source = include_str!("../../src/commands/autorun.rs");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let step = &source[source.find("pub async fn auto_run_step").unwrap()..];
     let step = &step[..step.find("guard_supervised(").unwrap()];
     assert!(step.contains("refuse_while_discovering(&mut slot)?"), "a step does not refuse a discovery's browser");
@@ -3399,7 +3399,7 @@ async fn a_replay_is_refused_while_discovery_holds_the_browser() {
     let mut none: Option<FakeBrowser> = None;
     assert_eq!(refuse_while_discovering(&mut none), Ok(()));
 
-    let source = include_str!("../../src/commands/autorun.rs");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let replay = &replay[..replay.find("open_if_none(").unwrap()];
     assert!(replay.contains("refuse_while_discovering(&mut slot)"), "replay_supervised opens without asking");
@@ -3411,7 +3411,7 @@ async fn a_replay_is_refused_while_discovery_holds_the_browser() {
 #[tokio::test]
 async fn open_browser_is_refused_while_discovery_holds_the_browser() {
     let _leases = crate::serial::account_leases();
-    let source = include_str!("../../src/commands/autorun.rs");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let open = &source[source.find("pub async fn auto_run_open_browser").unwrap()..];
     let open = &open[..open.find("open_into(").unwrap()];
     assert!(open.contains("auto_run_discovery_active()"), "Open browser does not ask before stopping a replay");
@@ -3430,7 +3430,7 @@ async fn the_end_discovery_command_ends_like_the_route() {
         assert_eq!(v2_lib::commands::autorun::auto_run_end_discovery().await, Ok(()));
     }
     assert!(!v2_lib::commands::autorun::auto_run_discovery_active());
-    let source = include_str!("../../src/commands/autorun.rs");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let cmd = &source[source.find("pub async fn auto_run_end_discovery").unwrap()..];
     assert!(
         cmd[..cmd.find('}').unwrap()].contains("end_discovery(crate::ai_bridge::EndedBy::Person, SlotNo::MAIN).await"),
@@ -4182,7 +4182,7 @@ async fn a_replay_requested_during_a_discovery_ends_it_and_replays() {
 
     // In the app: the assistant's replay ends it under the lock, says so
     // to the window, and only then opens and replays.
-    let source = include_str!("../../src/commands/autorun.rs");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let replay = &replay[..replay.find("replay_to_traced(").unwrap()];
     let lock = replay.find("session_slot(n).lock().await").unwrap();
@@ -4227,7 +4227,7 @@ async fn the_person_open_browser_is_still_refused_while_discovering() {
     assert_eq!(refuse_while_discovering(&mut discovering), Err(busy_browser_sentence(true).to_string()));
     assert!(discovering.is_some() && !closed.load(Ordering::SeqCst));
 
-    let source = include_str!("../../src/commands/autorun.rs");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let open = &source[source.find("pub async fn auto_run_open_browser").unwrap()..];
     let open = &open[..open.find("open_into(").unwrap()];
     assert!(open.contains("refuse_while_discovering(&mut slot)?"), "Open browser no longer refuses");
@@ -5369,7 +5369,7 @@ async fn end_discovery_is_not_stuck_behind_a_long_batch() {
 
     // Each way the person or the assistant ends the discovery asks a batch
     // to give way before it waits for the browser.
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     for (start, stops) in [
         ("pub(crate) async fn end_discovery(", "crate::ai_bridge::stop_batch_in(n);"),
         ("pub async fn auto_run_close_browser()", "crate::ai_bridge::stop_batch();"),

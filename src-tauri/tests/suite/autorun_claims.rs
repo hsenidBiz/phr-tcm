@@ -221,7 +221,7 @@ fn two_mapping_starts_at_once_cannot_both_pass() {
 /// discovery, and the start reads it before it opens anything.
 #[test]
 fn the_mapping_flag_is_published_with_the_discovery_and_read_by_the_start() {
-    let autorun = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let autorun = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     assert!(autorun.contains("pub fn mapping_in(n: SlotNo) -> bool"));
     let publish = &autorun[autorun.find("pub(crate) fn publish_discovery_in(").unwrap()..];
     let publish = &publish[..publish.find("\n}\n").unwrap()];
@@ -310,7 +310,7 @@ async fn ending_discovery_and_releasing_end_the_callers_claims() {
 /// and a session that ended do too.
 #[test]
 fn an_assistants_release_ends_its_claims_at_the_bridge_not_in_the_slot_release() {
-    let autorun = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let autorun = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let own = &autorun[autorun.find("pub async fn release_for_assistant(").unwrap()..];
     let own = &own[..own.find("\n}\n").unwrap()];
     assert!(!own.contains("claims::"), "{own}");

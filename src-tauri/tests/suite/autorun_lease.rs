@@ -1024,7 +1024,7 @@ mod across_browsers {
     /// refusals are named by the bridge.
     #[test]
     fn open_into_holds_as_its_slot_and_the_bridge_names_the_holder() {
-        let commands = include_str!("../../src/commands/autorun.rs");
+        let commands = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
         assert!(commands.contains("lease: crate::autorun::lease::Held::supervised_in(n),"));
         assert!(!commands.contains("lease: crate::autorun::lease::Held::supervised(),"));
         let bridge = crate::bridge_source::ai_bridge_source();

@@ -272,7 +272,12 @@ fn each_ipc_command_group_refuses_while_its_module_is_off() {
 /// Each IPC command reads its own module, never another's or the old flag.
 #[test]
 fn each_ipc_command_reads_its_own_module() {
-    let read = |p: &str| std::fs::read_to_string(format!("{}/src/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let read = |p: &str| {
+        if p == "commands/autorun.rs" {
+            return crate::mcp_source::folder_text("commands/autorun", &["rs"]);
+        }
+        std::fs::read_to_string(format!("{}/src/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    };
     for (file, module) in [
         ("commands/api_templates.rs", "Module::ApiTemplates"),
         ("commands/autorun.rs", "Module::AutoRun"),
@@ -320,7 +325,12 @@ fn preconditions_need_database_access_as_well_as_the_switch() {
     assert!(!read_access_with(false, true), "the switch off");
     assert!(!read_access_with(false, false));
     // Every entry point that takes the switch passes it through the module.
-    let read = |p: &str| std::fs::read_to_string(format!("{}/src/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let read = |p: &str| {
+        if p == "commands/autorun.rs" {
+            return crate::mcp_source::folder_text("commands/autorun", &["rs"]);
+        }
+        std::fs::read_to_string(format!("{}/src/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    };
     assert_eq!(read("commands/autorun.rs").matches("preconditions::read_access(db_read_access)").count(), 2);
     assert_eq!(read("commands/autorun_replay.rs").matches("preconditions::read_access(db_read_access)").count(), 1);
     // The assistant's replay reads the db_query switch, through the module.

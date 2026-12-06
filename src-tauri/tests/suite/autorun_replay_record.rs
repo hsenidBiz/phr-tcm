@@ -194,7 +194,7 @@ async fn a_defect_can_be_marked_after_a_replay() {
 /// The app's replay keeps its end, the person's and the assistant's alike.
 #[test]
 fn every_replay_notes_its_end() {
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let replay = &replay[..replay.find("\n}\n").unwrap()];
     assert!(replay.contains("crate::autorun::replay_record::note(&root, case_id, &title, step, &end,"), "{replay}");

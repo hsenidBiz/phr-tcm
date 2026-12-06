@@ -268,8 +268,7 @@ fn a_watched_stepped_run_keeps_its_case_from_being_deleted() {
 /// the replay to a step notes it before its check reads it.
 #[test]
 fn the_notes_are_taken_before_the_script_is_read() {
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/autorun.rs"))
-        .unwrap()
+    let src = crate::mcp_source::folder_text("commands/autorun", &["rs"])
         .replace("\r\n", "\n");
     let end = "\n}\n";
     let step = &src[src.find("pub async fn auto_run_step(").unwrap()..];
