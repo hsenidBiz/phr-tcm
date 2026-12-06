@@ -929,6 +929,26 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     assert!(flat.contains("supervised run of a single case"), "{flat}");
 }
 
+/// The Auto Test guide's source: its Rust file and every Markdown file the
+/// guide is built from.
+fn guide_folder_text() -> String {
+    [
+        include_str!("../../src/autorun/guide/mod.rs"),
+        include_str!("../../src/autorun/guide/01_actions_and_roles.md"),
+        include_str!("../../src/autorun/guide/02_dismissing_resetting_api.md"),
+        include_str!("../../src/autorun/guide/03_downloads_database_tables_tabs.md"),
+        include_str!("../../src/autorun/guide/04_environments_sign_in_preconditions.md"),
+        include_str!("../../src/autorun/guide/05_fixtures_state_and_checks.md"),
+        include_str!("../../src/autorun/guide/06_selectors_and_page.md"),
+        include_str!("../../src/autorun/guide/07_discovering_the_app.md"),
+        include_str!("../../src/autorun/guide/08_assistants_explore_components.md"),
+        include_str!("../../src/autorun/guide/09_saving_it.md"),
+        include_str!("../../src/autorun/guide/10_repairing_failed_scripts.md"),
+    ]
+    .join("
+")
+}
+
 /// Everywhere the assistant is told to propose accounts it is also told that
 /// the app looks the passwords up itself, where the logins are, and how to
 /// fix the lookup.
@@ -939,7 +959,7 @@ fn every_place_that_proposes_accounts_names_the_password_lookup_and_the_user_tab
     let flatten = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let places = [
         ("ai_tools.rs", flatten(include_str!("../../src/ai_tools.rs").replace("\",\r\n", " ").replace("\"", "").as_str())),
-        ("autorun/guide.rs", flatten(include_str!("../../src/autorun/guide.rs"))),
+        ("autorun/guide/", flatten(&guide_folder_text())),
         ("api_templates/guide.rs", flatten(include_str!("../../src/api_templates/guide.rs"))),
         ("roles/repo-tools.md", flatten(include_str!("../../src/autorun/roles/repo-tools.md"))),
         ("roles/gen-test-tools.md", flatten(include_str!("../../src/autorun/roles/gen-test-tools.md"))),

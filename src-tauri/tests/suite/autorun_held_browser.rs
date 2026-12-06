@@ -295,7 +295,7 @@ async fn the_assistant_releases_through_its_route() {
         Some(v2_lib::modules::Module::AutoRun),
         "not on the Auto Test gate"
     );
-    let guide = include_str!("../../src/autorun/guide.rs");
+    let guide = include_str!("../../src/autorun/guide/07_discovering_the_app.md");
     assert!(guide.contains("`reset_autorun_browser` with `release: true`"), "the guide does not name it");
 }
 
