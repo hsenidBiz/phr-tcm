@@ -304,7 +304,7 @@ fn the_proxy_never_says_no_repo_is_set_when_it_cannot_know() {
     let app: &dyn Fn(&str, &str, &str) -> Result<(u16, String), String> = &|_, _, _| Ok((200, "APP TEXT".into()));
     assert_eq!(v2_lib::mcp::role_text_via(Role::Healer, app), "APP TEXT");
     // And nothing in the proxy reads a role through the app's own settings.
-    let src = include_str!("../../src/mcp.rs");
+    let src = crate::mcp_source::mcp_source();
     assert!(!src.contains("role.text()") && !src.contains(".text_in("), "the proxy must take a role through role_text_via");
 }
 

@@ -165,7 +165,7 @@ fn a_disabled_tool_loses_its_command() {
 fn each_command_names_a_real_tool() {
     // The tool list as `mcp.rs` declares it. Checked by scanning that
     // file rather than by copying the names, so the two cannot drift.
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     for c in COMMANDS {
         assert!(
             mcp.contains(&format!("\"name\": \"{}\"", c.tool)),
@@ -788,7 +788,7 @@ fn the_heal_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     assert!(offered.iter().any(|(p, _)| p.file_name().unwrap() == "heal.md"));
 
     let body = c.body.join("\n");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     for tool in [
         "get_guide",
         "get_autorun_failures",
@@ -879,7 +879,7 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     assert!(offered.iter().any(|(p, _)| p.file_name().unwrap() == "setup.md"));
 
     let body = c.body.join("\n");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     for tool in [
         "get_guide",
@@ -1818,7 +1818,7 @@ fn the_discover_command_writes_a_script_from_the_live_app() {
 
     let body = c.body.join("\n");
     assert!(body.contains("$ARGUMENTS"), "{body}");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     // The order of the work: each named tool appears after the one before.
     let order = [
@@ -1895,7 +1895,7 @@ fn the_map_menus_command_walks_the_menus_and_never_submits() {
 
     let body = c.body.join("\n");
     assert!(body.contains("$ARGUMENTS"), "{body}");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     let order = ["start_autorun_discovery", "discover_autorun_actions", "save_autorun_area", "end_autorun_discovery"];
     let mut from = 0;
@@ -1950,7 +1950,7 @@ fn the_gen_tests_command_scripts_a_batch_within_the_bounds() {
     assert!(off.iter().all(|(p, _)| p.file_name().unwrap() != "gen-tests.md"));
 
     let body = c.body.join("\n");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     for name in body.split('`').skip(1).step_by(2).filter(|n| n.contains('_')) {
         assert!(is_tool(name), "/tcm:gen-tests names `{name}`, which mcp.rs does not expose");

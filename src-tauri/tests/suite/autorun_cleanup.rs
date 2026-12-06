@@ -1280,7 +1280,7 @@ fn the_bridge_reaches_clean_up_only_to_undo_an_explore_session() {
         std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(p)).unwrap().replace("\r\n", "\n")
     };
     let bridge = crate::bridge_source::ai_bridge_source();
-    let mcp = read("src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     for (name, text) in [("src/ai_bridge.rs", &bridge), ("src/mcp.rs", &mcp)] {
         for forbidden in [
             "cleanup::run_cleanup",

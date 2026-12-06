@@ -18,6 +18,7 @@
 //!   cargo test --test suite throttle_backoff::
 
 mod bridge_source;
+mod mcp_source;
 mod common;
 mod serial;
 mod serial_order;

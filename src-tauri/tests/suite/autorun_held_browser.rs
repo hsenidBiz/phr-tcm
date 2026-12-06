@@ -287,7 +287,7 @@ async fn the_assistant_releases_through_its_route() {
     let (status, said) = v2_lib::ai_bridge::route(&ctx, None, "POST", "/autorun-release", "{}", "1.0.0").await;
     assert_eq!(status, 200, "{said}");
     assert!(said.contains("release") || said.contains("released"), "{said}");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     assert!(mcp.contains("Ok(true) => call(\"POST\", \"/autorun-release\", \"{}\")"), "the tool does not reach the route");
     assert!(mcp.contains("\"reset_autorun_browser\" => reset_call(args, call)"), "the tool does not reach the route");
     assert_eq!(
@@ -999,7 +999,7 @@ async fn the_assistant_resets_through_its_route() {
     let ctx = v2_lib::ai_bridge::BridgeContext { org: "acme".into(), project: "Web".into(), ..Default::default() };
     let answer = v2_lib::ai_bridge::route(&ctx, None, "POST", "/autorun-reset", "{}", "1.0.0").await;
     assert_eq!(answer, (404, v2_lib::commands::autorun::NO_BROWSER_OPEN.to_string()), "the route is missing");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     assert!(mcp.contains("Ok(false) => call(\"POST\", \"/autorun-reset\", \"{}\")"), "the tool does not reach the route");
     assert_eq!(
         v2_lib::ai_tools::module_of_tool("reset_autorun_browser"),
