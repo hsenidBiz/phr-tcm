@@ -1,5 +1,5 @@
 //! Argument shape: the retired tools, the declared property types, and the coercion of an argument to the
-//! type its tool declares.
+//! type its tool declares; also the builder of a list route from a tool's arguments.
 
 use super::*;
 

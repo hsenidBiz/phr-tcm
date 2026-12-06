@@ -1,6 +1,6 @@
 //! The running app answering MCP messages a `v2.exe --mcp` connector relays to it (`POST /mcp`), and
 //! naming the version of the tool list it would answer (`GET /mcp/list-version`). The answering is
-//! `mcp.rs`'s own code, run in this process: one `SessionBook` per session the connector names, and
+//! the `mcp/` module's own code, run in this process: one `SessionBook` per session the connector names, and
 //! the connector's identity in force for the bridge calls the answer makes.
 
 use std::collections::HashMap;

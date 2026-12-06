@@ -1907,7 +1907,7 @@ fn no_bridge_route_or_mcp_tool_writes_the_test_made_record() {
     }
     assert!(routes.len() > 20 && tools.len() > 20, "the scan found too little: {routes:?} {tools:?}");
 
-    for (name, text) in [("src/ai_bridge.rs", &bridge), ("src/mcp.rs", &mcp)] {
+    for (name, text) in [("src/ai_bridge.rs", &bridge), ("src/mcp/", &mcp)] {
         // Lexical: it catches the writers named, a `use` of the module's
         // items and the file names, not a writer reached some other way.
         for writer in [

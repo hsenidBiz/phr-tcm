@@ -281,7 +281,7 @@ pub fn slot_if_any(caller: &Caller) -> Option<SlotNo> {
 /// state, not a cache: it says who holds a browser right now, so nothing
 /// here may be stored on disk or kept across a restart, and nothing else in
 /// the app may keep a second copy of it (the same rule as `IMPORTING` in
-/// `commands/autorun.rs`). One `static` mutex, never held across an await.
+/// `commands/autorun/session.rs`). One `static` mutex, never held across an await.
 /// An agent is bound to at most one slot.
 static BINDINGS: Mutex<Table> =
     Mutex::new(Table { bound: [const { None }; SLOT_COUNT], held: [const { None }; SLOT_COUNT], last: [const { None }; SLOT_COUNT] });

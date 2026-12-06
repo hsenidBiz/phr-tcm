@@ -96,7 +96,7 @@ pub enum Op {
 
 /// Every operation `parse_ops` accepts, in the order the tool description
 /// lists them. One list, two readers: the unknown-op refusal and the MCP
-/// tool description (mcp.rs) are both built from it, so an op can no
+/// tool description (mcp/catalogue.rs) are both built from it, so an op can no
 /// longer be reachable and undocumented at the same time.
 pub const SUPPORTED_OPS: [&str; 27] = [
     "set_tags", "add_tags", "remove_tags", "set_module", "set_automation_status",

@@ -64,7 +64,7 @@ fn query_parsing_survives_valueless_pairs() {
 
 #[test]
 fn query_parsing_decodes_arbitrary_percent_escapes() {
-    // mcp.rs percent-encodes search text with a generic RFC 3986 encoder
+    // mcp/ percent-encodes search text with a generic RFC 3986 encoder
     // (not just spaces) so literal '&'/'='/etc. in the query text survive
     // the naive '&'-split in `q`. The decoder here must be the matching
     // generic counterpart, not a %20-only special case.

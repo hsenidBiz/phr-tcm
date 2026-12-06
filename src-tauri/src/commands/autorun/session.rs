@@ -1,5 +1,6 @@
 //! The Auto Test browser sessions: one lock per slot, the `Session` they hold, and the
-//! per-slot overrides and use counts published from them.
+//! per-slot overrides and use counts published from them, and the imported capture sets
+//! (with the lock that keeps one import at a time).
 
 use crate::autorun::slots::{SlotNo, EXTRA_CAP, SLOT_COUNT};
 use crate::autorun::store;

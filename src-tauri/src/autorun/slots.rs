@@ -4,7 +4,7 @@
 //! `EXTRA_CAP` more beside it. How many may be open at once is the person's
 //! setting (`app_settings::autorun_browser_limit`, 1 to 8, default 5); the
 //! cap here is only the ceiling the fixed arrays are sized for. The main slot is the browser the person and every path
-//! that predates several assistants use (`commands::autorun::SESSION`);
+//! that predates several assistants use (`commands::autorun::session::SESSION`);
 //! the others hold what an extra assistant opens. The cap is fixed, so the
 //! per-browser state is a plain array indexed by `SlotNo`, not a map.
 

@@ -678,7 +678,7 @@ fn no_op_can_write_the_comment_field() {
 }
 
 /// The op table is one list, used by the server's refusal AND (through
-/// mcp.rs) by the tool's description. Three ops were reachable but
+/// mcp/catalogue.rs) by the tool's description. Three ops were reachable but
 /// unlisted in the description; this pins that every name the parser
 /// accepts is in the list, and every name in the list is accepted.
 #[test]

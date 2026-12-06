@@ -1,5 +1,5 @@
 //! Which slots are open or held, the refusals that follow, and the check that a
-//! held browser is still alive.
+//! held browser is still alive; also how a session serves as the assistant's discovery browser.
 
 use crate::autorun::slots::{SlotNo, SLOT_COUNT};
 use crate::browser::cdp::Cdp;

@@ -1,5 +1,5 @@
 //! What the app's `/tools` answer says is on or off: the disabled tools, the modules, the switches that change
-//! a description, and the refusal text for a tool that is off.
+//! a description, and the refusal text for a tool that is off; also the list of every tool's name.
 
 use std::collections::BTreeSet;
 use crate::modules::Module;

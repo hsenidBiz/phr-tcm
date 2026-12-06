@@ -12,7 +12,7 @@
 //! The registry is coordination state, not a cache: it says who is connected
 //! right now, so nothing here may be stored on disk or kept across a restart,
 //! and nothing else in the app may keep a second copy of it (the same rule as
-//! `IMPORTING` in `commands/autorun.rs`). It is one `static` mutex that is
+//! `IMPORTING` in `commands/autorun/session.rs`). It is one `static` mutex that is
 //! never held across an await.
 //!
 //! An id with several names is several agents that share one pid: a proxy

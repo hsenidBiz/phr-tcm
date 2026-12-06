@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -45,13 +45,17 @@ afterEach(() => {
 });
 
 /**
- * The toggle list is a hand-written mirror of `mcp.rs`. If the two drift, a
+ * The toggle list is a hand-written mirror of the `mcp/` module. If the two drift, a
  * newly added tool has no switch in the AI Bridge screen and quietly cannot
  * be turned off - which is the opposite of what the toggles are for. So the
  * source of truth is read here and compared by name.
  */
 test("every tool the MCP server advertises has a switch in the UI", () => {
-  const rs = readFileSync(resolve(process.cwd(), "src-tauri/src/mcp.rs"), "utf8");
+  // The server is a folder: `mod.rs` first, then the files by name.
+  const dir = resolve(process.cwd(), "src-tauri/src/mcp");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".rs")).sort();
+  files.sort((a, b) => Number(b === "mod.rs") - Number(a === "mod.rs"));
+  const rs = files.map((f) => readFileSync(resolve(dir, f), "utf8")).join("\n");
   const listStart = rs.indexOf("fn tools_list");
   expect(listStart).toBeGreaterThan(-1);
 

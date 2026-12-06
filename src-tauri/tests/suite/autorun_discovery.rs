@@ -4244,7 +4244,9 @@ async fn the_person_open_browser_is_still_refused_while_discovering() {
     assert!(!ReplayBy::Assistant.may_lift(Some(&GuardOwner::Discovery)));
     assert!(ReplayBy::Assistant.may_lift(Some(&call)) && ReplayBy::Assistant.may_lift(None));
     let person = &source[source.find("pub async fn auto_run_replay_to_step").unwrap()..];
-    let person = &person[..person.find("pub(crate) async fn replay_supervised").unwrap()];
+    let person = &person[..person.find("
+}
+").unwrap()];
     assert!(person.contains("replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None)"), "{person}");
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let replay = &replay[..replay.find("open_if_none(").unwrap()];

@@ -17,7 +17,7 @@
 //! The claims are coordination state, not a cache: they say who is working on
 //! what right now, so nothing here may be stored on disk or kept across a
 //! restart, and nothing else in the app may keep a second copy of them (the
-//! same rule as `IMPORTING` in `commands/autorun.rs`). They are one `static`
+//! same rule as `IMPORTING` in `commands/autorun/session.rs`). They are one `static`
 //! mutex that is never held across an await. The person's own commands never
 //! claim and are never refused.
 

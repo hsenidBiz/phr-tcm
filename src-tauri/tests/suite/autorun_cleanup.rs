@@ -1281,7 +1281,7 @@ fn the_bridge_reaches_clean_up_only_to_undo_an_explore_session() {
     };
     let bridge = crate::bridge_source::ai_bridge_source();
     let mcp = crate::mcp_source::mcp_source();
-    for (name, text) in [("src/ai_bridge.rs", &bridge), ("src/mcp.rs", &mcp)] {
+    for (name, text) in [("src/ai_bridge.rs", &bridge), ("src/mcp/", &mcp)] {
         for forbidden in [
             "cleanup::run_cleanup",
             "run_cleanup",
@@ -1303,7 +1303,7 @@ fn the_bridge_reaches_clean_up_only_to_undo_an_explore_session() {
             bridge[i + "cleanup::".len()..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
         assert!(allowed.contains(&name.as_str()), "src/ai_bridge.rs reaches cleanup::{name}");
     }
-    assert!(!mcp.contains("cleanup::"), "src/mcp.rs names the cleanup module");
+    assert!(!mcp.contains("cleanup::"), "src/mcp/ names the cleanup module");
 
     // The undo function is named in no file but cleanup.rs and one caller,
     // in any form (see `files_naming_the_undo`): the explore undo route, once,

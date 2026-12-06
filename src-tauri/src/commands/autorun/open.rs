@@ -1,4 +1,5 @@
-//! Opening the browser: the open command, the open for a discovery, and ending one.
+//! Opening the browser: the open command, the open for a discovery, and ending one; also the
+//! helpers the other files share (the session error words, the root, the briefly-held locks).
 
 use crate::autorun::slots::SlotNo;
 use crate::autorun::store;

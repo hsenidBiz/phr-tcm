@@ -1,9 +1,83 @@
-//! The supervised replay of a case, and the stop command.
+//! The replay to a step (the person's command, and the supervised replay both callers share), and the stop command.
 
 use crate::autorun::slots::SlotNo;
 use crate::autorun::store;
 use tauri::Manager;
 use super::*;
+
+/// Replay case `case_id`'s saved steps 1 to `step` - 1 in the supervised
+/// browser and stop before `step` (`autorun::replay_to`), for the person's
+/// Replay to step button. The browser open is used; with none, the one last
+/// chosen is opened first, as Open browser opens it. One replay at a time.
+/// The pane hears `AutorunReplayProgress` before each step. Refusals and
+/// the end come back as the `ReplayEnd` with its sentence, which the pane
+/// shows as it is; `Err` is a browser that would not open.
+#[tauri::command]
+#[specta::specta]
+pub async fn auto_run_replay_to_step(
+    app: tauri::AppHandle,
+    organization: String,
+    project: String,
+    case_id: i32,
+    step: i32,
+    db_read_access: bool,
+) -> Result<crate::autorun::replay_to::ReplayAnswer, String> {
+    let db_read_access = crate::autorun::preconditions::read_access(db_read_access);
+    let req = crate::autorun::replay_to::ReplayRequest { case_id, step, db_read_access };
+    // The person's own replay, as their own step: it may lift an earlier
+    // case's guard. The tabs its steps ran in go to the pane beside them.
+    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None).await?;
+    // The clean-up named as such: noted by this replay's steps.
+    let cleanup = crate::autorun::replay_to::cleanup_at();
+    Ok(crate::autorun::replay_to::ReplayAnswer::with_tabs(end, tabs, cleanup))
+}
+
+/// Who asked for a replay to a step, which decides two rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplayBy {
+    /// The person's Replay to step button.
+    Person,
+    /// The assistant's `replay_autorun_to_step` (`ai_bridge`'s
+    /// `/autorun-replay`).
+    Assistant,
+}
+
+impl ReplayBy {
+    /// `guard_for_case`'s `may_lift`, for a guard `owner` holds: the
+    /// person's replay may lift a no-save guard held for another case; the
+    /// assistant's may switch one on, and lifts only one a call of its own
+    /// left (`GuardOwner::Call`) - never the person's, nor a no_save
+    /// discovery's.
+    pub fn may_lift(self, owner: Option<&GuardOwner>) -> bool {
+        match self {
+            ReplayBy::Person => true,
+            ReplayBy::Assistant => matches!(owner, None | Some(GuardOwner::Call { .. })),
+        }
+    }
+
+    /// Who a guard this replay puts on for case `case_id` belongs to.
+    pub fn owns_as(self, case_id: i32) -> GuardOwner {
+        match self {
+            ReplayBy::Person => GuardOwner::Person,
+            ReplayBy::Assistant => GuardOwner::Call { case_id: Some(case_id) },
+        }
+    }
+
+    /// Whether a discovery holding the browser is ended first rather than
+    /// refusing: only for the assistant, whose own discovery it is. The
+    /// person's button is greyed while one runs, and refused if pressed.
+    pub fn ends_discovery(self) -> bool {
+        self == ReplayBy::Assistant
+    }
+
+    /// Who a browser this replay opens is marked as opened by.
+    pub fn opens_as(self) -> OpenedBy {
+        match self {
+            ReplayBy::Person => OpenedBy::Person,
+            ReplayBy::Assistant => OpenedBy::Assistant,
+        }
+    }
+}
 
 /// A replay to a step in slot `n`'s supervised browser (the person's
 /// callers pass `SlotNo::MAIN`), for the person's button and the assistant's

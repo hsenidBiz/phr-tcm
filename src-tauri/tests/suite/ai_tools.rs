@@ -163,13 +163,13 @@ fn a_disabled_tool_loses_its_command() {
 /// command un-disableable, because nothing would ever match it.
 #[test]
 fn each_command_names_a_real_tool() {
-    // The tool list as `mcp.rs` declares it. Checked by scanning that
+    // The tool list as `src/mcp/` declares it. Checked by scanning that
     // file rather than by copying the names, so the two cannot drift.
     let mcp = crate::mcp_source::mcp_source();
     for c in COMMANDS {
         assert!(
             mcp.contains(&format!("\"name\": \"{}\"", c.tool)),
-            "/tcm:{} points at {:?}, which mcp.rs does not expose",
+            "/tcm:{} points at {:?}, which the MCP server does not expose",
             c.stem,
             c.tool
         );
@@ -898,7 +898,7 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     let named: Vec<&str> = body.split('`').skip(1).step_by(2).collect();
     assert!(named.len() >= 7, "{named:?}");
     for name in named {
-        assert!(is_tool(name), "/tcm:setup names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:setup names `{name}`, which the MCP server does not expose");
     }
     assert!(!body.contains('\u{2014}'), "no em dashes in text an assistant reads");
     assert!(body.contains("$ARGUMENTS"), "{body}");
@@ -1829,7 +1829,7 @@ fn the_discover_command_writes_a_script_from_the_live_app() {
     let named: Vec<&str> = body.split('`').skip(1).step_by(2).filter(|n| n.contains('_')).collect();
     assert!(named.len() >= 9, "{named:?}");
     for name in named {
-        assert!(is_tool(name), "/tcm:discover names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:discover names `{name}`, which the MCP server does not expose");
     }
     let save_at = body.find("`save_autorun_script`").unwrap();
     assert!(
@@ -1893,7 +1893,7 @@ fn the_map_menus_command_walks_the_menus_and_never_submits() {
         assert!(is_tool(tool), "`{tool}` is not in the bridge's tool list");
     }
     for name in body.split('`').skip(1).step_by(2).filter(|n| n.contains('_')) {
-        assert!(is_tool(name), "/tcm:map-menus names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:map-menus names `{name}`, which the MCP server does not expose");
     }
     let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
     for said in [
@@ -1939,7 +1939,7 @@ fn the_gen_tests_command_scripts_a_batch_within_the_bounds() {
     let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     for name in body.split('`').skip(1).step_by(2).filter(|n| n.contains('_')) {
-        assert!(is_tool(name), "/tcm:gen-tests names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:gen-tests names `{name}`, which the MCP server does not expose");
     }
     for tool in [
         "get_guide", "db_query", "get_test_cases", "get_autorun_script", "propose_accounts", "list_api_templates",

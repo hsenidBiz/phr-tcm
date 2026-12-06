@@ -1,5 +1,6 @@
-//! The sign-in recipe, quirks, navigation words and address settings.
+//! The sign-in recipe, quirks, navigation words, address settings and the per-environment migration note.
 
+use crate::autorun::{roots, store};
 use super::*;
 
 #[tauri::command(async)]
@@ -250,4 +251,13 @@ pub fn auto_run_put_old_area_path_back(
     let nav = crate::autorun::area_repair::put_old_path_back(&root(&app)?, &organization, &project, &area)?;
     crate::applog::info("Auto-run: an area's path from before an assistant's repair was put back");
     Ok(crate::autorun::nav::view(&nav))
+}
+
+/// What the per-environment update did, once: the notice it left in the
+/// shared root, removed as it is read. `None` when there is none to say.
+#[tauri::command]
+#[specta::specta]
+pub async fn auto_run_migration_note() -> Option<String> {
+    let root = store::resolve_root().ok()?;
+    roots::take_migration_note(&roots::shared_of(&root))
 }

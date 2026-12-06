@@ -1,6 +1,6 @@
 //! Watching the app's tool list, so a change reaches the client as `tools/list_changed`.
 
-use std::io::{Write};
+use std::io::Write;
 use super::*;
 
 /// How often the connector asks the app whether its tool list changed.
