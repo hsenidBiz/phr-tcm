@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1-beta.11",
+    date: "2026-12-06",
+    items: [
+      "Behind-the-scenes tidy-up of the Auto Test and assistant code. Nothing changes in how the app works.",
+    ],
+  },
+  {
     version: "2.5.1-beta.10",
     date: "2026-12-05",
     items: [
