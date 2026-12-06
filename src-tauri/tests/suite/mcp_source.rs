@@ -25,3 +25,31 @@ pub fn mcp_source() -> String {
     }
     text
 }
+
+/// Every file with one of `exts` under `src/<rel>`, at any depth, as ONE text:
+/// `mod.rs` first (when there is one), then the rest by path, line endings as
+/// `\n`. Read at run time, so a file added later is scanned without a list.
+pub fn folder_text(rel: &str, exts: &[&str]) -> String {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(rel);
+    let mut files = Vec::new();
+    walk(&dir, &mut files);
+    files.retain(|f| f.extension().and_then(|x| x.to_str()).is_some_and(|x| exts.contains(&x)));
+    files.sort_by_key(|f| (f.file_name().and_then(|n| n.to_str()) != Some("mod.rs"), f.clone()));
+    let mut text = String::new();
+    for f in files {
+        let part = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        text.push_str(&part.replace("\r\n", "\n"));
+        text.push('\n');
+    }
+    text
+}

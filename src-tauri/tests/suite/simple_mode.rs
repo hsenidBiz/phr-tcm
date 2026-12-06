@@ -217,8 +217,7 @@ fn every_guide_that_names_a_hidden_screen_says_what_to_do_in_simple_mode() {
             if f.extension().unwrap() == "rs" { without_comments(&raw) } else { raw }
         })
         .collect();
-    texts.push(("autorun/guide/".to_string(), flat(&guide.join("
-"))));
+    texts.push(("autorun/guide/".to_string(), flat(&guide.join("\n"))));
 
     let mut named = 0;
     for (name, text) in &texts {

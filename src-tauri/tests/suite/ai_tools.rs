@@ -929,24 +929,10 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     assert!(flat.contains("supervised run of a single case"), "{flat}");
 }
 
-/// The Auto Test guide's source: its Rust file and every Markdown file the
-/// guide is built from.
+/// The Auto Test guide's source: its Rust file and every Markdown file in
+/// the folder, read at run time so a file added later is scanned too.
 fn guide_folder_text() -> String {
-    [
-        include_str!("../../src/autorun/guide/mod.rs"),
-        include_str!("../../src/autorun/guide/01_actions_and_roles.md"),
-        include_str!("../../src/autorun/guide/02_dismissing_resetting_api.md"),
-        include_str!("../../src/autorun/guide/03_downloads_database_tables_tabs.md"),
-        include_str!("../../src/autorun/guide/04_environments_sign_in_preconditions.md"),
-        include_str!("../../src/autorun/guide/05_fixtures_state_and_checks.md"),
-        include_str!("../../src/autorun/guide/06_selectors_and_page.md"),
-        include_str!("../../src/autorun/guide/07_discovering_the_app.md"),
-        include_str!("../../src/autorun/guide/08_assistants_explore_components.md"),
-        include_str!("../../src/autorun/guide/09_saving_it.md"),
-        include_str!("../../src/autorun/guide/10_repairing_failed_scripts.md"),
-    ]
-    .join("
-")
+    crate::mcp_source::folder_text("autorun/guide", &["rs", "md"])
 }
 
 /// Everywhere the assistant is told to propose accounts it is also told that
