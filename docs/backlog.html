@@ -77,7 +77,7 @@
       <li><b>M5 One UI kit.</b> One markdown renderer since 2.4.7-beta.4; still two kits (xiod-ui and Astryx), plus hand-made controls.</li>
       <li><b>M8 Code signing.</b> The release script has no signing step and update trust rests on HTTPS to GitHub. Signing also removes SmartScreen warnings and the antivirus block each new build meets on this machine. Skipped by an earlier decision; worth revisiting as users grow.</li>
       <li><b>M9 Product coupling.</b> PeoplesHR is named in 23 Rust files (sign-in recipe, single-session rule, Playwright layout, WebForms postback). A cost only if another product must be tested.</li>
-      <li><b>M11 Smaller assistant guides.</b> <code>autorun/guide.rs</code> is about 205 KB; log which sections agents request and serve smaller per-job guides.</li>
+      <li><b>M11 Smaller assistant guides.</b> <code>autorun/guide/</code> is about 205 KB; log which sections agents request and serve smaller per-job guides.</li>
       <li><b>M12 A flaky-test log.</b> Two load-related failures this session (<code>App.test.tsx</code>, <code>bridge_per_env</code>); a short record stops each being re-diagnosed.</li>
       <li><b>M15 Check the Run Tests tag read goes through the cache</b> rather than fetching on every list load.</li>
     </ul>

@@ -303,7 +303,7 @@ async fn runner_step_without_a_database_says_so() {
 /// command needs a running app).
 #[test]
 fn auto_run_step_passes_its_read_access_to_for_actions() {
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/autorun.rs")).unwrap();
+    let src = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     let at = src.find("pub async fn auto_run_step(").unwrap();
     let head = &src[at..at + 400];
     assert!(head.contains("db_read_access: bool"), "{head}");

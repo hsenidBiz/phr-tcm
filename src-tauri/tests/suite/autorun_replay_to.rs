@@ -1283,7 +1283,7 @@ fn the_panes_hear_a_browser_a_replay_opened_and_the_account_it_signed_in() {
     assert_eq!(sign_in_forgotten_event(&admin, &none), Some(AutorunSessionChanged { opened: true, account: None }));
     assert_eq!(sign_in_forgotten_event(&admin, &admin), None);
     assert_eq!(sign_in_forgotten_event(&none, &none), None);
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let body = |name: &str| {
         let at = source.find(name).unwrap_or_else(|| panic!("{name} is gone"));
         let rest = &source[at..];
@@ -1571,7 +1571,7 @@ fn a_repair_saved_during_a_replay_makes_the_next_start_over() {
 
     // The app stamps the stand from the copy it loaded before running,
     // never from one loaded after.
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let replay = &replay[..replay.find("\n}\n").unwrap()];
     let loaded = replay.find("let saved = store::load_script(&root, case_id)").expect("the copy is not loaded once");
@@ -1604,7 +1604,7 @@ fn another_page_or_an_old_stand_starts_over() {
 #[test]
 fn every_other_use_of_the_browser_clears_the_stand() {
     let norm = |s: &str| s.replace("\r\n", "\n");
-    let source = norm(include_str!("../../src/commands/autorun.rs"));
+    let source = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
     let bridge = norm(&crate::bridge_source::ai_bridge_source());
     let body = |text: &str, start: &str| -> String {
         let from = &text[text.find(start).unwrap_or_else(|| panic!("{start} is gone"))..];
@@ -1651,7 +1651,7 @@ fn every_other_use_of_the_browser_clears_the_stand() {
 #[test]
 fn the_replay_puts_the_guard_where_its_owner_says() {
     let norm = |s: &str| s.replace("\r\n", "\n");
-    let source = norm(include_str!("../../src/commands/autorun.rs"));
+    let source = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let replay = &replay[..replay.find("\n}\n").unwrap()];
     let before = replay.find("guard_before_replay(").expect("the replay does not put the guard first");

@@ -287,7 +287,7 @@ async fn the_assistant_releases_through_its_route() {
     let (status, said) = v2_lib::ai_bridge::route(&ctx, None, "POST", "/autorun-release", "{}", "1.0.0").await;
     assert_eq!(status, 200, "{said}");
     assert!(said.contains("release") || said.contains("released"), "{said}");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     assert!(mcp.contains("Ok(true) => call(\"POST\", \"/autorun-release\", \"{}\")"), "the tool does not reach the route");
     assert!(mcp.contains("\"reset_autorun_browser\" => reset_call(args, call)"), "the tool does not reach the route");
     assert_eq!(
@@ -295,7 +295,7 @@ async fn the_assistant_releases_through_its_route() {
         Some(v2_lib::modules::Module::AutoRun),
         "not on the Auto Test gate"
     );
-    let guide = include_str!("../../src/autorun/guide.rs");
+    let guide = v2_lib::autorun::guide::autorun_guide();
     assert!(guide.contains("`reset_autorun_browser` with `release: true`"), "the guide does not name it");
 }
 
@@ -305,7 +305,7 @@ async fn the_assistant_releases_through_its_route() {
 #[test]
 fn every_refusal_for_a_held_browser_asks_first_whether_it_is_alive() {
     // Line endings follow the checkout (CRLF on Windows), so read as LF.
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let source = source.as_str();
     let body = |name: &str| {
         let at = source.find(name).unwrap_or_else(|| panic!("{name} is gone"));
@@ -643,7 +643,7 @@ async fn the_assistants_end_releases_unless_it_keeps_the_browser() {
 
     // In the app: the Setup card's button is the person's, the bridge's
     // end_autorun_discovery the assistant's, and `keep_browser` picks the keep.
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let button = &source[source.find("pub async fn auto_run_end_discovery").unwrap()..];
     assert!(button[..button.find("\n}\n").unwrap()].contains("end_discovery(crate::ai_bridge::EndedBy::Person, SlotNo::MAIN)"));
     let bridge = crate::bridge_source::ai_bridge_source().replace("\r\n", "\n");
@@ -772,7 +772,7 @@ async fn the_assistants_release_still_closes_a_discoverys_browser() {
 /// open browser's mark.
 #[test]
 fn the_browser_is_marked_with_who_opened_it() {
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let body = |start: &str| -> String {
         let from = &source[source.find(start).unwrap()..];
         from[..from.find("\n}\n").unwrap()].to_string()
@@ -812,7 +812,7 @@ fn a_template_held_off_by_the_assistants_browser_names_the_release() {
     let other = report("the account automation was in use by an unattended run - try again when it is free".into());
     assert_eq!(template_report_hint(other.clone(), "automation", true), other);
     // The app asks whether the assistant's own browser holds this very account.
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let holds = &source[source.find("pub async fn assistant_browser_holds").unwrap()..];
     assert!(holds[..holds.find("\n}\n").unwrap()].contains("s.lease.account() == Some(key)"));
 }
@@ -874,9 +874,9 @@ async fn release_refuses_while_a_fixture_cleanup_or_setup_run_holds_its_browser(
     assert!(before(prepare, "claim()", "run_fixture_for("), "a case's setup opens its browser unclaimed");
     assert!(before(prepare, "claim()", "run_fixture_in("), "a case's setup runs in the kept browser unclaimed");
     assert!(body_of(setup, "pub async fn check_supervised").contains("prepare_case_within("));
-    let autorun = include_str!("../../src/commands/autorun.rs");
-    assert!(body_of(autorun, "pub async fn auto_run_check_preconditions").contains("supervised_setup("));
-    assert!(body_of(autorun, "async fn supervised_setup").contains("check_supervised("));
+    let autorun = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
+    assert!(body_of(&autorun, "pub async fn auto_run_check_preconditions").contains("supervised_setup("));
+    assert!(body_of(&autorun, "async fn supervised_setup").contains("check_supervised("));
 
     // While that claim is held, Release refuses with its sentence.
     for _run in ["fixture", "cleanup", "setup"] {
@@ -999,7 +999,7 @@ async fn the_assistant_resets_through_its_route() {
     let ctx = v2_lib::ai_bridge::BridgeContext { org: "acme".into(), project: "Web".into(), ..Default::default() };
     let answer = v2_lib::ai_bridge::route(&ctx, None, "POST", "/autorun-reset", "{}", "1.0.0").await;
     assert_eq!(answer, (404, v2_lib::commands::autorun::NO_BROWSER_OPEN.to_string()), "the route is missing");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     assert!(mcp.contains("Ok(false) => call(\"POST\", \"/autorun-reset\", \"{}\")"), "the tool does not reach the route");
     assert_eq!(
         v2_lib::ai_tools::module_of_tool("reset_autorun_browser"),
@@ -1007,7 +1007,7 @@ async fn the_assistant_resets_through_its_route() {
         "not on the Auto Test gate"
     );
     // A replay is refused before it waits for the browser.
-    let source = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
     let body = body_of(&source, "pub async fn reset_for_assistant(");
     let before_lock = &body[..body.find("session_slot(n).lock()").expect("the reset never takes the browser")];
     assert!(before_lock.contains("replay_to::state(n).is_running()"), "a replay is not refused first");

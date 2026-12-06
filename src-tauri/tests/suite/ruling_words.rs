@@ -33,7 +33,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
 /// not contain the phrases. Each file here holds text only an assistant reads.
 const ALLOWED_FILES: [(&str, &str); 3] = [
     ("src-tauri/src/autorun/divergences.rs", "failure answers and healer lines to the assistant, which keep internal names"),
-    ("src-tauri/src/mcp.rs", "the rule_case_divergence tool description, read by the assistant"),
+    ("src-tauri/src/mcp/catalogue.rs", "the rule_case_divergence tool description, read by the assistant"),
     ("src-tauri/src/autorun/case_values.rs", "a repair-refusal answer to the assistant"),
 ];
 

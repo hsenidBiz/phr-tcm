@@ -252,7 +252,7 @@ pub(crate) async fn suites(
 
 /// How long the combined suites walk goes on starting projects. A cold walk
 /// of a big organization can outlast the MCP proxy's own limit on a call
-/// (mcp.rs, 300 s), which would report the app unreachable; past this the
+/// (mcp/, 300 s), which would report the app unreachable; past this the
 /// walk answers with what it has read, and the trees it did read stay cached
 /// so the next call carries on from there.
 pub(crate) const SUITES_WALK_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);

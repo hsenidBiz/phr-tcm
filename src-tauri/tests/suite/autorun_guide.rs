@@ -10,6 +10,14 @@ use v2_lib::autorun::recipe::SignInRecipe;
 use v2_lib::autorun::store::{configured_root, set_root};
 use v2_lib::browser::actions::{Action, DialogAnswer};
 
+/// The guide is built from Markdown files with include_str!, so a file saved
+/// with CRLF in a working tree would change what the assistant reads without
+/// git showing a diff. The compiled guide must hold no carriage return.
+#[test]
+fn the_compiled_guide_holds_no_carriage_return() {
+    assert!(!autorun_guide().contains('\r'), "a guide source file has CRLF line endings");
+}
+
 /// Drift gate. An action the executor understands but the guide never
 /// mentions is one the assistant will never write; an action the guide
 /// advertises but serde does not produce is one it will write and the

@@ -445,7 +445,7 @@ src-tauri/                  Rust core
     ado_testplan/           Test plans and suites, runs and results, history
     work_board/             Board pipeline, item detail, process layout
     import_parser/          Parsing (golden-tested), exports, HTML report
-    ai_bridge/, mcp.rs      The local bridge and the MCP server the
+    ai_bridge/, mcp/        The local bridge and the MCP server the
                             assistants talk to
     db/                     Database Access: sqlcmd, statement guard, logins
     modules.rs              The optional modules and their tree

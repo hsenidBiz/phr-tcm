@@ -190,25 +190,42 @@ fn every_guide_that_names_a_hidden_screen_says_what_to_do_in_simple_mode() {
     ];
     let root = src_dir();
     let mut files = vec![
-        root.join("autorun/guide.rs"),
         root.join("api_templates/guide.rs"),
         root.join("writing_style.rs"),
         root.join("ai_tools.rs"),
-        root.join("mcp.rs"),
     ];
+    files_under(&root.join("mcp"), &["rs"], &mut files);
     files_under(&root.join("ai_bridge"), &["rs"], &mut files);
     files_under(&root.join("autorun/roles"), &["md"], &mut files);
 
+    let mut texts: Vec<(String, String)> = files
+        .iter()
+        .map(|f| {
+            let raw = std::fs::read_to_string(f).unwrap();
+            let text = flat(&if f.extension().unwrap() == "rs" { without_comments(&raw) } else { raw });
+            (f.display().to_string(), text)
+        })
+        .collect();
+    // The Auto Test guide is one text kept in a folder: its Rust file and the
+    // Markdown files its body is built from.
+    let mut guide_files = vec![root.join("autorun/guide/mod.rs")];
+    files_under(&root.join("autorun/guide"), &["md"], &mut guide_files);
+    let guide: Vec<String> = guide_files
+        .iter()
+        .map(|f| {
+            let raw = std::fs::read_to_string(f).unwrap();
+            if f.extension().unwrap() == "rs" { without_comments(&raw) } else { raw }
+        })
+        .collect();
+    texts.push(("autorun/guide/".to_string(), flat(&guide.join("\n"))));
+
     let mut named = 0;
-    for f in &files {
-        let raw = std::fs::read_to_string(f).unwrap();
-        let text = flat(&if f.extension().unwrap() == "rs" { without_comments(&raw) } else { raw });
+    for (name, text) in &texts {
         let Some(screen) = SCREENS.iter().find(|s| text.contains(**s)) else { continue };
         named += 1;
         assert!(
             text.contains(NOTE_FULL) || text.contains(NOTE_ASK),
-            "{} names {screen} but has no Basic mode line",
-            f.display()
+            "{name} names {screen} but has no Basic mode line",
         );
     }
     assert!(named >= 4, "the scan found only {named} guide sources naming a hidden screen");
@@ -227,7 +244,8 @@ fn every_guide_that_names_a_hidden_screen_says_what_to_do_in_simple_mode() {
 #[test]
 fn no_tool_or_route_sets_the_app_simple_mode() {
     let root = src_dir();
-    let mut files = vec![root.join("mcp.rs"), root.join("ai_tools.rs"), root.join("simple_view.rs")];
+    let mut files = vec![root.join("ai_tools.rs"), root.join("simple_view.rs")];
+    files_under(&root.join("mcp"), &["rs"], &mut files);
     files_under(&root.join("ai_bridge"), &["rs"], &mut files);
     assert!(files.len() > 20, "the scan found only {} files", files.len());
     for f in &files {

@@ -163,13 +163,13 @@ fn a_disabled_tool_loses_its_command() {
 /// command un-disableable, because nothing would ever match it.
 #[test]
 fn each_command_names_a_real_tool() {
-    // The tool list as `mcp.rs` declares it. Checked by scanning that
+    // The tool list as `src/mcp/` declares it. Checked by scanning that
     // file rather than by copying the names, so the two cannot drift.
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     for c in COMMANDS {
         assert!(
             mcp.contains(&format!("\"name\": \"{}\"", c.tool)),
-            "/tcm:{} points at {:?}, which mcp.rs does not expose",
+            "/tcm:{} points at {:?}, which the MCP server does not expose",
             c.stem,
             c.tool
         );
@@ -788,7 +788,7 @@ fn the_heal_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     assert!(offered.iter().any(|(p, _)| p.file_name().unwrap() == "heal.md"));
 
     let body = c.body.join("\n");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     for tool in [
         "get_guide",
         "get_autorun_failures",
@@ -879,7 +879,7 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     assert!(offered.iter().any(|(p, _)| p.file_name().unwrap() == "setup.md"));
 
     let body = c.body.join("\n");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     for tool in [
         "get_guide",
@@ -898,7 +898,7 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     let named: Vec<&str> = body.split('`').skip(1).step_by(2).collect();
     assert!(named.len() >= 7, "{named:?}");
     for name in named {
-        assert!(is_tool(name), "/tcm:setup names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:setup names `{name}`, which the MCP server does not expose");
     }
     assert!(!body.contains('\u{2014}'), "no em dashes in text an assistant reads");
     assert!(body.contains("$ARGUMENTS"), "{body}");
@@ -929,6 +929,12 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
     assert!(flat.contains("supervised run of a single case"), "{flat}");
 }
 
+/// The Auto Test guide's source: its Rust file and every Markdown file in
+/// the folder, read at run time so a file added later is scanned too.
+fn guide_folder_text() -> String {
+    crate::mcp_source::folder_text("autorun/guide", &["rs", "md"])
+}
+
 /// Everywhere the assistant is told to propose accounts it is also told that
 /// the app looks the passwords up itself, where the logins are, and how to
 /// fix the lookup.
@@ -939,7 +945,7 @@ fn every_place_that_proposes_accounts_names_the_password_lookup_and_the_user_tab
     let flatten = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let places = [
         ("ai_tools.rs", flatten(include_str!("../../src/ai_tools.rs").replace("\",\r\n", " ").replace("\"", "").as_str())),
-        ("autorun/guide.rs", flatten(include_str!("../../src/autorun/guide.rs"))),
+        ("autorun/guide/", flatten(&guide_folder_text())),
         ("api_templates/guide.rs", flatten(include_str!("../../src/api_templates/guide.rs"))),
         ("roles/repo-tools.md", flatten(include_str!("../../src/autorun/roles/repo-tools.md"))),
         ("roles/gen-test-tools.md", flatten(include_str!("../../src/autorun/roles/gen-test-tools.md"))),
@@ -1798,7 +1804,7 @@ fn the_discover_command_writes_a_script_from_the_live_app() {
 
     let body = c.body.join("\n");
     assert!(body.contains("$ARGUMENTS"), "{body}");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     // The order of the work: each named tool appears after the one before.
     let order = [
@@ -1823,7 +1829,7 @@ fn the_discover_command_writes_a_script_from_the_live_app() {
     let named: Vec<&str> = body.split('`').skip(1).step_by(2).filter(|n| n.contains('_')).collect();
     assert!(named.len() >= 9, "{named:?}");
     for name in named {
-        assert!(is_tool(name), "/tcm:discover names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:discover names `{name}`, which the MCP server does not expose");
     }
     let save_at = body.find("`save_autorun_script`").unwrap();
     assert!(
@@ -1875,7 +1881,7 @@ fn the_map_menus_command_walks_the_menus_and_never_submits() {
 
     let body = c.body.join("\n");
     assert!(body.contains("$ARGUMENTS"), "{body}");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     let order = ["start_autorun_discovery", "discover_autorun_actions", "save_autorun_area", "end_autorun_discovery"];
     let mut from = 0;
@@ -1887,7 +1893,7 @@ fn the_map_menus_command_walks_the_menus_and_never_submits() {
         assert!(is_tool(tool), "`{tool}` is not in the bridge's tool list");
     }
     for name in body.split('`').skip(1).step_by(2).filter(|n| n.contains('_')) {
-        assert!(is_tool(name), "/tcm:map-menus names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:map-menus names `{name}`, which the MCP server does not expose");
     }
     let flat = body.split_whitespace().collect::<Vec<_>>().join(" ");
     for said in [
@@ -1930,10 +1936,10 @@ fn the_gen_tests_command_scripts_a_batch_within_the_bounds() {
     assert!(off.iter().all(|(p, _)| p.file_name().unwrap() != "gen-tests.md"));
 
     let body = c.body.join("\n");
-    let mcp = include_str!("../../src/mcp.rs");
+    let mcp = crate::mcp_source::mcp_source();
     let is_tool = |name: &str| mcp.contains(&format!("\"name\": \"{name}\""));
     for name in body.split('`').skip(1).step_by(2).filter(|n| n.contains('_')) {
-        assert!(is_tool(name), "/tcm:gen-tests names `{name}`, which mcp.rs does not expose");
+        assert!(is_tool(name), "/tcm:gen-tests names `{name}`, which the MCP server does not expose");
     }
     for tool in [
         "get_guide", "db_query", "get_test_cases", "get_autorun_script", "propose_accounts", "list_api_templates",

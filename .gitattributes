@@ -15,3 +15,7 @@ src/lib/changelog.ts text eol=lf
 src-tauri/Cargo.toml text eol=lf
 src-tauri/Cargo.lock text eol=lf
 src-tauri/tauri.conf.json text eol=lf
+
+# The Auto Test guide is built from these files with include_str!, so the
+# bytes must be LF on every checkout, as the string they replaced was.
+src-tauri/src/autorun/guide/**/*.md text eol=lf

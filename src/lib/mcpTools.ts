@@ -22,7 +22,7 @@ const storageKey = (): string => envScopedKey(BRIDGE_SWITCH_KEYS.tools);
 
 export type McpToolInfo = { name: string; label: string; summary: string };
 
-/** Mirrors `mcp.rs`'s tools_list - kept here so the settings UI can show
+/** Mirrors `mcp/catalogue.rs`'s tools_list - kept here so the settings UI can show
  * what each tool does without a round trip. `tcm_mcp.rs` asserts the same
  * names on the Rust side, so a drift shows up as a failing test. */
 export const MCP_TOOLS: McpToolInfo[] = [

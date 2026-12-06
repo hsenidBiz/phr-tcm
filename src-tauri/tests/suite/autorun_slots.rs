@@ -166,7 +166,7 @@ fn body(text: &str, start: &str) -> String {
 /// locking `SESSION` as written.
 #[test]
 fn a_session_knows_its_slot() {
-    let source = norm(include_str!("../../src/commands/autorun.rs"));
+    let source = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
     let open = body(&source, "async fn open_into(");
     assert!(open.contains("n: SlotNo"), "open_into takes no slot");
     assert!(open.contains("slot: n,"), "the session does not record its slot");
@@ -207,7 +207,7 @@ fn a_session_knows_its_slot() {
 /// are main's.
 #[test]
 fn release_all_and_exit_stop_every_slots_replay_and_batch() {
-    let source = norm(include_str!("../../src/commands/autorun.rs"));
+    let source = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
     // The first thing each one waits for: Release all's opening lock, the
     // exit's first slot lock.
     for (start, first_wait) in [
@@ -478,7 +478,7 @@ mod routing {
             assert!(b.contains("session_slot(n).lock()"), "{head} does not lock its slot's session");
             assert!(!b.contains("SESSION"), "{head} names main's session");
         }
-        let commands = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+        let commands = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
         for head in [
             "pub(crate) async fn open_for_discovery(",
             "pub(crate) async fn end_discovery(",
@@ -1029,7 +1029,7 @@ mod card {
     /// during the replay, or at its end, leaves the slot unbound.
     #[test]
     fn the_replays_binding_hold_ends_with_its_open() {
-        let src = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+        let src = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
         let head = &src[src.find("pub(crate) async fn replay_supervised(").unwrap()..];
         let replay = &head[..head.find("\n}\n").unwrap()];
         let bound_at = replay.find("bind_if_free(n, key);").expect("the holder is bound after the open");
@@ -1065,7 +1065,7 @@ mod card {
             &from[..from.find("\n}\n").unwrap_or(from.len())]
         }
         let bridge = crate::bridge_source::ai_bridge_source().replace("\r\n", "\n");
-        let commands = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+        let commands = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
         let route_as = body(&bridge, "pub async fn route_as(");
         assert!(route_as.contains("let holder = caller.key();"), "{route_as}");
         assert!(route_as.contains("autorun_discover_start(ctx, body, &mut seen, slot, holder)"), "{route_as}");
@@ -1090,7 +1090,7 @@ mod card {
     /// An assistant's extra browser opens offset from the main window.
     #[test]
     fn an_opened_browser_takes_its_slots_window_position() {
-        let commands = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+        let commands = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
         let from = &commands[commands.find("async fn open_into(").unwrap()..];
         let open = &from[..from.find("\n}\n").unwrap()];
         assert!(
@@ -1109,7 +1109,7 @@ mod card {
             let from = &source[source.find(head).unwrap_or_else(|| panic!("{head} is gone"))..];
             &from[..from.find("\n}\n").unwrap_or(from.len())]
         }
-        let commands = include_str!("../../src/commands/autorun.rs").replace("\r\n", "\n");
+        let commands = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
         for head in ["pub(crate) async fn replay_supervised(", "async fn open_into(", "async fn open_if_none("] {
             let b = body(&commands, head);
             // Every event is sent through `emit_if_main`; none is emitted bare.
@@ -1802,7 +1802,7 @@ mod card {
     /// watcher's brief hold, and the person's Open browser clears a binding.
     #[test]
     fn the_persons_readers_retry_and_open_clears_the_binding() {
-        let src = include_str!("../../src/commands/autorun.rs");
+        let src = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
         let open = src.find("pub fn supervised_session_is_open_now()").expect("reader");
         assert!(src[open..open + 400].contains("try_lock_briefly("), "{}", &src[open..open + 400]);
         let release = src.find("pub fn release_stepped_run(").expect("release_stepped_run");
@@ -2065,7 +2065,7 @@ mod card {
     /// The paths that end a main browser's use also end its binding.
     #[test]
     fn closing_and_taking_the_main_browser_unbind_it() {
-        let src = include_str!("../../src/commands/autorun.rs");
+        let src = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
         let close = src.find("fn close_session(s: Session)").expect("close_session");
         let close_body = &src[close..close + 700];
         assert!(close_body.contains("unbind("), "{close_body}");
@@ -2160,7 +2160,7 @@ mod global_checks {
 
         // The one place the slots are locked together, in slot order: main's
         // lock is waited for, an assistant's only tried briefly.
-        let autorun = norm(include_str!("../../src/commands/autorun.rs"));
+        let autorun = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
         let every = body(&autorun, "pub(crate) async fn lock_every_slot(");
         assert!(every.contains("for n in SlotNo::all() {") && every.contains("session_slot(n).lock().await"), "{every}");
         assert!(every.contains("try_lock_briefly(session_slot(n))") && every.contains("every.busy = true"), "{every}");
@@ -2184,7 +2184,7 @@ mod global_checks {
     /// `SESSION` any more.
     #[test]
     fn release_all_takes_every_slot_in_order() {
-        let source = norm(include_str!("../../src/commands/autorun.rs"));
+        let source = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
         let release = body(&source, "pub async fn release_autorun_browsers()");
         let batches = release.find("stop_all_batches()").expect("batches are stopped");
         let write = release.find("opening().write()").expect("Release all takes the opening lock for writing");
@@ -2220,7 +2220,7 @@ mod global_checks {
     /// slot's lock. It tries, and is refused at once when a write has it.
     #[test]
     fn an_open_never_waits_for_the_opening_lock_under_a_slot_lock() {
-        let source = norm(include_str!("../../src/commands/autorun.rs"));
+        let source = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
         let open = body(&source, "async fn open_into(");
         assert!(open.contains("opening().try_read()"), "{open}");
         for (name, src) in [("autorun.rs", &source), ("ai_bridge.rs", &norm(&crate::bridge_source::ai_bridge_source()))] {

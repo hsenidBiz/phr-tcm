@@ -167,7 +167,7 @@ fn a_delete_needs_a_case_id() {
 /// neither is an HTTP DELETE, and nothing in the store sends a request.
 #[test]
 fn both_tools_are_listed_and_neither_sends_a_delete() {
-    let mcp = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/mcp.rs")).unwrap().replace("\r\n", "\n");
+    let mcp = crate::mcp_source::mcp_source();
     for tool in ["get_autorun_script", "delete_autorun_script"] {
         assert_eq!(v2_lib::ai_tools::module_of_tool(tool), Some(v2_lib::modules::Module::AutoRun), "{tool}");
         assert!(mcp.contains(&format!("\"name\": \"{tool}\"")), "{tool} listed");
@@ -268,8 +268,7 @@ fn a_watched_stepped_run_keeps_its_case_from_being_deleted() {
 /// the replay to a step notes it before its check reads it.
 #[test]
 fn the_notes_are_taken_before_the_script_is_read() {
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/autorun.rs"))
-        .unwrap()
+    let src = crate::mcp_source::folder_text("commands/autorun", &["rs"])
         .replace("\r\n", "\n");
     let end = "\n}\n";
     let step = &src[src.find("pub async fn auto_run_step(").unwrap()..];
