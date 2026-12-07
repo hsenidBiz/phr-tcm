@@ -27,6 +27,25 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.1",
+    date: "2026-12-07",
+    items: [
+      "Auto Test scripts can check the database after a save: a read-only check that the right row was saved with the expected value. It needs Database Access and a database chosen for the environment, and the script editor shows each check as a sentence with its query underneath",
+      "Auto Test has new checks: a colour by name, an element centred or aligned with another, how many sheets a downloaded workbook has, text that showed at any point during a step, and that no message or error appeared. A new scroll step brings an element or the end of a page into view",
+      "When an assistant writes a script, it can see what is typed in number, date and time inputs and in fields without a label, so it checks a typed value instead of leaving the step unchecked. Password, PIN and other secret fields never show their value",
+      "Steps covered by the area walk and clean-up steps are labelled as such instead of Not checked, so the steps that really are unchecked stand out",
+      "Export to Playwright needs only a case's latest TCM run to have passed, and an area can go to a group of folders: each case gets a suggested folder from the section its script opens or its title, and Use suggested folders sets them all at once",
+      "The Runner tab keeps its list of Playwright scripts until something in the scripts folder changes, so it opens quickly again",
+      "Database Read Access is now Database Access. It shows the connection in Basic mode, each database in Manage databases has its own Remove login, and Forget login settings lists exactly what it will clear before it does",
+      "Edit in Edit environments opens the environment in its own window with Cancel and Save, and the Site address line shows just the site",
+      "Restart to update no longer sits on Preparing forever when GitHub stops answering, and a stalled download fails with a message so you can try again",
+      "HRM is chosen as your home project by default when you have it",
+      "The test map in View In Browser is a tree again, and counts roll up digit by digit",
+      "How To Use has an updated Auto Test page for Basic and Advanced, with new sections on execution order, Auto Test settings and database checks",
+      "The holiday theme has a star on the tree, icicles, a robin, snow along the bottom of the page and a little celebration when your test cases upload. Click the snowman to see how many days are left",
+    ],
+  },
+  {
     version: "2.5.1-beta.12",
     date: "2026-12-07",
     items: [
