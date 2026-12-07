@@ -209,6 +209,13 @@ before pushing anyway.
 - **Big modules** (`QueueSection.tsx`, `App.tsx`, `ImportFile.tsx`,
   `Settings.tsx`) are large: Grep for the region, then a bounded Read —
   don't re-read whole files repeatedly.
+- **One job per file.** Put new code in a focused file, not on the end of
+  the biggest one nearby. When a round touches a file that has grown a
+  second job, split it by job in that same round, as a pure move before the
+  feature work. A file holding one connected algorithm stays whole, and a
+  stable file nobody is editing is left alone. Size alone is no reason;
+  past about 1,000 lines, look for the second job. Source-scanning tests
+  read a split folder with `folder_text` (`tests/suite/mcp_source.rs`).
 - **The machine is shared with the user.** Run one build or test command at
   a time and wait for it; never run two suites at once.
 - **One build cache: `src-tauri/target`.** Never set `CARGO_TARGET_DIR` or
