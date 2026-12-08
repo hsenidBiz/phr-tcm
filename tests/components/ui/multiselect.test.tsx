@@ -134,3 +134,30 @@ test("triggerClassName lands on the trigger button, so a toolbar can make it 40p
   render(<MultiSelect ariaLabel="Letters" options={OPTIONS} selected={[]} onChange={() => {}} triggerClassName="h-10" />);
   expect(screen.getByRole("button", { name: "Letters" })).toHaveClass("h-10");
 });
+
+/** Enough options for the search box (it shows past eight). */
+const MANY = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet"];
+
+function SearchHarness({ initialSelected }: { initialSelected: string[] }) {
+  const [selected, setSelected] = useState(initialSelected);
+  return <MultiSelect ariaLabel="Repos" options={MANY} selected={selected} onChange={setSelected} checkedFirst />;
+}
+
+test("a row ticked from a search joins the checked rows at the top once the search is cleared", () => {
+  render(<SearchHarness initialSelected={["Delta"]} />);
+  fireEvent.click(screen.getByLabelText("Repos"));
+  const search = screen.getByLabelText("Search repos");
+
+  fireEvent.change(search, { target: { value: "hot" } });
+  fireEvent.click(screen.getByText("Hotel"));
+  fireEvent.change(search, { target: { value: "" } });
+
+  expect(optionLabels().slice(0, 2)).toEqual(["Delta", "Hotel"]);
+});
+
+test("ticking with no search typed still does not move the row", () => {
+  render(<SearchHarness initialSelected={["Delta"]} />);
+  fireEvent.click(screen.getByLabelText("Repos"));
+  fireEvent.click(screen.getByText("Hotel"));
+  expect(optionLabels().slice(0, 3)).toEqual(["Delta", "Alpha", "Bravo"]);
+});

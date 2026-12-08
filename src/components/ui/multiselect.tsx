@@ -30,8 +30,9 @@ export default function MultiSelect({
    * a toolbar's search), as `Combobox` takes. */
   triggerClassName?: string;
   /** Snapshot the option order (checked first, in `options` order, then
-   * the rest) the moment the panel opens, rather than live - otherwise an
-   * option a person just ticked would jump out from under the pointer. */
+   * the rest) when the panel opens and when the search text changes,
+   * rather than live - otherwise an option a person just ticked would jump
+   * out from under the pointer. */
   checkedFirst?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -46,17 +47,20 @@ export default function MultiSelect({
     if (!open) setQuery("");
   }, [open, options.length]);
 
-  // The checked-first order is a snapshot taken when the panel OPENS, not
-  // recomputed on every render - toggling a row while open must not move
-  // it out from under the pointer. Deliberately depends on `open` alone;
-  // `options`/`selected`/`checkedFirst` are read fresh at the moment this
-  // runs, from whichever render happened to trigger it.
+  // The checked-first order is a snapshot taken when the panel OPENS and
+  // whenever the search text changes, not recomputed on every render -
+  // toggling a row must not move it out from under the pointer. A search
+  // change reflows the list anyway, so re-grouping then moves nothing a
+  // person is aiming at, and a row ticked from a search sits with the
+  // other ticked rows once the search is cleared. Deliberately depends on
+  // `open` and `query` alone; `options`/`selected`/`checkedFirst` are read
+  // fresh at the moment this runs, from whichever render triggered it.
   const [order, setOrder] = useState(options);
   useEffect(() => {
     if (!open || !checkedFirst) return;
     setOrder([...options.filter((o) => selected.includes(o)), ...options.filter((o) => !selected.includes(o))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, query]);
 
   // `options` can itself change while the panel stays open - PrPanel's repo
   // list is still loading when a person opens it, so the snapshot above may
