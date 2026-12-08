@@ -260,10 +260,10 @@ export const autoRun: Screen = {
       locate: { role: "group", name: "Auto Test mode" },
       name: "Basic and Advanced",
       does:
-        "Chooses how much of Auto Test you see, at the top right beside **Settings**. **Basic** keeps to the everyday path: choosing cases, running them unattended, reading the results and deciding on a difference. " +
+        "Chooses how much of Auto Test you see, at the top right beside **Auto Test Settings**. **Basic** keeps to the everyday path: choosing cases, running them unattended, reading the results and deciding on a difference. " +
         "It hides the Discovery, Components, Known quirks and Fixtures rows of the Setup panel (a failed fixture stays hidden too: the assistant works that out on its own), the sign-in **Record** and **Edit** buttons, the **More** menu, **Run** on a case, **Run N selected**, **Replay to step** in Past runs and the review, **Copy between environments** in the script window, and the **Scripts may open pages by address** switch in the Areas window, because Basic never lets a script open a page by address. " +
         "A script opens to read only: the account, the area and **Must not save** show as plain text, nothing that adds or removes a part of it is there, and the window ends with **Switch to Advanced to edit.** and **Close**. " +
-        "Basic keeps **Settings**, **Release Auto Test browser**, **Import scripts** on the Environment row, Past runs and the review, and the question **The case and the app disagree at step N. Which is right?**. The sign-in line reads **Ready** once one is saved. " +
+        "Basic keeps **Auto Test Settings**, **Release Auto Test browser**, **Import scripts** on the Environment row, Past runs and the review, and the question **The case and the app disagree at step N. Which is right?**. The sign-in line reads **Ready** once one is saved. " +
         "The case card is the same in both modes; Basic only leaves out its **Run** button. " +
         "**Advanced** shows everything. Nothing is deleted by switching, and the choice is kept for next time. The switch waits while an unattended run is going: point at it to read why. While **Basic mode** is on in Settings, the switch is not shown and Auto Test stays in Basic; turn Basic mode off to pick **Advanced**.",
       tips: [
@@ -1290,7 +1290,7 @@ export const autoRun: Screen = {
       locate: { label: "Width" },
       name: "Browser page size",
       does:
-        "Opened by **Settings**, at the top right of Auto Test, beside the Basic and Advanced switch; it is there in Basic too. **Width** and **Height** set the page every browser the app drives shows, from 800 x 600 to 3840 x 2160; the default is 1280 x 720. " +
+        "Opened by **Auto Test Settings**, at the top right of Auto Test, beside the Basic and Advanced switch; it is there in Basic too. **Width** and **Height** set the page every browser the app drives shows, from 800 x 600 to 3840 x 2160; the default is 1280 x 720. " +
         "**Save** keeps the size for the next browser the app opens, and **Reset to default** puts 1280 x 720 back. Videos of failed cases are recorded at this size.",
     },
     {
@@ -1345,7 +1345,7 @@ export const autoRun: Screen = {
       locate: { text: "Its own browser, Edge, signed in as portal.tester" },
       name: "Its own browser",
       does:
-        "As many assistants as the number set in **Settings** at the top of Auto Test (five by default) can work at once, each in its own browser and signed in as an account of its own. A second assistant opens a browser of its own when the main one is in use, and its row says **Its own browser**.",
+        "As many assistants as the number set in **Auto Test Settings** at the top of Auto Test (five by default) can work at once, each in its own browser and signed in as an account of its own. A second assistant opens a browser of its own when the main one is in use, and its row says **Its own browser**.",
       tips: [
         "An unattended run does not start while any assistant's browser is open: wait for them to finish, or press **Release Auto Test browser** on the Setup card, which closes them all.",
       ],
@@ -1388,7 +1388,7 @@ export const autoRun: Screen = {
       title: "Switch between Basic and Advanced",
       steps: [
         "At the top of Auto Test, press **Basic** or **Advanced**.",
-        "In Basic, the Setup panel leaves out Discovery, Components, Known quirks and Fixtures, and a script opens to read only. **Settings**, **Import scripts** and Past runs stay. Press **Advanced** when you want to edit a script, run one case or a selection while you watch, use the More menu, replay a failed case to a step, or let scripts open pages by address.",
+        "In Basic, the Setup panel leaves out Discovery, Components, Known quirks and Fixtures, and a script opens to read only. **Auto Test Settings**, **Import scripts** and Past runs stay. Press **Advanced** when you want to edit a script, run one case or a selection while you watch, use the More menu, replay a failed case to a step, or let scripts open pages by address.",
         "If a run is stopped by Discovery or the sign-in recipe, Basic shows it with the note to ask the assistant or switch to Advanced. A failed fixture is not shown in Basic.",
       ],
     },

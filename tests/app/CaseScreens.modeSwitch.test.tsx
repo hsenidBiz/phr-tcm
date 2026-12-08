@@ -48,6 +48,12 @@ test("app Basic mode hides Auto Test's Basic/Advanced switch but keeps the Setti
   expect(screen.getByRole("button", { name: "Auto Test settings" })).toBeInTheDocument();
 });
 
+test("the button reads Auto Test Settings, so it is not taken for the app's Settings", () => {
+  setAppSimpleModeForTest(false);
+  renderAutoRunTitle();
+  expect(screen.getByRole("button", { name: "Auto Test settings" })).toHaveTextContent(/^Auto Test Settings$/);
+});
+
 test("the Settings button opens the Auto Test settings dialog", async () => {
   setAppSimpleModeForTest(false);
   renderAutoRunTitle();

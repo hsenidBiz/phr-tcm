@@ -106,7 +106,7 @@ export default function CaseScreens({
         {section === "playwright" && <SpecsStatusPill />}
         {/* Auto Test's Basic/Advanced switch rides in the title row, at the right.
             App Basic mode holds Auto Test in Basic, so the switch says nothing there. */}
-        {/* The Settings button shows in Basic mode too; only the switch is left out of it. */}
+        {/* The Auto Test Settings button shows in Basic mode too; only the switch is left out of it. */}
         {section === "autorun" && modules.has("auto_run") && (
           <div className="ml-auto flex items-center gap-2">
             <Button
@@ -116,7 +116,7 @@ export default function CaseScreens({
               onClick={() => setAutoRunSettingsOpen(true)}
             >
               <IconSettings aria-hidden />
-              Settings
+              Auto Test Settings
             </Button>
             {!simple && <AutoRunModeSwitch />}
           </div>
