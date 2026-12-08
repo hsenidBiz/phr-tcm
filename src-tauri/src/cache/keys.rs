@@ -271,9 +271,14 @@ pub fn suite_refused(base_url: &str, org: &str, project: &str, area: &str) -> St
 /// file of its own beside `cache.json` (`cache/<hash of the key>.json`)
 /// instead of inside it: the durable file is written whole on every change,
 /// so a megabyte-sized listing in it would be rewritten for every tag. The
-/// split is automatic in `put`; `get`/`fresh`/`forget` do not care which
-/// side a value is on.
+/// split is automatic in `put` for the keys in `LARGE_VALUE_PREFIXES`;
+/// `get`/`fresh`/`forget` do not care which side a value is on.
 pub const LARGE_VALUE_MIN: usize = 256 * 1024;
+
+/// The kinds of key that may use that file tier. Any other key stays in
+/// `cache.json` whatever its size, so `update` and every other call work on
+/// it as they always did (a value in a file is never updated in place).
+pub const LARGE_VALUE_PREFIXES: &[&str] = &[PW_LIST_PREFIX];
 
 /// A kept Playwright listing older than this is dropped (a month, as for a
 /// remembered suite). It is read through `cache::fresh`, and dropped

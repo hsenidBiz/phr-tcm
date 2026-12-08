@@ -40,6 +40,7 @@ pub mod layout;
 pub mod new_folder;
 pub mod presence;
 pub mod process;
+pub mod projects;
 pub mod rename_folder;
 pub mod runner;
 pub mod specs_status;

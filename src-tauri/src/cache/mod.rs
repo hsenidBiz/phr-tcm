@@ -25,6 +25,7 @@
 //! everything when a different account signs in (`claim_for`).
 
 pub mod keys;
+mod large;
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
@@ -35,6 +36,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+use large::{referenced, Source, Staged};
 
 const FILE: &str = "cache.json";
 
@@ -140,41 +143,6 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// The file a key's large value lives in: the SHA-256 of the key, hex, so
-/// no key (a path, a URL) ever has to be a valid file name.
-fn large_file_name(key: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let hex: String = Sha256::digest(key.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-    format!("{hex}.json")
-}
-
-/// The large-value files the entries point at.
-fn referenced(entries: &HashMap<String, Entry>) -> HashSet<String> {
-    entries.values().filter_map(|e| e.file.clone()).collect()
-}
-
-/// Where a read finds a value, decided under the lock; the file is read
-/// after it is released, so a big parse never stalls other readers.
-enum Source {
-    Memory(serde_json::Value),
-    File(PathBuf),
-}
-
-/// Names the temp files a large value is staged in, so two puts of one key
-/// never write the same temp file.
-static STAGED: AtomicU64 = AtomicU64::new(0);
-
-/// A value being put, as far as its file goes.
-enum Staged {
-    /// Small (or the store is memory-only): the value goes in the entry.
-    Inline,
-    /// Written to `tmp`; renamed to `name` in the large-value folder once
-    /// the entry is inserted.
-    File { tmp: PathBuf, name: String },
-    /// The file could not be written.
-    Failed,
-}
-
 /// Wiki page bodies are the one kind of entry that grows with use - one per
 /// page ever opened in a spec pane. Drop those not fetched for a week, then
 /// keep the newest `WIKI_PAGE_MAX`. Other keys are never touched here.
@@ -228,63 +196,6 @@ impl Shared {
 
     fn wake(&self) -> MutexGuard<'_, Wake> {
         self.wake.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Write a large value to a temp file in the large-value folder, ahead
-    /// of the data lock (a slow disk must not stall reads).
-    fn stage(&self, key: &str, value: &serde_json::Value) -> Staged {
-        let Some(dir) = &self.large else { return Staged::Inline };
-        let Ok(text) = serde_json::to_string(value) else { return Staged::Inline };
-        if text.len() < keys::LARGE_VALUE_MIN {
-            return Staged::Inline;
-        }
-        let name = large_file_name(key);
-        let tmp = dir.join(format!("{name}.{}.tmp", STAGED.fetch_add(1, Ordering::Relaxed)));
-        let _ = std::fs::create_dir_all(dir);
-        if std::fs::write(&tmp, text).is_err() {
-            let _ = std::fs::remove_file(&tmp);
-            return Staged::Failed;
-        }
-        Staged::File { tmp, name }
-    }
-
-    /// Delete the large-value files `had` pointed at that no entry points at
-    /// any more. Run under the data lock, after entries were removed or
-    /// replaced.
-    fn drop_gone(&self, had: &HashSet<String>, entries: &HashMap<String, Entry>) {
-        let Some(dir) = &self.large else { return };
-        if had.is_empty() {
-            return;
-        }
-        let kept = referenced(entries);
-        for name in had.difference(&kept) {
-            let _ = std::fs::remove_file(dir.join(name));
-        }
-    }
-
-    /// Delete every file in the large-value folder except those in `keep`.
-    fn sweep_large(&self, keep: &HashSet<String>) {
-        let Some(dir) = &self.large else { return };
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            if !keep.contains(e.file_name().to_string_lossy().as_ref()) {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
-
-    /// As the cache loads: an entry whose file is gone is dropped (a miss),
-    /// and any file no entry points at (a crash left it, or it is a temp
-    /// file) is deleted. Whether an entry was dropped.
-    fn reconcile_large(&self) -> bool {
-        let Some(dir) = &self.large else { return false };
-        let mut inner = self.lock();
-        let before = inner.disk.entries.len();
-        inner.disk.entries.retain(|_, e| e.file.as_ref().is_none_or(|n| dir.join(n).is_file()));
-        let changed = inner.disk.entries.len() != before;
-        let keep = referenced(&inner.disk.entries);
-        drop(inner);
-        self.sweep_large(&keep);
-        changed
     }
 
     /// The disk half, serialised under the data lock, with its generation.
@@ -525,7 +436,8 @@ impl Store {
     }
 
     /// Store a freshly fetched value, replacing whatever was there. A value
-    /// of `keys::LARGE_VALUE_MIN` bytes or more goes to a file of its own
+    /// of `keys::LARGE_VALUE_MIN` bytes or more, under a key that opts in
+    /// (`keys::LARGE_VALUE_PREFIXES`), goes to a file of its own
     /// (written before the entry points at it, through a temp file renamed
     /// into place); one that cannot be written is not kept at all, and the
     /// old value under the key goes with it. Also where old wiki pages are
@@ -546,15 +458,10 @@ impl Store {
             let mut had = referenced(&inner.disk.entries);
             let entry = match staged {
                 Staged::Inline => Some(Entry { value, at_ms, file: None }),
-                Staged::File { tmp, name } => {
-                    let dest = self.shared.large.as_ref().map(|d| d.join(&name));
-                    if dest.is_some_and(|d| std::fs::rename(&tmp, d).is_ok()) {
-                        Some(Entry { value: serde_json::Value::Null, at_ms, file: Some(name) })
-                    } else {
-                        let _ = std::fs::remove_file(&tmp);
-                        None
-                    }
-                }
+                Staged::File { tmp, name } => self
+                    .shared
+                    .place(&tmp, &name)
+                    .then(|| Entry { value: serde_json::Value::Null, at_ms, file: Some(name) }),
                 Staged::Failed => None,
             };
             let now = now_ms();
@@ -582,8 +489,8 @@ impl Store {
     /// a refresh - and no-ops on a cold key, so a partial value is never
     /// mistaken for a fetched one.
     ///
-    /// A value kept in a file of its own (`keys::LARGE_VALUE_MIN`) is left
-    /// alone: nothing updates one in place.
+    /// A value kept in a file of its own (only a Playwright listing is) is
+    /// left alone: nothing updates one in place.
     ///
     /// `f` runs while the cache's lock is held: it must not call back into
     /// this cache (directly or through the free functions below), or it
@@ -658,6 +565,7 @@ impl Store {
                 && inner.disk.entries.is_empty()
                 && inner.session.is_empty()
             {
+                self.shared.sweep_large(&HashSet::new());
                 return false;
             }
             inner.disk.entries.clear();

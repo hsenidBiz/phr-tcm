@@ -1020,7 +1020,7 @@ fn a_new_listing_is_kept_as_its_suites_and_errors_with_a_hashed_fingerprint() {
 
 #[cfg(windows)]
 #[test]
-fn a_listing_of_any_size_is_kept_on_disk() {
+fn a_listing_of_any_size_is_kept_in_the_durable_tier() {
     let _held_browsers = crate::serial::held_browsers();
     let _slot = crate::serial::pw_repo();
     let d = clone();
@@ -1145,4 +1145,102 @@ fn a_kept_listing_is_listed_again_when_the_projects_change() {
     let third = Fake::new("dry-two.json");
     runner::list(d.path(), false, &show, &|a| third.launch(a)).unwrap();
     assert_eq!(listed(&third), [list_args(&strings(&["IN", "PH", "SL"]))]);
+}
+
+#[test]
+fn a_commented_out_project_is_not_listed_even_with_its_folder() {
+    let d = six_project_clone();
+    let config = r#"export default defineConfig({
+  use: { baseURL: 'http://localhost:3000' }, // not a comment start inside the string
+  projects: [
+    { name: 'unit', testDir: '.' },
+    { name: 'SL', testMatch: ['sl/**'] },
+    // { name: 'IN', testMatch: 'in/**' },
+    /* { name: "PH", testMatch: 'ph/**' }, */
+    { name: 'generated', testMatch: '_generated/**' },
+  ],
+});
+"#;
+    fs::write(d.path().join("playwright.config.ts"), config).unwrap();
+    assert_eq!(list_projects(d.path()), ["SL"]);
+}
+
+#[test]
+fn a_name_outside_the_projects_array_is_ignored() {
+    let d = six_project_clone();
+    let config = r#"export default defineConfig({
+  metadata: { name: 'PH' },
+  reporter: [['html', { name: 'IN' }]],
+  projects: [
+    { name: 'SL', use: { urls: ['http://a//b', "c//d"] } },
+  ],
+  name: 'IN',
+});
+"#;
+    fs::write(d.path().join("playwright.config.ts"), config).unwrap();
+    assert_eq!(list_projects(d.path()), ["SL"]);
+    // No projects array at all: every project is listed.
+    fs::write(d.path().join("playwright.config.ts"), "export default { name: 'SL' };").unwrap();
+    assert!(list_projects(d.path()).is_empty());
+}
+
+#[test]
+fn a_backtick_name_counts_and_a_dynamic_one_is_left_out() {
+    let d = six_project_clone();
+    let config = "export default defineConfig({ projects: [ { name: `SL` }, { name: `P${'H'}` }, { name: names.IN } ] });";
+    fs::write(d.path().join("playwright.config.ts"), config).unwrap();
+    assert_eq!(list_projects(d.path()), ["SL"]);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_filtered_listing_that_fails_is_made_again_for_every_project() {
+    let _held_browsers = crate::serial::held_browsers();
+    let _slot = crate::serial::pw_repo();
+    let d = six_project_clone();
+    let (show, _rx) = collect();
+    let fake = Fake::new("dry-two.json");
+    let launch = |a: &[String]| -> Result<Launch, String> {
+        if a.iter().any(|x| x.starts_with("--project=")) {
+            fake.asked.lock().unwrap().push(a.to_vec());
+            return Ok(Launch::test_program(
+                cmd(),
+                ["/D", "/C", "echo", "no such project"].map(OsString::from).to_vec(),
+                fake.dir.path().to_path_buf(),
+                "npx playwright test",
+            ));
+        }
+        fake.launch(a)
+    };
+    assert_eq!(runner::list(d.path(), true, &show, &launch).unwrap().tests.len(), 5);
+    let asked = fake.asked.lock().unwrap().clone();
+    assert_eq!(asked, [list_args(&strings(&["IN", "PH", "SL"])), list_args(&[])]);
+
+    // Kept under the plain print, which a later open accepts: nothing is
+    // listed again.
+    let never = |_: &[String]| -> Result<Launch, String> { panic!("listed again") };
+    assert_eq!(runner::list(d.path(), false, &show, &never).unwrap().tests.len(), 5);
+}
+
+#[test]
+fn a_kept_listing_is_read_through_its_age_limit() {
+    let _held_browsers = crate::serial::held_browsers();
+    let _slot = crate::serial::pw_repo();
+    let json = parse_list_stdout(&saved("list.json")).unwrap();
+    let (show, _rx) = collect();
+    let day = 24 * 60 * 60 * 1000;
+    let refused = |_: &[String]| -> Result<Launch, String> { Err("listed again".into()) };
+
+    // 29 days old: still used.
+    let d = clone();
+    let print = runner::fingerprint_hash(&runner::fingerprint(d.path()));
+    let kept = (print.clone(), runner::kept_listing(&json));
+    v2_lib::cache::put_at(&kept_key(d.path()), &kept, v2_lib::cache::now_ms() - 29 * day);
+    let never = |_: &[String]| -> Result<Launch, String> { panic!("listed while still young") };
+    assert_eq!(runner::list(d.path(), false, &show, &never).unwrap().tests.len(), 5);
+
+    // 31 days old: not used.
+    let d = clone();
+    v2_lib::cache::put_at(&kept_key(d.path()), &kept, v2_lib::cache::now_ms() - 31 * day);
+    assert_eq!(runner::list(d.path(), false, &show, &refused).unwrap_err(), "listed again");
 }
