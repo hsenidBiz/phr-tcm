@@ -27,6 +27,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.2",
+    date: "2026-12-08",
+    items: [
+      "The Playwright Runner opens much faster after a restart: the test list is kept between sessions however many tests the repo has, so it is listed again only when a spec or the Playwright config changes",
+      "When the Runner does list the tests, it lists only the country projects its tree shows, so a large repo no longer runs out of time while listing",
+      "In the Pull Requests repository filter, a repository you tick while searching joins the other ticked ones at the top once you clear the search",
+      "The Settings button in Auto Test now reads Auto Test Settings, so it is not mistaken for the app's own Settings",
+    ],
+  },
+  {
     version: "2.5.1",
     date: "2026-12-07",
     items: [
