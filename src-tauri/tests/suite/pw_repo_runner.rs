@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use v2_lib::pw_repo::process::{Launch, RunEvent, Sink};
 use v2_lib::pw_repo::runner::{
-    self, build_test_list, build_tree, count_matches, describe_command, explain_mismatch, list_args, marker_above,
+    self, build_test_list, build_tree, count_matches, describe_command, explain_mismatch, list_args, list_projects, listing_print, marker_above,
     parse_list_stdout, plan, read_options, render_test_list, report_index, reports, run_args,
     test_titles, BrowserMode, LastResult, ListedTest, RunAction, RunOptions, RunStart, Target, NOTHING_FAILED,
     NOTHING_PICKED, NO_SUCH_REPORT, RUN_LIST,
@@ -427,7 +427,11 @@ fn the_arguments_for_every_action_and_mode() {
             strings(&[&base[..], &["--list", "--reporter=json", "--pass-with-no-tests"]].concat())
         );
     }
-    assert_eq!(list_args(), strings(&["playwright", "test", "--list", "--reporter=json", "--pass-with-no-tests"]));
+    assert_eq!(list_args(&[]), strings(&["playwright", "test", "--list", "--reporter=json", "--pass-with-no-tests"]));
+    assert_eq!(
+        list_args(&strings(&["PH", "SL"])),
+        strings(&["playwright", "test", "--list", "--reporter=json", "--pass-with-no-tests", "--project=PH", "--project=SL"])
+    );
     assert_eq!(
         describe_command(&strings(&["test", "--grep", "a title"])),
         "npx playwright test --grep \"a title\""
@@ -549,7 +553,9 @@ impl Fake {
             let path = self.dir.path().join(name).into_os_string();
             vec![OsString::from("/D"), OsString::from("/C"), OsString::from("type"), path]
         };
-        let a = if args == list_args() {
+        // The listing (whatever projects it is limited to) is the one `--list`
+        // without a run list; the dry count names its run list.
+        let a = if args.iter().any(|a| a == "--list") && !args.iter().any(|a| a.starts_with("--test-list")) {
             typed("list.json")
         } else if args.iter().any(|a| a == "--list") {
             typed("dry.json")
@@ -669,7 +675,7 @@ fn a_matching_count_runs_and_writes_only_the_run_list() {
     let fake2 = Fake::new("dry-two.json");
     let again = runner::run(d.path(), &picked, RunAction::Picked, BrowserMode::Hidden, false, &show, &|a| fake2.launch(a)).unwrap();
     let RunStart::Started { run: run2, .. } = again else { panic!() };
-    assert!(fake2.asked.lock().unwrap().iter().all(|a| *a != list_args()));
+    assert!(fake2.asked.lock().unwrap().iter().all(|a| *a != list_args(&[])));
     while !matches!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), RunEvent::Done { run: r, .. } if r == run2) {}
 }
 
@@ -788,7 +794,7 @@ fn a_spec_added_after_listing_is_listed_again() {
         panic!()
     };
     assert_eq!(summary, "6 selected · 6 matched");
-    assert!(fake.asked.lock().unwrap().iter().any(|a| *a == list_args()), "it listed again");
+    assert!(fake.asked.lock().unwrap().iter().any(|a| *a == list_args(&[])), "it listed again");
     assert!(fs::read_to_string(d.path().join(RUN_LIST)).unwrap().contains(file));
     wait(run);
 }
@@ -1014,21 +1020,24 @@ fn a_new_listing_is_kept_as_its_suites_and_errors_with_a_hashed_fingerprint() {
 
 #[cfg(windows)]
 #[test]
-fn a_listing_over_the_cap_is_kept_in_memory_only() {
+fn a_listing_of_any_size_is_kept_on_disk() {
     let _held_browsers = crate::serial::held_browsers();
     let _slot = crate::serial::pw_repo();
     let d = clone();
     let fake = Fake::new("dry-two.json");
     let mut big = parse_list_stdout(&saved("list.json")).unwrap();
-    // Many short lines: the output is read a line at a time.
+    // Many short lines: the output is read a line at a time. Over a
+    // megabyte once kept, the size that used to be dropped.
     let one = serde_json::json!({ "message": "x".repeat(60) });
-    let n = v2_lib::cache::keys::PW_LIST_PERSIST_MAX / 60 + 1;
+    let n = 1_400_000 / 60;
     big["errors"] = serde_json::Value::Array(vec![one; n]);
     fs::write(fake.dir.path().join("list.json"), serde_json::to_string_pretty(&big).unwrap()).unwrap();
     let (show, _rx) = collect();
     runner::list(d.path(), true, &show, &|a| fake.launch(a)).unwrap();
-    assert!(v2_lib::cache::get::<serde_json::Value>(&kept_key(d.path())).is_none(), "not on disk");
-    // This session still has it: no second listing.
+    let (print, kept) = v2_lib::cache::get::<(String, serde_json::Value)>(&kept_key(d.path())).expect("kept");
+    assert_eq!(print, runner::fingerprint_hash(&runner::fingerprint(d.path())));
+    assert_eq!(kept["errors"].as_array().unwrap().len(), n);
+    // This session reuses it: no second listing.
     let never = |_: &[String]| -> Result<Launch, String> { panic!("listed again") };
     runner::list(d.path(), false, &show, &never).unwrap();
 }
@@ -1046,4 +1055,94 @@ fn the_disk_keeps_one_clones_listing() {
     }
     assert!(v2_lib::cache::get::<serde_json::Value>(&kept_key(one.path())).is_none());
     assert!(v2_lib::cache::get::<serde_json::Value>(&kept_key(two.path())).is_some());
+}
+
+// ---- Listing only the projects the tree shows ----------------------------------
+
+/// The team's config, cut down: the projects, single quotes and double.
+const SIX_PROJECTS: &str = r#"export default defineConfig({
+  projects: [
+    { name: 'unit', testDir: '.' },
+    { name: 'SL', testMatch: ['sl/**', 'common-components/**'] },
+    { name: "PH", testMatch: 'ph/**' },
+    { name: 'IN', testMatch: 'in/**' },
+    { name: 'generated-setup', testDir: './suites/_generated' },
+    { name: 'generated', testMatch: '_generated/**' },
+  ],
+});
+"#;
+
+/// A clone with `suites/sl`, `suites/ph`, `suites/in`, `suites/common-components`
+/// and `suites/_generated`, and the six-project config.
+fn six_project_clone() -> tempfile::TempDir {
+    let d = clone();
+    fs::create_dir_all(d.path().join("suites/ph")).unwrap();
+    fs::write(d.path().join("playwright.config.ts"), SIX_PROJECTS).unwrap();
+    d
+}
+
+#[test]
+fn only_the_projects_the_tree_shows_are_listed() {
+    let d = six_project_clone();
+    assert_eq!(list_projects(d.path()), ["IN", "PH", "SL"]);
+}
+
+#[test]
+fn a_folder_with_no_project_in_the_config_is_left_out() {
+    let d = six_project_clone();
+    fs::create_dir_all(d.path().join("suites/xx")).unwrap();
+    fs::create_dir_all(d.path().join("suites/.hidden")).unwrap();
+    assert_eq!(list_projects(d.path()), ["IN", "PH", "SL"]);
+    // And a project with no folder is not listed either.
+    fs::remove_dir_all(d.path().join("suites/ph")).unwrap();
+    assert_eq!(list_projects(d.path()), ["IN", "SL"]);
+}
+
+#[test]
+fn an_unreadable_config_lists_every_project() {
+    let d = six_project_clone();
+    fs::remove_file(d.path().join("playwright.config.ts")).unwrap();
+    assert!(list_projects(d.path()).is_empty());
+    assert!(!list_args(&list_projects(d.path())).iter().any(|a| a.starts_with("--project")));
+    // A config that names none of the folders' projects is the same.
+    fs::write(d.path().join("playwright.config.ts"), "export default {};\n").unwrap();
+    assert!(list_projects(d.path()).is_empty());
+}
+
+#[test]
+fn the_listing_print_follows_the_projects_listed() {
+    let d = six_project_clone();
+    let none = listing_print(d.path(), &[]);
+    assert_eq!(none, runner::fingerprint_hash(&runner::fingerprint(d.path())), "no projects: the fingerprint alone");
+    let two = listing_print(d.path(), &strings(&["IN", "SL"]));
+    let three = listing_print(d.path(), &strings(&["IN", "PH", "SL"]));
+    assert_ne!(two, none);
+    assert_ne!(two, three);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_kept_listing_is_listed_again_when_the_projects_change() {
+    let _held_browsers = crate::serial::held_browsers();
+    let _slot = crate::serial::pw_repo();
+    let d = six_project_clone();
+    fs::remove_dir_all(d.path().join("suites/ph")).unwrap();
+    let (show, _rx) = collect();
+    let listed = |fake: &Fake| fake.asked.lock().unwrap().clone();
+
+    let fake = Fake::new("dry-two.json");
+    runner::list(d.path(), false, &show, &|a| fake.launch(a)).unwrap();
+    assert_eq!(listed(&fake), [list_args(&strings(&["IN", "SL"]))], "only the projects the tree shows");
+
+    // Kept: nothing is listed again.
+    let again = Fake::new("dry-two.json");
+    runner::list(d.path(), false, &show, &|a| again.launch(a)).unwrap();
+    assert!(listed(&again).is_empty());
+
+    // A folder that adds a project is no spec, so the fingerprint is the
+    // same - the listing is still made again, for the new project.
+    fs::create_dir_all(d.path().join("suites/ph")).unwrap();
+    let third = Fake::new("dry-two.json");
+    runner::list(d.path(), false, &show, &|a| third.launch(a)).unwrap();
+    assert_eq!(listed(&third), [list_args(&strings(&["IN", "PH", "SL"]))]);
 }

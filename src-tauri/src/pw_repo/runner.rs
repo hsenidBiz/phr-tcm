@@ -30,7 +30,7 @@ use super::process::{self, Launch, RunEvent, Sink};
 use crate::cache::{self, keys};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -213,9 +213,39 @@ pub struct PwReport {
 
 // ---- The listing (cli/inventory/) ----------------------------------------------
 
-/// The listing's argv after `npx`.
-pub fn list_args() -> Vec<String> {
-    ["playwright", "test", "--list", "--reporter=json", "--pass-with-no-tests"].map(String::from).to_vec()
+/// The listing's argv after `npx`: limited to `projects` (one `--project=`
+/// each), or every project when there are none.
+pub fn list_args(projects: &[String]) -> Vec<String> {
+    ["playwright", "test", "--list", "--reporter=json", "--pass-with-no-tests"]
+        .map(String::from)
+        .into_iter()
+        .chain(projects.iter().map(|p| format!("--project={p}")))
+        .collect()
+}
+
+/// The Playwright projects worth listing: the ones the tree can show. The
+/// tree keeps a spec only under the project that owns its folder
+/// (`layout::owning_project`), so the projects are the owners of the
+/// first-level folders of `suites/` that the tree reads, kept only when
+/// `playwright.config.ts` names such a project (`--project=` of a name
+/// Playwright does not know is refused). The config's other projects (unit
+/// tests, generated setup) never reach the tree, and each one listed costs a
+/// compile of everything it matches. Sorted; empty when the config cannot be
+/// read or names none of them, which lists every project.
+pub fn list_projects(clone: &Path) -> Vec<String> {
+    let Ok(config) = std::fs::read_to_string(clone.join("playwright.config.ts")) else { return vec![] };
+    let Ok(named) = regex::Regex::new(r#"\bname\s*:\s*['"]([^'"]+)['"]"#) else { return vec![] };
+    let named: BTreeSet<&str> = named.captures_iter(&config).filter_map(|c| c.get(1)).map(|m| m.as_str()).collect();
+    let owners: BTreeSet<String> = std::fs::read_dir(clone.join("suites"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|name| !layout::skipped(name))
+        .map(|name| layout::owning_project(&[name]))
+        .collect();
+    owners.into_iter().filter(|p| named.contains(p.as_str())).collect()
 }
 
 /// The JSON in a `--reporter=json` run's stdout. Anything printed ahead of
@@ -911,25 +941,26 @@ fn capture(args: &[String], show: &Sink, launch: Starter) -> Result<String, Stri
     }
 }
 
-/// The clone's tests: the kept listing unless `refresh`, else a new one.
-/// The listing is kept in memory and on disk (it survives a restart), and
-/// used only while the clone's `fingerprint` is the one it was listed at -
-/// it has no age limit, the fingerprint alone says whether it is stale.
-/// Only what the tree reads is kept (`kept_listing`), with a hash of the
-/// fingerprint (`fingerprint_hash`); a listing of `PW_LIST_PERSIST_MAX`
-/// bytes or more is kept in memory only, and the disk keeps one clone's
-/// listing at a time (`cache::evict_pw_lists`). The ADO ids and results are
-/// read again either way.
+/// The clone's tests: the kept listing unless `refresh`, else a new one,
+/// of the projects the tree shows (`list_projects`).
+/// The listing is kept in memory and on disk, whatever its size (it survives
+/// a restart; a big one lives in a file of its own, see `cache`), and used
+/// only while the clone's `listing_print` is the one it was listed at, and
+/// for at most `PW_LIST_MAX_AGE_MS`. Only what the tree reads is kept
+/// (`kept_listing`), and the disk keeps one clone's listing at a time
+/// (`cache::evict_pw_lists`). The ADO ids and results are read again either
+/// way.
 pub fn list(clone: &Path, refresh: bool, show: &Sink, launch: Starter) -> Result<TestTree, String> {
     let key = keys::pw_list(&clone.to_string_lossy());
-    let print = fingerprint_hash(&fingerprint(clone));
+    let projects = list_projects(clone);
+    let print = listing_print(clone, &projects);
     let kept = |print: &str| -> Option<Arc<Value>> {
         if let Some((was, v)) = cache::session_fresh::<(String, Arc<Value>)>(&key, keys::SESSION_MAX_AGE) {
             if was == print {
                 return Some(v);
             }
         }
-        let (was, v) = cache::get::<(String, Value)>(&key)?;
+        let (was, v) = cache::fresh::<(String, Value)>(&key, keys::PW_LIST_MAX_AGE_MS)?;
         if was != print {
             // The clone changed since: the kept listing is of no more use.
             cache::forget(&key);
@@ -943,18 +974,8 @@ pub fn list(clone: &Path, refresh: bool, show: &Sink, launch: Starter) -> Result
     let raw = match if refresh { None } else { kept(&print) } {
         Some(v) => v,
         None => {
-            let v = Arc::new(kept_listing(&parse_list_stdout(&capture(&list_args(), show, launch)?)?));
-            match serde_json::to_string(&(&print, v.as_ref())) {
-                Ok(text) if text.len() < keys::PW_LIST_PERSIST_MAX => cache::put(&key, &(&print, v.as_ref())),
-                Ok(text) => {
-                    crate::applog::debug(format!(
-                        "pw-repo: the test listing is {} bytes, so it is kept for this session only",
-                        text.len()
-                    ));
-                    cache::forget(&key);
-                }
-                Err(_) => cache::forget(&key),
-            }
+            let v = Arc::new(kept_listing(&parse_list_stdout(&capture(&list_args(&projects), show, launch)?)?));
+            cache::put(&key, &(&print, v.as_ref()));
             cache::session_put(&key, (print, v.clone()));
             v
         }
@@ -972,6 +993,19 @@ pub fn kept_listing(full: &Value) -> Value {
         }
     }
     Value::Object(out)
+}
+
+/// What a kept listing is checked against: the hash of the clone's
+/// `fingerprint`, and of the projects listed when there are any, so a listing
+/// made for other projects is not used. With no projects it is the
+/// fingerprint's hash alone.
+pub fn listing_print(clone: &Path, projects: &[String]) -> String {
+    let print = fingerprint(clone);
+    if projects.is_empty() {
+        fingerprint_hash(&print)
+    } else {
+        fingerprint_hash(&format!("{print}\nprojects: {}", projects.join(",")))
+    }
 }
 
 /// A clone's `fingerprint` as kept beside its listing: its SHA-256, hex.

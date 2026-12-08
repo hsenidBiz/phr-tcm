@@ -196,6 +196,7 @@ mod browser_tabs;
 mod bugreport;
 mod bugs;
 mod cache;
+mod cache_large;
 mod capture_redact;
 mod case_markdown;
 mod case_priority;

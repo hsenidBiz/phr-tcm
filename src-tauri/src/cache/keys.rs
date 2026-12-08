@@ -28,8 +28,9 @@ pub fn tags(org: &str, project: &str) -> String {
 /// suites and refusals stayed in cache.json for ever. Every other kind is
 /// kept: tags and the assignment baselines are read stale on purpose
 /// (`cache::get`), and wiki pages and Playwright listings have their own
-/// eviction.
-pub const EXPIRING_KINDS: &[(&str, u64)] = &[("suite:", SUITE_TTL_MS), ("suite-refused:", SUITE_REFUSED_TTL_MS)];
+/// eviction (Playwright listings also expire here, at `PW_LIST_MAX_AGE_MS`).
+pub const EXPIRING_KINDS: &[(&str, u64)] =
+    &[("suite:", SUITE_TTL_MS), ("suite-refused:", SUITE_REFUSED_TTL_MS), (PW_LIST_PREFIX, PW_LIST_MAX_AGE_MS)];
 
 /// Session values older than this are removed on each session write. The
 /// longest session shelf life is a day (`RUN_OUTCOMES_TTL` and others).
@@ -259,16 +260,25 @@ pub fn suite_refused(base_url: &str, org: &str, project: &str, area: &str) -> St
     format!("suite-refused:{base_url}|{org}|{project}|{area}")
 }
 
-/// The Playwright tab reuses a clone's `playwright test --list` output,
-/// kept with the clone's fingerprint (durable tier, and the session tier so
-/// the disk copy is read once), with no age limit. Listing compiles every
-/// spec, so the tree is not listed again for each run or after a restart; a
-/// changed fingerprint, the Runner's Refresh, or a run's dry count catches a
-/// stale listing.
+// The Playwright tab reuses a clone's `playwright test --list` output,
+// kept with the clone's fingerprint (durable tier, and the session tier so
+// the disk copy is read once). Listing compiles every spec, so the tree is
+// not listed again for each run or after a restart; a changed fingerprint,
+// the Runner's Refresh, or a run's dry count catches a stale listing, and
+// `PW_LIST_MAX_AGE_MS` bounds how long an untouched one can mislead.
 
-/// A kept listing this size (bytes, serialized) or larger stays in memory
-/// only: the durable file is written whole on every change.
-pub const PW_LIST_PERSIST_MAX: usize = 1024 * 1024;
+/// A value whose serialized form is this many bytes or more is kept in a
+/// file of its own beside `cache.json` (`cache/<hash of the key>.json`)
+/// instead of inside it: the durable file is written whole on every change,
+/// so a megabyte-sized listing in it would be rewritten for every tag. The
+/// split is automatic in `put`; `get`/`fresh`/`forget` do not care which
+/// side a value is on.
+pub const LARGE_VALUE_MIN: usize = 256 * 1024;
+
+/// A kept Playwright listing older than this is dropped (a month, as for a
+/// remembered suite). It is read through `cache::fresh`, and dropped
+/// from the cache as it loads and on each write (`EXPIRING_KINDS`).
+pub const PW_LIST_MAX_AGE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Every listing key starts with this; the durable tier keeps one
 /// (`cache::evict_pw_lists`).
