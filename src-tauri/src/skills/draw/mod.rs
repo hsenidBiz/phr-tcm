@@ -52,10 +52,7 @@ fn layout_text(dir: &Path, rel_dir: &str, file: &str, json: Option<&str>) -> Res
     }
     use crate::skills::local::ReadError;
     match crate::skills::local::read_capped(&dir.join(rel_dir).join(file), MAX_LAYOUT_BYTES as u64) {
-        Ok(Some(t)) => Ok(t.replace("
-
-", "
-")),
+        Ok(Some(t)) => Ok(t.replace("\r\n", "\n")),
         Ok(None) => Err(bad(vec![format!(
             "No {rel_dir}/{file} in this workspace: write it first, or pass json."
         )])),

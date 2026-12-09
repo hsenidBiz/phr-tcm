@@ -217,3 +217,13 @@ fn journeys_warnings_add_the_fix_sentence() {
     assert!(!v["warnings"].as_array().unwrap().is_empty());
     assert_eq!(v["fix"], FIX_EVERY);
 }
+
+#[test]
+fn a_crlf_file_on_disk_draws_the_golden() {
+    let d = ws();
+    std::fs::create_dir_all(d.path().join("test-analysis")).unwrap();
+    std::fs::write(d.path().join("test-analysis/journeys.json"), J_JSON.replace('\n', "\r\n")).unwrap();
+    let (s, v) = draw_journeys_in(d.path(), None);
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(read(&d, "test-analysis/journeys.svg"), J_SVG);
+}
