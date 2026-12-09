@@ -645,7 +645,7 @@ async fn the_tool_policy_answer_says_whether_projects_are_combined() {
     assert!(!body.contains("all_projects"), "{body}");
     let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["autorun", "db_no_ask", "disabled", "experimental", "modules", "network_tools", "unlocked"]);
+    assert_eq!(keys, ["asking", "autorun", "db_no_ask", "disabled", "experimental", "modules", "network_tools", "unlocked"]);
 }
 
 #[tokio::test]
