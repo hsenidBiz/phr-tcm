@@ -25,7 +25,8 @@ use super::links::{attachment_link, attachment_name, page_url, stage_page_links}
 use super::publish_plan::{dry_run_json, parent_path, paths_to_read, plan_publish, Current, PublishPlan};
 use super::registry::{file_sha, load, log, save, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
 use super::setup::{describe, leaf, normalize_path};
-use super::setup_read::{ado_text, fail, today, Failure, SETUP_LOCK};
+use super::common::{ado_text, fail, today, Failure};
+use super::SETUP_LOCK;
 use super::stages::{StageSpec, ANALYSIS, DESIGN};
 use super::{feature_dir_in, join_no_links};
 use crate::ado::endpoints::percent_decode;

@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::feature_dir_in;
 use super::registry::{load, save};
-use super::setup_read::SETUP_LOCK;
+use super::SETUP_LOCK;
 
 const MAX_CHARS: usize = 1000;
 const BAD_REQUEST: &str = "Say which workspace and what to record: feature, and code and/or knowledge as text.";

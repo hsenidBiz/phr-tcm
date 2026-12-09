@@ -4,6 +4,7 @@
 //! `workspace.py`. Skill files are data; nothing here runs them.
 
 pub mod comment;
+pub mod common;
 pub mod links;
 pub mod publish;
 pub mod publish_plan;
@@ -23,6 +24,9 @@ pub use stages::*;
 
 /// The registry's file name, in the feature's folder.
 pub const REGISTRY: &str = "phx-test-case-generation.json";
+
+/// One registry change at a time (setup, publish, upload, sources): two at once would write the same files.
+pub(crate) static SETUP_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const MAX_FEATURE_CHARS: usize = 60;
 

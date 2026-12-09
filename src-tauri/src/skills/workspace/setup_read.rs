@@ -8,14 +8,14 @@ use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::Mutex;
 
 use super::registry::{load, new_registry, Registry, WikiBlock};
 use super::setup::{
     apply_setup, describe, leaf, normalize_path, pick_folder, plan_setup, Prefer, Snapshot, NO_REQUIREMENT,
 };
 use super::stages::STAGES;
-use super::feature_dir_in;
+use super::common::{ado_text, fail, today, Failure};
+use super::{feature_dir_in, SETUP_LOCK};
 use crate::ado::endpoints::{percent_decode, percent_encode_segment};
 use crate::ado::wiki_read::{resolve_feature_page, FeatureRef, TreeNode, VersionedPage, WikiRef};
 use crate::ado::{AdoClient, AdoError};
@@ -25,31 +25,6 @@ const NO_PAGE: &str = "There is no wiki page at that path.";
 const NO_WIKI: &str = "That wiki, or its project, was not found: check the wiki's name.";
 const CHANGED_WHILE_RUNNING: &str = "The workspace changed while setup ran: run it again.";
 const WIKI_CHANGED_WHILE_READING: &str = "A wiki page changed while it was being read: run setup again.";
-
-/// One setup at a time: two at once would write the same files.
-pub(super) static SETUP_LOCK: Mutex<()> = Mutex::const_new(());
-
-pub(super) type Failure = (u16, String);
-
-pub(super) fn fail(code: u16, msg: impl Into<String>) -> Failure {
-    (code, msg.into())
-}
-
-/// A sentence for a failed wiki call. The raw error goes to the log, never to the person.
-pub(super) fn ado_text(e: &AdoError) -> Failure {
-    match e {
-        AdoError::NotFound => fail(404, "That wiki page, or the wiki, was not found, or its name cannot be used."),
-        AdoError::Unauthorized => fail(401, "Azure DevOps did not accept the sign-in: sign in again."),
-        AdoError::Forbidden => fail(403, "Your account is not allowed to read that wiki."),
-        AdoError::RateLimited { .. } => fail(429, "Azure DevOps is limiting requests: try again in a minute."),
-        AdoError::RepositoryUnavailable => fail(404, e.to_string()),
-        AdoError::Network(sentence) => fail(502, sentence.clone()),
-        AdoError::Http { status, body } => {
-            crate::applog::warn(format!("skills: wiki read refused ({status}): {}", body.chars().take(200).collect::<String>()));
-            fail(502, format!("Azure DevOps refused the request ({status}). See Settings, Logs."))
-        }
-    }
-}
 
 fn kids(node: &TreeNode) -> &[TreeNode] {
     &node.sub_pages
@@ -137,10 +112,6 @@ fn org_name(organization: &str) -> String {
 
 fn wiki_ref(reg: &Registry) -> WikiRef {
     WikiRef { org: org_name(&reg.wiki.organization), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() }
-}
-
-pub(super) fn today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
 fn non_empty(s: &Option<String>) -> Option<&str> {
