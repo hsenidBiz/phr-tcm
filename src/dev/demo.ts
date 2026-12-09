@@ -1189,6 +1189,14 @@ function applyPatches() {
     searchPbisAll: (_o: string, query: string) =>
       ok(PBIS.filter((b) => shown(`${b.id} ${b.title}`).toLowerCase().includes(query.toLowerCase()))),
 
+    searchWikiPages: (_o: string, _p: string, query: string) =>
+      ok(
+        [
+          { file_name: "Leave.md", path: "/Demo/Leave", wiki_name: "Demo.wiki", wiki_id: "demo-wiki", project: "Demo Project", highlights: "" },
+          { file_name: "Payroll.md", path: "/Demo/Payroll", wiki_name: "Demo.wiki", wiki_id: "demo-wiki", project: "Demo Project", highlights: "" },
+        ].filter((h) => h.path.toLowerCase().includes(query.toLowerCase())),
+      ),
+
     listTestCaseFields: () => ok([]),
     testCaseFieldValues: () => ok([]),
     listProjectTags: () => ok(["demo", "smoke", "regression"]),
