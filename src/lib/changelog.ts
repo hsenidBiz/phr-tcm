@@ -27,6 +27,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.3",
+    date: "2026-12-10",
+    items: [
+      "With Experimental features on, a new Test Case Generator screen in Test Case Management follows the test case generation skills for a feature: find the feature's wiki page and copy the setup line for your AI assistant, read the downloaded requirement and solution pages, see the analysis with its journey diagrams, edge cases and open questions, and the test design with its mind map and test cases",
+      "Send to queue puts the designed test cases on the selected PBI's queue, ready to review and upload in Import Test Cases",
+      "When the assistant asks you to review, confirm or publish, the question appears on the screen. Before anything is written to the wiki, each page shows what will change, line by line, the way test case changes are shown before an upload",
+      "The /tcm:generate-test-cases command is now available to your AI assistant while Experimental features are on",
+    ],
+  },
+  {
     version: "2.5.3-beta.2",
     date: "2026-12-10",
     items: [
