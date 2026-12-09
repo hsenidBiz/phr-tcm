@@ -44,6 +44,11 @@ fn plain_path(p: PathBuf) -> PathBuf {
 
 /// The file's text, or why it was not read. None when it does not exist.
 pub fn read_small(path: &Path) -> Result<Option<String>, String> {
+    read_capped(path, MAX_FILE_BYTES)
+}
+
+/// `read_small` with the cap given: a file over `max` bytes is refused.
+pub fn read_capped(path: &Path, max: u64) -> Result<Option<String>, String> {
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -53,11 +58,11 @@ pub fn read_small(path: &Path) -> Result<Option<String>, String> {
         }
     };
     let mut bytes = Vec::new();
-    if let Err(e) = file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes) {
+    if let Err(e) = file.take(max + 1).read_to_end(&mut bytes) {
         crate::applog::warn(format!("skills: could not read {}: {e}", path.display()));
         return Err("a file in it could not be read".into());
     }
-    if bytes.len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > max {
         return Err("a file in it is too big to read".into());
     }
     String::from_utf8(bytes).map(Some).map_err(|_| "a file in it is not text".to_string())

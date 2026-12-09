@@ -242,6 +242,7 @@ mod skill_ask;
 mod skill_draw_fmt;
 mod skill_draw_journeys;
 mod skill_draw_mindmap;
+mod skill_draw_entry;
 mod guide;
 mod har;
 mod help;
