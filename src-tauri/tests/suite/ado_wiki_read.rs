@@ -156,6 +156,17 @@ async fn work_item_brief_reads_fields() {
 }
 
 #[tokio::test]
+async fn work_item_brief_refuses_a_route_moving_org_without_a_request() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&s).await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    for org in ["..", ".", "", " ", "a/b", r"a\b"] {
+        assert!(matches!(c.work_item_brief(org, 77).await, Err(AdoError::NotFound)), "{org:?}");
+    }
+    assert!(s.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn transport_error_names_no_url() {
     let addr = {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

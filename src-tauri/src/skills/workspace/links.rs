@@ -265,6 +265,11 @@ pub fn stage_page_links(feature_path: &str, s: &StageSpec) -> BTreeMap<String, S
         .collect()
 }
 
+/// Every `](target)` link target of a text, in order (`LINK.findall`).
+pub fn link_targets(text: &str) -> Vec<String> {
+    LINK.captures_iter(text).map(|c| c[1].to_string()).collect()
+}
+
 /// Relative links that point at no file of the stage: they are sent as they are.
 pub fn unknown_links(text: &str, known: &BTreeSet<String>) -> Vec<String> {
     LINK.captures_iter(text)

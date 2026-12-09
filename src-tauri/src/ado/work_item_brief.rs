@@ -15,6 +15,10 @@ impl AdoClient {
     /// One work item's title, type and project, read at the organization level
     /// so the caller needs no project. Read only.
     pub async fn work_item_brief(&self, org: &str, id: i32) -> Result<WorkItemBrief, AdoError> {
+        // The organization is one URL segment: nothing that could move the route.
+        if !super::wiki_read::segment_ok(org) {
+            return Err(AdoError::NotFound);
+        }
         let url = format!(
             "{}/{}/_apis/wit/workitems/{}?fields=System.Title,System.WorkItemType,System.TeamProject&api-version=7.1",
             self.base_url,
