@@ -41,6 +41,11 @@ export const commands = {
 	 */
 	searchPbisAll: (organization: string, query: string) => typedError<PbiHit[], AdoError>(__TAURI_INVOKE("search_pbis_all", { organization, query })),
 	/**
+	 *  The project's wiki pages matching `query`, for the Test Case Generator's
+	 *  feature page picker. A read-only search POST, like `search_pbis`' WIQL.
+	 */
+	searchWikiPages: (organization: string, project: string, query: string) => typedError<WikiHit[], AdoError>(__TAURI_INVOKE("search_wiki_pages", { organization, project, query })),
+	/**
 	 *  Which of `projects` already have Auto Test files: how the app picks a
 	 *  home project for someone whose files predate the "all projects" switch.
 	 *  A read-only listing of the Auto Test folder; nothing is created or moved.
@@ -10351,6 +10356,24 @@ export type WhenVisible_Serialize = {
 	selector: Target_Serialize,
 	within_ms: number,
 	then: Action_Serialize[],
+};
+
+/**
+ *  One wiki-search hit: enough to let the AI pick a page, then call
+ *  `get_wiki_page` with `wiki_id` + `path` for the full content.
+ */
+export type WikiHit = {
+	file_name: string,
+	path: string,
+	wiki_name: string,
+	wiki_id: string,
+	/**
+	 *  The project the page's wiki belongs to: the argument for a search of
+	 *  one project, the result's own project for an organization-wide one.
+	 */
+	project: string,
+	/**  Joined highlight fragments from all matched fields (may be empty). */
+	highlights: string,
 };
 
 /**

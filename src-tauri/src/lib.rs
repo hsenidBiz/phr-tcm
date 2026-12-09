@@ -145,6 +145,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             discovery::list_orgs,
             discovery::search_pbis,
             discovery::search_pbis_all,
+            discovery::search_wiki_pages,
             discovery::projects_with_autorun_files,
             cases::pbi_test_cases,
             queue::parse_import_file,

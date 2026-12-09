@@ -35,6 +35,22 @@ pub async fn search_pbis(
         .await
 }
 
+/// The project's wiki pages matching `query`, for the Test Case Generator's
+/// feature page picker. A read-only search POST, like `search_pbis`' WIQL.
+#[tauri::command]
+#[specta::specta]
+pub async fn search_wiki_pages(
+    app: tauri::AppHandle,
+    organization: String,
+    project: String,
+    query: String,
+) -> Result<Vec<ado::WikiHit>, ado::AdoError> {
+    let token = get_fresh_token(&app).await?;
+    ado::AdoClient::new(token)
+        .search_wiki(&organization, &project, &query, 20)
+        .await
+}
+
 /// PBI search across every project of the organization (the "treat all
 /// projects as one" path). Each hit names its own project.
 #[tauri::command]
