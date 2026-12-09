@@ -614,6 +614,11 @@ mod publish_run {
     }
 
     async fn wiki_with(comment_code: u16) -> MockServer {
+        wiki_for_item(comment_code, "Task").await
+    }
+
+    /// `wiki_with`, and the work item 5 is of the given type.
+    async fn wiki_for_item(comment_code: u16, item_type: &str) -> MockServer {
         let s = MockServer::start().await;
         feature_id(&s).await;
         get_page(&s, "/", None, "\"r\"").await;
@@ -629,7 +634,7 @@ mod publish_run {
             .and(path("/org/_apis/wit/workitems/5"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "id": 5,
-                "fields": {"System.Title": "Write tests", "System.WorkItemType": "Task", "System.TeamProject": "HRM"}
+                "fields": {"System.Title": "Write tests", "System.WorkItemType": item_type, "System.TeamProject": "HRM"}
             })))
             .mount(&s)
             .await;
@@ -1162,6 +1167,21 @@ mod publish_run {
         assert_eq!(asked.payload["wiki"]["project"], "HRM");
         assert_eq!(asked.payload["wiki"]["wiki"], "HRM.wiki");
         assert_eq!(asked.payload["wiki"]["parent_page"], PARENT);
+    }
+
+    #[tokio::test]
+    async fn the_question_names_the_kind_of_work_item_it_comments_on() {
+        for (kind, line) in [("Bug", "Comment on bug 5: Write tests."), ("Task", "Comment on task 5: Write tests.")] {
+            let _g = serial::skill_ask();
+            let s = wiki_for_item(200, kind).await;
+            let (t, _dir) = root();
+            let answerer = answer_when_asked(false);
+            let body = r#"{"feature":"feature","stage":"analysis","task":5}"#;
+            let (code, _) = run(&s, t.path(), body, Duration::from_secs(5)).await;
+            let asked = answerer.await.unwrap();
+            assert_eq!(code, 200);
+            assert!(asked.text.lines().any(|l| l == line), "{}", asked.text);
+        }
     }
 
     #[tokio::test]

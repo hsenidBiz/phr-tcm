@@ -524,3 +524,22 @@ async fn bad_requests_and_a_bad_feature_are_refused() {
     let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
     assert_eq!(code, 404);
 }
+
+#[tokio::test]
+async fn a_queued_file_whose_cases_are_not_a_list_gets_the_new_entries_anyway() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    put(&dir, &format!("upload/pbi-{PBI}.json"), r#"{"test_cases": "oops", "other": 1}"#);
+    let out = first_call(root.path()).await;
+    assert_eq!(out["queued"], 2, "{out}");
+    let doc = read_queue(&dir);
+    assert_eq!(doc["other"], 1, "the file's own fields stay");
+    assert_eq!(doc["test_cases"].as_array().unwrap().len(), 2, "{doc}");
+    // The next call sees the entries waiting, not removed from the queue.
+    let (_s, c) = mock_pbi(&[]).await;
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
+    assert_eq!(code, 200, "{text}");
+    let again = parse(&text);
+    assert_eq!(again["waiting"], 2, "{again}");
+    assert!(again.get("removed_from_queue").is_none(), "{again}");
+}

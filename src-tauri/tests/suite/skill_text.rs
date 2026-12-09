@@ -43,7 +43,10 @@ fn preamble_lists_replaces_in_order() {
         assert!(at >= last, "{script} out of order");
         last = at;
     }
-    assert!(p.contains("review -> review_panel"));
+    // `ask_user` takes a review (with files) or a confirm: the preamble names only those two kinds.
+    assert!(p.contains("`ask_user` with kind `review` and the files to show for: cases, diagram, documents, review"), "{p}");
+    assert!(p.contains("; with kind `confirm` for: confirm"), "{p}");
+    assert!(!p.contains("review_panel") && !p.contains("-> case_list"), "{p}");
     assert!(p.ends_with("\n\n---\n"));
 }
 
@@ -90,7 +93,11 @@ fn unmapped_skill_has_a_note() {
     let (code, v) = get(t.path(), "phx-other");
     assert_eq!(code, 200);
     assert_eq!(v["preamble"], "");
-    assert_eq!(v["note"], "This skill has no TCM tool map.");
+    let note = v["note"].as_str().unwrap();
+    assert!(note.starts_with("This skill has no TCM tool map."), "{note}");
+    for t in v2_lib::ai_tools::EXPERIMENTAL_TOOLS {
+        assert!(note.contains(t), "{t} missing from {note}");
+    }
 }
 
 #[test]

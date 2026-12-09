@@ -165,6 +165,8 @@ fn constants() {
     // question must end, and a publish confirm before the ask it sits in.
     assert!(ASK_TIMEOUT_SECS < 300 && PUBLISH_CONFIRM_SECS < 300);
     assert!(PUBLISH_CONFIRM_SECS < ASK_TIMEOUT_SECS);
+    // The reads and writes after the yes (up to 20 tries per attachment, the pages) need room too.
+    assert_eq!(PUBLISH_CONFIRM_SECS, 150);
     assert!(TIMED_OUT.contains("answer in Test Case Manager"));
 }
 

@@ -147,6 +147,20 @@ async fn attachment_body_is_base64() {
 }
 
 #[tokio::test]
+async fn an_attachment_answer_with_no_path_is_a_sentence_not_a_status() {
+    let s = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/org/HRM/_apis/wiki/wikis/HRM.wiki/attachments"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"name": "F1-x-v1.svg"})))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let e = c.put_wiki_attachment(&wref(), "F1-x-v1.svg", b"a").await.unwrap_err();
+    assert!(matches!(e, WikiWriteError::Refused(_)), "{e:?}");
+    assert!(!e.to_string().contains("201") && !e.to_string().contains("200"), "{e}");
+}
+
+#[tokio::test]
 async fn comment_reads_id_or_comment_id() {
     for body in [serde_json::json!({"id":50,"text":"x"}), serde_json::json!({"commentId":50})] {
         let s = MockServer::start().await;

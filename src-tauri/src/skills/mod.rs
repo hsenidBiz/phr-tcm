@@ -3,21 +3,21 @@
 //! (`tcm_map`) and checked against each installed skill (`drift`).
 //! Skill files are data; they are never executed or loaded as HTML or script.
 
-pub mod index;
-pub mod events;
-pub mod install;
-pub mod listing;
-pub mod local;
-pub mod runtime;
 pub mod ask;
 pub mod draw;
 pub mod drift;
+pub mod events;
+pub mod index;
+pub mod install;
+pub mod listing;
+pub mod local;
 pub mod pairwise;
+pub mod runtime;
 pub mod skill_md;
 pub mod skill_text;
-pub mod workspace;
 pub mod source;
 pub mod tcm_map;
+pub mod workspace;
 
 use std::path::{Path, PathBuf};
 

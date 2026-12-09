@@ -151,9 +151,12 @@ fn appended(existing: Option<Value>, new: Vec<Value>) -> Value {
             Value::Array(a)
         }
         Some(Value::Object(mut o)) => {
-            let list = o.entry("test_cases").or_insert_with(|| Value::Array(Vec::new()));
-            if let Value::Array(a) = list {
-                a.extend(new);
+            // A `test_cases` that is not a list holds nothing of ours: it is replaced, so the new entries are not lost.
+            match o.get_mut("test_cases") {
+                Some(Value::Array(a)) => a.extend(new),
+                _ => {
+                    o.insert("test_cases".to_string(), Value::Array(new));
+                }
             }
             Value::Object(o)
         }

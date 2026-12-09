@@ -186,9 +186,14 @@ fn ask_text(plan: &PublishPlan, spec: &StageSpec, reg: &Registry) -> String {
         });
     }
     if let (Some((id, _)), task) = (&plan.comment, &plan.task) {
+        // The id can be any kind of work item: say which.
         lines.push(match task {
-            Some(t) => format!("Comment on task {id}: {}.", t.title),
-            None => format!("Comment on task {id}."),
+            Some(t) => {
+                let kind = t.work_item_type.trim().to_lowercase();
+                let kind = if kind.is_empty() { "work item" } else { kind.as_str() };
+                format!("Comment on {kind} {id}: {}.", t.title)
+            }
+            None => format!("Comment on work item {id}."),
         });
     }
     lines.join("\n")

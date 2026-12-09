@@ -19,6 +19,11 @@ const TOO_BIG: &str = "The skill's files are larger than Test Case Manager hands
 const NO_SKILL_MD: &str = "The skill's SKILL.md could not be read as text.";
 const NO_MAP: &str = "This skill has no TCM tool map.";
 
+/// The note for a skill with no map: that, and the tools TCM has, so an assistant can still use them.
+fn no_map_note() -> String {
+    format!("{NO_MAP} The skill tools in Test Case Manager are: {}.", crate::ai_tools::EXPERIMENTAL_TOOLS.join(", "))
+}
+
 /// The note that opens the text, generated from the map: never written per skill.
 pub fn preamble(map: &SkillMap) -> String {
     let mut out = String::from(
@@ -32,11 +37,21 @@ pub fn preamble(map: &SkillMap) -> String {
          write the skills' files under the `workspace` path skill_setup returned.\n",
     );
     if !map.ui.is_empty() {
-        let steps: Vec<String> = map.ui.iter().map(|(step, block)| format!("{step} -> {block}")).collect();
-        out.push_str(&format!(
-            "Ask the person in TCM, not in the chat: call `ask_user` for these steps: {}.\n",
-            steps.join(", ")
-        ));
+        // `ask_user` takes two kinds only: a confirmation, and a review of files.
+        let steps_of = |confirm: bool| -> Vec<&str> {
+            map.ui.iter().filter(|(_, block)| (*block == "confirm_dialog") == confirm).map(|(step, _)| *step).collect()
+        };
+        let (confirm, review) = (steps_of(true), steps_of(false));
+        out.push_str("Ask the person in TCM, not in the chat, by calling `ask_user`");
+        if !review.is_empty() {
+            out.push_str(&format!(" with kind `review` and the files to show for: {}", review.join(", ")));
+        }
+        if !confirm.is_empty() {
+            let joiner = if review.is_empty() { " with" } else { "; with" };
+            out.push_str(&format!("{joiner} kind `confirm` for: {}", confirm.join(", ")));
+        }
+        out.push_str(".
+");
     }
     out.push_str("`skill_publish` asks for the yes in TCM itself; never ask for that yes in the chat.\n\n---\n");
     out
@@ -96,7 +111,7 @@ pub fn skill_text(library_root: &Path, name: &str) -> (u16, String) {
         "uses": map.filter(|m| m.skill.eq_ignore_ascii_case(&skill.name)).map(|m| m.uses.to_vec()).unwrap_or_default(),
     });
     if map.is_none() {
-        out["note"] = json!(NO_MAP);
+        out["note"] = json!(no_map_note());
     }
     (200, out.to_string())
 }

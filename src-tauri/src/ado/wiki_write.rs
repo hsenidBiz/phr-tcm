@@ -243,9 +243,7 @@ impl AdoClient {
             200 | 201 => serde_json::from_str::<serde_json::Value>(&sent.body)
                 .ok()
                 .and_then(|v| v["path"].as_str().map(str::to_string))
-                .ok_or_else(|| {
-                    AdoError::Http { status, body: "Azure DevOps returned no attachment path.".into() }.into()
-                }),
+                .ok_or_else(|| refused("The file was uploaded but Azure DevOps did not say where it is stored: try publishing again.")),
             401 | 403 | 404 | 429 => Err(status_error(status, sent.retry_after, sent.body).into()),
             409 => Err(WikiWriteError::NameTaken),
             s if (400..500).contains(&s) && sent.body.to_ascii_lowercase().contains("already exist") => {

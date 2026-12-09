@@ -3,12 +3,12 @@
 
 use crate::skills::ask::{self, AskAnswer, PendingAsk};
 
-/// The question waiting for the person, if any. None while Experimental
-/// features are off.
+/// The question waiting for the person, if any. None while the skill tools
+/// are not offered (Experimental off, or Basic mode on).
 #[tauri::command]
 #[specta::specta]
 pub fn skill_ask_pending() -> Option<PendingAsk> {
-    if !crate::experimental::on() {
+    if !crate::experimental::tools_offered() {
         return None;
     }
     ask::pending()
@@ -18,6 +18,8 @@ pub fn skill_ask_pending() -> Option<PendingAsk> {
 #[tauri::command]
 #[specta::specta]
 pub fn skill_ask_answer(id: u32, answer: AskAnswer) -> Result<(), String> {
-    crate::experimental::require()?;
+    if !crate::experimental::tools_offered() {
+        return Err(crate::ai_bridge::EXPERIMENTAL_OFF.to_string());
+    }
     crate::skills::ask::answer(id, answer)
 }

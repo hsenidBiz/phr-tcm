@@ -405,7 +405,7 @@ export const MCP_TOOLS: McpToolInfo[] = [
   {
     name: "draw_test_design",
     label: "Draw the test design",
-    summary: "Draw a feature's test design into its workspace, with wiki pages if asked.",
+    summary: "Draw a feature's test design into its workspace, with page files in the workspace if asked.",
   },
   {
     name: "skill_publish",

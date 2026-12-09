@@ -23,7 +23,7 @@ pub(crate) fn ado_text(e: &AdoError) -> Failure {
         AdoError::Network(sentence) => fail(502, sentence.clone()),
         AdoError::Http { status, body } => {
             crate::applog::warn(format!("skills: wiki read refused ({status}): {}", body.chars().take(200).collect::<String>()));
-            fail(502, format!("Azure DevOps refused the request ({status}). See Settings, Logs."))
+            fail(502, format!("Azure DevOps refused the request ({status}). See Settings → Logs."))
         }
     }
 }

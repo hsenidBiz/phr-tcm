@@ -641,3 +641,28 @@ async fn a_feature_with_no_requirement_page_creates_nothing() {
     assert!(text.contains("The feature page has no Requirement sub-page"), "{text}");
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
 }
+
+/// Documents today's behaviour (the published script's, as far as it can be told): the folder is
+/// chosen by the feature's wiki path alone, so a second wiki or project with the same feature path
+/// takes over the first one's workspace, and setup then points the registry at the new wiki. Not
+/// changed in this round; kept here so a change to it is a decision.
+#[tokio::test]
+async fn a_second_wiki_with_the_same_feature_path_reuses_the_folder_and_takes_it_over() {
+    let s = MockServer::start().await;
+    mock_wiki(&s, "\"b1\"").await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let root = tempfile::tempdir().unwrap();
+    let (code, text) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;
+    assert_eq!(code, 200, "{text}");
+    let ws = root.path().join("feature");
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.wiki, "HRM.wiki");
+
+    // The same feature path on another wiki of the same project: the same folder.
+    let name = pick_folder(root.path(), "/Feature", 1234).unwrap();
+    assert_eq!(name, "feature");
+    let mut reg = load(&ws).unwrap().unwrap();
+    reg.wiki.wiki = "Other.wiki".into();
+    reg.wiki.project = "Other".into();
+    v2_lib::skills::workspace::save(&ws, &mut reg).unwrap();
+    assert_eq!(pick_folder(root.path(), "/Feature", 77).unwrap(), "feature", "no wiki is compared, only the feature path");
+}

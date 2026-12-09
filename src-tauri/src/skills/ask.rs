@@ -36,8 +36,10 @@ pub fn not_yet(tool: &str) -> String {
 /// How long `ask_user` waits for the person. Under the proxy's 300 s limit on
 /// one bridge call (`mcp/bridge.rs`).
 pub const ASK_TIMEOUT_SECS: u64 = 240;
-/// How long a publish confirm waits. Shorter than `ASK_TIMEOUT_SECS`.
-pub const PUBLISH_CONFIRM_SECS: u64 = 180;
+/// How long a publish confirm waits. Shorter than `ASK_TIMEOUT_SECS`, so the reads and
+/// writes that follow the yes (up to 20 tries per attachment, the pages) still fit under
+/// the proxy's 300 s limit on one bridge call.
+pub const PUBLISH_CONFIRM_SECS: u64 = 150;
 
 pub const BUSY: &str = "Another question is already waiting in Test Case Manager: wait for the person to answer it.";
 pub const STALE: &str = "That question is no longer waiting.";
