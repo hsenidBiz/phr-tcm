@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GROUP_HEADER_ROW } from "../../components/ui/group-header";
-import { ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { useRowKeys } from "../../lib/useRowKeys";
 import { clickHow, useRowSelection } from "../../lib/useRowSelection";
 import { WindowedList } from "../../components/ui/windowed-list";
@@ -20,7 +20,6 @@ import { SearchInput } from "../../components/ui/search-input";
 import { Skeleton } from "../../components/ui/skeleton";
 import { useFieldRefs } from "../../hooks/useFieldRefs";
 import { loadNotes, saveNote } from "../../lib/caseNotes";
-import { cn } from "../../lib/cn";
 import { usePersistedStringSet } from "../../lib/collapsedGroups";
 import {
   sidebarCollapsedSnapshot,
@@ -34,7 +33,7 @@ import { exportPathFor, rememberExportPath } from "../../lib/exportDir";
 import { pagePalette } from "../../lib/reportTheme";
 import { toTestCase } from "../../lib/testCaseConvert";
 import { save } from "@tauri-apps/plugin-dialog";
-import CaseDetail from "./CaseDetail";
+import { ViewRow } from "./ViewRow";
 import CommentModal from "./CommentModal";
 import {
   IconClear,
@@ -52,91 +51,6 @@ import {
 /** A collapsed card is about this tall; open ones are measured. */
 const ROW_ESTIMATE_PX = 40;
 
-/** One case of the list. Memo: its handlers are made once by the list and
- * reach the list's current state themselves, so a click on one case draws
- * only the rows whose selection, open state or comment changed. */
-const ViewRow = memo(function ViewRow({
-  c,
-  selected,
-  open,
-  note,
-  onCardClick,
-  onToggleOpen,
-  onComment,
-  onSaveNote,
-  index,
-  measure,
-  tabbable = false,
-  onRowFocus,
-}: {
-  c: TestCaseFull;
-  selected: boolean;
-  open: boolean;
-  note: string;
-  /** Position in the list and the window's measure ref (WindowedList). */
-  index?: number;
-  measure?: (el: Element | null) => void;
-  /** In the Tab order (useRowKeys' roving tabindex). */
-  tabbable?: boolean;
-  onRowFocus?: (id: number) => void;
-  onCardClick: (c: TestCaseFull, e: MouseEvent) => void;
-  onToggleOpen: (id: number) => void;
-  onComment: (c: TestCaseFull) => void;
-  onSaveNote: (id: number, text: string) => void;
-}) {
-  return (
-    <li
-      ref={measure}
-      data-index={index}
-      data-row-key={c.id}
-      tabIndex={tabbable ? 0 : -1}
-      onFocus={(e) => e.target === e.currentTarget && onRowFocus?.(c.id)}
-      className={cn(
-        "cv-row cursor-pointer select-none rounded-md border transition-colors",
-        selected ? "border-accent bg-accent-soft" : "border-border hover:border-border-strong",
-      )}
-      onClick={(e) => onCardClick(c, e)}
-      onDoubleClick={() => onToggleOpen(c.id)}
-    >
-      <div className="flex items-center gap-2 px-3 py-2 text-sm">
-        <button
-          aria-label={`Expand #${c.id}`}
-          className="text-muted hover:text-accent"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleOpen(c.id);
-          }}
-        >
-          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        </button>
-        <span className="id-mono text-faint">#{c.id}</span>
-        <span className="text-text">{c.title}</span>
-        {note && (
-          <button
-            aria-label="Has a local comment"
-            title={note}
-            className="flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent transition-colors hover:bg-accent-soft/80"
-            onClick={(e) => {
-              // A focused dialog for the comment - no need to
-              // expand the whole case.
-              e.stopPropagation();
-              onComment(c);
-            }}
-          >
-            <MessageSquare size={11} />
-            <span className="label-trim">Comment</span>
-          </button>
-        )}
-        <span className="ml-auto text-xs text-faint">
-          {c.steps.length} steps · {c.automation_status}
-        </span>
-      </div>
-      <Collapse open={open}>
-        <CaseDetail c={c} note={note} onSaveNote={(text) => onSaveNote(c.id, text)} />
-      </Collapse>
-    </li>
-  );
-});
 
 export default function ViewCases({
   org,
