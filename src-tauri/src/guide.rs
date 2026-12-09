@@ -128,22 +128,13 @@ pub fn fingerprint(root: &Path) -> std::io::Result<String> {
     Ok(sha256_hex(all.as_bytes()))
 }
 
-/// A record's folder, but only if it is a plain folder name directly under
-/// `help/` - never a path that could point elsewhere.
-fn plain_folder_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\', ':'])
-}
-
 /// The installed record and the folder it names - only when that folder
 /// holds an `index.html`. A missing, unreadable or dangling record is None,
 /// the same as nothing installed.
 pub fn read_installed(help_root: &Path) -> Option<(Installed, PathBuf)> {
     let text = std::fs::read_to_string(help_root.join(RECORD)).ok()?;
     let rec: Installed = serde_json::from_str(&text).ok()?;
-    if !plain_folder_name(&rec.folder) {
+    if !crate::fs_safe::plain_folder_name(&rec.folder) {
         return None;
     }
     let folder = help_root.join(&rec.folder);
@@ -206,25 +197,6 @@ pub fn state_for(installed: Option<&Installed>, published: Option<&Published>) -
     }
 }
 
-/// Whether a zip entry name may be unpacked, and the folder/file names it is
-/// made of. Split on BOTH `/` and `\` (some Windows zippers write
-/// backslashes); it must not be empty, absolute, name a drive (any `:`), or
-/// climb out with `..`.
-fn safe_entry(name: &str) -> Option<Vec<&str>> {
-    let mut parts: Vec<&str> = name.split(['/', '\\']).collect();
-    // A trailing separator marks a folder.
-    if parts.last() == Some(&"") {
-        parts.pop();
-    }
-    if parts.is_empty() || parts[0].is_empty() {
-        return None;
-    }
-    if parts.iter().any(|p| *p == ".." || p.contains(':')) {
-        return None;
-    }
-    Some(parts.into_iter().filter(|p| !p.is_empty() && *p != ".").collect())
-}
-
 /// Unpack `zip_path` into `into`. Every entry name is checked first, and one
 /// unsafe name refuses the whole zip before anything is written. `Err`
 /// carries the reason for the log.
@@ -236,7 +208,7 @@ pub fn unpack(zip_path: &Path, into: &Path) -> Result<(), String> {
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i).map_err(|e| format!("zip entry {i}: {e}"))?;
         let name = entry.name().to_string();
-        let parts = safe_entry(&name).ok_or_else(|| format!("unsafe zip entry name {name:?}"))?;
+        let parts = crate::fs_safe::safe_entry(&name).ok_or_else(|| format!("unsafe zip entry name {name:?}"))?;
         let is_dir = entry.is_dir() || name.ends_with(['/', '\\']);
         plan.push((parts.iter().collect::<PathBuf>(), is_dir));
     }
@@ -291,7 +263,7 @@ pub fn install(help_root: &Path, zip_path: &Path, published: &Published) -> Resu
 
 fn install_inner(help_root: &Path, zip_path: &Path, published: &Published) -> Result<PathBuf, String> {
     let folder = &published.fingerprint;
-    if !plain_folder_name(folder) || folder.starts_with('.') {
+    if !crate::fs_safe::plain_folder_name(folder) || folder.starts_with('.') {
         return Err(format!("fingerprint {folder:?} is not a plain folder name"));
     }
     let size = std::fs::metadata(zip_path).map_err(|e| format!("stat zip: {e}"))?.len();
