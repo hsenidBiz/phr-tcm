@@ -19,6 +19,7 @@ import { hydrateModules, useModule } from "../lib/modules";
 import { unattendedRunGoing, useBackgroundRun } from "../lib/backgroundRun";
 import Modules from "./Modules";
 import { publishSimpleSwitchFailures, useAppSimpleMode, useSimpleSwitchFailures } from "../lib/appSimpleMode";
+import ExperimentalSetting from "../components/settings/ExperimentalSetting";
 import { SettingRow, SettingsCard } from "../components/settings/SettingsCard";
 import { useTileLayout } from "../components/settings/useTileLayout";
 import ChangelogVersionTitle from "../components/ChangelogVersionTitle";
@@ -1015,6 +1016,7 @@ export default function Settings({
             </p>
           )}
         </SettingRow>
+        <ExperimentalSetting />
         {!simple && (
           <SettingRow
             name="Modules"
