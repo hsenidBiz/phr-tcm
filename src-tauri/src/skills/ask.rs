@@ -201,6 +201,7 @@ pub fn parse_new_ask(body: &str) -> Result<NewAsk, String> {
         title: title.to_string(),
         text: text.to_string(),
         files,
-        payload: obj.get("payload").cloned().unwrap_or(serde_json::Value::Null),
+        // Never taken from the body: only `skill_publish` fills a payload.
+        payload: serde_json::Value::Null,
     })
 }

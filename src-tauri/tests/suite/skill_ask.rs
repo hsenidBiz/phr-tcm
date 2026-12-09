@@ -65,7 +65,30 @@ async fn second_ask_is_busy() {
 #[tokio::test]
 async fn stale_id_refused() {
     let _g = serial::skill_ask();
-    assert_eq!(answer(999_999, AskAnswer { yes: true, text: None }), Err(STALE.to_string()));
+    let waiter = tokio::spawn(ask(question("t"), Duration::from_secs(5)));
+    let p = wait_pending().await;
+    assert_eq!(answer(p.id + 1, AskAnswer { yes: true, text: None }), Err(STALE.to_string()));
+    assert_eq!(ask::pending().map(|x| x.id), Some(p.id));
+    answer(p.id, AskAnswer { yes: true, text: None }).unwrap();
+    assert_eq!(waiter.await.unwrap(), AskOutcome::Answered { yes: true, text: None });
+}
+
+#[tokio::test]
+async fn raising_and_answering_fire_the_sink_without_deadlock() {
+    let _g = serial::skill_events();
+    let _a = serial::skill_ask();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c = calls.clone();
+    // Reads the store, as the app's sink does: hangs if a fire happened under the slot lock.
+    v2_lib::skills::events::on_ask_changed(move || {
+        let _ = ask::pending();
+        c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    let waiter = tokio::spawn(ask(question("t"), Duration::from_secs(5)));
+    let p = wait_pending().await;
+    answer(p.id, AskAnswer { yes: true, text: None }).unwrap();
+    waiter.await.unwrap();
+    assert!(calls.load(std::sync::atomic::Ordering::SeqCst) >= 2);
 }
 
 #[tokio::test]
@@ -80,7 +103,7 @@ async fn a_dropped_ask_clears_the_slot() {
 }
 
 #[tokio::test]
-async fn ids_count_up_from_one() {
+async fn ids_increase() {
     let _g = serial::skill_ask();
     let a = tokio::spawn(ask(question("a"), Duration::from_secs(5)));
     let first = wait_pending().await;
@@ -117,7 +140,16 @@ fn a_question_names_only_files_inside_a_workspace() {
 }
 
 #[test]
+fn a_bridge_body_cannot_fill_the_payload() {
+    let q = parse_new_ask(r#"{"kind":"review","title":"t","payload":{"a":1}}"#).unwrap();
+    assert_eq!(q.payload, serde_json::Value::Null);
+}
+
+#[test]
 fn a_question_is_capped() {
+    let fifty: Vec<String> = (0..50).map(|i| format!("\"f{i}.md\"")).collect();
+    let ok = format!(r#"{{"kind":"review","title":"t","feature":"f","files":[{}]}}"#, fifty.join(","));
+    assert_eq!(parse_new_ask(&ok).unwrap().files.len(), 50);
     let long = "x".repeat(20_001);
     assert!(parse_new_ask(&format!(r#"{{"kind":"review","title":"t","text":"{long}"}}"#)).is_err());
     let at_cap = "x".repeat(20_000);
@@ -159,7 +191,10 @@ fn only_the_webview_command_answers() {
             }
             scanned += 1;
             let src = std::fs::read_to_string(&path).unwrap();
-            assert!(!src.contains("ask::answer("), "{rel} must not answer a question - only commands/skill_ask.rs may");
+            let names_answer = src.contains("ask::answer")
+                || src.contains("ask::*")
+                || src.split("ask::{").skip(1).any(|r| r.split('}').next().unwrap_or("").split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "answer" || w == "*"));
+            assert!(!names_answer, "{rel} must not answer a question - only commands/skill_ask.rs may");
         }
     }
     assert!(scanned > 40, "only {scanned} files scanned - is the walk looking in src/?");
