@@ -1,7 +1,7 @@
 //! The shared HTML escaper's output, pinned. Every report, page and step
 //! fragment escapes through it, so a change here changes all of them.
 
-use v2_lib::html_escape::{esc, esc_attr};
+use v2_lib::html_escape::{esc, esc_attr, esc_text};
 
 /// The single-pass escaper `esc_attr` replaced (the Auto Test report's own
 /// copy): every character mapped once, `'` included.
@@ -57,5 +57,15 @@ fn esc_attr_matches_the_single_pass_escaper_it_replaced() {
     for text in corpus() {
         assert_eq!(esc_attr(&text), single_pass(&text), "{text:?}");
         assert_eq!(esc(&text), single_pass(&text).replace("&#39;", "'"), "{text:?}");
+    }
+}
+
+#[test]
+fn esc_text_escapes_only_ampersand_and_angle_brackets() {
+    assert_eq!(esc_text("a<b>&\"c'"), "a&lt;b&gt;&amp;\"c'");
+    assert_eq!(esc_text("&amp;"), "&amp;amp;");
+    assert_eq!(esc_text(""), "");
+    for text in corpus() {
+        assert_eq!(esc(&text), esc_text(&text).replace('"', "&quot;"), "{text:?}");
     }
 }

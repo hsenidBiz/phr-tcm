@@ -9,6 +9,7 @@ pub mod listing;
 pub mod local;
 pub mod runtime;
 pub mod ask;
+pub mod draw;
 pub mod manifest;
 pub mod skill_md;
 pub mod source;

@@ -239,6 +239,7 @@ mod skills_local;
 mod skills_manifest;
 mod skill_runtime;
 mod skill_ask;
+mod skill_draw_fmt;
 mod guide;
 mod har;
 mod help;
