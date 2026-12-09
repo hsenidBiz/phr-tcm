@@ -138,7 +138,8 @@ fn used_skill_maps_through_host() {
     let (_t, dir) = copy_of("phx-test-design");
     assert_eq!(check(&dir, "phx-test-design"), TcmState::Ready);
     std::fs::write(dir.join("references/extra.md"), "run `mindkit2.py go` or scripts/other.py").unwrap();
-    assert!(reason(check(&dir, "phx-test-design")).contains("mindkit2.py go"));
+    let r = reason(check(&dir, "phx-test-design"));
+    assert!(r.contains("scripts/mindkit2.py") && !r.contains("scripts/mindkit2.py go"), "{r}");
 }
 
 #[test]
@@ -156,19 +157,67 @@ fn a_missing_folder_or_big_file_is_not_ready_not_a_panic() {
     assert!(reason(check(&dir, HOST)).contains("more files"));
 }
 
-#[cfg(windows)]
+/// A junction (Windows) or symlink at `link` pointing at `target`; asserts it was made.
+fn link_dir(link: &Path, target: &Path) {
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link.to_string_lossy().replace('/', "\\")).arg(target).output().unwrap();
+        assert!(out.status.success(), "mklink failed: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    #[cfg(not(windows))]
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
 #[test]
 fn a_linked_folder_is_not_followed() {
-    let (_t, dir) = skill_with("# ok");
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("x.md"), "`workspace.py rebuild`").unwrap();
-    // a junction made with the shell: no admin rights needed
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(dir.join("references"))
-        .arg(outside.path())
-        .output();
-    if status.map(|o| o.status.success()).unwrap_or(false) {
-        assert_eq!(check(&dir, HOST), TcmState::Ready);
+
+    // references/ itself
+    let (_t, dir) = skill_with("# ok");
+    link_dir(&dir.join("references"), outside.path());
+    assert_eq!(check(&dir, HOST), TcmState::Ready);
+
+    // templates/ itself
+    let (_t, dir) = skill_with("# ok");
+    link_dir(&dir.join("templates"), outside.path());
+    assert_eq!(check(&dir, HOST), TcmState::Ready);
+
+    // a folder nested in references/
+    let (_t, dir) = skill_with("# ok");
+    std::fs::create_dir_all(dir.join("references")).unwrap();
+    link_dir(&dir.join("references/deep"), outside.path());
+    assert_eq!(check(&dir, HOST), TcmState::Ready);
+}
+
+#[test]
+fn a_linked_scripts_folder_is_not_read_for_the_example() {
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("example.json"), "{}").unwrap();
+    let (_t, dir) = copy_of("phx-test-analysis");
+    std::fs::remove_dir_all(dir.join("scripts")).unwrap();
+    link_dir(&dir.join("scripts"), outside.path());
+    // the refused example outside is never read
+    assert_eq!(check(&dir, "phx-test-analysis"), TcmState::Ready);
+}
+
+#[test]
+fn a_huge_command_word_gives_a_short_reason() {
+    let long = "a".repeat(10_000);
+    let (_t, dir) = skill_with(&format!("`workspace.py {long}`"));
+    let r = reason(check(&dir, HOST));
+    assert!(r.len() < 160, "{}", r.len());
+    let (_t, dir) = skill_with(&format!("scripts/{long}.py go"));
+    let r = reason(check(&dir, HOST));
+    assert!(r.len() < 160, "{}", r.len());
+}
+
+#[test]
+fn too_many_entries_is_not_ready() {
+    let (_t, dir) = skill_with("# ok");
+    std::fs::create_dir_all(dir.join("references")).unwrap();
+    for i in 0..2001 {
+        std::fs::write(dir.join(format!("references/f{i}.txt")), "x").unwrap();
     }
+    assert!(reason(check(&dir, HOST)).contains("more files"));
 }

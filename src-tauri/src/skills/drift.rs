@@ -11,7 +11,7 @@ use regex::Regex;
 use serde::Serialize;
 
 use super::local::{read_capped, ReadError};
-use super::tcm_map::{has_commands, host_of, knows_script, tool_for, SkillMap};
+use super::tcm_map::{has_commands, host_of, tool_for, SkillMap};
 use super::workspace::is_link;
 use super::SKILL_FILE;
 
@@ -19,6 +19,10 @@ use super::SKILL_FILE;
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 const MAX_MD_FILES: usize = 200;
 const MAX_DEPTH: usize = 6;
+/// Entries looked at in the walk, files or not.
+const MAX_ENTRIES: usize = 2000;
+/// Longest script or command word kept from a call (a sentence names it, so it stays short).
+const MAX_WORD: usize = 40;
 
 const TOO_MANY: &str = "The skill has more files than Test Case Manager can check.";
 const BAD_FILE: &str = "A file in the skill could not be read as text, so Test Case Manager cannot check it.";
@@ -44,16 +48,20 @@ static FULL: LazyLock<Regex> =
 static SHORT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"`([A-Za-z0-9_-]+)\.py[ \t]+([A-Za-z][A-Za-z0-9_-]*)[^`\n]*`").unwrap());
 
+fn word(s: &str) -> String {
+    s.chars().take(MAX_WORD).collect()
+}
+
 /// Every script call in `text`, in order: (`scripts/<file>.py`, command).
 fn calls_in(text: &str) -> Vec<(String, Option<String>)> {
     let mut found: Vec<(usize, String, Option<String>)> = Vec::new();
     for c in FULL.captures_iter(text) {
         let at = c.get(0).map_or(0, |m| m.start());
-        found.push((at, format!("scripts/{}.py", &c[1]), c.get(2).map(|m| m.as_str().to_string())));
+        found.push((at, format!("scripts/{}.py", word(&c[1])), c.get(2).map(|m| word(m.as_str()))));
     }
     for c in SHORT.captures_iter(text) {
         let at = c.get(0).map_or(0, |m| m.start());
-        found.push((at, format!("scripts/{}.py", &c[1]), Some(c[2].to_string())));
+        found.push((at, format!("scripts/{}.py", word(&c[1])), Some(word(&c[2]))));
     }
     found.sort_by_key(|(at, _, _)| *at);
     found.into_iter().map(|(_, s, c)| (s, c)).collect()
@@ -68,18 +76,15 @@ fn uncovered(map: &SkillMap, text: &str) -> Option<String> {
             if tool_for(map, &script, Some(&c)).is_none() {
                 return Some(format!("{script} {c}"));
             }
-        } else if !knows_script(map, &script) || tool_for(map, &script, None).is_none() {
-            return Some(match command {
-                Some(c) => format!("{script} {c}"),
-                None => script,
-            });
+        } else if tool_for(map, &script, None).is_none() {
+            return Some(script);
         }
     }
     None
 }
 
 /// `.md` files under `dir`, sorted, never through a link.
-fn markdown_under(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<(), &'static str> {
+fn markdown_under(dir: &Path, depth: usize, seen: &mut usize, out: &mut Vec<PathBuf>) -> Result<(), &'static str> {
     // The folder itself may be a link out of the skill: left alone, like every link below it.
     match std::fs::symlink_metadata(dir) {
         Ok(m) if m.is_dir() && !is_link(&m) => {}
@@ -89,13 +94,17 @@ fn markdown_under(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()
     let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
+        *seen += 1;
+        if *seen > MAX_ENTRIES {
+            return Err(TOO_MANY);
+        }
         let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
         if is_link(&meta) {
             continue;
         }
         if meta.is_dir() {
             if depth < MAX_DEPTH {
-                markdown_under(&p, depth + 1, out)?;
+                markdown_under(&p, depth + 1, seen, out)?;
             }
         } else if meta.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) {
             if out.len() >= MAX_MD_FILES {
@@ -107,12 +116,20 @@ fn markdown_under(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()
     Ok(())
 }
 
-/// The text of a file inside the skill's folder; None when it is not there or is a link.
-fn read_inside(path: &Path) -> Result<Option<String>, &'static str> {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) if is_link(&m) || !m.is_file() => return Ok(None),
-        Ok(_) => {}
-        Err(_) => return Ok(None),
+/// The text of a file inside the skill's folder; None when it is not there or
+/// any folder or file between `root` and it is a link.
+fn read_inside(root: &Path, path: &Path) -> Result<Option<String>, &'static str> {
+    let Ok(rel) = path.strip_prefix(root) else { return Ok(None) };
+    let mut cur = root.to_path_buf();
+    let parts: Vec<_> = rel.components().collect();
+    for (i, part) in parts.iter().enumerate() {
+        cur.push(part);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if is_link(&m) => return Ok(None),
+            Ok(m) if i + 1 == parts.len() && !m.is_file() => return Ok(None),
+            Ok(_) => {}
+            Err(_) => return Ok(None),
+        }
     }
     match read_capped(path, MAX_FILE_BYTES) {
         Ok(t) => Ok(t),
@@ -122,7 +139,7 @@ fn read_inside(path: &Path) -> Result<Option<String>, &'static str> {
 
 /// Whether the example data a skill ships passes TCM's validator for it.
 fn example_ok(skill_dir: &Path, name: &str) -> Result<(), String> {
-    let text = match read_inside(&skill_dir.join("scripts").join("example.json")) {
+    let text = match read_inside(skill_dir, &skill_dir.join("scripts").join("example.json")) {
         Ok(Some(t)) => t,
         Ok(None) => return Ok(()),
         Err(e) => return Err(e.to_string()),
@@ -131,7 +148,7 @@ fn example_ok(skill_dir: &Path, name: &str) -> Result<(), String> {
         if name.eq_ignore_ascii_case("phx-test-analysis") {
             super::draw::journeys::validate(spec).is_ok()
         } else if name.eq_ignore_ascii_case("phx-test-design") {
-            super::draw::mindmap::check(spec, false).is_ok()
+            super::draw::mindmap::check(spec, true).is_ok()
         } else {
             true
         }
@@ -147,20 +164,21 @@ fn example_ok(skill_dir: &Path, name: &str) -> Result<(), String> {
 pub fn check_with(skill_dir: &Path, name: &str, used: &dyn Fn(&str) -> Option<PathBuf>) -> TcmState {
     let Some(map) = host_of(name) else { return TcmState::NoTools };
 
-    let skill_text = match read_inside(&skill_dir.join(SKILL_FILE)) {
+    let skill_text = match read_inside(skill_dir, &skill_dir.join(SKILL_FILE)) {
         Ok(Some(t)) => t,
         Ok(None) => return not_ready(NO_FOLDER),
         Err(e) => return not_ready(e),
     };
     let mut files: Vec<PathBuf> = Vec::new();
+    let mut seen = 0usize;
     for sub in ["references", "templates"] {
-        if let Err(e) = markdown_under(&skill_dir.join(sub), 0, &mut files) {
+        if let Err(e) = markdown_under(&skill_dir.join(sub), 0, &mut seen, &mut files) {
             return not_ready(e);
         }
     }
     let mut texts = vec![skill_text];
     for f in &files {
-        match read_inside(f) {
+        match read_inside(skill_dir, f) {
             Ok(Some(t)) => texts.push(t),
             Ok(None) => {}
             Err(e) => return not_ready(e),

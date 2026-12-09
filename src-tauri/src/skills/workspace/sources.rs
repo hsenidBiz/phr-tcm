@@ -64,7 +64,7 @@ pub async fn skill_sources_in(work_root: &Path, body: &str) -> (u16, String) {
     let mut reg = match load(&dir) {
         Ok(Some(r)) => r,
         Ok(None) => return reply(404, NO_WORKSPACE),
-        Err(e) => return reply(400, &e),
+        Err(e) => return reply(500, &e),
     };
     if let Some(v) = code {
         reg.sources.code = v;

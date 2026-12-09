@@ -108,8 +108,3 @@ pub fn has_commands(map: &SkillMap, script: &str) -> bool {
     let prefix = format!("{script} ");
     map.replaces.iter().any(|(k, _)| k.starts_with(&prefix))
 }
-
-/// Whether the map names `script` at all, with or without a command.
-pub fn knows_script(map: &SkillMap, script: &str) -> bool {
-    map.replaces.iter().any(|(k, _)| *k == script || k.starts_with(&format!("{script} ")))
-}
