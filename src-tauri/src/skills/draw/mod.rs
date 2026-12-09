@@ -13,6 +13,8 @@ use serde_json::{json, Value};
 
 use mindmap::{CASES_PAGE, DESIGN_PAGE, MAP_FILE};
 
+use super::workspace::join_no_links;
+
 /// The most a layout file (or inline layout) may hold.
 pub const MAX_LAYOUT_BYTES: usize = 2 * 1024 * 1024;
 pub const FIX_EVERY: &str = "Fix every error and warning, then draw again.";
@@ -51,7 +53,9 @@ fn layout_text(dir: &Path, rel_dir: &str, file: &str, json: Option<&str>) -> Res
         return Ok(j.replace("\r\n", "\n"));
     }
     use crate::skills::local::ReadError;
-    match crate::skills::local::read_capped(&dir.join(rel_dir).join(file), MAX_LAYOUT_BYTES as u64) {
+    // A stage folder or file that is a link is not followed, as in setup and publish.
+    let path = join_no_links(dir, &[rel_dir, file]).map_err(|e| bad(vec![e]))?;
+    match crate::skills::local::read_capped(&path, MAX_LAYOUT_BYTES as u64) {
         Ok(Some(t)) => Ok(t.replace("\r\n", "\n")),
         Ok(None) => Err(bad(vec![format!(
             "No {rel_dir}/{file} in this workspace: write it first, or pass json."
@@ -68,8 +72,9 @@ fn parse(text: &str) -> Result<Value, Answer> {
 
 /// Writes each file; the names written are returned. On failure the 500
 /// carries the names that did land, and the workspace change is announced.
+/// The stage folder and each file are checked for links before they are
+/// written, and the folder again after it is created (as `setup` does).
 fn write_all(dir: &Path, rel_dir: &str, files: &[(&str, &str)]) -> Result<Vec<String>, Answer> {
-    let folder = dir.join(rel_dir);
     let mut written = Vec::new();
     let fail = |raw: String, written: &[String]| {
         if !written.is_empty() {
@@ -77,12 +82,20 @@ fn write_all(dir: &Path, rel_dir: &str, files: &[(&str, &str)]) -> Result<Vec<St
         }
         server_error("written", &raw, written)
     };
+    let refused = |e: String, written: &[String]| {
+        if !written.is_empty() {
+            announce(dir);
+        }
+        bad(vec![e])
+    };
+    let folder = join_no_links(dir, &[rel_dir]).map_err(|e| refused(e, &written))?;
     if let Err(e) = std::fs::create_dir_all(&folder) {
         return Err(fail(format!("{}: {e}", folder.display()), &written));
     }
     for (name, text) in files {
-        if let Err(e) = crate::ai_tools::atomic_write(&folder.join(name), text) {
-            return Err(fail(format!("{}: {e}", folder.join(name).display()), &written));
+        let target = join_no_links(dir, &[rel_dir, name]).map_err(|e| refused(e, &written))?;
+        if let Err(e) = crate::ai_tools::atomic_write(&target, text) {
+            return Err(fail(format!("{}: {e}", target.display()), &written));
         }
         written.push(format!("{rel_dir}/{name}"));
     }

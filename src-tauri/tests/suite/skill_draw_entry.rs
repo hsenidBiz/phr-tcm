@@ -227,3 +227,50 @@ fn a_crlf_file_on_disk_draws_the_golden() {
     assert_eq!(s, 200, "{v}");
     assert_eq!(read(&d, "test-analysis/journeys.svg"), J_SVG);
 }
+
+/// A junction at `link` to `target` (`mklink /J` needs no admin rights). Asserts it was made.
+#[cfg(windows)]
+fn junction(link: &std::path::Path, target: &std::path::Path) {
+    let made = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
+    assert!(made.status.success(), "mklink /J failed: {}", String::from_utf8_lossy(&made.stderr));
+    assert!(std::fs::symlink_metadata(link).is_ok(), "the junction was not made");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_stage_folder_that_is_a_junction_is_not_written_through_or_read() {
+    for (stage, call) in [("test-analysis", 0), ("test-design", 1)] {
+        let d = ws();
+        let outside = tempfile::tempdir().unwrap();
+        junction(&d.path().join(stage), outside.path());
+        let (status, v) = if call == 0 {
+            draw_journeys_in(d.path(), Some(J_JSON))
+        } else {
+            draw_test_design_in(d.path(), Some(T_JSON), true)
+        };
+        assert_eq!(status, 400, "{stage}: {v}");
+        assert_eq!(v["errors"][0], "A workspace folder or file is a link, which is not followed.");
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0, "{stage}: nothing written through the link");
+
+        // The layout is not read through it either.
+        let layout = if call == 0 { "journeys.json" } else { "test-cases.json" };
+        std::fs::write(outside.path().join(layout), if call == 0 { J_JSON } else { T_JSON }).unwrap();
+        let (status, _) = if call == 0 { draw_journeys_in(d.path(), None) } else { draw_test_design_in(d.path(), None, false) };
+        assert_eq!(status, 400, "{stage}");
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 1, "{stage}: still only the layout");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_layout_file_that_is_a_link_is_not_followed() {
+    let d = ws();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join("test-analysis")).unwrap();
+    std::fs::write(outside.path().join("elsewhere.json"), J_JSON).unwrap();
+    if std::os::windows::fs::symlink_file(outside.path().join("elsewhere.json"), d.path().join("test-analysis/journeys.json")).is_ok() {
+        let (status, _) = draw_journeys_in(d.path(), None);
+        assert_eq!(status, 400);
+        assert!(!d.path().join("test-analysis/journeys.svg").exists());
+    }
+}
