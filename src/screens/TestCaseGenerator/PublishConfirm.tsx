@@ -3,7 +3,7 @@
 // All of it is assistant-written, so it is drawn as text, never as markup.
 
 import { Badge } from "../../components/ui/badge";
-import type { PublishView } from "./model";
+import { isSavedAgain, type PublishView } from "./model";
 import WikiPageDiff from "./WikiPageDiff";
 
 const PILL = { create: "New page", update: "Changes", unchanged: "No change" } as const;
@@ -20,7 +20,7 @@ export default function PublishConfirm({ plan }: { plan: PublishView }) {
         <section key={`${page.path}|${i}`} aria-label={`Changes to ${page.path}`} className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="break-all font-mono text-xs text-text">{page.path}</span>
-            <Badge>{PILL[page.action]}</Badge>
+            <Badge>{isSavedAgain(page) ? "Saved again" : PILL[page.action]}</Badge>
           </div>
           <WikiPageDiff page={page} />
         </section>

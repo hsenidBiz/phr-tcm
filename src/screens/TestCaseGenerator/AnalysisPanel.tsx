@@ -113,7 +113,11 @@ export default function AnalysisPanel({ org, feature, files }: { org: string; fe
             <p className="text-sm text-danger">{questions.error.message}</p>
           ) : rows === null ? null : (
             <>
-              <p className="text-sm text-muted">{openLine(rows)}</p>
+              <p className="text-sm text-muted">
+                {rows.length === 0 && (questions.data ?? "").trim() !== ""
+                  ? "No question table found in the questions file. Open it in full below."
+                  : openLine(rows)}
+              </p>
               {rows.length > 0 && (
                 <table aria-label="Questions" className="w-full border-collapse">
                   <thead>

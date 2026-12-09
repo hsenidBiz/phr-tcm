@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { PbiHit } from "../../bindings";
 import { Button } from "../../components/ui/button";
@@ -10,7 +11,7 @@ import AskPanels from "./AskPanels";
 import DesignPanel from "./DesignPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import FeaturePicker from "./FeaturePicker";
-import { useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus } from "./queries";
+import { generatorKeys, useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus } from "./queries";
 import SendToQueue from "./SendToQueue";
 import StageTable from "./StageTable";
 
@@ -40,6 +41,7 @@ export default function TestCaseGenerator({
   const workspaces = useWorkspaces(org);
   const saved = useGeneratorFeature();
   const ask = usePendingAsk();
+  const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>("documents");
 
   const list = workspaces.data ?? [];
@@ -56,31 +58,68 @@ export default function TestCaseGenerator({
     </div>
   );
 
-  if (installed.isLoading) return <Skeleton className="h-40 w-full" />;
-  if (installed.error) return retry(installed);
-  if (!installed.data) {
+  const asks = <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={setGeneratorFeature} />;
+
+  if (installed.isLoading) {
     return (
-      <div className="space-y-3 rounded-md border border-border bg-surface p-4">
-        <p className="text-sm font-medium text-text">The test case generation skill is not installed.</p>
-        <p className="text-sm text-muted">Install it from Settings, in the Skills card under Experimental features.</p>
-        <Button variant="outline" size="sm" onClick={onOpenSettings}>
-          <IconSettings aria-hidden />
-          Open Settings
-        </Button>
+      <div className="space-y-4">
+        {asks}
+        <Skeleton className="h-40 w-full" />
       </div>
     );
   }
+  if (installed.error) {
+    return (
+      <div className="space-y-4">
+        {asks}
+        {retry(installed)}
+      </div>
+    );
+  }
+  if (!installed.data) {
+    return (
+      <div className="space-y-4">
+        {asks}
+        <div className="space-y-3 rounded-md border border-border bg-surface p-4">
+          <p className="text-sm font-medium text-text">The test case generation skill is not installed.</p>
+          <p className="text-sm text-muted">Install it from Settings, in the Skills card under Experimental features.</p>
+          <Button variant="outline" size="sm" onClick={onOpenSettings}>
+            <IconSettings aria-hidden />
+            Open Settings
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: generatorKeys.workspaces(org) });
+    if (feature) {
+      void qc.invalidateQueries({ queryKey: generatorKeys.status(org, feature) });
+      void qc.invalidateQueries({
+        predicate: (q) => q.queryKey[0] === "skill-file" && q.queryKey[1] === org && q.queryKey[2] === feature,
+      });
+    }
+  };
 
   const view = status.data;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <FeaturePicker org={org} project={project} workspaces={list} feature={feature} onFeature={setGeneratorFeature} />
-        <p className="text-sm text-muted">
-          {pbi ? `PBI #${pbi.id} ${pbi.title}` : "No PBI picked. Pick one in the bar above to send cases to its queue."}
-        </p>
+        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={list} feature={feature} onFeature={setGeneratorFeature} />
+        <div className="flex flex-wrap items-center gap-2">
+          {feature && (
+            <Button variant="outline" size="sm" onClick={refresh}>
+              <IconRefresh aria-hidden />
+              Refresh
+            </Button>
+          )}
+          <p className="text-sm text-muted">
+            {pbi ? `PBI #${pbi.id} ${pbi.title}` : "No PBI picked. Pick one in the bar above to send cases to its queue."}
+          </p>
+        </div>
       </div>
-      <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={setGeneratorFeature} />
+      {asks}
       {workspaces.isLoading && <Skeleton className="h-24 w-full" />}
       {workspaces.error && retry(workspaces)}
       {workspaces.isSuccess && list.length === 0 && (

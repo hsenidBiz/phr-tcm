@@ -7,7 +7,7 @@ import { InlineSegments } from "../../components/InlineDiff";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/cn";
 import { diffCounts, foldUnchanged, lineDiff, type DiffLine, type LineRow } from "../../lib/lineDiff";
-import type { PublishPage } from "./model";
+import { isSavedAgain, type PublishPage } from "./model";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -79,7 +79,9 @@ export default function WikiPageDiff({ page }: { page: PublishPage }) {
     ? `New page, ${plural(rows.length, "line", "lines")}.`
     : parts.length
       ? `${parts.join(", ")}.`
-      : "No change.";
+      : isSavedAgain(page)
+        ? "Saved again with the same text."
+        : "No change.";
 
   return (
     <div className="space-y-1">

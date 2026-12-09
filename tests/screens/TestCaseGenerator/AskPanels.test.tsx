@@ -154,3 +154,13 @@ test("an omitted page shows its sentence in the panel that holds the yes", () =>
   expect(within(panel).getByText("The changes to this page are too large to show here.")).toBeInTheDocument();
   expect(within(panel).getByRole("button", { name: "Yes, upload to the wiki" })).toBeInTheDocument();
 });
+
+test("an update page with the same text reads Saved again, not Changes", () => {
+  answers();
+  const same = { ...DRY, pages: [{ file: "x.md", path: "/HR/Leave/Same", action: "update", old_text: "a\r\nb\n", new_text: "a\nb", diff_omitted: null }] };
+  render(<AskPanels feature="leave" ask={{ ...publish, payload: same }} onShowFeature={() => {}} />);
+  const sec = screen.getByRole("region", { name: "Changes to /HR/Leave/Same" });
+  expect(within(sec).getByText("Saved again")).toBeInTheDocument();
+  expect(within(sec).queryByText("Changes")).toBeNull();
+  expect(within(sec).getByText("Saved again with the same text.")).toBeInTheDocument();
+});

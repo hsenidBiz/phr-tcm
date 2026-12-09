@@ -112,3 +112,51 @@ test("a waiting question shows even with no workspace", async () => {
   renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: [], skill_ask_pending: ask });
   expect(await screen.findByText("Use the newer page?")).toBeInTheDocument();
 });
+
+test("a waiting question shows even when the skill is not installed", async () => {
+  const ask = { id: 11, feature: null, kind: "confirm", title: "Use the newer page?", text: "The wiki has a newer page.", files: [], payload: null };
+  renderScreen({ skills_list_installed: [], skill_ask_pending: ask });
+  expect(await screen.findByText("The test case generation skill is not installed.")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Use the newer page?" })).toBeInTheDocument();
+});
+
+test("Refresh reads the workspace status again", async () => {
+  let calls = 0;
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_workspace_status") { calls += 1; return STATUS; }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("table", { name: "Stages" });
+  expect(calls).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(calls).toBe(2));
+});
+
+test("changing the project clears the picked page", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return [];
+    if (cmd === "search_wiki_pages")
+      return [{ file_name: "Leave.md", path: "/HR/Leave", wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" }];
+    return null;
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ui = (project: string) => (
+    <QueryClientProvider client={qc}>
+      <TestCaseGenerator org="acme" project={project} pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(ui("HR"));
+  fireEvent.change(await screen.findByLabelText("Find the feature's wiki page"), { target: { value: "leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  expect(screen.getByText(/\/tcm:generate-test-cases setup/)).toBeInTheDocument();
+  rerender(ui("Payroll"));
+  expect(screen.queryByText(/\/tcm:generate-test-cases setup/)).toBeNull();
+});

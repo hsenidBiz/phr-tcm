@@ -94,6 +94,9 @@ export function useSkillEvents(onGenerator: boolean, openGenerator: () => void):
   useEffect(() => {
     const un = events.skillAskChanged.listen((e) => {
       void qc.invalidateQueries({ queryKey: generatorKeys.ask() });
+      // The assistant writes the analysis files itself, so what is on screen may be stale.
+      void qc.invalidateQueries({ queryKey: ["skill-workspaces"] });
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "skill-status" || q.queryKey[0] === "skill-file" });
       if (!e.payload.pending || onGeneratorRef.current) return;
       void commands
         .skillAskPending()

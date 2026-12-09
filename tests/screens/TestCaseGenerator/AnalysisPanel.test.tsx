@@ -63,3 +63,12 @@ test("no open question and no edge cases say so, and the questions open in full"
   fireEvent.click(btn);
   expect(btn).toHaveAttribute("aria-expanded", "true");
 });
+
+test("a questions file with no table does not claim there are no open questions", async () => {
+  renderPanel(["test-analysis/questions-and-answers.md"], {
+    "test-analysis/questions-and-answers.md": "Just some notes, no table here.",
+  });
+  expect(await screen.findByText("No question table found in the questions file. Open it in full below.")).toBeInTheDocument();
+  expect(screen.queryByText("No open questions.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Show the questions and answers in full" })).toBeInTheDocument();
+});

@@ -251,6 +251,11 @@ export type PublishPage = {
   oldText: string | null;
   omitted: string | null;
 };
+const trimEnd1 = (t: string) => t.replace(/\r\n/g, "\n").replace(/\n$/, "");
+/** An update whose old and new text match (same normalisation as lineDiff): the page is saved again as it was. */
+export function isSavedAgain(page: PublishPage): boolean {
+  return page.action === "update" && page.oldText !== null && page.newText !== null && trimEnd1(page.oldText) === trimEnd1(page.newText);
+}
 export type PublishView = {
   stage: string;
   parent: { path: string; action: "exists" | "create" };

@@ -75,7 +75,7 @@ describe("WikiPageDiff", () => {
 
   it("an update with no line changes lists no rows", () => {
     const { container } = render(<WikiPageDiff page={page({ oldText: "a\nb", newText: "a\nb\n" })} />);
-    expect(screen.getByText("No change.")).toBeTruthy();
+    expect(screen.getByText("Saved again with the same text.")).toBeTruthy();
     expect(container.querySelector("[data-kind]")).toBeNull();
   });
 

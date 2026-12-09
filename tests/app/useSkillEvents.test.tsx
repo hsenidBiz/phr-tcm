@@ -56,6 +56,25 @@ test("a workspace event re-reads only that feature", async () => {
   await waitFor(() => expect(now("ask")).not.toBe(ask));
 });
 
+test("a question event re-reads every workspace's status and files, and the list", async () => {
+  mockIPC(() => null, { shouldMockEvents: true });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Host />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId("status-a").textContent).not.toBe(""));
+  const now = (id: string) => screen.getByTestId(id).textContent;
+  const [a, b, f, l] = ["status-a", "status-b", "file-a", "list"].map(now);
+  await act(async () => {
+    await emit("skill-ask-changed", { pending: false });
+  });
+  await waitFor(() => expect(now("status-a")).not.toBe(a));
+  await waitFor(() => expect(now("status-b")).not.toBe(b));
+  await waitFor(() => expect(now("file-a")).not.toBe(f));
+  await waitFor(() => expect(now("list")).not.toBe(l));
+});
+
 test("a question raises one toast while another screen is open", async () => {
   mockIPC(
     (cmd) =>
