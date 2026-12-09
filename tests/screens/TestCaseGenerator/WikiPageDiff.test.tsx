@@ -31,7 +31,7 @@ describe("WikiPageDiff", () => {
         page={page({ oldText: "A\nApproved by HR.\nC", newText: "A\nApproved by the manager.\nC" })}
       />,
     );
-    expect(screen.getByText("1 changed.")).toBeTruthy();
+    expect(screen.getByText("1 line changed.")).toBeTruthy();
     expect(container.querySelectorAll('[data-kind="changed"]')).toHaveLength(1);
     expect(screen.getByText("HR.").className).toContain("line-through");
     expect(screen.getByText("the manager.").className).toContain("text-success");
@@ -62,6 +62,35 @@ describe("WikiPageDiff", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show 6 unchanged lines" }));
     expect(screen.getByText("line 1")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show 6 unchanged lines" })).toBeNull();
+  });
+
+  it("names every part of the summary", () => {
+    render(<WikiPageDiff page={page({ oldText: "a\nb\nc\nd", newText: "a\nc\nx\ny\nd" })} />);
+    expect(screen.getByText("2 lines added, 1 line removed.")).toBeTruthy();
+    render(<WikiPageDiff page={page({ oldText: "a\nb", newText: "a" })} />);
+    expect(screen.getByText("1 line removed.")).toBeTruthy();
+    render(<WikiPageDiff page={page({ oldText: "a\nx y\nb", newText: "a\nx z\nb\nc" })} />);
+    expect(screen.getByText("1 line added, 1 changed.")).toBeTruthy();
+  });
+
+  it("an update with no line changes lists no rows", () => {
+    const { container } = render(<WikiPageDiff page={page({ oldText: "a\nb", newText: "a\nb\n" })} />);
+    expect(screen.getByText("No change.")).toBeTruthy();
+    expect(container.querySelector("[data-kind]")).toBeNull();
+  });
+
+  it("a new page with a trailing newline counts its real lines", () => {
+    const { container } = render(<WikiPageDiff page={page({ action: "create", newText: "a\nb\n" })} />);
+    expect(screen.getByText("New page, 2 lines.")).toBeTruthy();
+    expect(container.querySelectorAll("[data-kind]")).toHaveLength(2);
+  });
+
+  it("a changed row keeps its indentation", () => {
+    const { container } = render(
+      <WikiPageDiff page={page({ oldText: "  - item one", newText: "  - item two" })} />,
+    );
+    const row = container.querySelector('[data-kind="changed"]')!;
+    expect(row.textContent).toContain("  - item");
   });
 
   it("renders page text as text, never markup", () => {

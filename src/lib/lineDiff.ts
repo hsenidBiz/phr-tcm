@@ -20,7 +20,15 @@ const MAX_WORD_CELLS = 250_000;
 
 function toLines(text: string): string[] {
   const t = text.replace(/\r\n/g, "\n");
-  return t === "" ? [] : t.split("\n");
+  if (t === "") return [];
+  const lines = t.split("\n");
+  // One final empty line is just the file's trailing newline, not a line.
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+function indent(s: string): string {
+  return /^\s*/.exec(s)![0];
 }
 
 function wordCount(s: string): number {
@@ -29,15 +37,15 @@ function wordCount(s: string): number {
 
 type Op = { kind: "same" | "removed" | "added"; text: string };
 
-/** Edit script for the middle: an LCS table while it fits, else removed then added. */
-function middleOps(a: string[], b: string[], maxCells: number): Op[] {
+/** Edit script for the middle: an LCS table while it fits, else removed then added (`bounded`). */
+function middleOps(a: string[], b: string[], maxCells: number): { ops: Op[]; bounded: boolean } {
   const n = a.length;
   const m = b.length;
   const ops: Op[] = [];
   if (n === 0 || m === 0 || (n + 1) * (m + 1) > maxCells) {
     for (const t of a) ops.push({ kind: "removed", text: t });
     for (const t of b) ops.push({ kind: "added", text: t });
-    return ops;
+    return { ops, bounded: n > 0 && m > 0 };
   }
   const w = m + 1;
   const dp = new Uint32Array((n + 1) * w);
@@ -62,7 +70,7 @@ function middleOps(a: string[], b: string[], maxCells: number): Op[] {
       j++;
     }
   }
-  return ops;
+  return { ops, bounded: false };
 }
 
 /** Lines split on "\n" after "\r\n" -> "\n". An empty text has no lines. */
@@ -80,7 +88,8 @@ export function lineDiff(oldText: string, newText: string, maxCells: number = MA
     }
     const ops: Op[] = [];
     for (let k = 0; k < start; k++) ops.push({ kind: "same", text: a[k] });
-    ops.push(...middleOps(a.slice(start, endA), b.slice(start, endB), maxCells));
+    const middle = middleOps(a.slice(start, endA), b.slice(start, endB), maxCells);
+    for (const op of middle.ops) ops.push(op);
     for (let k = endA; k < a.length; k++) ops.push({ kind: "same", text: a[k] });
 
     const rows: LineRow[] = [];
@@ -99,12 +108,16 @@ export function lineDiff(oldText: string, newText: string, maxCells: number = MA
         (ops[p].kind === "removed" ? removed : added).push(ops[p].text);
         p++;
       }
-      const pairs = Math.min(removed.length, added.length);
+      // Past the size bound nothing is paired: removed lines, then added lines.
+      const pairs = middle.bounded ? 0 : Math.min(removed.length, added.length);
       for (let k = 0; k < pairs; k++) {
         const o = removed[k];
         const nw = added[k];
         const pairable =
-          o.trim() !== "" && nw.trim() !== "" && (wordCount(o) + 1) * (wordCount(nw) + 1) <= MAX_WORD_CELLS;
+          o.trim() !== "" &&
+          nw.trim() !== "" &&
+          indent(o) === indent(nw) &&
+          (wordCount(o) + 1) * (wordCount(nw) + 1) <= MAX_WORD_CELLS;
         if (pairable) {
           rows.push({ kind: "changed", old: o, new: nw, oldNo: oldNo++, newNo: newNo++, segments: inlineWordDiff(o, nw) });
         } else {
@@ -144,7 +157,8 @@ export function foldUnchanged(rows: LineRow[], context = 3): DiffLine[] {
     const keepHead = atStart ? 0 : context;
     const keepTail = atEnd ? 0 : context;
     const hidden = run.length - keepHead - keepTail;
-    if (run.length > (atStart || atEnd ? context : 2 * context) && hidden > 0) {
+    // Only runs longer than 2*context fold, and never to hide fewer than 2 lines.
+    if (run.length > 2 * context && hidden >= 2) {
       out.push(...run.slice(0, keepHead));
       out.push({ kind: "fold", count: hidden, rows: run.slice(keepHead, run.length - keepTail) });
       out.push(...run.slice(run.length - keepTail));

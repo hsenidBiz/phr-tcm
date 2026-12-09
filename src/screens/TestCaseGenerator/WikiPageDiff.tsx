@@ -26,7 +26,14 @@ function RowView({ row }: { row: LineRow }) {
       <span className="w-8 shrink-0 select-none text-right tabular-nums text-faint">{no}</span>
       <span className="w-3 shrink-0 select-none whitespace-pre">{mark}</span>
       <span className="min-w-0 whitespace-pre-wrap break-words">
-        {row.kind === "changed" ? <InlineSegments segments={row.segments} /> : row.text}
+        {row.kind === "changed" ? (
+          <>
+            {/^\s*/.exec(row.new)![0]}
+            <InlineSegments segments={row.segments} />
+          </>
+        ) : (
+          row.text
+        )}
       </span>
     </div>
   );
@@ -60,23 +67,24 @@ export default function WikiPageDiff({ page }: { page: PublishPage }) {
   }
   if (page.action === "unchanged") return <p className="text-sm text-muted">No change.</p>;
 
-  let summary: string;
-  if (page.action === "create") {
-    summary = `New page, ${plural(rows.length, "line", "lines")}.`;
-  } else {
-    const c = diffCounts(rows);
-    const parts = [
-      c.added ? `${plural(c.added, "line", "lines")} added` : "",
-      c.removed ? `${c.removed} removed` : "",
-      c.changed ? `${c.changed} changed` : "",
-    ].filter(Boolean);
-    summary = parts.length ? `${parts.join(", ")}.` : "No change.";
-  }
+  const c = diffCounts(rows);
+  const alone = !c.added && !c.removed;
+  const parts = [
+    c.added ? `${plural(c.added, "line", "lines")} added` : "",
+    c.removed ? `${plural(c.removed, "line", "lines")} removed` : "",
+    c.changed ? (alone ? `${plural(c.changed, "line", "lines")} changed` : `${c.changed} changed`) : "",
+  ].filter(Boolean);
+  const isNew = page.action === "create";
+  const summary = isNew
+    ? `New page, ${plural(rows.length, "line", "lines")}.`
+    : parts.length
+      ? `${parts.join(", ")}.`
+      : "No change.";
 
   return (
     <div className="space-y-1">
       <p className="text-sm text-muted">{summary}</p>
-      {rows.length > 0 && (
+      {rows.length > 0 && (isNew || parts.length > 0) && (
         <div className="max-h-96 overflow-auto rounded border border-border font-mono text-xs">
           {lines.map((l, i) => (l.kind === "fold" ? <Fold key={i} line={l} /> : <RowView key={i} row={l} />))}
         </div>

@@ -50,7 +50,8 @@ describe("lineDiff", () => {
   it("past the size bound the middle is removed then added", () => {
     expect(lineDiff("a\nx\nb", "a\ny\nz\nb", 1).map((r) => r.kind)).toEqual([
       "same",
-      "changed",
+      "removed",
+      "added",
       "added",
       "same",
     ]);
@@ -60,7 +61,9 @@ describe("lineDiff", () => {
     const rows = foldUnchanged(lineDiff(lines(20), lines(20, 10)));
     const folds = rows.filter((r) => r.kind === "fold");
     expect(folds.map((f) => (f as { count: number }).count)).toEqual([6, 7]);
-    expect((folds[0] as { rows: unknown[] }).rows).toHaveLength(6);
+    const text = (f: unknown) => (f as { rows: { text: string }[] }).rows.map((r) => r.text);
+    expect(text(folds[0])).toEqual([1, 2, 3, 4, 5, 6].map((n) => `line ${n}`));
+    expect(text(folds[1])).toEqual([14, 15, 16, 17, 18, 19, 20].map((n) => `line ${n}`));
     expect(rows[0].kind).toBe("fold");
   });
 
@@ -68,6 +71,41 @@ describe("lineDiff", () => {
     const a = ["x", "1", "2", "3", "4", "5", "6", "y"].join("\n");
     const b = ["X", "1", "2", "3", "4", "5", "6", "Y"].join("\n");
     expect(foldUnchanged(lineDiff(a, b)).some((r) => r.kind === "fold")).toBe(false);
+  });
+
+  it("an edge run of six or fewer unchanged lines is not folded", () => {
+    const rows = foldUnchanged(lineDiff(lines(9), lines(9, 7)));
+    expect(rows.some((r) => r.kind === "fold")).toBe(false);
+  });
+
+  it("never folds fewer than two lines", () => {
+    const rows = foldUnchanged(lineDiff(lines(10), lines(10, 10)), 1);
+    const folds = rows.filter((r) => r.kind === "fold");
+    expect(folds).toHaveLength(1);
+    expect((folds[0] as { count: number }).count).toBe(8);
+    expect(foldUnchanged(lineDiff(lines(4), lines(4, 4)), 1).some((r) => r.kind === "fold")).toBe(true);
+    expect(foldUnchanged(lineDiff(lines(3), lines(3, 3)), 1).some((r) => r.kind === "fold")).toBe(false);
+  });
+
+  it("different indentation is removed then added, never one changed row", () => {
+    expect(lineDiff("  - item one", "- item two").map((r) => r.kind)).toEqual(["removed", "added"]);
+    expect(lineDiff("  - item one", "  - item two").map((r) => r.kind)).toEqual(["changed"]);
+  });
+
+  it("a trailing newline is not a line", () => {
+    expect(lineDiff("", "a\nb\n")).toHaveLength(2);
+    expect(lineDiff("a\n", "a")).toEqual([{ kind: "same", text: "a", oldNo: 1, newNo: 1 }]);
+  });
+
+  it("a line pair past the word cap is removed then added", () => {
+    const words = (w: string) => Array.from({ length: 600 }, (_, i) => `${w}${i}`).join(" ");
+    expect(lineDiff(words("a"), words("b")).map((r) => r.kind)).toEqual(["removed", "added"]);
+  });
+
+  it("a huge middle does not overflow the stack", () => {
+    const big = Array.from({ length: 200000 }, (_, i) => `x${i}`).join("\n");
+    expect(() => lineDiff(big, "")).not.toThrow();
+    expect(lineDiff(big, "y\n" + big.slice(0, 10)).length).toBeGreaterThan(0);
   });
 
   it("stays fast on two different 5,000-line texts and never throws", () => {
