@@ -1,0 +1,65 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import AnalysisPanel from "../../../src/screens/TestCaseGenerator/AnalysisPanel";
+
+beforeEach(() => {
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:tcm/x"), revokeObjectURL: vi.fn() }));
+});
+afterEach(() => { clearMocks(); vi.unstubAllGlobals(); });
+
+const FILES: Record<string, string> = {
+  "test-analysis/journeys-1.svg": "<svg/>",
+  "test-analysis/journeys-2.svg": "<svg/>",
+  "test-analysis/test-analysis.md": "### Apply\n#### Edge cases\n| No. | Edge case | UACs | Derived or stated |\n|---|---|---|---|\n| EC1 | No balance. | UAC 1.2 | Stated |\n\n![User journeys](journeys-1.svg)",
+  "test-analysis/questions-and-answers.md": "## Summary\n\n| No. | Question | For | Status |\n|---|---|---|---|\n| Q1 | Half days? | BA | Open |\n| Q2 | Which API? | Solution Engineer | Closed |\n",
+};
+
+function renderPanel(files = Object.keys(FILES), overrides: Record<string, string> = {}) {
+  const all = { ...FILES, ...overrides };
+  mockIPC((cmd, args) => (cmd === "skill_workspace_file" ? all[(args as { path: string }).path] : null));
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AnalysisPanel org="acme" feature="leave" files={files} />
+    </QueryClientProvider>,
+  );
+}
+
+test("journeys, edge cases and questions come from the analysis files", async () => {
+  renderPanel();
+  expect(await screen.findByRole("img", { name: "User journeys, part 2" })).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "User journeys" })).toBeInTheDocument();
+  const edge = await screen.findByRole("table", { name: "Edge cases" });
+  expect(within(edge).getByText("No balance.")).toBeInTheDocument();
+  expect(within(edge).getByText("Apply")).toBeInTheDocument();
+  expect(await screen.findByText("1 open question: 1 for the BA.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show the full test analysis" }));
+  expect(screen.getByRole("button", { name: "Show the full test analysis" })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("no analysis yet says what to do", () => {
+  renderPanel([]);
+  expect(screen.getByText("No test analysis yet. Copy the analysis command from the table above and paste it into the assistant.")).toBeInTheDocument();
+});
+
+test("open questions are counted by owner, BA first", async () => {
+  renderPanel(Object.keys(FILES), {
+    "test-analysis/questions-and-answers.md":
+      "## Summary\n\n| No. | Question | For | Status |\n|---|---|---|---|\n| Q1 | A? | Solution Engineer | Open |\n| Q2 | B? | BA | Open |\n| Q3 | C? | BA | Open |\n",
+  });
+  expect(await screen.findByText("3 open questions: 2 for the BA, 1 for the Solution Engineer.")).toBeInTheDocument();
+});
+
+test("no open question and no edge cases say so, and the questions open in full", async () => {
+  renderPanel(["test-analysis/test-analysis.md", "test-analysis/questions-and-answers.md"], {
+    "test-analysis/test-analysis.md": "### Apply\nNothing.",
+    "test-analysis/questions-and-answers.md": "## Summary\n\n| No. | Question | For | Status |\n|---|---|---|---|\n| Q1 | A? | BA | Closed |\n",
+  });
+  expect(await screen.findByText("No edge cases listed.")).toBeInTheDocument();
+  expect(await screen.findByText("No open questions.")).toBeInTheDocument();
+  const btn = screen.getByRole("button", { name: "Show the questions and answers in full" });
+  expect(btn).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(btn);
+  expect(btn).toHaveAttribute("aria-expanded", "true");
+});
