@@ -603,21 +603,21 @@ test("the browser summaries say whose browser it is", () => {
   );
 });
 
-test("the skill tools are shown only while Experimental is on, and the two that ask the person only with a screen to answer", () => {
+test("the skill tools, the two that ask the person included, are shown only while Experimental is on", () => {
   expect(toolShown("get_skill")).toBe(false);
   setExperimentalForTest(true);
   for (const name of EXPERIMENTAL_TOOLS) {
-    expect(toolShown(name), name).toBe(!(ASKING_TOOLS as readonly string[]).includes(name));
+    expect(toolShown(name), name).toBe(true);
   }
   setExperimentalForTest(false);
   for (const name of EXPERIMENTAL_TOOLS) expect(toolShown(name)).toBe(false);
 });
 
 test("a screen that can answer shows the tools that ask the person", () => {
-  expect(SCREEN_READY).toBe(false);
+  expect(SCREEN_READY).toBe(true);
   for (const name of ASKING_TOOLS) {
-    expect(askingToolHidden(name)).toBe(true);
-    expect(askingToolHidden(name, true)).toBe(false);
+    expect(askingToolHidden(name)).toBe(false);
+    expect(askingToolHidden(name, false)).toBe(true);
   }
   expect(askingToolHidden("skill_setup")).toBe(false);
   expect(askingToolHidden("get_skill", false)).toBe(false);

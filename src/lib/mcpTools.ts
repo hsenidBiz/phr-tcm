@@ -560,9 +560,8 @@ export const EXPERIMENTAL_TOOLS = [
 ] as const;
 
 /** Whether a screen in Test Case Manager can answer a question. Mirrors `skills/ask.rs`'s `SCREEN_READY` (a test
- * compares them): the Test Case Generator screen flips both. Until then `ask_user` and `skill_publish`, which
- * wait for the person's answer, are not offered, so they are not listed either. */
-export const SCREEN_READY = false;
+ * compares them). The Test Case Generator screen answers questions (Phase 3). `asking_offered` still needs the skill tools offered: Experimental on and Basic mode off. */
+export const SCREEN_READY = true;
 
 /** The skill tools that wait for the person's answer. Mirrors `skills/ask.rs`'s `ASKING_TOOLS`. */
 export const ASKING_TOOLS = ["ask_user", "skill_publish"] as const;

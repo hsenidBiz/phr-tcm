@@ -119,15 +119,14 @@ fn the_asking_tools_are_offered_only_with_experimental_and_a_screen() {
     }
 }
 
-/// Phase 3's Test Case Generator screen flips `SCREEN_READY`; this test is the reminder that the
-/// asking tools, their slash command and their allow rules all come on with it.
+/// The Test Case Generator screen answers questions, so the asking tools, their slash command and their allow rules are on.
 #[test]
-fn the_screen_is_not_ready_in_this_build() {
-    assert!(!std::hint::black_box(SCREEN_READY));
+fn the_screen_is_ready_in_this_build() {
+    assert!(std::hint::black_box(SCREEN_READY));
 }
 
 #[tokio::test]
-async fn the_ask_and_publish_routes_are_refused_with_the_sentence_while_no_screen_can_answer() {
+async fn the_ask_and_publish_routes_pass_the_guard_once_a_screen_can_answer() {
     let _g = crate::serial::app_settings();
     let d = tempfile::tempdir().unwrap();
     let _restore = Restore;
@@ -138,10 +137,12 @@ async fn the_ask_and_publish_routes_are_refused_with_the_sentence_while_no_scree
     })
     .unwrap();
     let ctx = BridgeContext::default();
-    let got = route(&ctx, None, "POST", "/skills/ask", r#"{"title":"t"}"#, "1").await;
-    assert_eq!(got, (404, not_yet("ask_user")));
+    // The ask body is invalid on purpose (`kind`), so the route answers at once and never waits for a person.
+    let got = route(&ctx, None, "POST", "/skills/ask", r#"{"kind":"other","title":"t"}"#, "1").await;
+    assert_ne!(got, (404, not_yet("ask_user")));
+    assert_ne!(got.1, EXPERIMENTAL_OFF);
     let got = route(&ctx, None, "POST", "/skills/publish", "{}", "1").await;
-    assert_eq!(got, (404, not_yet("skill_publish")));
+    assert_ne!(got, (404, not_yet("skill_publish")));
     // The rest of the skill routes are answered.
     let got = route(&ctx, None, "GET", "/skills/status?feature=x", "", "1").await;
     assert_ne!(got.1, v2_lib::ai_bridge::EXPERIMENTAL_OFF);
@@ -192,10 +193,12 @@ async fn tools_answer_says_experimental() {
     assert_eq!(status, 200);
     assert_eq!(said(body.clone()), serde_json::json!(true));
     let asking = serde_json::from_str::<serde_json::Value>(&body).unwrap()["asking"].clone();
-    assert_eq!(asking, serde_json::json!(false), "no screen can answer a question yet");
+    assert_eq!(asking, serde_json::json!(true), "the Test Case Generator screen answers questions");
     v2_lib::app_settings::update(|s| s.app_simple_mode = Some(true)).unwrap();
     let (_, body) = route(&ctx, None, "GET", "/tools", "", "1").await;
+    let asking = serde_json::from_str::<serde_json::Value>(&body).unwrap()["asking"].clone();
     assert_eq!(said(body), serde_json::json!(false), "Basic mode hides them");
+    assert_eq!(asking, serde_json::json!(false), "Basic mode hides the asking tools too");
 }
 
 #[test]

@@ -10,12 +10,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
-/// Whether Test Case Manager has a screen that can answer a question. The
-/// Test Case Generator screen (Phase 3) is the first one: it flips this to
-/// `true`. Until then `ask_user` and `skill_publish`, the two tools that wait
-/// for the person, are not offered anywhere (`asking_offered`): no window
-/// could answer, so every call would only time out.
-pub const SCREEN_READY: bool = false;
+/// Whether Test Case Manager has a screen that can answer a question.
+/// The Test Case Generator screen answers questions (Phase 3). `asking_offered` still needs the skill tools offered: Experimental on and Basic mode off.
+pub const SCREEN_READY: bool = true;
 
 /// The tools that wait for the person's answer in Test Case Manager.
 pub const ASKING_TOOLS: &[&str] = &["ask_user", "skill_publish"];

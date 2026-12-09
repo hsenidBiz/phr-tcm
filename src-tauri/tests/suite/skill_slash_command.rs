@@ -40,10 +40,10 @@ fn command_is_not_written_while_no_screen_can_answer() {
         write_commands_with(d.path(), &[t.to_string()]).unwrap();
         assert!(!d.path().join("generate-test-cases.md").exists(), "{t}");
     }
-    // The production answer follows SCREEN_READY, which is false in this build.
+    // The production answer: the screen can answer, so the command is written.
     let d = tempfile::tempdir().unwrap();
     write_commands_with(d.path(), &with_experimental(vec![], true)).unwrap();
-    assert_eq!(d.path().join("generate-test-cases.md").exists(), v2_lib::skills::ask::SCREEN_READY);
+    assert!(d.path().join("generate-test-cases.md").exists(), "the screen can answer: the command is written");
 }
 
 #[test]
@@ -72,9 +72,9 @@ fn ask_user_is_never_auto_allowed_while_no_screen_can_answer() {
     assert_eq!(plan.take, vec!["mcp__tcm__ask_user"]);
     assert_eq!(plan.put.len(), 7);
     assert!(!plan.put.iter().any(|e| e.contains("ask_user")));
-    // The production plan follows SCREEN_READY.
+    // The production plan: the screen can answer, so ask_user is allowed.
     let prod = v2_lib::ai_tools::plan_allow_with(&state, &[], &[], &[], CLAUDE_SKILL_RULES);
-    assert_eq!(prod.put.iter().any(|e| e.contains("ask_user")), v2_lib::skills::ask::SCREEN_READY);
+    assert!(prod.put.iter().any(|e| e.contains("ask_user")), "the screen can answer: ask_user is allowed");
 }
 
 #[test]
