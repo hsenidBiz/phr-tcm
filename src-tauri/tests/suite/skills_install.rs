@@ -125,7 +125,7 @@ async fn a_tree_path_escaping_the_skill_is_refused() {
     assert_eq!(r.unwrap_err(), DAMAGED);
     assert!(f.calls.lock().unwrap().is_empty());
     assert!(!root.join("qa-kit").exists());
-    assert!(!root.join("evil.md").exists());
+    assert!(std::fs::read_dir(root).unwrap().next().is_none(), "root should hold nothing");
 }
 
 #[tokio::test]
@@ -295,4 +295,147 @@ async fn names_already_taken_locally_are_refused() {
     let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
     let r = install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await;
     assert_eq!(r.unwrap_err(), name_taken("phx-a"));
+}
+
+fn leftovers(root: &Path) {
+    let n: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with(".incoming-") || n.starts_with(".outgoing-")
+        })
+        .collect();
+    assert!(n.is_empty(), "{n:?}");
+}
+
+#[tokio::test]
+async fn a_failed_reinstall_of_the_same_commit_keeps_the_live_copy() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a"), ("references/x.md", b"xx")];
+    install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
+    let mut f = fake(files);
+    f.fail_on = Some("x.md".into());
+    let r = install(root, &f, &listing(A, files), "qa-kit", "phx-a").await;
+    assert_eq!(r.unwrap_err(), INSTALL_FAILED);
+    assert!(root.join("qa-kit/phx-a").join(A).join("SKILL.md").is_file());
+    assert_eq!(installed_in(root, "phx-a").unwrap().commit.as_deref(), Some(A));
+    leftovers(root);
+}
+
+#[tokio::test]
+async fn a_reinstall_of_the_same_commit_succeeds() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
+    install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
+    install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
+    assert!(root.join("qa-kit/phx-a").join(A).join("SKILL.md").is_file());
+    assert_eq!(installed_in(root, "phx-a").unwrap().commit.as_deref(), Some(A));
+    leftovers(root);
+}
+
+#[tokio::test]
+async fn remove_is_busy_while_an_install_runs() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mut f = fake(files);
+    f.gate = Some(gate.clone());
+    let l = listing(A, files);
+    let first = install(root, &f, &l, "qa-kit", "phx-a");
+    let second = async {
+        let r = remove(root, "phx-a");
+        gate.notify_one();
+        r
+    };
+    let (a, b) = tokio::join!(first, second);
+    assert_eq!(b.unwrap_err(), BUSY);
+    assert!(a.is_ok());
+}
+
+#[tokio::test]
+async fn the_same_name_under_another_kit_removes_the_old_kit_folder() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
+    install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
+    let path = "plugins/other-kit/skills/phx-a";
+    let mut f = FakeFoundry::default();
+    f.files.insert(format!("{path}/SKILL.md"), b"# b".to_vec());
+    let mut l = listing(B, files);
+    l.skills[0].kit = "other-kit".into();
+    l.skills[0].path = path.into();
+    l.skills[0].files[0].path = format!("{path}/SKILL.md");
+    install(root, &f, &l, "other-kit", "phx-a").await.unwrap();
+    assert!(!root.join("qa-kit/phx-a").exists());
+    assert!(root.join("other-kit/phx-a").join(B).join("SKILL.md").is_file());
+    assert_eq!(installed_in(root, "phx-a").unwrap().kit, "other-kit");
+}
+
+#[tokio::test]
+async fn a_disk_failure_says_so_instead_of_blaming_the_connection() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("qa-kit"), "in the way").unwrap();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
+    let r = install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await;
+    let e = r.unwrap_err();
+    assert!(e.contains("saved on this computer"), "{e}");
+    leftovers(root);
+}
+
+#[tokio::test]
+async fn the_total_size_cap_refuses_before_download() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let f = fake(&[("SKILL.md", b"# a")]);
+    let tree: Vec<TreeEntry> = (0..5)
+        .map(|i| TreeEntry {
+            path: format!("{SKILL_PATH}/f{i}.md"),
+            kind: "blob".into(),
+            sha: "s".into(),
+            size: Some(MAX_FILE_BYTES),
+        })
+        .collect();
+    let r = install(root, &f, &listing_with(A, "s", tree), "qa-kit", "phx-a").await;
+    assert_eq!(r.unwrap_err(), DAMAGED);
+    assert!(f.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_upsert_rolls_the_new_copy_back() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
+    install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
+    std::fs::write(root.join("index.json"), "not json").unwrap();
+    let r = install(root, &fake(files), &listing(B, files), "qa-kit", "phx-a").await;
+    assert_eq!(r.unwrap_err(), INSTALL_FAILED);
+    assert!(!root.join("qa-kit/phx-a").join(B).exists());
+    assert!(root.join("qa-kit/phx-a").join(A).join("SKILL.md").is_file());
+    leftovers(root);
+}
+
+#[tokio::test]
+async fn a_failed_upsert_on_the_same_commit_restores_the_old_copy() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
+    install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
+    std::fs::write(root.join("index.json"), "not json").unwrap();
+    let r = install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await;
+    assert_eq!(r.unwrap_err(), INSTALL_FAILED);
+    assert!(root.join("qa-kit/phx-a").join(A).join("SKILL.md").is_file());
+    leftovers(root);
 }

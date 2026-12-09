@@ -1,14 +1,16 @@
 //! Install, update and remove skills from phr-foundry. A skill is downloaded
 //! into a temp folder beside the library, checked, renamed to
 //! `root/<kit>/<name>/<commit>`, recorded, and only then are older commits
-//! removed - so a failure at any point leaves the old copy as it was.
+//! removed - so a failure at any point leaves the old copy as it was. An
+//! existing copy of the same commit is moved aside, not deleted, until the
+//! record is saved.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use super::manifest::{self, MANIFEST_FILE};
 use super::source::{
-    sentence, AvailableSkill, FoundrySource, Listing, SourceError, MAX_FILE_BYTES, MAX_SKILL_BYTES,
+    is_commit, sentence, AvailableSkill, FoundrySource, Listing, SourceError, MAX_FILE_BYTES, MAX_SKILL_BYTES,
     MAX_SKILL_FILES,
 };
 use super::{index, InstalledSkill, SkillSource, SKILL_FILE};
@@ -19,6 +21,8 @@ pub const INSTALL_FAILED: &str =
 pub const DAMAGED: &str = "The skill's files were not safe to keep, so it was not installed. Settings → Logs has the details.";
 pub const BUSY: &str = "Another skill is being installed. Try again when it finishes.";
 pub const NOT_FOUND: &str = "That skill is no longer on phr-foundry. Refresh the list.";
+pub const SAVE_FAILED: &str =
+    "The skill could not be saved on this computer, so nothing changed. Settings → Logs has the details.";
 const REMOVE_FAILED: &str = "The skill's folder could not be removed. Close anything using it, then try again. Settings → Logs has the details.";
 
 pub fn name_taken(name: &str) -> String {
@@ -62,18 +66,8 @@ fn damaged(reason: String) -> String {
     DAMAGED.to_string()
 }
 
-fn is_commit(s: &str) -> bool {
-    s.len() == 40 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 /// Every file's destination inside `incoming`, checked before any download.
-fn plan(skill: &AvailableSkill, commit: &str, incoming: &Path) -> Result<Vec<(String, PathBuf)>, String> {
-    if !is_commit(commit) {
-        return Err(format!("commit {commit:?} is not a 40-character hex sha"));
-    }
-    if !plain_folder_name(&skill.kit) || !plain_folder_name(&skill.name) || skill.kit.starts_with('.') {
-        return Err(format!("kit {:?} or name {:?} is not a plain folder name", skill.kit, skill.name));
-    }
+fn plan(skill: &AvailableSkill, incoming: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     if skill.files.len() > MAX_SKILL_FILES {
         return Err(format!("{} files is more than {MAX_SKILL_FILES}", skill.files.len()));
     }
@@ -119,16 +113,16 @@ pub async fn install<S: FoundrySource>(
 
     std::fs::create_dir_all(root).map_err(|e| {
         crate::applog::warn(format!("skills: could not create the skills folder: {e}"));
-        INSTALL_FAILED.to_string()
+        SAVE_FAILED.to_string()
     })?;
     let n = INCOMING.fetch_add(1, Ordering::Relaxed);
     let mut incoming = Incoming { path: root.join(format!(".incoming-{}-{n}", std::process::id())), keep: false };
     let _ = std::fs::remove_dir_all(&incoming.path);
     // Every path is checked before the first download.
-    let files = plan(skill, commit, &incoming.path).map_err(damaged)?;
+    let files = plan(skill, &incoming.path).map_err(damaged)?;
     std::fs::create_dir_all(&incoming.path).map_err(|e| {
         crate::applog::warn(format!("skills: could not create a temp folder: {e}"));
-        INSTALL_FAILED.to_string()
+        SAVE_FAILED.to_string()
     })?;
 
     let doing = format!("installing {name}");
@@ -153,7 +147,7 @@ pub async fn install<S: FoundrySource>(
         };
         write().map_err(|e| {
             crate::applog::warn(format!("skills: could not write {remote}: {e}"));
-            INSTALL_FAILED.to_string()
+            SAVE_FAILED.to_string()
         })?;
     }
 
@@ -170,20 +164,36 @@ pub async fn install<S: FoundrySource>(
     let target = skill_dir.join(commit);
     std::fs::create_dir_all(&skill_dir).map_err(|e| {
         crate::applog::warn(format!("skills: could not create {}: {e}", skill_dir.display()));
-        INSTALL_FAILED.to_string()
+        SAVE_FAILED.to_string()
     })?;
+    // A copy of this same commit is the live one: move it aside, never delete it first.
+    let mut outgoing = None;
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| {
-            crate::applog::warn(format!("skills: could not replace {}: {e}", target.display()));
-            INSTALL_FAILED.to_string()
+        let m = INCOMING.fetch_add(1, Ordering::Relaxed);
+        let aside = Incoming { path: root.join(format!(".outgoing-{}-{m}", std::process::id())), keep: true };
+        let _ = std::fs::remove_dir_all(&aside.path);
+        std::fs::rename(&target, &aside.path).map_err(|e| {
+            crate::applog::warn(format!("skills: could not move the old copy of {name} aside: {e}"));
+            SAVE_FAILED.to_string()
         })?;
+        outgoing = Some(aside);
     }
-    std::fs::rename(&incoming.path, &target).map_err(|e| {
+    // If the old copy cannot be put back it stays under .outgoing-* rather than be lost.
+    let restore = |outgoing: &Option<Incoming>| {
+        if let Some(old) = outgoing {
+            if let Err(e) = std::fs::rename(&old.path, &target) {
+                crate::applog::warn(format!("skills: could not put the old copy of {name} back: {e}"));
+            }
+        }
+    };
+    if let Err(e) = std::fs::rename(&incoming.path, &target) {
         crate::applog::warn(format!("skills: could not move {name} into place: {e}"));
-        INSTALL_FAILED.to_string()
-    })?;
+        restore(&outgoing);
+        return Err(SAVE_FAILED.to_string());
+    }
     incoming.keep = true;
 
+    let previous = index::read(root).into_iter().find(|s| s.name.eq_ignore_ascii_case(name));
     let record = InstalledSkill {
         kit: kit.to_string(),
         name: name.to_string(),
@@ -196,7 +206,27 @@ pub async fn install<S: FoundrySource>(
     if let Err(e) = index::upsert(root, record.clone()) {
         crate::applog::warn(format!("skills: could not record {name}: {e}"));
         let _ = std::fs::remove_dir_all(&target);
+        restore(&outgoing);
         return Err(INSTALL_FAILED.to_string());
+    }
+    if let Some(old) = outgoing {
+        let _ = std::fs::remove_dir_all(&old.path);
+    }
+
+    // The same name under another kit: the old kit's folder is now unrecorded.
+    if let Some(prev) = previous {
+        if prev.source == SkillSource::Foundry
+            && prev.kit != kit
+            && plain_folder_name(&prev.kit)
+            && plain_folder_name(&prev.name)
+        {
+            let old_dir = root.join(&prev.kit).join(&prev.name);
+            if let Err(e) = std::fs::remove_dir_all(&old_dir) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    crate::applog::warn(format!("skills: could not remove {}: {e}", old_dir.display()));
+                }
+            }
+        }
     }
 
     // The new copy is live; older commits are leftovers, harmless if they stay.
@@ -224,6 +254,9 @@ pub fn update_available(installed: &InstalledSkill, listing: &Listing) -> bool {
 
 /// Removes a skill from the library. A local folder is only forgotten, never deleted.
 pub fn remove(root: &Path, name: &str) -> Result<(), String> {
+    let Some(_claim) = Claim::take() else {
+        return Err(BUSY.to_string());
+    };
     let Some(skill) = super::installed_in(root, name) else {
         return Ok(());
     };

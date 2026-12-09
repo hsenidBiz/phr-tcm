@@ -136,8 +136,7 @@ impl FoundrySource for GithubFoundry {
         }
         let resp = self.get(&self.head_url(), true).await?;
         let head: Head = resp.json().await.map_err(|e| SourceError::Failed(format!("head commit: {e}")))?;
-        let sha_ok = head.sha.len() == 40 && head.sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-        if !sha_ok {
+        if !is_commit(&head.sha) {
             return Err(SourceError::Failed(format!("head commit {:?} is not a 40-character hex sha", head.sha)));
         }
         Ok(head.sha)
@@ -173,6 +172,11 @@ impl FoundrySource for GithubFoundry {
         }
         Ok(out)
     }
+}
+
+/// Whether `s` is exactly 40 lowercase hex characters (a git commit sha).
+pub fn is_commit(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The kits `marketplace.json` names whose source is exactly `./plugins/<folder>`.
