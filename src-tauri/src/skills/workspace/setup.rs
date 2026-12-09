@@ -25,6 +25,7 @@ pub const NO_REQUIREMENT: &str = "The feature page has no Requirement sub-page";
 pub const STALE_REASON: &str = "a requirement or solution page changed on the wiki";
 const INPUT_FOLDERS: [&str; 2] = ["requirement", "solution"];
 const MAX_NAME_CHARS: usize = 100;
+const MAX_ATTACHMENT_NAME_BYTES: usize = 200;
 const MAX_FOLDER_CHARS: usize = 60;
 const WRITE_FAILED: &str = "A workspace file could not be written.";
 
@@ -147,6 +148,9 @@ fn attachment_ok(local: &str, name: &str) -> bool {
         && !name.contains(['/', '\\'])
         && !name.contains("..")
         && !name.chars().any(char::is_control)
+        && !local.contains(['*', '?', '"', '<', '>', '|'])
+        && local.len() <= MAX_ATTACHMENT_NAME_BYTES
+        && name.len() <= MAX_ATTACHMENT_NAME_BYTES
 }
 
 struct ViewPage {
@@ -237,15 +241,12 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
     let before: BTreeSet<(&str, Option<&str>)> = reg.inputs.iter().map(|i| (i.page.as_str(), i.version.as_deref())).collect();
     let now: BTreeSet<(&str, Option<&str>)> = inputs.iter().map(|i| (i.page.path.as_str(), i.page.version.as_deref())).collect();
     let inputs_changed = !reg.inputs.is_empty() && before != now;
-    let kept: BTreeSet<&str> = inputs.iter().map(|i| i.rel.as_str()).collect();
-    for old in reg.inputs.iter().filter(|i| !kept.contains(i.file.as_str())) {
+    let kept: BTreeSet<String> = inputs.iter().map(|i| i.rel.to_ascii_lowercase()).collect();
+    for old in reg.inputs.iter().filter(|i| !kept.contains(&i.file.to_ascii_lowercase())) {
         match input_parts(&old.file) {
             None => notes.push("A recorded document had a name that was not safe and was left alone".to_string()),
-            Some(parts) => {
-                if join_no_links(dir, &parts).is_ok_and(|p| is_regular_file(&p)) {
-                    notes.push(format!("{} is no longer on the wiki and was removed", old.file));
-                }
-            }
+            // Removal is reported by the apply, after it worked.
+            Some(_) => {}
         }
     }
     let feature_id = snap.feature.id.unwrap_or(reg.wiki.feature_id);
@@ -318,6 +319,10 @@ pub fn apply_setup(
         "The workspace folder could not be created.".to_string()
     })?;
 
+    if std::fs::symlink_metadata(dir).is_ok_and(|m| super::is_link(&m)) {
+        return Err("That feature's folder is a link, which is not followed.".to_string());
+    }
+
     // Documents: the wiki always wins.
     let (inputs, _) = plan_inputs(snap)?;
     let mut new_inputs = Vec::new();
@@ -326,12 +331,15 @@ pub fn apply_setup(
         write_inside(dir, &parts, &i.page.content)?;
         new_inputs.push(Input { kind: i.kind.to_string(), page: i.page.path.clone(), file: i.rel.clone(), version: i.page.version.clone() });
     }
-    let kept: BTreeSet<&str> = new_inputs.iter().map(|i| i.file.as_str()).collect();
-    for old in reg.inputs.iter().filter(|i| !kept.contains(i.file.as_str())) {
+    let kept: BTreeSet<String> = new_inputs.iter().map(|i| i.file.to_ascii_lowercase()).collect();
+    for old in reg.inputs.iter().filter(|i| !kept.contains(&i.file.to_ascii_lowercase())) {
         if let Some(parts) = input_parts(&old.file) {
             if let Ok(path) = join_no_links(dir, &parts) {
-                if is_regular_file(&path) && std::fs::remove_file(&path).is_err() {
-                    notes.push(format!("{} could not be removed", old.file));
+                if is_regular_file(&path) {
+                    match std::fs::remove_file(&path) {
+                        Ok(()) => notes.push(format!("{} is no longer on the wiki and was removed", old.file)),
+                        Err(_) => notes.push(format!("{} could not be removed", old.file)),
+                    }
                 }
             }
         }
@@ -397,15 +405,21 @@ fn apply_stage(
         }
     }
     if action == "download" || action == "adopt" {
+        // Only a file that is the wiki's now, or (adopt) already matched, is recorded.
+        let mut recorded: BTreeSet<&String> = BTreeSet::new();
         for (file, _) in &view.attached {
             if action == "adopt" && folder.join(file).is_file() {
+                recorded.insert(file);
                 continue;
             }
             let Some(bytes) = fetched.get(&format!("{}/{file}", spec.folder)) else {
                 return Err("A file the wiki holds was not downloaded: run setup again.".to_string());
             };
             match String::from_utf8(bytes.clone()) {
-                Ok(text) => write_inside(dir, &[spec.folder, file.as_str()], &text)?,
+                Ok(text) => {
+                    write_inside(dir, &[spec.folder, file.as_str()], &text)?;
+                    recorded.insert(file);
+                }
                 Err(_) => notes.push(format!("A file attached to the {} is not text and was not downloaded", spec.what.to_lowercase())),
             }
         }
@@ -421,7 +435,7 @@ fn apply_stage(
         st.attachments = view
             .attached
             .iter()
-            .filter(|(f, _)| folder.join(f).is_file())
+            .filter(|(f, _)| recorded.contains(f) && folder.join(f).is_file())
             .map(|(f, (name, n))| (f.clone(), AttRec { name: Some(name.clone()), n: *n, sha: file_sha(&folder.join(f)).ok() }))
             .collect();
     } else if action == "keep local" {

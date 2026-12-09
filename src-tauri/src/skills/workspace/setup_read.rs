@@ -251,7 +251,10 @@ async fn setup_inner(
         return Err(fail(409, CHANGED_WHILE_RUNNING));
     }
     reg.wiki = block;
-    let mut out = apply_setup(&dir, &mut reg, &snap, &again, &fetched, &today()).map_err(|m| fail(400, m))?;
+    let mut out = apply_setup(&dir, &mut reg, &snap, &again, &fetched, &today()).map_err(|m| {
+        crate::applog::warn(format!("skills: setup stopped while writing: {m}"));
+        fail(500, format!("{m} Some workspace files may have been updated before this stopped: run skill_setup again with prefer: wiki."))
+    })?;
     out["workspace"] = json!(dir.to_string_lossy());
     crate::skills::events::workspace_changed(&folder);
     Ok(out)

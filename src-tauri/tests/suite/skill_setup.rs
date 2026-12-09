@@ -89,7 +89,7 @@ fn requirement_missing_stops() {
 }
 
 #[test]
-fn prefix_match_is_in_the_snapshot_and_solution_is_optional() {
+fn a_solution_is_optional_and_lands_in_its_folder() {
     let dir = tempfile::tempdir().unwrap();
     let mut reg = new_registry(block());
     let s = snap(&[
@@ -99,6 +99,20 @@ fn prefix_match_is_in_the_snapshot_and_solution_is_optional() {
     let (_, out) = step(dir.path(), &mut reg, &s, None);
     assert_eq!(out["requirement_only"], false);
     assert!(dir.path().join("solution/S.md").is_file());
+}
+
+#[test]
+fn a_case_only_rename_does_not_delete_the_new_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reg = new_registry(block());
+    step(dir.path(), &mut reg, &snap(&[("requirement", "/Feature/Requirement/doc a", "one", "v1")]), None);
+    step(dir.path(), &mut reg, &snap(&[("requirement", "/Feature/Requirement/Doc A", "two", "v2")]), None);
+    let found: Vec<String> = std::fs::read_dir(dir.path().join("requirement"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_lowercase())
+        .collect();
+    assert_eq!(found, vec!["doc a.md".to_string()]);
+    assert_eq!(std::fs::read_to_string(dir.path().join("requirement/Doc A.md")).unwrap(), "two");
 }
 
 #[test]
@@ -272,7 +286,9 @@ fn attachment_names_from_wiki_text_never_become_paths() {
     let dir = root.path().join("ws");
     let text = "a ![x](/.attachments/F1234-../../escape-v1.svg) b ![y](/.attachments/F1234-C:/w/drive-v1.svg) \
                 c ![z](/.attachments/F1234-a%2F..%2Fb-v1.svg) d ![w](/.attachments/F1234-notes-v1.md) \
-                e ![v](/.attachments/F1234-fine-v2.svg)";
+                e ![v](/.attachments/F1234-fine-v2.svg) f ![q](/.attachments/F1234-a%3F-v1.svg)                 g ![l](/.attachments/F1234-LONGNAME-v1.svg)";
+    let text = text.replace("LONGNAME", &"x".repeat(250));
+    let text = text.as_str();
     let mut reg = new_registry(block());
     let (plan, out) = step(&dir, &mut reg, &with_analysis(two_docs(), text, "t1"), None);
     assert_eq!(plan.fetch, vec![("test-analysis/fine.svg".to_string(), "F1234-fine-v2.svg".to_string())]);
@@ -537,5 +553,63 @@ async fn a_missing_page_and_a_missing_wiki_read_differently() {
     let (code, text) = skill_setup_in(&c2, root.path(), "org", "HRM", body).await;
     assert_eq!(code, 404);
     assert!(text.contains("That wiki, or its project, was not found"), "{text}");
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
+}
+
+async fn mock_tree(s: &MockServer, tree: Value) {
+    Mock::given(method("GET"))
+        .and(path(WIKI))
+        .and(query_param("recursionLevel", "full"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(tree))
+        .mount(s)
+        .await;
+    page(s, "/Feature", 1234, None, "\"f1\"").await;
+}
+
+#[tokio::test]
+async fn the_snapshot_finds_pages_by_prefix_and_title_in_any_case() {
+    let s = MockServer::start().await;
+    mock_tree(
+        &s,
+        serde_json::json!({"path":"/Feature","id":1234,"subPages":[
+          {"path":"/Feature/REQUIREMENTS","id":2},
+          {"path":"/Feature/SolutionDesign","id":3,"subPages":[
+             {"path":"/Feature/SolutionDesign/Doc","id":4,"subPages":[
+               {"path":"/Feature/SolutionDesign/Doc/X","id":5},{"path":"/Feature/SolutionDesign/Doc/Y","id":6}]}]},
+          {"path":"/Feature/TEST ANALYSIS","id":7,"subPages":[
+             {"path":"/Feature/TEST ANALYSIS/test ANALYSIS","id":8}]}
+        ]}),
+    )
+    .await;
+    page(&s, "/Feature/REQUIREMENTS", 2, Some("the requirement"), "\"r1\"").await;
+    page(&s, "/Feature/SolutionDesign/Doc", 4, Some("the solution"), "\"s1\"").await;
+    page(&s, "/Feature/TEST ANALYSIS/test ANALYSIS", 8, Some("analysis body"), "\"t1\"").await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let root = tempfile::tempdir().unwrap();
+    let (code, text) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;
+    assert_eq!(code, 200, "{text}");
+    let out: Value = serde_json::from_str(&text).unwrap();
+    let ws = root.path().join("feature");
+    assert_eq!(std::fs::read_to_string(ws.join("requirement/REQUIREMENTS.md")).unwrap(), "the requirement");
+    assert_eq!(std::fs::read_to_string(ws.join("solution/Doc.md")).unwrap(), "the solution");
+    assert_eq!(out["requirement_only"], false);
+    assert!(out["notes"].to_string().contains("2 page(s) under /Feature/SolutionDesign/Doc were not downloaded"));
+    assert_eq!(out["wiki_sync"]["analysis"], "download");
+    assert_eq!(std::fs::read_to_string(ws.join("test-analysis/test-analysis.md")).unwrap(), "analysis body");
+}
+
+#[tokio::test]
+async fn a_feature_with_no_requirement_page_creates_nothing() {
+    let s = MockServer::start().await;
+    mock_tree(
+        &s,
+        serde_json::json!({"path":"/Feature","id":1234,"subPages":[{"path":"/Feature/Solution","id":3}]}),
+    )
+    .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let root = tempfile::tempdir().unwrap();
+    let (code, text) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;
+    assert_eq!(code, 400);
+    assert!(text.contains("The feature page has no Requirement sub-page"), "{text}");
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
 }
