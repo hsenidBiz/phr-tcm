@@ -10,6 +10,7 @@ export const TITLES: Record<Section, string> = {
   suites: "Search Suites",
   manage: "Suite Management",
   ai: "AI Bridge",
+  "test-case-generator": "Test Case Generator",
   apitemplates: "API Templates",
   playwright: "Playwright",
   "crystal-reports": "Crystal Reports",
@@ -17,4 +18,4 @@ export const TITLES: Record<Section, string> = {
 };
 
 /** Status pill beside the heading - features shipped before they are done. */
-export const TITLE_NOTES: Partial<Record<Section, string>> = {};
+export const TITLE_NOTES: Partial<Record<Section, string>> = { "test-case-generator": "Experimental" };

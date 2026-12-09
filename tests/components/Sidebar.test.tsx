@@ -8,6 +8,7 @@ import Sidebar, { WORK_ITEMS, sectionShortcut, shortcutOrder, visibleCaseItems, 
 import { clearTourExpanded, setTourExpanded } from "../../src/lib/sidebarState";
 import { ALL_MODULES, resetModulesStore, setModule, setModulesForTest, shouldLeaveHidden, type Module } from "../../src/lib/modules";
 import { resetAppSimpleModeStore, setAppSimpleModeForTest } from "../../src/lib/appSimpleMode";
+import { resetExperimentalStore, setExperimentalForTest } from "../../src/lib/experimental";
 import { isNewNav, noteModuleSwitch, resetNewNavForTest } from "../../src/lib/newNav";
 
 afterEach(() => {
@@ -16,6 +17,7 @@ afterEach(() => {
   resetModulesStore();
   resetNewNavForTest();
   resetAppSimpleModeStore();
+  resetExperimentalStore();
   clearMocks();
 });
 
@@ -387,4 +389,30 @@ test("number shortcuts follow the visible rows in Basic mode, and off is unchang
   expect(visibleCaseItems().map((i) => i.id)).toEqual(["run", "view", "ai", "autorun", "crystal-reports"]);
   setAppSimpleModeForTest(false);
   expect(shortcutOrder()).toEqual(off);
+});
+
+/// Experimental's screen: in the Test Case Management group after AI Bridge,
+/// only while Experimental is on, and outside the Ctrl+number order so
+/// switching it on moves no one else's number.
+test("the generator row follows Experimental and takes no Ctrl number", () => {
+  setModulesForTest([...ALL_MODULES]);
+  setExperimentalForTest(false);
+  expect(visibleCaseItems().map((i) => i.id)).not.toContain("test-case-generator");
+  const before = shortcutOrder();
+
+  setExperimentalForTest(true);
+  const rows = visibleCaseItems().map((i) => i.id);
+  expect(rows.indexOf("test-case-generator")).toBe(rows.indexOf("ai") + 1);
+  expect(sectionShortcut("test-case-generator")).toBeUndefined();
+  expect(shortcutOrder()).toEqual(before);
+  expect(sectionShortcut("ai")).toBe("mod+8");
+  expect(sectionShortcut("autorun")).toBe("mod+9");
+  render(<Sidebar section="manual" onSelect={() => {}} />);
+  expect(screen.getByRole("button", { name: "Test Case Generator" })).toBeInTheDocument();
+});
+
+test("Basic mode never shows the generator, even with Experimental on", () => {
+  setExperimentalForTest(true);
+  setAppSimpleModeForTest(true);
+  expect(visibleCaseItems().map((i) => i.id)).not.toContain("test-case-generator");
 });

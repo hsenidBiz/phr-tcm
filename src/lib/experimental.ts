@@ -14,9 +14,8 @@ import type { Section } from "../components/Sidebar";
 const APP_SETTINGS_KEY = ["app-settings"] as const;
 
 /** The sidebar sections that exist only with Experimental on (and Basic mode
- * off). Empty until the skills screens land: `test-case-generator` (phase 3)
- * and `skill-previews` (phase 4). */
-export const EXPERIMENTAL_SECTIONS: readonly Section[] = [];
+ * off): `test-case-generator`, and `skill-previews` (phase 4) when it lands. */
+export const EXPERIMENTAL_SECTIONS: readonly Section[] = ["test-case-generator"];
 
 let on = false;
 let loaded = false;
@@ -45,6 +44,16 @@ export function publishExperimental(next: boolean, settled: boolean): void {
   on = next;
   loaded = settled;
   notify();
+}
+
+/** Whether the settings have answered yet, so a saved experimental tab is
+ * not moved before the answer is known. */
+export function experimentalSettled(): boolean {
+  return loaded;
+}
+
+export function useExperimentalSettled(): boolean {
+  return useSyncExternalStore(subscribe, experimentalSettled);
 }
 
 export function useExperimental(): boolean {

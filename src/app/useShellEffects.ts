@@ -1,6 +1,7 @@
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 import type { PbiHit } from "../bindings";
 import { applyRateLevel } from "../lib/adoRate";
+import { EXPERIMENTAL_SECTIONS, useExperimental, useExperimentalSettled } from "../lib/experimental";
 import { hydrateExtras, subscribeExtras } from "../lib/extras";
 import {
   hydrateModules,
@@ -58,15 +59,20 @@ export function useModuleGuards(
   // hydrateModules' answer comes back.
   // Basic mode adds the screens it hides: a remembered one opens Auto Test.
   // Neither answer is acted on before both Rust answers have arrived.
+  // An experimental tab also waits for the Experimental setting to load.
+  const experimental = useExperimental();
+  const experimentalSettled = useExperimentalSettled();
   useEffect(() => {
     const to = leaveTarget(
       section,
-      sectionShown(section, modules, simple),
-      modulesHydrated && simpleLoaded,
+      sectionShown(section, modules, simple, experimental),
+      modulesHydrated &&
+        simpleLoaded &&
+        (experimentalSettled || !EXPERIMENTAL_SECTIONS.includes(section)),
       simple,
     );
     if (to) setSection(to);
-  }, [modules, section, modulesHydrated, simple, simpleLoaded]);
+  }, [modules, section, modulesHydrated, simple, simpleLoaded, experimental, experimentalSettled]);
 
   // A sidebar row marked "new" (lib/newNav) is done with once its screen
   // is open, however it was reached: a click, Ctrl+number, the palette, a

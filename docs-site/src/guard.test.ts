@@ -35,6 +35,8 @@ const FORBIDDEN = [
   /\bunlock/i,
   /\bextras\b/i,
   /dev panel/i,
+  // Experimental: remove when it leaves Experimental.
+  /test case generator/i,
   /demo data/i,
   /\bgames?\b/i,
   /api_template/i,

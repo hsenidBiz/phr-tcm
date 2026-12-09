@@ -42,6 +42,6 @@ test("the publisher reads app_settings.experimental", async () => {
   await waitFor(() => expect(isExperimental()).toBe(true));
 });
 
-test("no section is experimental in Phase 1", () => {
-  expect(EXPERIMENTAL_SECTIONS).toEqual([]);
+test("the Test Case Generator is the one experimental section", () => {
+  expect(EXPERIMENTAL_SECTIONS).toEqual(["test-case-generator"]);
 });

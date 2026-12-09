@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { PbiHit } from "../bindings";
 import { scopeOf, type SuiteScope } from "../lib/scope";
 import { useAppSimpleMode } from "../lib/appSimpleMode";
+import { useExperimental } from "../lib/experimental";
 import BridgeStatusBadge from "../components/BridgeStatusBadge";
 import SpecsStatusPill from "../components/SpecsStatusPill";
 import type { Section } from "../components/Sidebar";
@@ -22,6 +23,7 @@ import {
   RunTests,
   Settings,
   Suites,
+  TestCaseGenerator,
   ViewCases,
 } from "./lazyScreens";
 import { TITLES, TITLE_NOTES } from "./titles";
@@ -88,6 +90,7 @@ export default function CaseScreens({
   changeHomeProject,
 }: Props) {
   const simple = useAppSimpleMode().on;
+  const experimental = useExperimental();
   const [autoRunSettingsOpen, setAutoRunSettingsOpen] = useState(false);
   // One object per pick, so Auto Test's effects keyed on it do not re-run on every App render.
   const scope = useMemo(() => scopeOf(pbi, suite), [pbi, suite]);
@@ -239,6 +242,15 @@ export default function CaseScreens({
         />
       )}
       {section === "ai" && <AiBridge />}
+      {experimental && section === "test-case-generator" && (
+        <TestCaseGenerator
+          org={org}
+          project={allProjects ? homeProject : project}
+          pbi={pbi}
+          onOpenImport={() => goToSection("import")}
+          onOpenSettings={() => goToSection("settings")}
+        />
+      )}
       {modules.has("api_templates") && section === "apitemplates" && (
         <ApiTemplates
           org={org}

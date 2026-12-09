@@ -1451,6 +1451,12 @@ table {
   @keyframes ng-stream { from { transform: translateX(0); } to { transform: translateX(-38px); } }
   @keyframes ng-flip { 0% { opacity: 1; } 50% { opacity: 0; } }
 
+  /* Test Case Generator: the three nodes of the tree pop in turn. */
+  .group:hover .ng-test-case-generator .ng-node { animation: ng-node-pop 0.6s ease-out; transform-box: fill-box; transform-origin: center; }
+  .group:hover .ng-test-case-generator .ng-node-2 { animation-delay: 0.1s; }
+  .group:hover .ng-test-case-generator .ng-node-3 { animation-delay: 0.2s; }
+  @keyframes ng-node-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
   /* API Templates: the braces open, three values drop into the gap one
      after another - a template taking its parameters - and the braces
      close on them. The values go before the braces meet, so the glyph

@@ -31,6 +31,7 @@ const SECTIONS: Section[] = [
   "suites",
   "manage",
   "ai",
+  "test-case-generator",
   "apitemplates",
   "playwright",
   "crystal-reports",

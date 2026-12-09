@@ -17,7 +17,7 @@ import {
   UNLOCK_ONLY_MODULES,
 } from "../../src/lib/modules";
 import { resetAppSimpleModeStore, setAppSimpleModeForTest } from "../../src/lib/appSimpleMode";
-import { resetExperimentalStore, setExperimentalForTest } from "../../src/lib/experimental";
+import { experimentalSettled, resetExperimentalStore, setExperimentalForTest } from "../../src/lib/experimental";
 
 afterEach(() => {
   clearMocks();
@@ -220,4 +220,24 @@ test("by default sectionShown reads the Experimental store", () => {
   // EXPERIMENTAL_SECTIONS is empty in Phase 1, so nothing changes for real ids.
   setExperimentalForTest(false);
   expect(sectionShown("manual")).toBe(true);
+});
+
+test("a saved generator tab leaves when Experimental is off", () => {
+  setExperimentalForTest(false);
+  const shown = sectionShown("test-case-generator");
+  expect(shown).toBe(false);
+  expect(leaveTarget("test-case-generator", shown, true, false)).toBe("manual");
+  expect(leaveTarget("test-case-generator", shown, false, false)).toBeNull();
+  setExperimentalForTest(true);
+  expect(sectionShown("test-case-generator")).toBe(true);
+  expect(leaveTarget("test-case-generator", true, true, false)).toBeNull();
+  resetExperimentalStore();
+});
+
+test("a saved generator tab waits for the settings", () => {
+  resetExperimentalStore();
+  expect(experimentalSettled()).toBe(false);
+  setExperimentalForTest(false);
+  expect(experimentalSettled()).toBe(true);
+  resetExperimentalStore();
 });

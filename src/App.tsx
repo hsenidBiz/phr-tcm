@@ -298,8 +298,8 @@ export default function App() {
   // A question that arrives while another screen is open raises one toast.
   // With Experimental off the generator is hidden, so no toast is ever raised.
   const experimental = useExperimental();
-  useSkillEvents(!experimental || (!workMode && section === ("test-case-generator" as Section)), () =>
-    goToSection("test-case-generator" as Section),
+  useSkillEvents(!experimental || (!workMode && section === "test-case-generator"), () =>
+    goToSection("test-case-generator"),
   );
   // Auto Test's Export to Playwright is a shortcut to the Playwright tab,
   // which holds the Export dialog (lib/playwrightExport).

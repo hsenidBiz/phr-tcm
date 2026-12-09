@@ -14,6 +14,7 @@ import {
   GlyphPrs,
   GlyphRun,
   GlyphSuites,
+  GlyphTestCaseGenerator,
   GlyphUpdate,
   GlyphView,
   type GlyphProps,
@@ -57,6 +58,7 @@ export type Section =
   | "suites"
   | "manage"
   | "ai"
+  | "test-case-generator"
   | "apitemplates"
   | "playwright"
   | "crystal-reports"
@@ -99,6 +101,8 @@ export const CASE_ITEMS: Item<Section>[] = [
   // An ordered list, because ordering is the first thing this screen does.
   { id: "manage", label: "Suite Management", icon: GlyphManage, tone: "nav-ico nav-ico-manage", group: "cases" },
   { id: "ai", label: "AI Bridge", icon: GlyphAi, tone: "nav-ico nav-ico-ai", group: "cases" },
+  // Experimental (lib/experimental). Outside the Ctrl+N order, so switching it on renumbers nothing.
+  { id: "test-case-generator", label: "Test Case Generator", icon: GlyphTestCaseGenerator, tone: "nav-ico nav-ico-test-case-generator", group: "cases" },
   // The advanced tools, together at the bottom under their own heading, so
   // the everyday screens above keep the low Ctrl+numbers.
   // A radar sweep, not a second play button: Run Tests owns the play
@@ -117,7 +121,7 @@ export const CASE_ITEMS: Item<Section>[] = [
 
 /** Rows shown in the rail but left out of the Ctrl+N order, so the tabs
  * after them keep their numbers. */
-const NO_SHORTCUT: ReadonlySet<Section> = new Set<Section>(["playwright", "crystal-reports"]);
+const NO_SHORTCUT: ReadonlySet<Section> = new Set<Section>(["playwright", "crystal-reports", "test-case-generator"]);
 
 /** The rows the rail shows: CASE_ITEMS, with Auto Test, API Templates, Playwright and Crystal
  * Reports only while their module is on (lib/modules, `sectionModule`). A function,

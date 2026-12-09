@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 import { commands, type Module, type Recommended } from "../bindings";
 import { isCaptureMode } from "../dev/capture";
 import { appSimpleModeSnapshot } from "./appSimpleMode";
+import type { Section } from "../components/Sidebar";
 import { EXPERIMENTAL_SECTIONS, isExperimental } from "./experimental";
 
 export type { Module };
@@ -186,7 +187,11 @@ export function sectionShown(
  * Basic mode) before Rust's
  * answer arrives (and a module that is on is never bounced at all). */
 export function shouldLeaveHidden(section: string, shown: boolean, hydrated: boolean): boolean {
-  return hydrated && !shown && sectionModule(section) !== null;
+  return (
+    hydrated &&
+    !shown &&
+    (sectionModule(section) !== null || EXPERIMENTAL_SECTIONS.includes(section as Section))
+  );
 }
 
 /** Where the App shell's redirect sends a tab that is no longer offered, or

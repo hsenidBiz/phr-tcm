@@ -53,6 +53,8 @@ export const ApiTemplates = lazy(() => import("../screens/ApiTemplates"));
 export const Playwright = lazy(() => import("../screens/Playwright"));
 // The report an assistant is working on, previewed; Rust refuses its commands while the module is off.
 export const CrystalReports = lazy(() => import("../screens/CrystalReports"));
+// Experimental; loaded the first time it is opened.
+export const TestCaseGenerator = lazy(() => import("../screens/TestCaseGenerator"));
 export const Settings = lazy(() => import("../screens/Settings"));
 export const Suites = lazy(() => import("../screens/Suites"));
 export const ManageCases = lazy(() => import("../screens/ManageCases"));

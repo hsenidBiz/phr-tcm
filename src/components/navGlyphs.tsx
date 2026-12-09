@@ -7,7 +7,7 @@ import { cn } from "../lib/cn";
  * button leaves its box. A lucide icon is one opaque <svg>, so all it can do
  * is move as a whole - which read as the picture warping. These draw the
  * same geometry as the lucide icon they replace (Pen Line, File Up, Rotate
- * Ccw, Eye, Square Play, Radar, Folder Tree, List Ordered, Bot, Braces, Drama, File Chart Column, and Work
+ * Ccw, Eye, Square Play, Radar, Folder Tree, List Ordered, Bot, Braces, Network, Drama, File Chart Column, and Work
  * Manager's Git Pull Request, Square Kanban, File Plus Corner, and the context
  * bar's Bell; lucide is ISC), split
  * into the parts the animation needs, plus a few pieces that only show
@@ -170,6 +170,20 @@ export function GlyphApiTemplates(p: GlyphProps) {
       <path className="ng-arg ng-arg-1" d="M9 12h.01" />
       <path className="ng-arg ng-arg-2" d="M12 12h.01" />
       <path className="ng-arg ng-arg-3" d="M15 12h.01" />
+    </Glyph>
+  );
+}
+
+/** Test Case Generator: lucide's Network, one node feeding two. On hover the
+ *  three nodes pop in turn; at rest it is exactly lucide's Network. */
+export function GlyphTestCaseGenerator(p: GlyphProps) {
+  return (
+    <Glyph kind="test-case-generator" {...p}>
+      <rect className="ng-node ng-node-1" x="16" y="16" width="6" height="6" rx="1" />
+      <rect className="ng-node ng-node-2" x="2" y="16" width="6" height="6" rx="1" />
+      <rect className="ng-node ng-node-3" x="9" y="2" width="6" height="6" rx="1" />
+      <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
+      <path d="M12 12V8" />
     </Glyph>
   );
 }
