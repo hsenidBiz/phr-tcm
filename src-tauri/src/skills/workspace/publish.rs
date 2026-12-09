@@ -24,8 +24,8 @@ use serde_json::{json, Value};
 use super::links::{attachment_link, attachment_name, page_url, stage_page_links};
 use super::publish_plan::{dry_run_json, parent_path, paths_to_read, plan_publish, Current, PublishPlan};
 use super::registry::{file_sha, load, log, save, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
-use super::setup::{describe, leaf};
-use super::setup_read::{ado_text, fail, today, Failure};
+use super::setup::{describe, leaf, normalize_path};
+use super::setup_read::{ado_text, fail, today, Failure, SETUP_LOCK};
 use super::stages::{StageSpec, ANALYSIS, DESIGN};
 use super::{feature_dir_in, join_no_links};
 use crate::ado::endpoints::percent_decode;
@@ -35,6 +35,9 @@ use crate::ado::{AdoClient, AdoError};
 use crate::skills::ask::{ask, AskKind, AskOutcome, NewAsk, PUBLISH_CONFIRM_SECS};
 
 const CHANGED_WHILE_WAITING: &str = "The workspace changed while waiting for an answer: publish again.";
+const NOT_THIS_FEATURE: &str = "This workspace does not match its feature page: run skill_setup again.";
+const NO_FREE_NAME: &str =
+    "Could not find a free name for an attachment on the wiki. Remove its old versions from the wiki or rename the file, then publish again.";
 const OTHER_ORG: &str = "That workspace belongs to another organization.";
 const NOTHING_NEW: &str = "Nothing is new: every page and file is as the wiki holds it.";
 const STALE_TITLE: &str = "Nothing changed here. Mark the stage as up to date?";
@@ -165,17 +168,34 @@ async fn read_current(
     Ok(Current { pages, parent_exists: parent.is_some(), wiki_exists, task })
 }
 
+/// A write's failure as a sentence: the guard and conflict sentences as they are,
+/// an Azure DevOps failure as the house sentence (the raw answer goes to the log).
+fn write_err(e: WikiWriteError) -> String {
+    match e {
+        WikiWriteError::Ado(a) => {
+            crate::applog::warn(format!("skills: a wiki write failed: {a:?}"));
+            ado_text(&a).1
+        }
+        other => other.to_string(),
+    }
+}
+
 fn page_title(plan_file: &str, spec: &StageSpec) -> String {
     let name = plan_file.rsplit('/').next().unwrap_or(plan_file);
     spec.pages.iter().find(|(f, _)| *f == name).map_or(name, |(_, t)| t).to_string()
 }
 
 /// One line per page, attachment and the comment: what the person is asked to allow.
-fn ask_text(plan: &PublishPlan, spec: &StageSpec) -> String {
+fn ask_text(plan: &PublishPlan, spec: &StageSpec, reg: &Registry) -> String {
+    let mut lines = vec![format!(
+        "Wiki {} in project {}, under {}.",
+        reg.wiki.wiki, reg.wiki.project, plan.parent.0
+    )];
     if !plan.changed {
-        return "No page or file changed. The stage will be marked as up to date.".to_string();
+        lines.push("No page or file changed. The stage will be marked as up to date.".to_string());
+        return lines.join("
+");
     }
-    let mut lines = Vec::new();
     if !plan.parent.1 {
         lines.push(format!("Create the page \"{}\".", leaf(&plan.parent.0)));
     }
@@ -240,8 +260,15 @@ async fn publish_inner(
             fail(400, e)
         }
     })?;
+    // The registry's project and wiki decide where pages go: its feature page must be there.
+    match c.wiki_page_path_by_id(&w, reg.wiki.feature_id).await {
+        Ok(p) if normalize_path(&p) == normalize_path(&reg.wiki.feature_path) => {}
+        Ok(_) | Err(AdoError::NotFound) => return Err(fail(400, NOT_THIS_FEATURE)),
+        Err(e) => return Err(ado_text(&e)),
+    }
     let stale = stage_of(&reg, &spec).stale.as_deref().is_some_and(|s| !s.is_empty());
-    let dry = dry_run_json(&plan);
+    let mut dry = dry_run_json(&plan);
+    dry["wiki"] = json!({ "project": reg.wiki.project, "wiki": reg.wiki.wiki, "parent_page": plan.parent.0 });
     if !plan.changed && !stale {
         let mut out = not_sent(dry, None);
         out["note"] = json!(NOTHING_NEW);
@@ -267,7 +294,7 @@ async fn publish_inner(
             feature: Some(feature.to_string()),
             kind: AskKind::Publish,
             title: title.to_string(),
-            text: ask_text(&plan, &spec),
+            text: ask_text(&plan, &spec, &reg),
             files,
             payload: dry.clone(),
         },
@@ -281,6 +308,8 @@ async fn publish_inner(
         AskOutcome::Busy => return Ok(not_sent(dry, Some("busy"))),
     }
 
+    // One setup or publish at a time while the files and the registry are read and written.
+    let _one_at_a_time = SETUP_LOCK.lock().await;
     // The person said yes to what they were shown. Look at the folder and the files again,
     // and go on only if the plan is the same one.
     let (dir, mut reg_now) = match open_workspace(work_root, feature, org) {
@@ -292,12 +321,12 @@ async fn publish_inner(
     if reg_now.wiki != reg.wiki || now.pages != before.pages || now.attachments != before.attachments {
         return Err(fail(409, CHANGED_WHILE_WAITING));
     }
-    let again = plan_publish(&dir, &reg_now, &spec, &cur).map_err(|e| fail(400, e))?;
+    let again = plan_publish(&dir, &reg_now, &spec, &cur).map_err(|_| fail(409, CHANGED_WHILE_WAITING))?;
     if again != plan {
         return Err(fail(409, CHANGED_WHILE_WAITING));
     }
     // The comment goes to the task's own project (from Azure DevOps), else to the signed-in one.
-    let result = execute_in(c, &w, project, &dir, &mut reg_now, &again, &today()).await;
+    let result = execute_in(c, &w, project, &dir, &mut reg_now, &again, &cur, &today()).await;
     crate::skills::events::workspace_changed(feature);
     result.map_err(|m| {
         crate::applog::warn(format!("skills: publish stopped: {m}"));
@@ -314,9 +343,10 @@ pub async fn execute(
     dir: &Path,
     reg: &mut Registry,
     plan: &PublishPlan,
+    cur: &Current,
     today: &str,
 ) -> Result<Value, String> {
-    execute_in(c, w, &w.project.clone(), dir, reg, plan, today).await
+    execute_in(c, w, &w.project.clone(), dir, reg, plan, cur, today).await
 }
 
 async fn execute_in(
@@ -326,13 +356,14 @@ async fn execute_in(
     dir: &Path,
     reg: &mut Registry,
     plan: &PublishPlan,
+    cur: &Current,
     today: &str,
 ) -> Result<Value, String> {
     let spec = stage_spec(plan.stage).ok_or_else(|| "That stage cannot be published.".to_string())?;
     // Everything the writes need from the disk is read before the first write.
     let inputs = read_inputs(dir, &spec, plan)?;
     let mut attempted = false;
-    let out = write_all(c, w, signed_in_project, dir, reg, plan, &spec, &inputs, today, &mut attempted).await;
+    let out = write_all(c, w, signed_in_project, dir, reg, plan, cur, &spec, &inputs, today, &mut attempted).await;
     if attempted {
         if let Err(e) = save(dir, reg) {
             return match out {
@@ -407,6 +438,7 @@ async fn write_all(
     dir: &Path,
     reg: &mut Registry,
     plan: &PublishPlan,
+    cur: &Current,
     spec: &StageSpec,
     inputs: &Inputs,
     today: &str,
@@ -434,11 +466,11 @@ async fn write_all(
                     n += 1;
                     name = attachment_name(feature_id, f, n);
                 }
-                Err(e) => return Err(e.to_string()),
+                Err(e) => return Err(write_err(e)),
             }
         }
         if !landed {
-            return Err(format!("Could not find a free attachment name for {f}"));
+            return Err(NO_FREE_NAME.to_string());
         }
         names.insert(f.clone(), name.clone());
         stage_of_mut(reg, spec).attachments.insert(f.clone(), AttRec { name: Some(name), n, sha: Some(digest.clone()) });
@@ -447,7 +479,7 @@ async fn write_all(
     stage_of_mut(reg, spec).attachments.retain(|f, _| plan.names.contains_key(f));
 
     // The parent page, when the wiki has none.
-    if !plan.parent.1 {
+    if plan.changed && !plan.parent.1 {
         let links = stage_page_links(&feature_path, spec);
         let items: Vec<String> = plan
             .pages
@@ -462,21 +494,24 @@ async fn write_all(
             spec.what,
             items.join("\n")
         );
-        c.put_wiki_page(w, &feature_path, &plan.parent.0, &index, None).await.map_err(|e| e.to_string())?;
+        c.put_wiki_page(w, &feature_path, &plan.parent.0, &index, None).await.map_err(write_err)?;
     }
 
     // The pages: the text as planned, with the names that landed.
     for pg in &plan.pages {
         let f = file_name(&pg.file).to_string();
         let text = with_final_names(&pg.new_text, &plan.names, &names);
-        let same = pg.action == "unchanged" || (pg.action == "update" && pg.old_text.as_deref() == Some(text.as_str()));
+        let on_wiki = cur.pages.get(&pg.path).and_then(|p| p.as_ref()).map(|p| p.content.replace("
+", "
+"));
+        let same = pg.action == "unchanged" || (pg.action == "update" && on_wiki.as_deref() == Some(text.as_str()));
         let version = if same {
             pg.version.clone()
         } else {
             let v = c
                 .put_wiki_page(w, &feature_path, &pg.path, &text, pg.version.as_deref())
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(write_err)?;
             wrote = true;
             Some(v)
         };
@@ -502,10 +537,11 @@ async fn write_all(
     let mut result = json!({ "stage": spec.key, "published": published, "changed": wrote });
 
     // The comment, last: only when every write above went through.
-    if let Some((task, lines)) = &plan.comment {
+    // A stage marked up to date with nothing new writes nothing to Azure DevOps, comment included.
+    if let (true, Some((task, lines))) = (plan.changed, &plan.comment) {
         let project = plan.task.as_ref().map(|t| t.project.as_str()).filter(|p| !p.is_empty()).unwrap_or(signed_in_project);
         let html = super::publish_plan::comment_html(lines);
-        let id = c.post_work_item_comment(&w.org, project, *task, &html).await.map_err(|e| e.to_string())?;
+        let id = c.post_work_item_comment(&w.org, project, *task, &html).await.map_err(write_err)?;
         result["comment_id"] = json!(id);
         stage_of_mut(reg, spec).task = Some(*task);
         log(reg, &format!("{}: commented on task {task}", spec.key), today);

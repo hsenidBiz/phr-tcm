@@ -27,7 +27,7 @@ const CHANGED_WHILE_RUNNING: &str = "The workspace changed while setup ran: run 
 const WIKI_CHANGED_WHILE_READING: &str = "A wiki page changed while it was being read: run setup again.";
 
 /// One setup at a time: two at once would write the same files.
-static SETUP_LOCK: Mutex<()> = Mutex::const_new(());
+pub(super) static SETUP_LOCK: Mutex<()> = Mutex::const_new(());
 
 pub(super) type Failure = (u16, String);
 
