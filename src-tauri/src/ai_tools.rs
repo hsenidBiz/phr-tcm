@@ -325,7 +325,39 @@ pub fn effective_disabled_under(simple: bool, disabled: &[String], on: &BTreeSet
 /// `effective_disabled_under` for this process: the modules on now and the
 /// saved Basic mode setting. What the slash commands and agent files follow.
 pub fn effective_disabled(disabled: &[String]) -> Vec<String> {
-    effective_disabled_under(crate::simple_view::is_on(), disabled, &crate::modules::current())
+    with_experimental(
+        effective_disabled_under(crate::simple_view::is_on(), disabled, &crate::modules::current()),
+        crate::experimental::tools_offered(),
+    )
+}
+
+/// The skill tools: Experimental features' own, offered only while that
+/// switch is on and Basic mode is off (`experimental::tools_offered`). The
+/// proxy hides them unless the app's answer says `experimental: true`, and
+/// the bridge refuses their `/skills/` routes (`ai_bridge::experimental_guard_for`).
+pub const EXPERIMENTAL_TOOLS: &[&str] = &[
+    "get_skill",
+    "skill_setup",
+    "skill_status",
+    "draw_journeys",
+    "draw_test_design",
+    "skill_publish",
+    "skill_upload",
+    "ask_user",
+    "skill_sources",
+    "pairwise",
+];
+
+/// `off` with every experimental tool added (no duplicates) unless they are `offered`.
+pub fn with_experimental(mut off: Vec<String>, offered: bool) -> Vec<String> {
+    if !offered {
+        for t in EXPERIMENTAL_TOOLS {
+            if !off.iter().any(|o| o == t) {
+                off.push((*t).to_string());
+            }
+        }
+    }
+    off
 }
 
 /// One command per thing a person reaches for by name; every other tool

@@ -669,6 +669,9 @@ pub async fn route_as(
     if let Some(refused) = module_guard(path, body, &crate::modules::current()) {
         return refused;
     }
+    if let Some(refused) = experimental_guard_for(path, crate::experimental::tools_offered()) {
+        return refused;
+    }
     if let Some(refused) = network_guard(path, ctx.network_tools) {
         return refused;
     }
@@ -1228,6 +1231,9 @@ pub async fn route_as(
                 "db_no_ask": ctx.db_no_ask && ctx.db_writes,
                 // The proxy offers the network tools only on an explicit yes.
                 "network_tools": ctx.network_tools,
+                // The proxy hides the skill tools unless this is an explicit
+                // yes: Experimental on and Basic mode off.
+                "experimental": crate::experimental::tools_offered(),
             });
             // The proxy words the Azure DevOps tools' descriptions by this:
             // they read across every project only while it is on. Sent only
@@ -1314,6 +1320,20 @@ pub fn module_of_route(path: &str) -> Option<crate::modules::Module> {
         Some(Module::CrystalReports)
     } else if path.starts_with("/seeder-") {
         Some(Module::Seeder)
+    } else {
+        None
+    }
+}
+
+/// Said when a `/skills/` route is called while Experimental features are off or Basic mode is on.
+pub const EXPERIMENTAL_OFF: &str = "This is part of Experimental features, which are off in Test Case Manager (Settings → General) or hidden by Basic mode.";
+
+/// The skill routes (`/skills/...`) are answered only while the skill tools
+/// are offered (`experimental::tools_offered`): 404 with `EXPERIMENTAL_OFF`
+/// otherwise. `offered` is explicit so both states stay testable.
+pub fn experimental_guard_for(path: &str, offered: bool) -> Option<(u16, String)> {
+    if !offered && path.starts_with("/skills/") {
+        Some((404, EXPERIMENTAL_OFF.to_string()))
     } else {
         None
     }

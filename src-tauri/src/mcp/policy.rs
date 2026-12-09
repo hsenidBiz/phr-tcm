@@ -54,6 +54,11 @@ pub fn tool_policy_from(reply: Result<(u16, String), String>) -> (Vec<String>, B
             }
         }
     }
+    // The skill tools are Experimental's: offered only on the app's explicit
+    // yes (`experimental: true`, which already folds in Basic mode), so an
+    // older app, a saved answer or a garbled one never offers them.
+    let experimental_on = answer.as_ref().is_some_and(|v| v["experimental"].as_bool() == Some(true));
+    off = crate::ai_tools::with_experimental(off, experimental_on);
     // The tools Basic mode hides: named by the app's answer (decided there,
     // from the saved setting). Only a name this build knows as hidden counts,
     // and a core tool is added AFTER the core filter above, so it stays off.
@@ -169,6 +174,9 @@ pub fn all_tool_names() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The tail of the refusal for a skill tool while Experimental features are off or Basic mode is on.
+pub const EXPERIMENTAL_OFF_TAIL: &str = "Experimental features are off in Test Case Manager (Settings → General), or Basic mode is on.";
+
 /// The call-time refusal text for a switched-off tool. A tool whose module
 /// is off has no switch on the AI Bridge tab to turn back on - it names
 /// the module instead; every other switched-off tool gets the
@@ -190,6 +198,8 @@ pub fn refusal_text_for(name: &str, on: &BTreeSet<Module>, unlocked: bool) -> St
              on the app's AI Bridge tab (each environment keeps its own, off until the person turns it on), \
              and the Auto Test module on in Settings."
         )
+    } else if crate::ai_tools::EXPERIMENTAL_TOOLS.contains(&name) {
+        format!("The `{name}` tool is not available: {EXPERIMENTAL_OFF_TAIL}")
     } else {
         format!(
             "The `{name}` tool is switched off in Test Case Manager. \

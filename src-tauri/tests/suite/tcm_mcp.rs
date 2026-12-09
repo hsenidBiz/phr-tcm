@@ -990,13 +990,13 @@ use v2_lib::mcp::tool_policy_from;
 fn the_proxy_takes_the_modules_from_the_app() {
     let (off, on) = tool_policy_from(Ok((
         200,
-        r#"{"disabled":["search_wiki"],"modules":["db_access","writing_style","auto_run","api_templates","playwright","crystal_reports","seeder"],"network_tools":true}"#.into(),
+        r#"{"disabled":["search_wiki"],"modules":["db_access","writing_style","auto_run","api_templates","playwright","crystal_reports","seeder"],"network_tools":true,"experimental":true}"#.into(),
     )));
     assert_eq!(on, Module::ALL.into_iter().collect());
     assert_eq!(off, vec!["search_wiki"]);
 
     let (off, on) =
-        tool_policy_from(Ok((200, r#"{"disabled":[],"modules":["db_access","auto_run","a_module_from_later"],"network_tools":true}"#.into())));
+        tool_policy_from(Ok((200, r#"{"disabled":[],"modules":["db_access","auto_run","a_module_from_later"],"network_tools":true,"experimental":true}"#.into())));
     assert_eq!(on, [Module::DbAccess, Module::AutoRun].into_iter().collect(), "an unknown name is ignored");
     // Crystal Reports and Seeder are not named either, so their tools are off with them.
     let expected: Vec<String> = API_TOOLS.iter().chain(CRYSTAL_TOOLS).chain(SEEDER_TOOLS).map(|s| s.to_string()).collect();
@@ -1027,6 +1027,8 @@ fn an_older_absent_or_confused_app_offers_no_module_tools() {
     module_tools.extend(DB_TOOLS.iter().map(|s| s.to_string()));
     module_tools.extend(CRYSTAL_TOOLS.iter().map(|s| s.to_string()));
     module_tools.extend(SEEDER_TOOLS.iter().map(|s| s.to_string()));
+    // The skill tools are off on every answer that does not say `experimental: true`.
+    module_tools.extend(v2_lib::ai_tools::EXPERIMENTAL_TOOLS.iter().map(|s| s.to_string()));
     let replies: Vec<Result<(u16, String), String>> = vec![
         Ok((200, r#"{"disabled":[],"modules":[]}"#.to_string())),
         Ok((200, r#"{"disabled":[],"autorun":true}"#.to_string())),

@@ -345,3 +345,4 @@ mod skill_drift;
 mod skill_sources;
 mod skill_pairwise;
 mod skill_text;
+mod skill_gating;
