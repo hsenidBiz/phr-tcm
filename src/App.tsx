@@ -65,6 +65,7 @@ import {
 } from "./app/useBackendEvents";
 import { useBridgeContextSync } from "./app/useBridgeContextSync";
 import { useAppSimpleMode, usePublishAppSimpleMode } from "./lib/appSimpleMode";
+import { usePublishExperimental } from "./lib/experimental";
 import { useSimpleModeSwitches } from "./lib/simpleModeSwitches";
 import { useChangelog } from "./app/useChangelog";
 import { useHomeProject } from "./app/useHomeProject";
@@ -203,6 +204,7 @@ export default function App() {
 
   useStartupEffects();
   usePublishAppSimpleMode();
+  usePublishExperimental();
   const simpleMode = useAppSimpleMode();
   useModuleGuards(
     section,

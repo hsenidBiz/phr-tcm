@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 import { commands, type Module, type Recommended } from "../bindings";
 import { isCaptureMode } from "../dev/capture";
 import { appSimpleModeSnapshot } from "./appSimpleMode";
+import { EXPERIMENTAL_SECTIONS, isExperimental } from "./experimental";
 
 export type { Module };
 
@@ -164,12 +165,16 @@ export const SIMPLE_HIDDEN_SECTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether a section is offered with these modules on (and, in Basic mode,
- * not one of the screens Basic mode hides). */
+ * not one of the screens Basic mode hides). An experimental section is
+ * offered only with Experimental on and Basic mode off. */
 export function sectionShown(
   section: string,
   modules: ReadonlySet<Module> = modulesSnapshot(),
   simple: boolean = appSimpleModeSnapshot(),
+  experimental: boolean = isExperimental(),
+  experimentalSections: readonly string[] = EXPERIMENTAL_SECTIONS,
 ): boolean {
+  if (experimentalSections.includes(section) && (!experimental || simple)) return false;
   if (simple && SIMPLE_HIDDEN_SECTIONS.has(section)) return false;
   const m = sectionModule(section);
   return m === null || modules.has(m);

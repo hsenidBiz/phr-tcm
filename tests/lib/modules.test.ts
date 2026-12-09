@@ -1,3 +1,4 @@
+import type { Module } from "../../src/bindings";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -16,11 +17,13 @@ import {
   UNLOCK_ONLY_MODULES,
 } from "../../src/lib/modules";
 import { resetAppSimpleModeStore, setAppSimpleModeForTest } from "../../src/lib/appSimpleMode";
+import { resetExperimentalStore, setExperimentalForTest } from "../../src/lib/experimental";
 
 afterEach(() => {
   clearMocks();
   resetModulesStore();
   resetAppSimpleModeStore();
+  resetExperimentalStore();
   localStorage.removeItem("tcm-v2-dev-capture");
 });
 
@@ -202,4 +205,19 @@ test("leaveTarget sends a Simple-hidden screen to Auto Test and an off module to
   // A remembered Playwright tab opens Auto Test in Basic mode, even with the module on.
   expect(leaveTarget("playwright", true, true, true)).toBe("autorun");
   expect(leaveTarget("playwright", true, true, false)).toBeNull();
+});
+
+test("an experimental section shows only with Experimental on and Basic mode off", () => {
+  const stub = ["stub-experimental"] as const;
+  const mods = new Set<Module>();
+  expect(sectionShown("stub-experimental", mods, false, false, stub)).toBe(false);
+  expect(sectionShown("stub-experimental", mods, false, true, stub)).toBe(true);
+  expect(sectionShown("stub-experimental", mods, true, true, stub)).toBe(false);
+  expect(sectionShown("manual", mods, false, false, stub)).toBe(true);
+});
+
+test("by default sectionShown reads the Experimental store", () => {
+  // EXPERIMENTAL_SECTIONS is empty in Phase 1, so nothing changes for real ids.
+  setExperimentalForTest(false);
+  expect(sectionShown("manual")).toBe(true);
 });
