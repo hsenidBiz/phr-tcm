@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use v2_lib::ado::AdoClient;
 use v2_lib::ai_bridge::{BridgeContext, CurrentPbi};
 use v2_lib::import_parser::parse_json_text;
+use v2_lib::skills::draw::MAX_LAYOUT_BYTES;
 use v2_lib::skills::workspace::upload::{ado_ids_text, skill_upload_in, MODULE_NEEDED, SELECT_PBI_FIRST};
 use v2_lib::skills::workspace::upload_map::{case_priority, case_tags, import_json, preconditions_text};
 use v2_lib::skills::workspace::{file_sha, load, new_registry, read_cases, save, AttRec, WikiBlock};
@@ -64,8 +65,8 @@ fn workspace(root: &Path, cases: &str) -> PathBuf {
     dir
 }
 
-/// A mock whose PBI links the given (id, title) test cases.
-async fn mock_pbi(linked: &[(i64, &str)]) -> AdoClient {
+/// A mock whose PBI links the given (id, title) test cases. Keep the server while the client is used.
+async fn mock_pbi(linked: &[(i64, &str)]) -> (MockServer, AdoClient) {
     let s = MockServer::start().await;
     let relations: Vec<Value> = linked
         .iter()
@@ -83,9 +84,7 @@ async fn mock_pbi(linked: &[(i64, &str)]) -> AdoClient {
         .mount(&s)
         .await;
     let c = AdoClient::with_base_url("t".into(), s.uri());
-    // The server lives as long as the test needs it: leak it, a test process is short.
-    std::mem::forget(s);
-    c
+    (s, c)
 }
 
 fn body(extra: Value) -> String {
@@ -182,16 +181,47 @@ fn ado_ids_text_follows_file_order() {
     assert_eq!(ado_ids_text(&cases, &BTreeMap::new()), "");
 }
 
+fn queue_file(dir: &Path) -> PathBuf {
+    dir.join("upload").join(format!("pbi-{PBI}.json"))
+}
+
+fn read_queue(dir: &Path) -> Value {
+    parse(&std::fs::read_to_string(queue_file(dir)).unwrap())
+}
+
+/// What TCM's queue does after an upload: stamp the created id into the owning entry.
+fn stamp(dir: &Path, design_id: &str, id: i64) {
+    let mut doc = read_queue(dir);
+    for e in doc["test_cases"].as_array_mut().unwrap() {
+        if e["design_id"] == design_id {
+            e["id"] = json!(id);
+        }
+    }
+    std::fs::write(queue_file(dir), doc.to_string()).unwrap();
+}
+
+async fn first_call(root: &Path) -> Value {
+    let (_s, c) = mock_pbi(&[]).await;
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root, &body(json!({"module": MODULE}))).await;
+    assert_eq!(code, 200, "{text}");
+    parse(&text)
+}
+
+async fn call(root: &Path, linked: &[(i64, &str)]) -> (u16, Value) {
+    let (_s, c) = mock_pbi(linked).await;
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root, &body(json!({}))).await;
+    (code, parse(&text))
+}
+
 #[tokio::test]
 async fn wrong_pbi_selected() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), &two_cases());
-    let c = mock_pbi(&[]).await;
+    let (_s, c) = mock_pbi(&[]).await;
     let (code, text) = skill_upload_in(&ctx(1), &c, root.path(), &body(json!({"pbi": 2, "module": MODULE}))).await;
     assert_eq!(code, 409, "{text}");
     assert_eq!(parse(&text)["error"], SELECT_PBI_FIRST.replace("{pbi}", "2"));
     assert!(!dir.join("upload").exists());
-    // No PBI selected at all gives the same sentence.
     let mut none = ctx(1);
     none.current_pbi = None;
     let (code, _) = skill_upload_in(&none, &c, root.path(), &body(json!({"module": MODULE}))).await;
@@ -200,81 +230,188 @@ async fn wrong_pbi_selected() {
 }
 
 #[tokio::test]
-async fn queues_then_returns_ids() {
+async fn queues_then_returns_ids_by_exact_mapping() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), &two_cases());
-
-    // The PBI links no test case yet: both are queued, in a file TCM names.
-    let c = mock_pbi(&[]).await;
-    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
-    assert_eq!(code, 200, "{text}");
-    let out = parse(&text);
+    let out = first_call(root.path()).await;
     assert_eq!(out["queued"], 2);
+    assert_eq!(out["waiting"], 0);
     assert_eq!(out["ado_ids_text"], "");
-    let file = PathBuf::from(out["file"].as_str().unwrap());
-    assert_eq!(file, dir.join("upload").join(format!("pbi-{PBI}.json")));
-    let parsed = parse_json_text(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(PathBuf::from(out["file"].as_str().unwrap()), queue_file(&dir));
+    let text = std::fs::read_to_string(queue_file(&dir)).unwrap();
+    let parsed = parse_json_text(&text).unwrap();
     assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
     assert_eq!(parsed.cases.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["First case", "Second case"]);
+    let doc = parse(&text);
+    assert_eq!(doc["test_cases"][0]["design_id"], "TC01");
+    assert_eq!(doc["test_cases"][1]["design_id"], "TC02");
     let reg = load(&dir).unwrap().unwrap();
     assert_eq!(reg.module.as_deref(), Some(MODULE));
-    assert_eq!(reg.stages.upload.pbi, Some(PBI));
+    assert_eq!(reg.stages.upload.pbi, None, "no case exists yet");
     assert_eq!(reg.stages.upload.queued.len(), 2);
-    assert_eq!(reg.stages.upload.state, "pending");
 
-    // The person uploaded: the PBI now links both, found by title (case and spacing ignored).
-    let c = mock_pbi(&[(41871, "  FIRST case "), (41872, "Second Case")]).await;
-    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
-    assert_eq!(code, 200, "{text}");
-    let out = parse(&text);
+    // The person uploaded; the queue stamped the ids. The titles on the PBI were then edited, which does not matter.
+    stamp(&dir, "TC01", 41871);
+    stamp(&dir, "TC02", 41872);
+    let (code, out) = call(root.path(), &[(41871, "renamed one"), (41872, "renamed two")]).await;
+    assert_eq!(code, 200, "{out}");
     assert_eq!(out["done"], true);
     assert_eq!(out["ado_ids_text"], "TC01=41871, TC02=41872");
     assert_eq!(out["ado_ids"], json!({"TC01": 41871, "TC02": 41872}));
     let reg = load(&dir).unwrap().unwrap();
     assert_eq!(reg.stages.upload.cases.get("TC01"), Some(&41871));
-    assert_eq!(reg.stages.upload.cases.get("TC02"), Some(&41872));
     assert_eq!(reg.stages.upload.state, "done");
+    assert_eq!(reg.stages.upload.pbi, Some(PBI));
     assert!(reg.stages.upload.queued.is_empty());
 }
 
 #[tokio::test]
-async fn a_waiting_queue_is_not_rewritten_and_a_missing_file_is() {
+async fn an_unrelated_same_title_case_is_reported_not_adopted() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), &two_cases());
-    let c = mock_pbi(&[]).await;
-    let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
-    assert_eq!(code, 200);
-    let file = dir.join("upload").join(format!("pbi-{PBI}.json"));
-    put(&dir, &format!("upload/pbi-{PBI}.json"), "marker");
-
-    // Still waiting: the file stays as it is, and the answer says so.
-    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
-    assert_eq!(code, 200, "{text}");
-    assert_eq!(parse(&text)["queued"], 2);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "marker");
-
-    // The person removed the file without uploading: the cases are queued again.
-    std::fs::remove_file(&file).unwrap();
-    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
-    assert_eq!(code, 200, "{text}");
-    assert!(parse_json_text(&std::fs::read_to_string(&file).unwrap()).unwrap().cases.len() == 2);
+    first_call(root.path()).await;
+    let (code, out) = call(root.path(), &[(555, "  FIRST case ")]).await;
+    assert_eq!(code, 200, "{out}");
+    assert!(out.get("done").is_none());
+    assert_eq!(out["waiting"], 2);
+    assert_eq!(out["same_title_on_pbi"], json!([{"case": "TC01", "ado_id": 555}]));
+    assert!(out["same_title_note"].as_str().unwrap().contains("duplicate warning"));
+    assert!(load(&dir).unwrap().unwrap().stages.upload.cases.is_empty());
 }
 
 #[tokio::test]
-async fn a_queued_value_from_the_registry_is_not_trusted() {
-    for bad in ["../outside.json", "..\\outside.json", "upload/../../outside.json", "C:/outside.json", "upload/other.json", "upload/pbi-9.json", "/etc/x", "upload"] {
+async fn a_stamped_id_the_pbi_does_not_link_is_not_adopted() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    first_call(root.path()).await;
+    stamp(&dir, "TC01", 999);
+    let (code, out) = call(root.path(), &[(41872, "x")]).await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(out["unlinked_ids"], json!([{"case": "TC01", "ado_id": 999}]));
+    assert!(load(&dir).unwrap().unwrap().stages.upload.cases.is_empty());
+}
+
+#[tokio::test]
+async fn an_id_held_by_another_case_is_not_adopted_twice() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    first_call(root.path()).await;
+    stamp(&dir, "TC01", 41871);
+    stamp(&dir, "TC02", 41871);
+    let (code, out) = call(root.path(), &[(41871, "x")]).await;
+    assert_eq!(code, 200, "{out}");
+    let reg = load(&dir).unwrap().unwrap();
+    assert_eq!(reg.stages.upload.cases.get("TC01"), Some(&41871));
+    assert_eq!(reg.stages.upload.cases.get("TC02"), None);
+    assert_eq!(out["unlinked_ids"], json!([{"case": "TC02", "ado_id": 41871}]));
+}
+
+#[tokio::test]
+async fn design_cases_with_the_same_title_are_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases().replace("Second case", " FIRST Case"));
+    let (_s, c) = mock_pbi(&[]).await;
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
+    assert_eq!(code, 400, "{text}");
+    assert!(text.contains("same title"), "{text}");
+    assert!(!dir.join("upload").exists());
+}
+
+#[tokio::test]
+async fn an_edited_entry_survives_and_only_new_cases_are_appended() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    first_call(root.path()).await;
+    // The person edits an entry in the queue (written through to the file) and the design gains a case.
+    let mut doc = read_queue(&dir);
+    doc["test_cases"][0]["title"] = json!("Edited by hand");
+    doc["test_cases"][0]["extra_key"] = json!("kept");
+    std::fs::write(queue_file(&dir), doc.to_string()).unwrap();
+    let three = json!({"feature_slug": "document-upload", "topics": [{"cases": [
+        {"id": "TC01", "title": "First case", "steps": [{"do": "a", "expect": "b"}]},
+        {"id": "TC02", "title": "Second case", "steps": [{"do": "a", "expect": "b"}]},
+        {"id": "TC03", "title": "Third case", "steps": [{"do": "a", "expect": "b"}]}]}]})
+    .to_string();
+    republish(&dir, &three);
+    let (code, out) = call(root.path(), &[]).await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(out["queued"], 1);
+    assert_eq!(out["waiting"], 2);
+    let doc = read_queue(&dir);
+    let list = doc["test_cases"].as_array().unwrap();
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[0]["title"], "Edited by hand");
+    assert_eq!(list[0]["extra_key"], "kept");
+    assert_eq!(list[2]["design_id"], "TC03");
+}
+
+/// Replace the design's cases and record the new file as published.
+fn republish(dir: &Path, cases: &str) {
+    put(dir, "test-design/test-cases.json", cases);
+    let mut reg = load(dir).unwrap().unwrap();
+    let sha = file_sha(&dir.join("test-design/test-cases.json")).unwrap();
+    reg.stages.design.attachments.insert("test-cases.json".into(), AttRec { name: Some("test-cases.json".into()), n: 0, sha: Some(sha) });
+    save(dir, &mut reg).unwrap();
+}
+
+#[tokio::test]
+async fn a_removed_entry_is_reported_once_and_not_requeued_by_that_call() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    first_call(root.path()).await;
+    let mut doc = read_queue(&dir);
+    doc["test_cases"].as_array_mut().unwrap().remove(1);
+    std::fs::write(queue_file(&dir), doc.to_string()).unwrap();
+    let (_, out) = call(root.path(), &[]).await;
+    assert_eq!(out["removed_from_queue"], json!(["TC02"]));
+    assert_eq!(out["queued"], 0);
+    assert_eq!(out["waiting"], 1);
+    assert_eq!(read_queue(&dir)["test_cases"].as_array().unwrap().len(), 1);
+    // Called again, it is a new case and goes back in.
+    let (_, out) = call(root.path(), &[]).await;
+    assert!(out.get("removed_from_queue").is_none());
+    assert_eq!(out["queued"], 1);
+    assert_eq!(read_queue(&dir)["test_cases"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_case_changed_after_queueing_is_reported() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    first_call(root.path()).await;
+    let (_, out) = call(root.path(), &[]).await;
+    assert!(out.get("changed_since_queued").is_none());
+    republish(&dir, &two_cases().replace("Open it.", "Open it differently."));
+    let (_, out) = call(root.path(), &[]).await;
+    assert_eq!(out["changed_since_queued"], json!(["TC01"]));
+    assert!(out["changed_note"].as_str().unwrap().contains("old text"));
+    assert_eq!(out["waiting"], 2);
+}
+
+#[tokio::test]
+async fn an_unreadable_queued_file_gives_one_sentence() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    put(&dir, &format!("upload/pbi-{PBI}.json"), "{ nope");
+    let (_s, c) = mock_pbi(&[]).await;
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
+    assert_eq!(code, 400, "{text}");
+    assert!(text.contains("could not be read: it is not valid JSON"), "{text}");
+    assert_eq!(std::fs::read_to_string(queue_file(&dir)).unwrap(), "{ nope");
+}
+
+#[tokio::test]
+async fn a_queued_value_from_the_registry_is_never_a_path() {
+    for bad in ["../outside.json", "..\\outside.json", "C:/outside.json", "/etc/x", "upload"] {
         let root = tempfile::tempdir().unwrap();
         let dir = workspace(root.path(), &two_cases());
         put(root.path(), "outside.json", "keep");
         let mut reg = load(&dir).unwrap().unwrap();
         reg.stages.upload.queued.insert("TC01".into(), bad.to_string());
         save(&dir, &mut reg).unwrap();
-        let c = mock_pbi(&[]).await;
-        let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
-        assert_eq!(code, 400, "{bad}: {text}");
-        assert!(!text.contains("outside") && !text.contains(&*root.path().to_string_lossy()), "{text}");
+        let out = first_call(root.path()).await;
+        assert_eq!(PathBuf::from(out["file"].as_str().unwrap()), queue_file(&dir), "{bad}");
         assert_eq!(std::fs::read_to_string(root.path().join("outside.json")).unwrap(), "keep");
-        assert!(!dir.join("upload").exists(), "{bad}");
     }
 }
 
@@ -284,9 +421,9 @@ async fn the_registry_cannot_choose_the_pbi() {
     let dir = workspace(root.path(), &two_cases());
     let mut reg = load(&dir).unwrap().unwrap();
     reg.stages.upload.pbi = Some(PBI);
+    reg.stages.upload.cases.insert("TC01".into(), 5);
     save(&dir, &mut reg).unwrap();
-    // Another PBI is selected and asked for: refused, whatever the registry holds.
-    let c = mock_pbi(&[]).await;
+    let (_s, c) = mock_pbi(&[]).await;
     let (code, text) = skill_upload_in(&ctx(7), &c, root.path(), &body(json!({"pbi": 7, "module": MODULE}))).await;
     assert_eq!(code, 409, "{text}");
     assert!(parse(&text)["error"].as_str().unwrap().contains(&format!("uploaded for PBI {PBI}: use that PBI")));
@@ -294,10 +431,28 @@ async fn the_registry_cannot_choose_the_pbi() {
 }
 
 #[tokio::test]
+async fn switching_pbi_before_any_case_exists_drops_the_old_queue_records() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    let mut reg = load(&dir).unwrap().unwrap();
+    reg.stages.upload.pbi = Some(1);
+    reg.stages.upload.queued.insert("TC01".into(), "1:abc".into());
+    reg.stages.upload.queued.insert("TC02".into(), "1:def".into());
+    save(&dir, &mut reg).unwrap();
+    let out = first_call(root.path()).await;
+    // Not "removed from the queue" of the new PBI: they were never in it.
+    assert!(out.get("removed_from_queue").is_none(), "{out}");
+    assert_eq!(out["queued"], 2);
+    let reg = load(&dir).unwrap().unwrap();
+    assert!(reg.stages.upload.queued.values().all(|v| v.starts_with(&format!("{PBI}:"))));
+    assert_eq!(reg.stages.upload.pbi, None);
+}
+
+#[tokio::test]
 async fn a_module_is_needed_and_is_kept() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), &two_cases());
-    let c = mock_pbi(&[]).await;
+    let (_s, c) = mock_pbi(&[]).await;
     let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
     assert_eq!(code, 400);
     assert_eq!(parse(&text)["error"], MODULE_NEEDED);
@@ -305,22 +460,32 @@ async fn a_module_is_needed_and_is_kept() {
     let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": "  Leave Management "}))).await;
     assert_eq!(code, 200);
     assert_eq!(load(&dir).unwrap().unwrap().module.as_deref(), Some(MODULE));
-    // Kept: the next call needs no module.
     let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
     assert_eq!(code, 200);
+    // A long module is refused from the registry too.
+    let mut reg = load(&dir).unwrap().unwrap();
+    reg.module = Some("m".repeat(201));
+    save(&dir, &mut reg).unwrap();
+    let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
+    assert_eq!(code, 400);
 }
 
 #[tokio::test]
-async fn a_broken_cases_file_gives_one_sentence() {
+async fn a_broken_or_oversized_cases_file_gives_one_sentence() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), "{ not json");
-    let c = mock_pbi(&[]).await;
+    let (_s, c) = mock_pbi(&[]).await;
     let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
     assert_eq!(code, 400, "{text}");
     assert_eq!(parse(&text)["error"], "test-design/test-cases.json is not valid JSON.");
     assert!(!dir.join("upload").exists());
 
-    // A file with no case in it.
+    let root = tempfile::tempdir().unwrap();
+    workspace(root.path(), &format!("{}{}", two_cases(), " ".repeat(MAX_LAYOUT_BYTES + 1)));
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
+    assert_eq!(code, 400, "{text}");
+    assert_eq!(parse(&text)["error"], "test-design/test-cases.json is too big to read.");
+
     let root = tempfile::tempdir().unwrap();
     workspace(root.path(), r#"{"topics": []}"#);
     let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
@@ -331,7 +496,7 @@ async fn a_broken_cases_file_gives_one_sentence() {
 async fn an_unpublished_design_is_blocked_and_another_org_refused() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), &two_cases());
-    let c = mock_pbi(&[]).await;
+    let (_s, c) = mock_pbi(&[]).await;
     put(&dir, "test-design/test-cases.json", &two_cases().replace("First case", "Edited"));
     let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
     assert_eq!(code, 409, "{text}");
@@ -349,7 +514,7 @@ async fn an_unpublished_design_is_blocked_and_another_org_refused() {
 #[tokio::test]
 async fn bad_requests_and_a_bad_feature_are_refused() {
     let root = tempfile::tempdir().unwrap();
-    let c = mock_pbi(&[]).await;
+    let (_s, c) = mock_pbi(&[]).await;
     for b in ["not json", r#"{"feature":"feature"}"#, r#"{"feature":"feature","pbi":"x"}"#, r#"{"feature":"feature","pbi":-1}"#] {
         let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), b).await;
         assert_eq!(code, 400, "{b}");

@@ -1,6 +1,6 @@
 //! `skill_upload`: the design's `test-cases.json` as TCM's import JSON, handed
 //! to the queue of the selected PBI (the person reviews and uploads there with
-//! TCM's own upload), then the ids of the created cases read back by title
+//! TCM's own upload), then the ids of the created cases read back
 //! (`cmd_upload` of the published `workspace.py`, without its own creating).
 //!
 //! Where each value comes from:
@@ -8,23 +8,26 @@
 //! - the PBI: the one in the request, which must be the PBI selected in TCM.
 //!   The registry only refuses a different one: it never chooses;
 //! - the queued file: written by TCM under the workspace's `upload` folder,
-//!   named `pbi-<number>.json` by TCM. The registry's `queued` values are read
-//!   back only when they are exactly that name: the registry sits where an
-//!   assistant can edit it.
+//!   named `pbi-<number>.json` by TCM. No path is ever read from the registry;
+//! - which work item belongs to which design case: each entry TCM writes
+//!   carries `design_id`, the queue keeps that key and stamps the created
+//!   work item's `id` into the same entry. An id is adopted only when the PBI
+//!   links it. A title is never a reason to adopt anything.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::registry::{case_id, known_ids, load, log, read_cases, refresh, save, status, blocked, Registry};
+use super::registry::{blocked, case_id, known_ids, load, log, read_cases, refresh, save, sha, status, Registry};
 use super::setup_read::{ado_text, fail, today, Failure, SETUP_LOCK};
-use super::upload_map::import_json;
+use super::upload_map::{entry_for, import_json};
 use super::{feature_dir_in, join_no_links};
 use crate::ado::AdoClient;
 use crate::ai_bridge::BridgeContext;
-use crate::fs_safe::safe_entry;
+use crate::skills::draw::MAX_LAYOUT_BYTES;
+use crate::skills::local::{read_capped, ReadError};
 
 pub const SELECT_PBI_FIRST: &str = "Select PBI {pbi} in Test Case Manager first: the queue that receives these cases is the selected PBI's. Then call skill_upload again.";
 pub const MODULE_NEEDED: &str = "The Module is needed: call skill_upload again with module, written exactly as Azure DevOps lists it.";
@@ -33,8 +36,13 @@ const SIGN_IN_FIRST: &str = "sign in to Test Case Manager first";
 const BAD_REQUEST: &str = "The request needs a feature and the PBI number.";
 const OTHER_ORG: &str = "That workspace belongs to another organization.";
 const NO_CASES: &str = "test-design/test-cases.json holds no test case.";
-const BAD_QUEUED: &str = "The workspace record names a queued file that is not the one Test Case Manager writes: run skill_setup again.";
+const SAME_TITLES: &str = "Two test cases in test-design/test-cases.json have the same title: give each its own title, then call skill_upload again.";
+const QUEUED_UNREADABLE: &str = "The file queued for this PBI could not be read: it is not valid JSON, or it is too big. Ask the person to fix it or remove it in Test Case Manager, then call skill_upload again.";
 const NEXT_QUEUED: &str = "Ask the person to open Import Test Cases, review these cases and upload them; then call skill_upload again for the ids.";
+const REMOVED_NOTE: &str = "These cases were queued, and the person removed them from the queue. They are not queued again by this call; call skill_upload again to queue them once more.";
+const CHANGED_NOTE: &str = "These cases changed in the design after they were queued, and the queue still holds the old text. Ask the person to edit them in the queue, or to remove them there; then call skill_upload again.";
+const SAME_TITLE_NOTE: &str = "These work items on the PBI have the same title as a design case but are not the cases Test Case Manager queued, so they were not taken as its ids. Ask the person to check the queue's duplicate warning before uploading.";
+const UNLINKED_NOTE: &str = "These queued entries carry a work item id that the PBI does not link (or another case already has it), so it was not taken as the case's id. Ask the person to check them in the queue.";
 const UPLOAD_DIR: &str = "upload";
 const MAX_MODULE_CHARS: usize = 200;
 
@@ -87,25 +95,78 @@ fn queued_name(pbi: i32) -> String {
     format!("pbi-{pbi}.json")
 }
 
-/// A queued file the registry names, as the path TCM wrote it to: only
-/// `upload/pbi-<this PBI>.json` is accepted, and a link anywhere on the way is refused.
-/// Nothing is read or touched before this passes.
-fn queued_path(dir: &Path, recorded: &str, pbi: i32) -> Result<PathBuf, Failure> {
-    let name = queued_name(pbi);
-    match safe_entry(recorded).as_deref() {
-        Some([folder, file]) if *folder == UPLOAD_DIR && *file == name => {
-            join_no_links(dir, &[UPLOAD_DIR, &name]).map_err(|e| fail(400, e))
-        }
-        _ => Err(fail(400, BAD_QUEUED)),
-    }
-}
-
 fn parse_pbi(v: &Option<Value>) -> Option<i32> {
     v.as_ref()?.as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| *n > 0)
 }
 
 fn save_registry(dir: &Path, reg: &mut Registry) -> Result<(), Failure> {
     save(dir, reg).map_err(|e| fail(500, e))
+}
+
+/// Case id -> work item id, for the cases in the file only, from `have`.
+fn ids_in_file(cases: &[Value], have: &BTreeMap<String, i64>) -> BTreeMap<String, i64> {
+    cases.iter().filter_map(case_id).filter_map(|id| have.get(&id).map(|a| (id, *a))).collect()
+}
+
+/// What the registry records for a queued case: the PBI it was queued for and a
+/// hash of the entry TCM wrote, as `<pbi>:<sha>`. It is only ever compared, never used as a path.
+fn queued_stamp(pbi: i32, entry: &Value) -> String {
+    format!("{pbi}:{}", sha(entry.to_string().as_bytes()))
+}
+
+/// The queue file's document, and the work item id stamped into each entry, by `design_id`.
+struct QueuedFile {
+    doc: Value,
+    entries: BTreeMap<String, Option<i64>>,
+}
+
+fn entries_of(doc: &Value) -> Vec<&Value> {
+    match doc {
+        Value::Array(a) => a.iter().collect(),
+        Value::Object(o) => o.get("test_cases").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+fn read_queued(file: &Path) -> Result<Option<QueuedFile>, Failure> {
+    let text = match read_capped(file, MAX_LAYOUT_BYTES as u64) {
+        Ok(Some(t)) => t,
+        Ok(None) => return Ok(None),
+        Err(e) => {
+            if e != ReadError::TooLarge {
+                crate::applog::warn("skills: the queued file could not be read".to_string());
+            }
+            return Err(fail(400, QUEUED_UNREADABLE));
+        }
+    };
+    let doc: Value = serde_json::from_str(crate::import_parser::strip_bom(&text)).map_err(|_| fail(400, QUEUED_UNREADABLE))?;
+    let mut entries = BTreeMap::new();
+    for e in entries_of(&doc) {
+        let Some(design) = e.get("design_id").and_then(|d| d.as_str().map(str::to_string).or_else(|| d.as_i64().map(|n| n.to_string()))) else {
+            continue;
+        };
+        let id = crate::import_parser::case_id_of(e).map(i64::from);
+        entries.entry(design).or_insert(id);
+    }
+    Ok(Some(QueuedFile { doc, entries }))
+}
+
+/// Add `new` entries to the file's own document, keeping every entry already there as it is.
+fn appended(existing: Option<Value>, new: Vec<Value>) -> Value {
+    match existing {
+        Some(Value::Array(mut a)) => {
+            a.extend(new);
+            Value::Array(a)
+        }
+        Some(Value::Object(mut o)) => {
+            let list = o.entry("test_cases").or_insert_with(|| Value::Array(Vec::new()));
+            if let Value::Array(a) = list {
+                a.extend(new);
+            }
+            Value::Object(o)
+        }
+        _ => json!({ "test_cases": new }),
+    }
 }
 
 async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body: &str) -> Result<Value, Failure> {
@@ -139,61 +200,82 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     if cases.is_empty() {
         return Err(fail(400, NO_CASES));
     }
-    let mut seen = Vec::new();
+    let mut seen_ids = BTreeSet::new();
+    let mut seen_titles = BTreeSet::new();
     for case in &cases {
         match case_id(case) {
-            Some(id) if !seen.contains(&id) => seen.push(id),
+            Some(id) if seen_ids.insert(id.clone()) => {}
             Some(_) => return Err(fail(400, "Two test cases in test-design/test-cases.json have the same id.")),
             None => return Err(fail(400, "A test case in test-design/test-cases.json has no id.")),
         }
+        if !seen_titles.insert(case_title(case)) {
+            return Err(fail(400, SAME_TITLES));
+        }
     }
 
-    let module = match req.module.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-        Some(m) if m.chars().count() > MAX_MODULE_CHARS => return Err(fail(400, "The Module is too long.")),
-        Some(m) => m.to_string(),
-        None => match reg.module.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-            Some(m) => m.to_string(),
-            None => return Err(fail(400, MODULE_NEEDED)),
-        },
-    };
-    if let Some(old) = reg.stages.upload.pbi.filter(|old| *old != pbi) {
+    let module = req
+        .module
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .or_else(|| reg.module.as_deref().map(str::trim).filter(|m| !m.is_empty()))
+        .ok_or_else(|| fail(400, MODULE_NEEDED))?
+        .to_string();
+    if module.chars().count() > MAX_MODULE_CHARS {
+        return Err(fail(400, "The Module is too long."));
+    }
+    // A PBI is held to only once a case was created for it.
+    if let Some(old) = reg.stages.upload.pbi.filter(|old| *old != pbi && !reg.stages.upload.cases.is_empty()) {
         return Err(fail(409, format!("This workspace's test cases were uploaded for PBI {old}: use that PBI")));
     }
 
-    // The cases Azure DevOps already holds for the PBI: adopted by title, as `cmd_upload` does.
+    let file = join_no_links(&dir, &[UPLOAD_DIR, &queued_name(pbi)]).map_err(|e| fail(400, e))?;
+    let queued_file = read_queued(&file)?;
     let linked = c.get_pbi_test_cases(&ctx.org, pbi).await.map_err(|e| {
         crate::applog::warn(format!("skills: skill_upload could not read the PBI's test cases: {e:?}"));
         ado_text(&e)
     })?;
-    let mut by_title: BTreeMap<String, i64> = BTreeMap::new();
-    for t in &linked {
-        by_title.entry(norm(&t.title)).or_insert(i64::from(t.id));
-    }
+    let linked_ids: BTreeSet<i64> = linked.iter().map(|t| i64::from(t.id)).collect();
+
+    // Ids by exact mapping: a stamped entry's id, when the PBI links it and no other case holds it.
     let have_before = known_ids(&reg, &cases);
-    for case in &cases {
-        let Some(id) = case_id(case) else { continue };
-        if have_before.contains_key(&id) {
-            continue;
-        }
-        if let Some(ado) = by_title.get(&case_title(case)) {
-            reg.stages.upload.cases.insert(id, *ado);
+    let mut adopted = 0usize;
+    let mut unlinked: Vec<Value> = Vec::new();
+    if let Some(q) = &queued_file {
+        for case in &cases {
+            let Some(id) = case_id(case) else { continue };
+            if have_before.contains_key(&id) {
+                continue;
+            }
+            let Some(Some(stamped)) = q.entries.get(&id) else { continue };
+            let taken = known_ids(&reg, &cases).values().any(|v| v == stamped);
+            if linked_ids.contains(stamped) && !taken {
+                reg.stages.upload.cases.insert(id, *stamped);
+                adopted += 1;
+            } else {
+                unlinked.push(json!({ "case": id, "ado_id": stamped }));
+            }
         }
     }
     let have = known_ids(&reg, &cases);
+    let ids = ids_in_file(&cases, &have);
+    // The PBI is recorded once a case exists for it; before that a stale one is dropped.
+    reg.stages.upload.pbi = if reg.stages.upload.cases.is_empty() { None } else { Some(pbi) };
     reg.module = Some(module.clone());
-    reg.stages.upload.pbi = Some(pbi);
     let feature = feature.to_string();
 
+    // What the registry recorded for another PBI is dropped, and so is a case that has its id.
+    let prefix = format!("{pbi}:");
     let pending: Vec<&Value> = cases.iter().filter(|c| case_id(c).is_some_and(|id| !have.contains_key(&id))).collect();
-    // A case that has an id needs no queue entry any more, and nor does a name that is no case's.
     let pending_ids: Vec<String> = pending.iter().filter_map(|c| case_id(c)).collect();
-    reg.stages.upload.queued.retain(|id, _| pending_ids.contains(id));
+    reg.stages.upload.queued.retain(|id, stamp| pending_ids.contains(id) && stamp.starts_with(&prefix));
 
     if pending.is_empty() {
-        log(&mut reg, &format!("upload: the ids of PBI {pbi}'s test cases are known"), &today());
+        if adopted > 0 {
+            log(&mut reg, &format!("upload: the ids of {adopted} test case(s) of PBI {pbi} were read back"), &today());
+        }
         save_registry(&dir, &mut reg)?;
         crate::skills::events::workspace_changed(&feature);
-        let ids: BTreeMap<String, i64> = cases.iter().filter_map(case_id).filter_map(|id| have.get(&id).map(|a| (id, *a))).collect();
         return Ok(json!({
             "done": true,
             "ado_ids": ids,
@@ -202,26 +284,52 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
         }));
     }
 
-    // Queued by an earlier call, and the file is still there: waiting for the person.
-    let mut todo = Vec::new();
-    let mut waiting = 0usize;
+    // Per case: in the file without an id is waiting; no entry and recorded as queued is removed; else new.
+    let in_file = |id: &str| queued_file.as_ref().is_some_and(|q| q.entries.contains_key(id));
+    let mut todo: Vec<&Value> = Vec::new();
+    let mut waiting: Vec<String> = Vec::new();
+    let mut removed: Vec<String> = Vec::new();
+    let mut changed: Vec<String> = Vec::new();
     for case in &pending {
         let id = case_id(case).unwrap_or_default();
-        let still_queued = match reg.stages.upload.queued.get(&id) {
-            Some(recorded) => queued_path(&dir, recorded, pbi)?.is_file(),
-            None => false,
-        };
-        if still_queued {
-            waiting += 1;
+        if in_file(&id) {
+            waiting.push(id.clone());
+            let now = queued_stamp(pbi, &entry_for(&spec, case, pbi, &module));
+            if reg.stages.upload.queued.get(&id).is_some_and(|was| *was != now) {
+                changed.push(id);
+            }
+        } else if reg.stages.upload.queued.contains_key(&id) {
+            removed.push(id);
         } else {
             todo.push(*case);
         }
     }
-    let file = join_no_links(&dir, &[UPLOAD_DIR, &queued_name(pbi)]).map_err(|e| fail(400, e))?;
-    let relative = format!("{UPLOAD_DIR}/{}", queued_name(pbi));
+    for id in &removed {
+        reg.stages.upload.queued.remove(id);
+    }
+
+    // Titles on the PBI that match a design case but were not mapped: reported, never adopted.
+    let held: BTreeSet<i64> = have.values().copied().collect();
+    let mut same_title: Vec<Value> = Vec::new();
+    for case in &pending {
+        let (id, title) = (case_id(case).unwrap_or_default(), case_title(case));
+        for t in linked.iter().filter(|t| norm(&t.title) == title && !held.contains(&i64::from(t.id))) {
+            same_title.push(json!({ "case": id, "ado_id": t.id }));
+        }
+    }
+
     if !todo.is_empty() {
-        // The file holds every case still without an id, so a rewrite never drops one that waits.
-        let text = import_json(&spec, &pending, pbi, &module);
+        // The file's own entries stay exactly as they are; only the new cases are added.
+        let fresh: Value = serde_json::from_str(&import_json(&spec, &todo, pbi, &module)).unwrap_or(Value::Null);
+        let new_entries: Vec<Value> = fresh.get("test_cases").and_then(Value::as_array).cloned().unwrap_or_default();
+        for (case, entry) in todo.iter().zip(&new_entries) {
+            if let Some(id) = case_id(case) {
+                reg.stages.upload.queued.insert(id, queued_stamp(pbi, entry));
+            }
+        }
+        let doc = appended(queued_file.as_ref().map(|q| q.doc.clone()), new_entries);
+        let mut text = serde_json::to_string_pretty(&doc).map_err(|_| fail(500, "The test cases could not be written for the queue."))?;
+        text.push('\n');
         if let Err(e) = std::fs::create_dir_all(dir.join(UPLOAD_DIR)) {
             crate::applog::warn(format!("skills: could not create the upload folder: {e}"));
             return Err(fail(500, "The upload folder could not be created."));
@@ -230,23 +338,32 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
             crate::applog::warn(format!("skills: could not write the queued file: {e}"));
             fail(500, "The test cases could not be written for the queue.")
         })?;
-        for case in &pending {
-            if let Some(id) = case_id(case) {
-                reg.stages.upload.queued.insert(id, relative.clone());
-            }
-        }
-        log(&mut reg, &format!("upload: {} test case(s) queued for PBI {pbi}", pending.len()), &today());
+        log(&mut reg, &format!("upload: {} test case(s) queued for PBI {pbi}", todo.len()), &today());
     }
     save_registry(&dir, &mut reg)?;
-    if !todo.is_empty() || waiting > 0 {
+    if !todo.is_empty() || !waiting.is_empty() {
         crate::ai_bridge::announce_intake_path(&file.to_string_lossy());
     }
     crate::skills::events::workspace_changed(&feature);
-    let ids: BTreeMap<String, i64> = cases.iter().filter_map(case_id).filter_map(|id| have.get(&id).map(|a| (id, *a))).collect();
-    Ok(json!({
-        "queued": pending.len(),
+
+    let mut out = json!({
+        "queued": todo.len(),
+        "waiting": waiting.len(),
         "file": file.to_string_lossy(),
         "next": NEXT_QUEUED,
         "ado_ids_text": ado_ids_text(&cases, &ids),
-    }))
+    });
+    let reports: [(&str, &str, &str, Vec<Value>); 4] = [
+        ("removed_from_queue", "removed_note", REMOVED_NOTE, removed.iter().map(|s| json!(s)).collect()),
+        ("changed_since_queued", "changed_note", CHANGED_NOTE, changed.iter().map(|s| json!(s)).collect()),
+        ("same_title_on_pbi", "same_title_note", SAME_TITLE_NOTE, same_title),
+        ("unlinked_ids", "unlinked_note", UNLINKED_NOTE, unlinked),
+    ];
+    for (key, note_key, note, list) in reports {
+        if !list.is_empty() {
+            out[key] = Value::Array(list);
+            out[note_key] = json!(note);
+        }
+    }
+    Ok(out)
 }

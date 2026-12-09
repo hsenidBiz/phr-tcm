@@ -78,7 +78,10 @@ fn one_step(step: &Value) -> Value {
     json!({ "action": action, "expected": expected })
 }
 
-fn one_case(spec: &Value, case: &Value, pbi: i32, module: &str) -> Value {
+/// The import entry for one case. `design_id` is TCM's marker: the queue keeps keys
+/// it does not model and stamps the created work item's `id` into the same entry,
+/// so the pair names exactly which design case got which work item.
+pub fn entry_for(spec: &Value, case: &Value, pbi: i32, module: &str) -> Value {
     let slug = spec.get("feature_slug").and_then(Value::as_str);
     let common: Vec<Value> = items(spec.get("common_preconditions")).into_iter().cloned().collect();
     let own: Vec<Value> = items(case.get("preconditions")).into_iter().cloned().collect();
@@ -96,13 +99,14 @@ fn one_case(spec: &Value, case: &Value, pbi: i32, module: &str) -> Value {
     let steps: Vec<Value> = items(case.get("steps")).into_iter().map(one_step).collect();
     entry.insert("steps".into(), Value::Array(steps));
     entry.insert("reviewer_notes".into(), json!(notes));
+    entry.insert("design_id".into(), json!(id));
     Value::Object(entry)
 }
 
 /// The import file for `cases`: `{"test_cases": [...]}`, pretty, with a trailing
 /// newline. An entry never carries an id, so the importer creates each case.
 pub fn import_json(spec: &Value, cases: &[&Value], pbi: i32, module: &str) -> String {
-    let list: Vec<Value> = cases.iter().map(|c| one_case(spec, c, pbi, module)).collect();
+    let list: Vec<Value> = cases.iter().map(|c| entry_for(spec, c, pbi, module)).collect();
     let mut text = serde_json::to_string_pretty(&json!({ "test_cases": list })).unwrap_or_else(|_| "{\"test_cases\":[]}".to_string());
     text.push('\n');
     text
