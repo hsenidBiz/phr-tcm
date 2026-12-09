@@ -1,0 +1,8 @@
+written test-design.md
+written test-cases.md
+written test-cases.svg: 9 test cases (4 positive, 2 negative, 3 edge), 1 of priority 1, 4 of priority 2, 4 of priority 3, 1 with an ADO ID, 1490x542
+WARNINGS, fix before using the map:
+  - documents: every row needs its source, such as Requirement, Code or Knowledge
+  - documents: no Code or Knowledge row. The design page must say which of them the run used, or list the accepted deviation
+  - technique 'Decision table' has no test case
+  - no sources list: the test cases page does not say which sources the run used

@@ -8,7 +8,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::skills::draw::pyfmt::{py_str, truthy};
+use crate::skills::draw::pyfmt::py_str;
 
 pub const X0: i64 = 30;
 pub const TOP: i64 = 168;
@@ -52,7 +52,7 @@ impl Columns {
 pub fn columns(max_depth: usize) -> Columns {
     let mut x = vec![X0];
     let mut w = vec![ROOT_W];
-    for d in 1..=max_depth {
+    for d in 1..=max_depth.min(MAX_BUILD_DEPTH) {
         let prev = x.last().copied().unwrap_or(X0) + w.last().copied().unwrap_or(ROOT_W);
         x.push(prev + MID_GAP);
         w.push(if d == 1 { LAYER_W } else { SCEN_W });
@@ -172,9 +172,4 @@ pub fn place(node: &mut Mid, depth: usize, y0: f64) {
         (Some(a), Some(b)) => (a + b) / 2.0,
         _ => y0,
     };
-}
-
-/// Python truthiness of a case's optional field.
-pub fn has(obj: &Map<String, Value>, key: &str) -> bool {
-    truthy(obj.get(key))
 }

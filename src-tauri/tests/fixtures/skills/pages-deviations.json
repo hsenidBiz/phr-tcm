@@ -1,0 +1,447 @@
+{
+ "title": "Test design: Document upload",
+ "root": "Document upload",
+ "feature_slug": "document-upload",
+ "uacs": [
+  "UAC 1.1",
+  "UAC 1.2",
+  "UAC 1.3",
+  "UAC 1.4",
+  "UAC 1.5",
+  "UAC 1.6",
+  "UAC 1.7",
+  "UAC 9"
+ ],
+ "techniques": [
+  {
+   "name": "Equivalence partitioning",
+   "gives": "Inputs that the system handles in the same way are put into one group. There are groups of valid inputs and groups of invalid inputs. If one value from a group works, the rest of that group is expected to work too. So one value from each group is tested, and the number of test cases stays small."
+  },
+  {
+   "name": "Boundary value analysis",
+   "gives": "Mistakes are most common at the edge of a range, because a limit is easily built one step too low or too high. So the values right at each limit are tested: the limit itself, one step below it and one step above it. A step is the smallest change the input allows."
+  },
+  {
+   "name": "State transition",
+   "gives": "Some things on a screen can be in different states, and the same action can give a different result depending on the state. The states are listed with the actions that move from one state to another, and each move is tested."
+  },
+  {
+   "name": "Requirement check",
+   "gives": "Some UACs list what a screen must show. Each listed item is looked for on the screen."
+  },
+  {
+   "name": "Edge cases from the test analysis",
+   "gives": "The test analysis lists the unusual situations of each journey, such as an empty list, a cancelled action or a failed save. Each one is tested."
+  }
+ ],
+ "common_preconditions": [
+  "The Documents module is active. (Knowledge Documents behaviour brief BEH-002)",
+  "The tester is signed in as an employee whose user group can see the Documents menu. (Code Documents/Menu/menu.config)"
+ ],
+ "sources": [
+  {
+   "name": "UAC",
+   "what": "The requirement, requirement/Requirement.md, V.1.0. It decides the expected results."
+  },
+  {
+   "name": "Solution",
+   "what": "The solution design, solution/Solution-design.md, V.0.3. It gives labels, messages and limits."
+  },
+  {
+   "name": "Code",
+   "what": "The product's source code, D:/product/src, branch main, commit 4f2a9c1. It gives navigation, access, settings, save rules and how the built screens behave."
+  },
+  {
+   "name": "Knowledge",
+   "what": "The knowledge source \"Product knowledge base\", a connector. It gives what the code does not show."
+  },
+  {
+   "name": "Edge case",
+   "what": "The test analysis, test-analysis/test-analysis.md. It lists the edge cases of each journey with their labels."
+  }
+ ],
+ "documents": [
+  {
+   "source": "Requirement",
+   "file": "r.md",
+   "version": "V.1"
+  }
+ ],
+ "changes": [],
+ "topics": [
+  {
+   "label": "Upload a file",
+   "children": [
+    {
+     "label": "Upload area",
+     "uac": [
+      "UAC 1.1"
+     ],
+     "design": [
+      {
+       "technique": "Requirement check",
+       "how": "UAC 1.1 lists the upload text and the hint with the allowed types and the size limit. One test case looks for each item.",
+       "why": "The UAC lists what the screen shows and takes no input, so there is nothing to group or combine."
+      }
+     ],
+     "cases": [
+      {
+       "id": "TC01",
+       "type": "positive",
+       "priority": 3,
+       "title": "Upload area and its hint are shown",
+       "technique": "Requirement check",
+       "scenario": "The Documents page shows the upload area with the allowed types and the size limit.",
+       "preconditions": [],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"My Documents\".",
+         "expect": "The \"My Documents\" page opens."
+        },
+        {
+         "do": "Look at the upload area.",
+         "expect": "The text \"Drop a file here or click to browse\" is shown with the hint \"PDF or DOCX, up to 10 MB\"."
+        }
+       ],
+       "refs": [
+        "Solution 3.1",
+        "Code Documents/Views/MyDocuments.cshtml"
+       ]
+      }
+     ]
+    },
+    {
+     "label": "File type",
+     "uac": [
+      "UAC 1.2"
+     ],
+     "design": [
+      {
+       "technique": "Equivalence partitioning",
+       "how": "There are two groups: the allowed types, PDF and DOCX, and every other type. The allowed group has only two values, so both are tried in one test case. XLSX stands for the other types.",
+       "why": "The type is one of a set with no order and no limit, so the values fall into groups and there is no boundary to test."
+      }
+     ],
+     "cases": [
+      {
+       "id": "TC02",
+       "type": "positive",
+       "priority": 1,
+       "tags": [
+        "regression",
+        "To Be Automated"
+       ],
+       "title": "PDF and DOCX accepted, name shown",
+       "technique": "Equivalence partitioning",
+       "uac": [
+        "UAC 1.4"
+       ],
+       "ado": 164210,
+       "scenario": "A file of each allowed type is accepted and its name is shown.",
+       "preconditions": [],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"My Documents\".",
+         "expect": "The \"My Documents\" page opens."
+        },
+        {
+         "do": "Click the upload area and choose a PDF file of about 1 MB.",
+         "expect": "The file name is shown in place of the upload area."
+        },
+        {
+         "do": "Click \"Remove\" beside the file name.",
+         "expect": "The file name is no longer shown. The upload area is shown again."
+        },
+        {
+         "do": "Click the upload area and choose a DOCX file of about 1 MB.",
+         "expect": "The file name is shown in place of the upload area."
+        }
+       ],
+       "refs": [
+        "Solution 3.2"
+       ]
+      },
+      {
+       "id": "TC03",
+       "type": "negative",
+       "priority": 2,
+       "tags": [
+        "regression",
+        "To Be Automated"
+       ],
+       "title": "Other type, such as XLSX, rejected",
+       "technique": "Equivalence partitioning",
+       "scenario": "A file of a type that is not allowed is rejected.",
+       "preconditions": [],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"My Documents\".",
+         "expect": "The \"My Documents\" page opens."
+        },
+        {
+         "do": "Click the upload area and choose an XLSX file of about 1 MB.",
+         "expect": "The error \"Only PDF and DOCX files are allowed.\" is shown. No file name is shown."
+        }
+       ],
+       "refs": [
+        "Solution 3.2"
+       ]
+      }
+     ]
+    },
+    {
+     "label": "File size",
+     "uac": [
+      "UAC 1.3"
+     ],
+     "design": [
+      {
+       "technique": "Boundary value analysis",
+       "how": "The limit is 10 MB (UAC 1.3), which is 10,485,760 bytes. Files of 10,485,759 and 10,485,760 bytes are accepted in one test case. A file of 10,485,761 bytes is refused in the other.",
+       "why": "The rule is a size limit, and a wrong comparison at the limit is the likeliest mistake. A file from the middle of each group would not show it."
+      }
+     ],
+     "cases": [
+      {
+       "id": "TC04",
+       "type": "edge",
+       "priority": 2,
+       "tags": [
+        "To Be Automated"
+       ],
+       "title": "File at and just under 10 MB accepted",
+       "technique": "Boundary value analysis",
+       "uac": [
+        "UAC 1.4"
+       ],
+       "scenario": "A file at the size limit and a file one byte under it are accepted.",
+       "preconditions": [
+        "The upload size limit is set to 10 MB. (Code Documents/Settings/upload-settings.json)"
+       ],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"My Documents\".",
+         "expect": "The \"My Documents\" page opens."
+        },
+        {
+         "do": "Click the upload area and choose a PDF file of 10,485,759 bytes.",
+         "expect": "The file name is shown in place of the upload area."
+        },
+        {
+         "do": "Click \"Remove\" beside the file name.",
+         "expect": "The file name is no longer shown. The upload area is shown again."
+        },
+        {
+         "do": "Click the upload area and choose a PDF file of exactly 10,485,760 bytes.",
+         "expect": "The file name is shown in place of the upload area."
+        }
+       ],
+       "refs": [
+        "Solution 3.2",
+        "Code Documents/Settings/upload-settings.json"
+       ]
+      },
+      {
+       "id": "TC05",
+       "type": "negative",
+       "priority": 2,
+       "tags": [
+        "regression",
+        "To Be Automated"
+       ],
+       "title": "File one byte over 10 MB rejected",
+       "technique": "Boundary value analysis",
+       "scenario": "A file one byte over the size limit is rejected.",
+       "preconditions": [
+        "The upload size limit is set to 10 MB. (Code Documents/Settings/upload-settings.json)"
+       ],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"My Documents\".",
+         "expect": "The \"My Documents\" page opens."
+        },
+        {
+         "do": "Click the upload area and choose a PDF file of 10,485,761 bytes.",
+         "expect": "The error \"The file is too large.\" is shown. No file name is shown."
+        }
+       ],
+       "refs": [
+        "Solution 3.2",
+        "Code Documents/Settings/upload-settings.json"
+       ],
+       "note": "Conflict. UAC 1.3 gives the message \"The file is too large.\" Solution 3.2 gives \"File exceeds the 10 MB limit.\" Open question Q2."
+      }
+     ]
+    },
+    {
+     "label": "Remove and keep",
+     "design": [
+      {
+       "technique": "State transition",
+       "how": "The upload area has two states: no file chosen and file chosen. Choosing a file is the first move, and the file type test cases already show it. Remove is the move back, in one test case.",
+       "why": "What Remove does depends on a file being chosen first, so the result depends on the state of the upload area."
+      },
+      {
+       "technique": "Edge cases from the test analysis",
+       "how": "The test analysis lists coming back to the upload step from the next step as the stated edge case EC1 (UAC 1.5). It became one test case.",
+       "why": "The situation comes from the order of the journey. No input or rule points to it, so no other technique would find it."
+      }
+     ],
+     "cases": [
+      {
+       "id": "TC06",
+       "type": "positive",
+       "priority": 3,
+       "title": "Remove brings back the upload area",
+       "technique": "State transition",
+       "uac": [
+        "UAC 1.6"
+       ],
+       "scenario": "Removing the chosen file brings back the empty upload area.",
+       "preconditions": [],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"My Documents\".",
+         "expect": "The \"My Documents\" page opens."
+        },
+        {
+         "do": "Click the upload area and choose a PDF file of about 1 MB.",
+         "expect": "The file name is shown in place of the upload area."
+        },
+        {
+         "do": "Click \"Remove\" beside the file name.",
+         "expect": "The file name is no longer shown. The upload area is shown again."
+        }
+       ],
+       "refs": [
+        "Solution 3.3"
+       ]
+      },
+      {
+       "id": "TC07",
+       "type": "edge",
+       "priority": 3,
+       "tags": [
+        "regression"
+       ],
+       "title": "File kept after going back a step",
+       "technique": "Edge cases from the test analysis",
+       "uac": [
+        "UAC 1.5"
+       ],
+       "scenario": "The chosen file is still there when the employee comes back from the next step.",
+       "preconditions": [],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"My Documents\".",
+         "expect": "The \"My Documents\" page opens."
+        },
+        {
+         "do": "Click the upload area and choose a PDF file of about 1 MB.",
+         "expect": "The file name is shown in place of the upload area."
+        },
+        {
+         "do": "Click \"Continue\".",
+         "expect": "The \"Details\" step opens."
+        },
+        {
+         "do": "Click \"Back\".",
+         "expect": "The upload step opens and the same file name is shown."
+        }
+       ],
+       "refs": [
+        "Edge case EC1",
+        "Solution 3.4",
+        "Knowledge Documents behaviour brief BEH-019"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Past uploads",
+   "uac": [
+    "UAC 1.7"
+   ],
+   "children": [
+    {
+     "label": "Upload list",
+     "design": [
+      {
+       "technique": "Requirement check",
+       "how": "UAC 1.7 lists the file name, the upload date and the newest-first order. One test case looks for them on a list with two uploads.",
+       "why": "The UAC says what the list shows. The employee enters nothing on this page."
+      },
+      {
+       "technique": "Edge cases from the test analysis",
+       "how": "The test analysis lists an empty list as the derived edge case EC2 of this journey. It became one test case.",
+       "why": "An empty list is the no-data situation of the journey. No UAC states it, so only the test analysis points to it."
+      }
+     ],
+     "cases": [
+      {
+       "id": "TC08",
+       "type": "positive",
+       "priority": 2,
+       "tags": [
+        "regression",
+        "To Be Automated"
+       ],
+       "title": "Past uploads listed, newest first",
+       "technique": "Requirement check",
+       "scenario": "Earlier uploads of the employee are listed with the newest at the top.",
+       "preconditions": [
+        "The employee has at least two earlier uploads, made on different days."
+       ],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"Past Uploads\".",
+         "expect": "The \"Past Uploads\" page opens."
+        },
+        {
+         "do": "Look at the list.",
+         "expect": "Each earlier upload is shown with its file name and upload date. The newest upload is at the top."
+        }
+       ],
+       "refs": [
+        "Solution 4.1",
+        "Code Documents/Views/PastUploads.cshtml"
+       ]
+      },
+      {
+       "id": "TC09",
+       "type": "edge",
+       "priority": 3,
+       "title": "No past upload: the list is empty",
+       "technique": "Edge cases from the test analysis",
+       "scenario": "An employee with no earlier upload sees an empty list.",
+       "preconditions": [
+        "The employee has no earlier upload."
+       ],
+       "steps": [
+        {
+         "do": "In the main menu, open \"Documents\", then \"Past Uploads\".",
+         "expect": "The \"Past Uploads\" page opens."
+        },
+        {
+         "do": "Look at the list.",
+         "expect": "No upload is listed."
+        }
+       ],
+       "refs": [
+        "Edge case EC2",
+        "Solution 4.1"
+       ],
+       "note": "No source gives the text shown for an empty list. Derived edge case EC2, in Q4."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "deviations": [
+  "Code was not available.",
+  "A | in a deviation."
+ ]
+}

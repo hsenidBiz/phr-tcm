@@ -2,7 +2,7 @@
 //! confirmed by running `python -I -X utf8 mindkit.py` on the same specs.
 
 use serde_json::{json, Value};
-use v2_lib::skills::draw::mindmap::{check, draw_map, names_a_case};
+use v2_lib::skills::draw::mindmap::{Checked, check, draw_map, id_list, names_a_case, pages, CASES_PAGE, DESIGN_PAGE, MAP_FILE};
 
 const EXAMPLE: &str = include_str!("../fixtures/skills/test-cases-example.json");
 
@@ -325,6 +325,16 @@ const WARN_SVG: &str = include_str!("../fixtures/skills/mindmap-warnings.svg");
 const WARN_OUT: &str = include_str!("../fixtures/skills/mindmap-warnings.out.txt");
 const GOLDEN_DESIGN_PAGE: &str = include_str!("../fixtures/skills/test-design-example.md");
 const GOLDEN_CASES_PAGE: &str = include_str!("../fixtures/skills/test-cases-example.md");
+// page warnings, conflicts, a table with pipes and newlines, change history
+const PW_JSON: &str = include_str!("../fixtures/skills/pages-warnings.json");
+const PW_DESIGN: &str = include_str!("../fixtures/skills/pages-warnings.design.md");
+const PW_CASES: &str = include_str!("../fixtures/skills/pages-warnings.cases.md");
+const PW_OUT: &str = include_str!("../fixtures/skills/pages-warnings.out.txt");
+// deviations listed, no subtitle, no change history
+const PD_JSON: &str = include_str!("../fixtures/skills/pages-deviations.json");
+const PD_DESIGN: &str = include_str!("../fixtures/skills/pages-deviations.design.md");
+const PD_CASES: &str = include_str!("../fixtures/skills/pages-deviations.cases.md");
+const PD_OUT: &str = include_str!("../fixtures/skills/pages-deviations.out.txt");
 
 /// What the script printed: (total, with_ado, width, height, warnings).
 fn script_numbers(out: &str) -> (usize, usize, i64, i64, Vec<String>) {
@@ -354,17 +364,10 @@ fn script_numbers(out: &str) -> (usize, usize, i64, i64, Vec<String>) {
     (total, ado, w.parse().unwrap(), h.parse().unwrap(), warnings)
 }
 
-/// The warnings the script's page code adds (after the drawing's).
-fn is_page_warning(w: &str) -> bool {
-    w.starts_with("documents: ")
-        || w == "no documents list: the sources of the run and their versions are not on the design page"
-        || w.starts_with("no sources list: ")
-        || (w.starts_with("technique '") && w.ends_with("has no test case"))
-}
-
 #[test]
 fn goldens_have_no_carriage_returns() {
-    for g in [GOLDEN_SVG, GOLDEN_OUT, WARN_JSON, WARN_SVG, WARN_OUT, GOLDEN_DESIGN_PAGE, GOLDEN_CASES_PAGE] {
+    for g in [GOLDEN_SVG, GOLDEN_OUT, WARN_JSON, WARN_SVG, WARN_OUT, GOLDEN_DESIGN_PAGE, GOLDEN_CASES_PAGE,
+        PW_JSON, PW_DESIGN, PW_CASES, PW_OUT, PD_JSON, PD_DESIGN, PD_CASES, PD_OUT] {
         assert!(!g.contains('\r'));
     }
 }
@@ -388,11 +391,19 @@ fn counts_match_script_output() {
         assert_eq!(drawn.total, total);
         assert_eq!(drawn.with_ado, ado);
         assert_eq!((drawn.width, drawn.height), (w, h));
-        let mut ours = checked.warnings.clone();
-        ours.extend(drawn.warnings.clone());
-        let theirs: Vec<String> = warnings.into_iter().filter(|w| !is_page_warning(w)).collect();
-        assert_eq!(ours, theirs);
+        assert_warning_lists(&checked, &drawn.warnings, &warnings);
     }
+}
+
+/// The script's warning bullets are the check's, then the drawing's, then the
+/// pages': compared by position, never by wording.
+fn assert_warning_lists(checked: &Checked, drawn: &[String], theirs: &[String]) {
+    let mut ours = checked.warnings.clone();
+    ours.extend(drawn.iter().cloned());
+    let page = pages(checked).warnings;
+    assert_eq!(theirs.len(), ours.len() + page.len(), "{theirs:?}");
+    assert_eq!(theirs[..ours.len()], ours[..]);
+    assert_eq!(theirs[ours.len()..], page[..]);
 }
 
 #[test]
@@ -404,13 +415,18 @@ fn warnings_fixture_matches_and_has_warnings() {
     assert_eq!(drawn.warnings.len(), 4, "{:?}", drawn.warnings);
     assert_eq!(drawn.with_ado, 3);
     let (_, _, _, _, all) = script_numbers(WARN_OUT);
-    assert!(all.len() > drawn.warnings.len(), "check warnings come first");
+    // 8 from the check, 4 from the drawing, none from the pages: 12 bullets
+    assert_eq!(checked.warnings.len(), 8, "{:?}", checked.warnings);
+    assert_eq!(all.len(), 12);
+    assert_eq!(all.len(), checked.warnings.len() + drawn.warnings.len());
+    assert!(pages(&checked).warnings.is_empty());
+    assert_warning_lists(&checked, &drawn.warnings, &all);
 }
 
 #[test]
 fn drawing_never_panics_on_odd_checked_files() {
     // A file that passes check but has odd values: numbers as labels and
-    // titles, a falsy ado, a priority given as a float-free int.
+    // titles, a falsy ado, a priority given as a plain int (floats fail the check).
     let spec = json!({
         "root": 5,
         "title": null,
@@ -449,5 +465,97 @@ fn deepest_allowed_nesting_draws() {
                       "uacs": ["a"], "topics": [node]});
     let drawn = draw_map(&check(&spec, true).unwrap());
     assert_eq!(drawn.total, 1);
-    assert!(drawn.width > 1340 && drawn.width < 100_000, "{}", drawn.width);
+    assert_eq!(drawn.width, 11090);
+}
+
+// ---- the two pages (Task 8): byte-equal to mindkit.py's markdown ----
+
+#[test]
+fn pages_match_golden() {
+    let p = pages(&check(&example(), true).unwrap());
+    assert_eq!(p.design_md, GOLDEN_DESIGN_PAGE);
+    assert_eq!(p.cases_md, GOLDEN_CASES_PAGE);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert_eq!((MAP_FILE, DESIGN_PAGE, CASES_PAGE), ("test-cases.svg", "test-design.md", "test-cases.md"));
+}
+
+#[test]
+fn pages_with_warnings_conflicts_and_pipes_match_golden() {
+    for (json, design, cases, out, n_page) in [
+        (PW_JSON, PW_DESIGN, PW_CASES, PW_OUT, 4),
+        (PD_JSON, PD_DESIGN, PD_CASES, PD_OUT, 0),
+    ] {
+        let spec: Value = serde_json::from_str(json).unwrap();
+        let checked = check(&spec, true).unwrap();
+        let p = pages(&checked);
+        assert_eq!(p.design_md, design);
+        assert_eq!(p.cases_md, cases);
+        assert_eq!(p.warnings.len(), n_page, "{:?}", p.warnings);
+        let drawn = draw_map(&checked);
+        let (total, ado, w, h, theirs) = script_numbers(out);
+        assert_eq!((drawn.total, drawn.with_ado, drawn.width, drawn.height), (total, ado, w, h));
+        assert_warning_lists(&checked, &drawn.warnings, &theirs);
+    }
+}
+
+#[test]
+fn id_list_joins_runs() {
+    assert_eq!(id_list(&ids(&["TC23", "TC24", "TC25", "TC27", "TC28"])), "TC23 to TC25, TC27, TC28");
+    assert_eq!(id_list(&ids(&["TC1", "TC2"])), "TC1, TC2");
+    assert_eq!(id_list(&[]), "");
+    assert_eq!(id_list(&ids(&["TC1"])), "TC1");
+    // another prefix, a name with no number, a number out of order, a repeat
+    assert_eq!(id_list(&ids(&["A1", "B2", "B3", "x", "x", "TC5", "TC4"])), "A1, B2, B3, x, x, TC5, TC4");
+    assert_eq!(id_list(&ids(&["TC9", "TC10", "TC11"])), "TC9 to TC11");
+    // a number too large for any integer is a run of its own
+    assert_eq!(
+        id_list(&ids(&["T99999999999999999999999", "T100000000000000000000000"])),
+        "T99999999999999999999999, T100000000000000000000000"
+    );
+}
+
+#[test]
+fn conflict_notes_listed() {
+    let mut spec = example();
+    spec["topics"][0]["children"][0]["cases"][0]["note"] = json!("Conflict. The solution says 5 MB.");
+    let p = pages(&check(&spec, true).unwrap());
+    let at = p.cases_md.find("## Conflicts between the sources").expect("the section");
+    assert!(p.cases_md[at..].contains("| TC01 | The solution says 5 MB. |\n"), "{}", &p.cases_md[at..]);
+    assert!(p.cases_md.contains("Note: Conflict. The solution says 5 MB.\n"));
+}
+
+#[test]
+fn cases_heading_drops_trailing_colons_and_spaces() {
+    for (root, head) in [("", "# Test cases"), ("X", "# Test cases: X"), ("Up: : ", "# Test cases: Up")] {
+        let mut spec = example();
+        spec["root"] = json!(root);
+        let p = pages(&check(&spec, true).unwrap());
+        assert_eq!(p.cases_md.lines().next().unwrap(), head);
+    }
+}
+
+#[test]
+fn pages_never_panic_on_odd_checked_files() {
+    let mut spec = example();
+    spec["documents"] = json!("not a list");
+    spec["sources"] = json!(7);
+    spec["changes"] = json!({"a": 1});
+    spec["deviations"] = json!(5);
+    spec["topics"][0]["children"][0]["cases"][0]["refs"] = json!("ab");
+    spec["topics"][0]["children"][0]["cases"][0]["note"] = json!(12);
+    spec["title"] = json!(null);
+    spec["subtitle"] = json!(3);
+    let p = pages(&check(&spec, true).unwrap());
+    assert!(p.design_md.starts_with("# None\n\n3\n"));
+    assert!(p.cases_md.contains("- Sources: a, b.\n"));
+    assert!(p.cases_md.contains("Note: 12\n"));
+    assert_eq!(p.warnings.len(), 2, "{:?}", p.warnings);
+    // pages written for a file checked without the page rules
+    let loose = json!({"topics": [{"label": "L", "uac": ["a"], "cases": [{"id": "C1", "type": "edge",
+        "priority": 3, "title": "t", "technique": "T"}]}], "techniques": [{"name": "T"}]});
+    let p = pages(&check(&loose, false).unwrap());
+    assert!(p.cases_md.contains("
+### C1. t
+"));
+    assert_eq!(p.warnings.len(), 2, "{:?}", p.warnings);
 }
