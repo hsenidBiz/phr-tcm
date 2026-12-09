@@ -14,6 +14,8 @@ pub mod bugs;
 pub mod endpoints;
 pub mod fanout;
 pub mod field_rules;
+pub mod wiki_read;
+pub mod work_item_brief;
 pub mod rule_errors;
 pub mod wit_batch;
 pub use endpoints::{tags_write_ops, RelinkOutcome};

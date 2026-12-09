@@ -39,6 +39,7 @@ mod field_rules;
 mod bridge_tools_poll;
 mod ado_git;
 mod ado_network;
+mod ado_wiki_read;
 mod bug_reads;
 mod ado_share;
 mod ado_step_attachments;

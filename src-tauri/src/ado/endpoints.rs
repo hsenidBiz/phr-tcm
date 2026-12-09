@@ -1809,7 +1809,7 @@ fn wiki_page_path(raw: &str) -> String {
 }
 
 /// Where a pasted wiki URL points.
-enum WikiUrlTarget {
+pub(crate) enum WikiUrlTarget {
     /// `/_wiki/wikis/{wiki}/{id}/{slug}` - the id route, which is exact.
     Id { wiki: String, id: String },
     /// `/_wiki/wikis/{wiki}?pagePath=...` - no id, an explicit page path.
@@ -1822,7 +1822,7 @@ enum WikiUrlTarget {
 /// ordinary page path falls through to the path handling untouched. A URL
 /// naming a wiki but no page is also None: there is no page to fetch, and
 /// inventing one would be worse than the caller's own error.
-fn parse_wiki_url(raw: &str) -> Option<WikiUrlTarget> {
+pub(crate) fn parse_wiki_url(raw: &str) -> Option<WikiUrlTarget> {
     let raw = raw.trim();
     if !raw.starts_with("http://") && !raw.starts_with("https://") {
         return None;
@@ -1945,7 +1945,7 @@ pub(crate) fn percent_encode_segment(s: &str) -> String {
     out
 }
 
-fn percent_encode_path(s: &str) -> String {
+pub(crate) fn percent_encode_path(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
