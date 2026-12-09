@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.2",
+    date: "2026-12-10",
+    items: [
+      "Settings → Skills: each installed skill now shows Ready for TCM, Not ready for TCM with the reason, or No TCM tools, in place of Not mapped for TCM",
+      "With Experimental features on, an AI assistant connected to TCM can start the test case generation skills here: set up a workspace from a feature's wiki page, draw the journey and test design diagrams, and send the designed test cases to the selected PBI's queue for you to review and upload in TCM",
+      "Publishing the analysis and design to the wiki, and the /tcm:generate-test-cases command, arrive with the Test Case Generator screen in a later update",
+    ],
+  },
+  {
     version: "2.5.3-beta.1",
     date: "2026-12-09",
     items: [
