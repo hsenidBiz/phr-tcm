@@ -36,6 +36,8 @@ pub struct AppSettings {
     pub close_notice_shown: bool,
     /// Update checks include beta (prerelease) builds.
     pub beta_updates: bool,
+    /// Experimental features (skills, and later the Test Case Generator) are shown. Off by default.
+    pub experimental: bool,
     /// A start at sign-in (Start with Windows) stays hidden in the tray
     /// instead of opening the window.
     pub start_minimized: bool,
@@ -115,6 +117,7 @@ impl Default for AppSettings {
             close_to_tray: true,
             close_notice_shown: false,
             beta_updates: false,
+            experimental: false,
             start_minimized: true,
             db_auto_approve: false,
             stay_signed_in: true,

@@ -30,6 +30,7 @@ pub mod dev_identity;
 pub mod allow_record;
 pub mod api_templates;
 pub mod app_settings;
+pub mod experimental;
 pub mod assigned_watch;
 pub mod db;
 pub mod db_defaults;
@@ -429,6 +430,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             guide::guide_download,
             app_settings::get_app_settings,
             app_settings::set_close_to_tray,
+            app_settings::set_experimental,
             app_settings::set_playwright_clone,
             pw_rules::pw_rules_status,
             pw_export::pw_export_preview,

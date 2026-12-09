@@ -1778,6 +1778,11 @@ export const commands = {
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
 	/**  Whether closing the main window keeps the app running in the tray. */
 	setCloseToTray: (on: boolean) => typedError<AppSettings, string>(__TAURI_INVOKE("set_close_to_tray", { on })),
+	/**
+	 *  Whether experimental features are shown. Hiding them removes nothing:
+	 *  installed skills stay on disk and come back when it is turned on again.
+	 */
+	setExperimental: (on: boolean) => typedError<null, string>(__TAURI_INVOKE("set_experimental", { on })),
 	/**  The folder of the Playwright automation clone scripts export into. */
 	setPlaywrightClone: (path: string) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_clone", { path })),
 	/**
@@ -3291,6 +3296,8 @@ export type AppSettings = {
 	close_notice_shown?: boolean,
 	/**  Update checks include beta (prerelease) builds. */
 	beta_updates?: boolean,
+	/**  Experimental features (skills, and later the Test Case Generator) are shown. Off by default. */
+	experimental?: boolean,
 	/**
 	 *  A start at sign-in (Start with Windows) stays hidden in the tray
 	 *  instead of opening the window.

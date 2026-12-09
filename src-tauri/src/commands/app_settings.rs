@@ -78,6 +78,18 @@ pub fn set_beta_updates(on: bool) -> Result<AppSettings, String> {
     })
 }
 
+/// Whether experimental features are shown. Hiding them removes nothing:
+/// installed skills stay on disk and come back when it is turned on again.
+#[tauri::command]
+#[specta::specta]
+pub fn set_experimental(on: bool) -> Result<(), String> {
+    app_settings::update(|s| s.experimental = on).map_err(|e| {
+        crate::applog::warn(format!("saving the experimental setting failed: {e}"));
+        "The setting could not be saved. Settings → Logs has the details.".to_string()
+    })?;
+    Ok(())
+}
+
 /// Whether a start at sign-in stays hidden in the tray (on) or opens the
 /// window (off). Read at start-up, so the Windows startup entry itself never
 /// changes with it.

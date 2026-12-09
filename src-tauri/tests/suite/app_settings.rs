@@ -18,6 +18,7 @@ fn a_missing_file_is_the_defaults() {
             close_to_tray: true,
             close_notice_shown: false,
             beta_updates: false,
+            experimental: false,
             start_minimized: true,
             // Letting AI tools change the database unasked is a choice, never a default.
             db_auto_approve: false,
@@ -56,6 +57,7 @@ fn missing_fields_take_their_defaults_and_unknown_fields_are_ignored() {
             close_to_tray: true,
             close_notice_shown: false,
             beta_updates: true,
+            experimental: false,
             start_minimized: true,
             db_auto_approve: false,
             stay_signed_in: true,
@@ -81,6 +83,7 @@ fn saved_settings_read_back() {
         close_to_tray: false,
         close_notice_shown: true,
         beta_updates: true,
+        experimental: false,
         start_minimized: false,
         db_auto_approve: true,
         stay_signed_in: false,
@@ -175,4 +178,12 @@ fn an_unusable_browser_limit_costs_nothing_else() {
         assert!(loaded.beta_updates, "{bad} reset the other settings");
         assert_eq!(v2_lib::app_settings::clamp_autorun_browsers(loaded.autorun_browsers), 5, "{bad}");
     }
+}
+
+#[test]
+fn experimental_is_off_by_default_and_read_from_the_file() {
+    let d = dir();
+    assert!(!load(d.path()).experimental);
+    std::fs::write(d.path().join("app-settings.json"), r#"{"experimental":true}"#).unwrap();
+    assert!(load(d.path()).experimental);
 }

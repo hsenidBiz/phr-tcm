@@ -1,0 +1,24 @@
+//! The one Rust read of the Experimental features switch. Every command that
+//! belongs to an experimental feature starts with `require()`.
+
+/// Shown to the user when an experimental command is called while it is off.
+pub const NOT_ON: &str = "Turn on Experimental features in Settings → General first.";
+
+/// Whether Experimental features are turned on.
+pub fn on() -> bool {
+    crate::app_settings::current().experimental
+}
+
+/// Ok when the given switch value is on, the user-facing sentence otherwise.
+pub fn require_on(on: bool) -> Result<(), String> {
+    if on {
+        Ok(())
+    } else {
+        Err(NOT_ON.to_string())
+    }
+}
+
+/// Ok when Experimental features are on.
+pub fn require() -> Result<(), String> {
+    require_on(on())
+}
