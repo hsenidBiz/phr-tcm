@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use crate::skills::draw::pyfmt::{py_repr_str, py_str};
+use crate::skills::draw::pyfmt::{py_repr, py_str, truthy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -63,26 +63,6 @@ pub struct Layout {
     pub lanes: Vec<(String, i64, i64)>,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
-}
-
-/// Python `repr()` of a JSON value (strings get Python's quoting rules).
-fn py_repr(v: &Value) -> String {
-    match v {
-        Value::String(s) => py_repr_str(s),
-        other => py_str(other),
-    }
-}
-
-/// Python truthiness of a JSON value.
-fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-        Some(Value::Number(n)) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
-        Some(Value::Bool(true)) => true,
-    }
 }
 
 /// A whole number from 0 to `GRID_MAX` (1.0 counts as whole, as in Python),

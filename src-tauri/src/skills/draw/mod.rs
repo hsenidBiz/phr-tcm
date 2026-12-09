@@ -3,5 +3,6 @@
 //! and text are formatted the way Python does it (`pyfmt`).
 
 pub mod journeys;
+pub mod mindmap;
 pub mod palette;
 pub mod pyfmt;

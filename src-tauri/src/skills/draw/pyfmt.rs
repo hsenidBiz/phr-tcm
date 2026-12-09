@@ -122,3 +122,23 @@ pub fn py_repr_str(s: &str) -> String {
     out.push(quote);
     out
 }
+
+/// Python `repr()` of a JSON value (strings get Python's quoting rules).
+pub fn py_repr(v: &Value) -> String {
+    match v {
+        Value::String(s) => py_repr_str(s),
+        other => py_str(other),
+    }
+}
+
+/// Python truthiness of a JSON value (a missing key is falsy).
+pub fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+        Some(Value::Number(n)) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
+        Some(Value::Bool(true)) => true,
+    }
+}
