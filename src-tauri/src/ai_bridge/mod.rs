@@ -65,6 +65,7 @@ mod report_tools;
 mod run_results;
 mod seeder_routes;
 mod server;
+mod skill_routes;
 mod template_routes;
 mod test_file_routes;
 mod writing_routes;
@@ -92,6 +93,7 @@ pub use self::report_tools::*;
 pub use self::run_results::*;
 pub use self::seeder_routes::*;
 pub use self::server::*;
+pub use self::skill_routes::*;
 pub use self::template_routes::*;
 pub use self::test_file_routes::*;
 use self::writing_routes::*;
@@ -1268,6 +1270,17 @@ pub async fn route_as(
             Some(c) => wiki_page(ctx, c, target).await,
             None => (503, "sign in to Test Case Manager first".into()),
         },
+        // The skill tools (Experimental features): thin wrappers over the skill handlers.
+        ("GET", "/skills/get") => skills_get(target).await,
+        ("POST", "/skills/setup") => skills_setup(ctx, client, body).await,
+        ("GET", "/skills/status") => skills_status(client, target).await,
+        ("POST", "/skills/draw-journeys") => skills_draw_journeys(body).await,
+        ("POST", "/skills/draw-test-design") => skills_draw_test_design(body).await,
+        ("POST", "/skills/publish") => skills_publish(ctx, client, body).await,
+        ("POST", "/skills/upload") => skills_upload(ctx, client, body).await,
+        ("POST", "/skills/ask") => skills_ask(body).await,
+        ("POST", "/skills/sources") => skills_sources(body).await,
+        ("POST", "/skills/pairwise") => skills_pairwise(body).await,
         _ if smells_like_a_write(method, target) => (403, WRITE_REFUSAL.into()),
         _ => (404, String::new()),
     };

@@ -1,0 +1,224 @@
+//! The `/skills/` bridge routes: the `_in` twins, which take the folder, so no test touches the process-wide roots.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use v2_lib::ai_bridge::{
+    skills_ask_in, skills_draw_journeys_in, skills_draw_test_design_in, skills_get_in, skills_pairwise, skills_publish_in,
+    skills_setup_in, skills_sources_in, skills_status_in, skills_upload_in, BridgeContext,
+};
+use v2_lib::skills::ask::{self, AskAnswer, BUSY, TIMED_OUT};
+use v2_lib::skills::{index, InstalledSkill, SkillSource};
+
+use crate::serial;
+
+const J_JSON: &str = include_str!("../fixtures/skills/journeys-example.json");
+const J_SVG: &str = include_str!("../fixtures/skills/journeys-example.svg");
+const T_JSON: &str = include_str!("../fixtures/skills/test-cases-example.json");
+
+fn body(v: &Value) -> Value {
+    v.clone()
+}
+
+fn parse(answer: &(u16, String)) -> Value {
+    serde_json::from_str(&answer.1).unwrap_or(Value::Null)
+}
+
+fn ctx() -> BridgeContext {
+    BridgeContext { org: "org".into(), project: "proj".into(), ..BridgeContext::default() }
+}
+
+#[tokio::test]
+async fn bad_feature_400() {
+    let d = tempfile::tempdir().unwrap();
+    for feature in ["../x", "Demo", "", "a/b", "con"] {
+        let b = json!({ "feature": feature }).to_string();
+        let got = skills_draw_journeys_in(d.path(), &b).await;
+        assert_eq!(got.0, 400, "{feature}: {got:?}");
+        assert_eq!(parse(&got)["error"], "feature is the workspace name skill_setup returned");
+        assert_eq!(skills_draw_test_design_in(d.path(), &b).await.0, 400, "{feature}");
+    }
+    let got = skills_draw_journeys_in(d.path(), "[1]").await;
+    assert_eq!((got.0, parse(&got)["error"].clone()), (400, json!("the body must be a JSON object")));
+    assert_eq!(skills_draw_journeys_in(d.path(), "").await.0, 400);
+    // Nothing was made for a refused name.
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn no_client_503() {
+    let d = tempfile::tempdir().unwrap();
+    let c = ctx();
+    for got in [
+        skills_setup_in(&c, None, d.path(), "{}").await,
+        skills_publish_in(&c, None, d.path(), r#"{"feature":"demo","stage":"analysis"}"#).await,
+        skills_upload_in(&c, None, d.path(), r#"{"feature":"demo","pbi":1}"#).await,
+    ] {
+        assert_eq!(got, (503, "sign in to Test Case Manager first".to_string()));
+    }
+}
+
+#[tokio::test]
+async fn status_asks_for_a_feature() {
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(skills_status_in(None, d.path(), "/skills/status").await.0, 400);
+    assert_eq!(skills_status_in(None, d.path(), "/skills/status?feature=..%2Fx").await.0, 400);
+}
+
+#[tokio::test]
+async fn draw_through_route() {
+    let d = tempfile::tempdir().unwrap();
+    let demo = d.path().join("demo");
+    std::fs::create_dir_all(&demo).unwrap();
+    let got = skills_draw_journeys_in(d.path(), &json!({ "feature": "demo", "json": J_JSON }).to_string()).await;
+    assert_eq!(got.0, 200, "{got:?}");
+    assert_eq!(parse(&got)["written"], json!(["test-analysis/journeys.svg"]));
+    assert_eq!(std::fs::read_to_string(demo.join("test-analysis/journeys.svg")).unwrap(), J_SVG);
+
+    let got = skills_draw_test_design_in(d.path(), &json!({ "feature": "demo", "json": T_JSON, "pages": true }).to_string()).await;
+    assert_eq!(got.0, 200, "{got:?}");
+    let written = parse(&got)["written"].as_array().unwrap().len();
+    assert_eq!(written, 3, "the map and both pages: {got:?}");
+
+    // Without json the workspace's own file is drawn.
+    let got = skills_draw_journeys_in(d.path(), r#"{"feature":"demo"}"#).await;
+    assert_eq!(got.0, 200, "{got:?}");
+}
+
+#[tokio::test]
+async fn get_reads_an_installed_skill() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("phx").join("phx-test-analysis");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), "# phx-test-analysis\nanalyse").unwrap();
+    index::upsert(
+        root.path(),
+        InstalledSkill {
+            kit: "phx".into(),
+            name: "phx-test-analysis".into(),
+            source: SkillSource::Foundry,
+            commit: Some("c1".into()),
+            dir,
+            folder_sha: None,
+        },
+    )
+    .unwrap();
+    let got = skills_get_in(root.path(), "/skills/get?name=phx-test-analysis").await;
+    assert_eq!(got.0, 200, "{got:?}");
+    assert!(parse(&got).to_string().contains("analyse"));
+    assert_eq!(skills_get_in(root.path(), "/skills/get").await.0, 400);
+    assert_eq!(skills_get_in(root.path(), "/skills/get?name=%20").await.0, 400);
+    assert_eq!(skills_get_in(root.path(), "/skills/get?name=nope").await.0, 404);
+}
+
+#[tokio::test]
+async fn sources_and_pairwise_reach_their_handlers() {
+    let d = tempfile::tempdir().unwrap();
+    let got = skills_sources_in(d.path(), r#"{"feature":"../x"}"#).await;
+    assert_eq!(got.0, 400, "{got:?}");
+    let got = skills_sources_in(d.path(), r#"{"feature":"demo","code":"c"}"#).await;
+    assert_eq!(got.0, 404, "no workspace yet: {got:?}");
+
+    let got = skills_pairwise(&body(&json!({ "parameters": ["A=1,2", "B=x,y"] })).to_string()).await;
+    assert_eq!(got.0, 200, "{got:?}");
+    assert!(!parse(&got).to_string().is_empty());
+    assert_eq!(skills_pairwise(r#"{"parameters":["nonsense"]}"#).await.0, 400);
+}
+
+fn workspace_with(file: &str) -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("demo").join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "text").unwrap();
+    d
+}
+
+#[tokio::test]
+async fn ask_files_must_be_inside() {
+    let _g = serial::skill_ask();
+    let d = workspace_with("requirement/a.md");
+    let ask_with = |files: Value, feature: Option<&str>| {
+        let mut b = json!({ "kind": "review", "title": "t", "files": files });
+        if let Some(f) = feature {
+            b["feature"] = json!(f);
+        }
+        b.to_string()
+    };
+    let wait = Duration::from_millis(50);
+    for b in [
+        ask_with(json!(["requirement/../../etc"]), Some("demo")),
+        ask_with(json!(["requirement/missing.md"]), Some("demo")),
+        ask_with(json!(["/etc/passwd"]), Some("demo")),
+        ask_with(json!(["requirement/a.md"]), None),
+        ask_with(json!(["requirement/a.md"]), Some("../x")),
+    ] {
+        let got = skills_ask_in(d.path(), &b, wait).await;
+        assert_eq!(got.0, 400, "{b}: {got:?}");
+    }
+    assert!(ask::pending().is_none(), "a refused question is never raised");
+    // A file that is there goes through to the person, and times out unanswered.
+    let got = skills_ask_in(d.path(), &ask_with(json!(["requirement/a.md"]), Some("demo")), wait).await;
+    assert_eq!(got, (200, json!({ "answered": false, "reason": TIMED_OUT }).to_string()));
+}
+
+#[tokio::test]
+async fn ask_route_answered_and_busy() {
+    let _g = serial::skill_ask();
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().to_path_buf();
+    let first = tokio::spawn({
+        let root = root.clone();
+        async move { skills_ask_in(&root, r#"{"kind":"confirm","title":"go?"}"#, Duration::from_secs(30)).await }
+    });
+    let mut pending = None;
+    for _ in 0..200 {
+        pending = ask::pending();
+        if pending.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let pending = pending.expect("the question was raised");
+
+    let busy = skills_ask_in(&root, r#"{"kind":"confirm","title":"again?"}"#, Duration::from_millis(50)).await;
+    assert_eq!(busy.0, 409, "{busy:?}");
+    assert_eq!(parse(&busy)["error"], BUSY);
+
+    ask::answer(pending.id, AskAnswer { yes: true, text: Some("fine".into()) }).unwrap();
+    let got = first.await.unwrap();
+    assert_eq!(got, (200, json!({ "answered": true, "yes": true, "text": "fine" }).to_string()));
+}
+
+#[tokio::test]
+async fn ask_body_errors_are_400() {
+    let _g = serial::skill_ask();
+    let d = tempfile::tempdir().unwrap();
+    for b in ["nonsense", "[]", r#"{"kind":"publish","title":"t"}"#, r#"{"kind":"review"}"#] {
+        assert_eq!(skills_ask_in(d.path(), b, Duration::from_millis(10)).await.0, 400, "{b}");
+    }
+}
+
+/// Nothing reachable from the bridge answers a question: only the window does.
+#[test]
+fn no_bridge_code_answers_a_question() {
+    fn rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                rs_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rs_files(&src.join("ai_bridge"), &mut files);
+    rs_files(&src.join("mcp"), &mut files);
+    assert!(files.len() > 10);
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(!text.contains("ask::answer"), "{} answers a question", f.display());
+    }
+}

@@ -95,6 +95,18 @@ fn dispatch_routes() {
 }
 
 #[test]
+fn check_wiki_must_be_a_boolean() {
+    // The proxy reads the text "true" as a boolean for a boolean field (`coerce_args`), so that one reaches the
+    // bridge as true; anything else that is not a boolean true adds no `check_wiki`.
+    let (_, target, _) = routed("skill_status", json!({"feature": "x", "check_wiki": "true"}));
+    assert_eq!(target, "/skills/status?feature=x&check_wiki=true");
+    for value in [json!("yes"), json!("false"), json!(1), json!(false), json!(null)] {
+        let (_, target, _) = routed("skill_status", json!({"feature": "x", "check_wiki": value}));
+        assert_eq!(target, "/skills/status?feature=x", "{value}");
+    }
+}
+
+#[test]
 fn dispatch_refuses_while_off() {
     for tool in EXPERIMENTAL_TOOLS {
         let (result, seen) = call_tool(tool, json!({}), OFF);

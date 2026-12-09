@@ -45,12 +45,12 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
                 "json": { "type": "string", "description": "The layout as JSON text. Leave out to use the workspace file." },
-                "pages": { "type": "boolean", "description": "true: also draw the wiki pages (default false)." },
+                "pages": { "type": "boolean", "description": "true: also write the page files in the workspace (default false)." },
             }), &["feature"]),
         },
         {
             "name": "skill_publish",
-            "description": "Publish a feature's analysis or test design to the wiki, under its Test Analysis or Test Design page, with an optional task to comment on. Shows the person a dry run in Test Case Manager and writes to the wiki only after their yes there. Never ask for that yes in the chat.",
+            "description": "Publish a feature's analysis or test design to the wiki, under its Test Analysis or Test Design page, with an optional task to comment on. Shows the person a dry run in Test Case Manager and writes to the wiki only after their yes there; the task comment is also posted only after that yes. Never ask for that yes in the chat.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
                 "stage": { "type": "string", "enum": ["analysis", "design"], "description": "Which stage to publish." },
@@ -73,7 +73,7 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
                 "kind": { "type": "string", "enum": ["review", "confirm"], "description": "review: they look at the files and answer; confirm: a yes or no." },
                 "title": { "type": "string", "description": "A short title for the question." },
                 "text": { "type": "string", "description": "What is being asked (up to 20,000 characters)." },
-                "files": { "type": "array", "items": { "type": "string" }, "description": "Workspace files to show for a review." },
+                "files": { "type": "array", "items": { "type": "string" }, "description": "Workspace files to show for a review. They need feature, and each must be inside that workspace." },
                 "feature": { "type": "string", "description": "The feature the question belongs to." },
             }), &["kind", "title"]),
         },

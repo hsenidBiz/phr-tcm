@@ -51,6 +51,9 @@ fn the_list_hides_them() {
     }
     let on = listed_names(&format!(r#"{{"disabled":[],"modules":{all},"experimental":true}}"#));
     assert!(on.len() >= off.len(), "turning it on never removes a tool");
+    for t in EXPERIMENTAL_TOOLS {
+        assert!(on.iter().any(|n| n == t), "{t} not listed with experimental on: {on:?}");
+    }
 }
 
 #[test]
