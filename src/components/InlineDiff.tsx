@@ -11,7 +11,7 @@
 import { cn } from "../lib/cn";
 import { inlineWordDiff, type InlineSegment } from "../lib/wordDiff";
 
-function Segments({ segments }: { segments: InlineSegment[] }) {
+export function InlineSegments({ segments }: { segments: InlineSegment[] }) {
   return (
     <>
       {segments.map((s, i) => (
@@ -77,7 +77,7 @@ export default function InlineDiff({
   }
   return (
     <span className={cn("whitespace-pre-wrap", className)}>
-      <Segments segments={inlineWordDiff(before, after)} />
+      <InlineSegments segments={inlineWordDiff(before, after)} />
     </span>
   );
 }
