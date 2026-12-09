@@ -252,7 +252,7 @@ fn uac_references_are_capped() {
         "topics": [{"label": "L", "uac": uacs, "cases": cases}]});
     assert_eq!(
         errs(&spec, false),
-        vec!["the map gives more than 100000 UAC references in all; split it into smaller maps"]
+        vec!["the map gives more than 100000 UAC references or 2 MB of UAC text in all; split it into smaller maps"]
     );
     // 250 cases x 400 = 100,000 exactly is allowed
     let mut ok = spec.clone();
@@ -329,11 +329,13 @@ const GOLDEN_CASES_PAGE: &str = include_str!("../fixtures/skills/test-cases-exam
 const PW_JSON: &str = include_str!("../fixtures/skills/pages-warnings.json");
 const PW_DESIGN: &str = include_str!("../fixtures/skills/pages-warnings.design.md");
 const PW_CASES: &str = include_str!("../fixtures/skills/pages-warnings.cases.md");
+const PW_SVG: &str = include_str!("../fixtures/skills/pages-warnings.svg");
 const PW_OUT: &str = include_str!("../fixtures/skills/pages-warnings.out.txt");
 // deviations listed, no subtitle, no change history
 const PD_JSON: &str = include_str!("../fixtures/skills/pages-deviations.json");
 const PD_DESIGN: &str = include_str!("../fixtures/skills/pages-deviations.design.md");
 const PD_CASES: &str = include_str!("../fixtures/skills/pages-deviations.cases.md");
+const PD_SVG: &str = include_str!("../fixtures/skills/pages-deviations.svg");
 const PD_OUT: &str = include_str!("../fixtures/skills/pages-deviations.out.txt");
 
 /// What the script printed: (total, with_ado, width, height, warnings).
@@ -367,7 +369,7 @@ fn script_numbers(out: &str) -> (usize, usize, i64, i64, Vec<String>) {
 #[test]
 fn goldens_have_no_carriage_returns() {
     for g in [GOLDEN_SVG, GOLDEN_OUT, WARN_JSON, WARN_SVG, WARN_OUT, GOLDEN_DESIGN_PAGE, GOLDEN_CASES_PAGE,
-        PW_JSON, PW_DESIGN, PW_CASES, PW_OUT, PD_JSON, PD_DESIGN, PD_CASES, PD_OUT] {
+        PW_JSON, PW_DESIGN, PW_CASES, PW_SVG, PW_OUT, PD_JSON, PD_DESIGN, PD_CASES, PD_SVG, PD_OUT] {
         assert!(!g.contains('\r'));
     }
 }
@@ -481,9 +483,9 @@ fn pages_match_golden() {
 
 #[test]
 fn pages_with_warnings_conflicts_and_pipes_match_golden() {
-    for (json, design, cases, out, n_page) in [
-        (PW_JSON, PW_DESIGN, PW_CASES, PW_OUT, 4),
-        (PD_JSON, PD_DESIGN, PD_CASES, PD_OUT, 0),
+    for (json, design, cases, svg, out, n_page) in [
+        (PW_JSON, PW_DESIGN, PW_CASES, PW_SVG, PW_OUT, 4),
+        (PD_JSON, PD_DESIGN, PD_CASES, PD_SVG, PD_OUT, 0),
     ] {
         let spec: Value = serde_json::from_str(json).unwrap();
         let checked = check(&spec, true).unwrap();
@@ -492,6 +494,7 @@ fn pages_with_warnings_conflicts_and_pipes_match_golden() {
         assert_eq!(p.cases_md, cases);
         assert_eq!(p.warnings.len(), n_page, "{:?}", p.warnings);
         let drawn = draw_map(&checked);
+        assert_eq!(drawn.svg, svg);
         let (total, ado, w, h, theirs) = script_numbers(out);
         assert_eq!((drawn.total, drawn.with_ado, drawn.width, drawn.height), (total, ado, w, h));
         assert_warning_lists(&checked, &drawn.warnings, &theirs);
@@ -549,13 +552,83 @@ fn pages_never_panic_on_odd_checked_files() {
     assert!(p.design_md.starts_with("# None\n\n3\n"));
     assert!(p.cases_md.contains("- Sources: a, b.\n"));
     assert!(p.cases_md.contains("Note: 12\n"));
-    assert_eq!(p.warnings.len(), 2, "{:?}", p.warnings);
+    assert_eq!(
+        p.warnings,
+        vec![
+            "no documents list: the sources of the run and their versions are not on the design page",
+            "no sources list: the test cases page does not say which sources the run used",
+        ]
+    );
     // pages written for a file checked without the page rules
     let loose = json!({"topics": [{"label": "L", "uac": ["a"], "cases": [{"id": "C1", "type": "edge",
         "priority": 3, "title": "t", "technique": "T"}]}], "techniques": [{"name": "T"}]});
     let p = pages(&check(&loose, false).unwrap());
-    assert!(p.cases_md.contains("
-### C1. t
-"));
-    assert_eq!(p.warnings.len(), 2, "{:?}", p.warnings);
+    assert!(p.cases_md.contains("\n### C1. t\n"));
+    assert_eq!(p.warnings, [
+        "no documents list: the sources of the run and their versions are not on the design page",
+        "no sources list: the test cases page does not say which sources the run used",
+    ]);
+}
+
+#[test]
+fn repeated_technique_names_are_refused_once_each() {
+    let mut spec = example();
+    let techs = spec["techniques"].as_array_mut().unwrap();
+    let first = techs[0].clone();
+    for _ in 0..3 {
+        techs.push(first.clone());
+    }
+    let second = techs[1].clone();
+    techs.push(second);
+    assert_eq!(
+        errs(&spec, true),
+        vec![
+            "technique 'Equivalence partitioning' is listed twice",
+            "technique 'Boundary value analysis' is listed twice",
+        ]
+    );
+}
+
+#[test]
+fn uac_text_is_capped_in_bytes() {
+    // one 25 KB UAC inherited by 100 cases = 2.5 MB of text, 100 references
+    let big = "u".repeat(25_000);
+    let cases: Vec<Value> = (0..100)
+        .map(|i| json!({"id": format!("TC{i}"), "type": "positive", "title": "t", "priority": 1, "technique": "EP"}))
+        .collect();
+    let spec = json!({"root": "R", "techniques": [{"name": "EP"}],
+        "topics": [{"label": "L", "uac": [big], "cases": cases}]});
+    assert_eq!(
+        errs(&spec, false),
+        vec!["the map gives more than 100000 UAC references or 2 MB of UAC text in all; split it into smaller maps"]
+    );
+    let mut ok = spec.clone();
+    if let Some(a) = ok["topics"][0]["cases"].as_array_mut() {
+        a.truncate(80);
+    }
+    assert!(check(&ok, false).is_ok());
+}
+
+#[test]
+fn empty_priority_and_tag_rows_say_none() {
+    let mut spec = example();
+    // no priority 1 case and no `regression` tag anywhere
+    let mut cases = 0;
+    for t in spec["topics"].as_array_mut().unwrap() {
+        for n in t["children"].as_array_mut().unwrap() {
+            for c in n["cases"].as_array_mut().unwrap() {
+                cases += 1;
+                if c["priority"] == json!(1) {
+                    c["priority"] = json!(2);
+                }
+                if let Some(tags) = c.get_mut("tags") {
+                    *tags = json!(["To Be Automated"]);
+                }
+            }
+        }
+    }
+    assert_eq!(cases, 9);
+    let md = pages(&check(&spec, true).unwrap()).design_md;
+    assert!(md.contains("| Priority 1 | None | 0 |\n"), "{md}");
+    assert!(md.contains("| `regression` | None | 0 |\n"), "{md}");
 }

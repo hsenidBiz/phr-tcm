@@ -4,8 +4,9 @@
 //! The file passed `check`, but the page code reads fields `check` does not
 //! look at (documents, sources, notes, refs). Python would crash on a wrong
 //! shape there; here a wrong shape is printed as Python would print it, or
-//! left out, and nothing is indexed unchecked. Output grows with the input,
-//! never with a number in it.
+//! left out, and nothing is indexed unchecked. The output is bounded by the
+//! input: `check` refuses a repeated technique name and caps the UAC text, and
+//! each test case is written once.
 
 use std::collections::HashMap;
 
@@ -166,24 +167,23 @@ fn design_page(c: &Checked, warnings: &mut Vec<String>) -> String {
             .into(),
     );
     page.push("|---|---|---|---|---|---|---|".into());
+    // technique -> scenario index -> (scenario name, case ids), in file order
+    let mut by_tech: HashMap<&str, Vec<(usize, &str, Vec<String>)>> = HashMap::new();
+    for (tech, idx, scenario, cid) in &c.derived {
+        let list = by_tech.entry(tech.as_str()).or_default();
+        match list.iter_mut().find(|e| e.0 == *idx) {
+            Some(e) => e.2.push(cid.clone()),
+            None => list.push((*idx, scenario, vec![cid.clone()])),
+        }
+    }
     for t in rows(get("techniques")) {
         let Some(t) = t.as_object() else { continue };
         let name_v = t.get("name").cloned().unwrap_or(Value::Null);
         let name = py_str(&name_v);
-        // scenario index -> (scenario name, case ids), in file order
-        let mut by_scenario: Vec<(usize, &str, Vec<String>)> = Vec::new();
-        for (tech, idx, scenario, cid) in &c.derived {
-            if *tech != name {
-                continue;
-            }
-            match by_scenario.iter_mut().find(|e| e.0 == *idx) {
-                Some(e) => e.2.push(cid.clone()),
-                None => by_scenario.push((*idx, scenario, vec![cid.clone()])),
-            }
-        }
+        let by_scenario = by_tech.get(name.as_str()).map(Vec::as_slice).unwrap_or(&[]);
         let n: usize = by_scenario.iter().map(|e| e.2.len()).sum();
         let mut first = true;
-        for (idx, scenario, ids) in &by_scenario {
+        for (idx, scenario, ids) in by_scenario {
             let (how, why) = c
                 .design
                 .get(*idx)

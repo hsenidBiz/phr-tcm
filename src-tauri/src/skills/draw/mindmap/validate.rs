@@ -19,6 +19,8 @@ use crate::skills::draw::pyfmt::{py_repr, py_str, truthy};
 const MAX_DEPTH: usize = 32;
 /// Most UAC entries all the cases of one map may hold between them.
 const MAX_UAC_REFS: usize = 100_000;
+/// Most bytes of UAC text all the cases of one map may hold between them.
+const MAX_UAC_BYTES: usize = 2_000_000;
 const PRIORITIES: [i64; 3] = [1, 2, 3];
 const TAGS: [&str; 2] = ["regression", "To Be Automated"];
 
@@ -66,6 +68,7 @@ struct Ctx {
     stack: Vec<String>,
     /// UAC entries given to cases so far, and whether the cap was hit.
     uac_total: usize,
+    uac_bytes: usize,
     uac_over: bool,
 }
 
@@ -265,15 +268,24 @@ fn check_case(
     }
     // Every case holds its inherited UACs again, so the total is capped.
     let mut all_uacs = Vec::new();
-    if ctx.uac_over || ctx.uac_total.saturating_add(n_uacs) > MAX_UAC_REFS {
+    let n_bytes = ctx
+        .stack
+        .iter()
+        .chain(own_uacs.iter())
+        .fold(0usize, |a, u| a.saturating_add(u.len()));
+    if ctx.uac_over
+        || ctx.uac_total.saturating_add(n_uacs) > MAX_UAC_REFS
+        || ctx.uac_bytes.saturating_add(n_bytes) > MAX_UAC_BYTES
+    {
         if !ctx.uac_over {
             ctx.uac_over = true;
             ctx.errors.push(format!(
-                "the map gives more than {MAX_UAC_REFS} UAC references in all; split it into smaller maps"
+                "the map gives more than {MAX_UAC_REFS} UAC references or 2 MB of UAC text in all; split it into smaller maps"
             ));
         }
     } else {
         ctx.uac_total += n_uacs;
+        ctx.uac_bytes += n_bytes;
         all_uacs.extend(ctx.stack.iter().cloned());
         all_uacs.extend(own_uacs);
         ctx.covered.extend(all_uacs.iter().cloned());
@@ -361,6 +373,7 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
         too_deep: false,
         stack: Vec::new(),
         uac_total: 0,
+        uac_bytes: 0,
         uac_over: false,
     };
     // techniques: only the names matter to the checks that run per case
@@ -374,11 +387,15 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
         }
     };
     let mut technique_count = 0;
+    let mut reported: HashSet<String> = HashSet::new();
     for t in &techniques {
         match t.as_object() {
             Some(o) => {
                 technique_count += 1;
-                ctx.technique_names.insert(key(o.get("name")));
+                let name = o.get("name").unwrap_or(&Value::Null);
+                if !ctx.technique_names.insert(key(Some(name))) && reported.insert(key(Some(name))) {
+                    shape.push(format!("technique {} is listed twice", py_repr(name)));
+                }
             }
             None => shape.push("a technique is not an object".to_string()),
         }
