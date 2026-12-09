@@ -5,7 +5,8 @@
 //! reason - so this funnel's verb allow-list stays as narrow as it was.
 //! PUT lives only in wiki_write.rs, with its own sender.
 //!
-//! Every request also goes through one function, `send`. That is what
+//! Every request also goes through one function, `send` (the audited DELETE
+//! in deletion.rs and PUT in wiki_write.rs have their own senders). That is what
 //! makes "what was the app doing when it broke" answerable: pacing,
 //! sending, timing and logging happen in a single place, so a call cannot
 //! be added later that quietly skips any of them.

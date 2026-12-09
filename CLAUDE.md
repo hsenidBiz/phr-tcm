@@ -91,7 +91,12 @@ before pushing anyway.
   `ado/deletion.rs` permanently deletes a Test Case (permission-checked,
   fails closed, confirm dialog says "permanent"). `tests/suite/ado.rs`
   scans every other source file and fails the build on `.delete(` or
-  `Method::DELETE`. Preserve that: never add another DELETE anywhere. PUT has one audited home too: `ado/wiki_write.rs` writes the skill runtime's own wiki pages (only under a feature's Test Analysis / Test Design) and attachments, with `If-Match` from the version read, plus one task comment - each after the person's yes in TCM; `tests/suite/ado_put.rs` fails the build on a PUT anywhere else.
+  `Method::DELETE`. Preserve that: never add another DELETE anywhere.
+  PUT has one audited home too: `ado/wiki_write.rs` writes the skill
+  runtime's own wiki pages (only under a feature's Test Analysis / Test
+  Design) and attachments, with `If-Match` from the version read, plus one
+  task comment - each after the person's yes in TCM;
+  `tests/suite/ado_put.rs` fails the build on a PUT anywhere else.
 - **Commands live in `src-tauri/src/commands/`**, one module per area,
   exposed to the frontend through the generated bindings.
 - **Screens live in `src/screens/`**, shared UI in `src/components/`,

@@ -28,6 +28,12 @@ fn refuses_feature_requirement_and_solution_pages() {
         "/F/Test Analysis/",
         "/F\\Test Analysis",
         "F/Test Analysis",
+        "/f/Test Analysis",
+        "/F/... /Test Analysis",
+        "/F/.../x",
+        "/F/ Test Analysis",
+        "/F/Test Analysis ",
+        "/F/ ../Test Analysis",
     ] {
         assert!(page_allowed("/F", bad).is_err(), "{bad} must be refused");
     }
@@ -65,10 +71,12 @@ async fn update_sends_if_match() {
 #[tokio::test]
 async fn moved_version_is_changed() {
     for code in [412, 409] {
+        // 409 with no version sent (a create) means someone made the page since the read.
+        let version = if code == 409 { None } else { Some("\"v1\"") };
         let s = MockServer::start().await;
         Mock::given(method("PUT")).respond_with(ResponseTemplate::new(code)).mount(&s).await;
         let c = AdoClient::with_base_url("t".into(), s.uri());
-        let e = c.put_wiki_page(&wref(), "/F", PAGE, "x", Some("\"v1\"")).await.unwrap_err();
+        let e = c.put_wiki_page(&wref(), "/F", PAGE, "x", version).await.unwrap_err();
         assert_eq!(e, WikiWriteError::Changed { path: PAGE.to_string() });
         assert!(e.to_string().contains("changed on the wiki since it was read"));
     }
@@ -190,4 +198,46 @@ async fn refusal_sends_nothing() {
         Err(WikiWriteError::Refused(_))
     ));
     // MockServer verifies expect(0) on drop.
+}
+
+#[tokio::test]
+async fn a_409_with_a_version_is_changed_too() {
+    let s = MockServer::start().await;
+    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(409)).mount(&s).await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let e = c.put_wiki_page(&wref(), "/F", PAGE, "x", Some("\"v1\"")).await.unwrap_err();
+    assert_eq!(e, WikiWriteError::Changed { path: PAGE.to_string() });
+}
+
+#[tokio::test]
+async fn does_not_exist_is_not_name_taken() {
+    let s = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(404).set_body_string("The wiki does not exist"))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    assert_eq!(
+        c.put_wiki_attachment(&wref(), "F1-x-v1.svg", b"a").await.unwrap_err(),
+        WikiWriteError::Ado(v2_lib::ado::AdoError::NotFound)
+    );
+    let s = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(400).set_body_string("TF200016: The project does not exist"))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let e = c.put_wiki_attachment(&wref(), "F1-x-v1.svg", b"a").await.unwrap_err();
+    assert!(!matches!(e, WikiWriteError::NameTaken));
+}
+
+#[tokio::test]
+async fn comment_without_an_id_is_refused() {
+    let s = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({}))).mount(&s).await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    assert_eq!(
+        c.post_work_item_comment("org", "HRM", 7, "x").await,
+        Err(WikiWriteError::Refused("The comment was posted but Azure DevOps returned no id.".into()))
+    );
 }

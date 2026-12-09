@@ -83,12 +83,17 @@ fn strict_segments(p: &str) -> Option<Vec<&str>> {
         return None;
     }
     let segs: Vec<&str> = rest.split('/').collect();
-    if segs.iter().any(|s| s.trim().is_empty() || *s == "." || *s == "..") {
+    if segs
+        .iter()
+        .any(|s| s.trim() != *s || s.is_empty() || s.chars().all(|c| c == '.'))
+    {
         return None;
     }
     Some(segs)
 }
 
+/// The feature segments are compared exactly (they come from the wiki itself); only the
+/// Test Analysis / Test Design parent is case-insensitive.
 /// Ok only for `<feature>/Test Analysis` or `<feature>/Test Design`, or one page directly under
 /// either (case-insensitive segment compare). Never the feature page itself, never a page whose
 /// first segment under the feature starts with requirement/solution, never anything outside it.
@@ -102,7 +107,7 @@ pub fn page_allowed(feature_path: &str, path: &str) -> Result<(), WikiWriteError
     if page.len() != n + 1 && page.len() != n + 2 {
         return Err(refused(NOT_ALLOWED));
     }
-    if !feature.iter().zip(page.iter()).all(|(a, b)| a.eq_ignore_ascii_case(b)) {
+    if !feature.iter().zip(page.iter()).all(|(a, b)| a == b) {
         return Err(refused(NOT_ALLOWED));
     }
     let parent = page[n].to_ascii_lowercase();
@@ -144,7 +149,8 @@ fn wiki_segments_ok(w: &WikiRef) -> Result<(), WikiWriteError> {
 }
 
 fn wiki_root(base: &str, w: &WikiRef) -> String {
-    format!("{}/{}/{}/_apis/wiki/wikis/{}",
+    format!(
+        "{}/{}/{}/_apis/wiki/wikis/{}",
         base,
         percent_encode_segment(&w.org),
         percent_encode_segment(&w.project),
@@ -153,20 +159,22 @@ fn wiki_root(base: &str, w: &WikiRef) -> String {
 }
 
 /// The status a failed write maps to, the same way the transport maps one.
-fn status_error(status: u16, headers: &HeaderMap, body: String) -> AdoError {
+fn status_error(status: u16, retry_after: u32, body: String) -> AdoError {
     match status {
         401 => AdoError::Unauthorized,
         403 => AdoError::Forbidden,
         404 => AdoError::NotFound,
-        429 => AdoError::RateLimited {
-            retry_after_secs: headers
-                .get("Retry-After")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(5),
-        },
+        429 => AdoError::RateLimited { retry_after_secs: retry_after },
         s => AdoError::Http { status: s, body },
     }
+}
+
+/// What `send_put` hands back for the caller to map.
+struct Sent {
+    status: u16,
+    headers: HeaderMap,
+    retry_after: u32,
+    body: String,
 }
 
 fn etag_of(headers: &HeaderMap) -> Option<String> {
@@ -200,12 +208,12 @@ impl AdoClient {
             headers.push(("If-Match", v.to_string()));
         }
         let body = serde_json::json!({ "content": content }).to_string();
-        let (status, resp_headers, text) = self.send_put(&url, &headers, body).await?;
-        match status {
-            200 | 201 => etag_of(&resp_headers).ok_or_else(|| refused(NO_VERSION)),
-            412 => Err(WikiWriteError::Changed { path: path.to_string() }),
-            409 if version.is_some() => Err(WikiWriteError::Changed { path: path.to_string() }),
-            s => Err(status_error(s, &resp_headers, text).into()),
+        let sent = self.send_put(&url, &headers, body).await?;
+        match sent.status {
+            200 | 201 => etag_of(&sent.headers).ok_or_else(|| refused(NO_VERSION)),
+            // 409 on a create means someone made the page since it was read.
+            412 | 409 => Err(WikiWriteError::Changed { path: path.to_string() }),
+            s => Err(status_error(s, sent.retry_after, sent.body).into()),
         }
     }
 
@@ -229,19 +237,21 @@ impl AdoClient {
         );
         let body = base64::engine::general_purpose::STANDARD.encode(bytes);
         let headers = vec![("Content-Type", "application/octet-stream".to_string())];
-        let (status, resp_headers, text) = self.send_put(&url, &headers, body).await?;
+        let sent = self.send_put(&url, &headers, body).await?;
+        let status = sent.status;
         match status {
-            200 | 201 => serde_json::from_str::<serde_json::Value>(&text)
+            200 | 201 => serde_json::from_str::<serde_json::Value>(&sent.body)
                 .ok()
                 .and_then(|v| v["path"].as_str().map(str::to_string))
                 .ok_or_else(|| {
                     AdoError::Http { status, body: "Azure DevOps returned no attachment path.".into() }.into()
                 }),
+            401 | 403 | 404 | 429 => Err(status_error(status, sent.retry_after, sent.body).into()),
             409 => Err(WikiWriteError::NameTaken),
-            s if (400..500).contains(&s) && text.to_ascii_lowercase().contains("exist") => {
+            s if (400..500).contains(&s) && sent.body.to_ascii_lowercase().contains("already exist") => {
                 Err(WikiWriteError::NameTaken)
             }
-            s => Err(status_error(s, &resp_headers, text).into()),
+            s => Err(status_error(s, sent.retry_after, sent.body).into()),
         }
     }
 
@@ -257,7 +267,8 @@ impl AdoClient {
         if !segment_ok(org) || !segment_ok(project) || id <= 0 {
             return Err(refused("That organization, project or work item is not one Test Case Manager can write to."));
         }
-        let url = format!("{}/{}/{}/_apis/wit/workItems/{}/comments?api-version=7.1-preview.4",
+        let url = format!(
+            "{}/{}/{}/_apis/wit/workItems/{}/comments?api-version=7.1-preview.4",
             self.base_url,
             percent_encode_segment(org),
             percent_encode_segment(project),
@@ -267,9 +278,7 @@ impl AdoClient {
         v["id"]
             .as_i64()
             .or_else(|| v["commentId"].as_i64())
-            .ok_or_else(|| {
-                AdoError::Http { status: 0, body: "Azure DevOps returned no comment id.".into() }.into()
-            })
+            .ok_or_else(|| refused("The comment was posted but Azure DevOps returned no id."))
     }
 
     /// The one PUT sender. Paced and logged like every other call; the body is read before the
@@ -280,7 +289,7 @@ impl AdoClient {
         url: &str,
         headers: &[(&str, String)],
         body: String,
-    ) -> Result<(u16, HeaderMap, String), AdoError> {
+    ) -> Result<Sent, AdoError> {
         super::throttle::pace(true).await;
         let started = std::time::Instant::now();
         let mut req = self
@@ -299,19 +308,20 @@ impl AdoClient {
         if let Some(secs) = super::transport::server_delay(&resp) {
             super::throttle::note_server_delay(secs);
         }
-        let resp_headers = resp.headers().clone();
+        let headers_back = resp.headers().clone();
+        let retry_after = super::transport::retry_after(&resp);
         let text = resp.text().await.unwrap_or_default();
         let ms = started.elapsed().as_millis();
         let line = format!("PUT {} -> {status} in {ms} ms", super::transport::tidy(url));
         if (200..=299).contains(&status) {
             crate::applog::info(line);
         } else {
-            let mut why = text.trim().chars().take(400).collect::<String>();
+            let mut why = super::transport::said(text.trim()).chars().take(400).collect::<String>();
             if why.is_empty() {
                 why = "(no response body)".into();
             }
             crate::applog::warn(format!("{line}: {why}"));
         }
-        Ok((status, resp_headers, text))
+        Ok(Sent { status, headers: headers_back, retry_after, body: text })
     }
 }

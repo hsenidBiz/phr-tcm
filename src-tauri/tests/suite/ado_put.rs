@@ -19,7 +19,9 @@ fn rust_sources() -> Vec<(String, String)> {
     out
 }
 
-/// A bare `.put(` is not banned: `SecretStore::put` and `cache::put` are not HTTP.
+/// A bare `.put(` is not banned: `SecretStore::put` and `cache::put` are not HTTP, and the bare
+/// string "PUT" is data in browser/, autorun/ and ai_bridge. The scan runs on the text with all
+/// whitespace removed, so a call split across lines by rustfmt is caught too.
 #[test]
 fn only_wiki_write_sends_put() {
     let mut scanned = 0;
@@ -28,23 +30,30 @@ fn only_wiki_write_sends_put() {
             continue;
         }
         scanned += 1;
-        for bad in ["Method::PUT", "http.put(", "client.put(", "http_client().put("] {
-            assert!(!src.contains(bad), "{rel} must never issue a PUT request ({bad}) - only ado/wiki_write.rs may");
+        let flat: String = src.split_whitespace().collect();
+        let mut banned = vec!["Method::PUT", "http.put(", "client.put(", "http_client().put(", "b\"PUT\""];
+        if rel != "ado/transport.rs" {
+            banned.push("http.request(");
+        }
+        for bad in banned {
+            assert!(!flat.contains(bad), "{rel} must never issue a PUT request ({bad}) - only ado/wiki_write.rs may");
         }
     }
-    assert!(scanned > 40, "only {scanned} files scanned - is the walk looking in src/?");
+    assert!(scanned > 300, "only {scanned} files scanned - is the walk looking in src/?");
 }
 
 #[test]
 fn wiki_write_is_the_put_file() {
     let src = include_str!("../../src/ado/wiki_write.rs");
-    assert!(src.contains(".put(") && src.contains("_apis/wiki/wikis/"));
-    assert!(!src.contains("_apis/wit/workitems/$"), "wiki_write must never create a work item");
+    let flat: String = src.split_whitespace().collect();
+    assert!(flat.contains("self.http.put(") && src.contains("_apis/wiki/wikis/"));
+    let low = src.to_lowercase();
+    assert!(!low.contains("_apis/wit/workitems/$"), "wiki_write must never create a work item");
     let mut urls = 0;
-    for line in src.lines().filter(|l| l.contains("format!(") && l.contains("_apis/")) {
+    for line in low.lines().filter(|l| l.contains("_apis/")) {
         urls += 1;
         let wiki = line.contains("/_apis/wiki/wikis/");
-        let comment = line.contains("/_apis/wit/workItems/") && line.contains("/comments");
+        let comment = line.contains("/_apis/wit/workitems/") && line.contains("/comments");
         assert!(wiki || comment, "unexpected endpoint in wiki_write.rs: {line}");
     }
     assert!(urls >= 2, "expected the wiki and comment URLs to be found");
