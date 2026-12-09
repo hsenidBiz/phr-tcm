@@ -2,6 +2,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { toast } from "../../../src/lib/toast";
 import type { SkillWorkspaceView } from "../../../src/bindings";
 import SendToQueue from "../../../src/screens/TestCaseGenerator/SendToQueue";
 
@@ -54,4 +55,31 @@ test("the tool's notes are listed and an error keeps the screen", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Send to queue" }));
   expect(await screen.findByText("These cases changed in the design after they were queued.")).toBeInTheDocument();
   expect(open).toHaveBeenCalledTimes(1);
+});
+
+test("an error shows its sentence, opens nothing and leaves the button usable", async () => {
+  const err = vi.spyOn(toast, "error").mockImplementation(() => "" as never);
+  mockIPC((cmd) => (cmd === "skill_upload" ? Promise.reject("The wiki is not reachable right now.") : null));
+  const open = vi.fn();
+  render(<SendToQueue org="acme" project="HR" status={status()} pbi={pbi} onOpenImport={open} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to queue" }));
+  await waitFor(() => expect(err).toHaveBeenCalledWith("The wiki is not reachable right now."));
+  expect(open).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send to queue" })).toBeEnabled());
+  err.mockRestore();
+});
+
+test("switching feature mid-send drops the result", async () => {
+  let release: (v: unknown) => void = () => {};
+  mockIPC((cmd) =>
+    cmd === "skill_upload" ? new Promise((res) => { release = res; }) : null,
+  );
+  const open = vi.fn();
+  const { rerender } = render(<SendToQueue org="acme" project="HR" status={status()} pbi={pbi} onOpenImport={open} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to queue" }));
+  rerender(<SendToQueue org="acme" project="HR" status={status({ feature: "other" })} pbi={pbi} onOpenImport={open} />);
+  release({ done: false, queued: 3, waiting: 0, ado_ids_text: "", notes: ["A note for the old feature."] });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send to queue" })).toBeEnabled());
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.queryByText("A note for the old feature.")).toBeNull();
 });

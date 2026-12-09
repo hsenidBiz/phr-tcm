@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { commands, type PbiHit, type SkillWorkspaceView } from "../../bindings";
 import ModuleField from "../../components/ModuleField";
 import { Button } from "../../components/ui/button";
@@ -26,12 +26,20 @@ export default function SendToQueue({
   // Follow the workspace's own Module when it changes (another feature, or a re-read).
   const [seen, setSeen] = useState(`${status.feature}|${status.module ?? ""}`);
   const key = `${status.feature}|${status.module ?? ""}`;
+  const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState<string[]>([]);
+  const inFlight = useRef(false);
+  const featureNow = useRef(status.feature);
+  featureNow.current = status.feature;
+  const [seenFeature, setSeenFeature] = useState(status.feature);
+  if (status.feature !== seenFeature) {
+    setSeenFeature(status.feature);
+    setNotes([]);
+  }
   if (key !== seen) {
     setSeen(key);
     setModule(status.module ?? "");
   }
-  const [busy, setBusy] = useState(false);
-  const [notes, setNotes] = useState<string[]>([]);
 
   const blockedUpload = status.blocked.find((b) => b.step === "upload");
   const disabledReason = blockedUpload
@@ -43,24 +51,29 @@ export default function SendToQueue({
         : null;
 
   const send = async () => {
-    if (!pbi || busy) return;
+    if (!pbi || inFlight.current) return;
+    inFlight.current = true;
+    const feature = status.feature;
     setBusy(true);
+    setNotes([]);
     try {
       const r = await unwrapStr(
         commands.skillUpload(org, project, status.feature, { id: pbi.id, title: pbi.title, project: pbi.project }, module),
       );
+      if (featureNow.current !== feature) return;
       setNotes(r.notes);
       if (r.done) toast.success("Every test case has its Azure DevOps ID.");
       else if (r.queued > 0) {
-        toast.success(`${r.queued} test cases added to the queue of PBI #${pbi.id}.`);
+        toast.success(`${r.queued === 1 ? "1 test case" : `${r.queued} test cases`} added to the queue of PBI #${pbi.id}.`);
         onOpenImport();
       } else if (r.waiting > 0) {
         toast.info(`These test cases are already in the queue of PBI #${pbi.id}.`);
         onOpenImport();
-      }
+      } else toast.info("Nothing new to add to the queue.");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
+      if (featureNow.current === feature) toast.error(e instanceof Error ? e.message : String(e));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
