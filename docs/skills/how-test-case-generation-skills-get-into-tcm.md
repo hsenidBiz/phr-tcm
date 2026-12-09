@@ -1,0 +1,146 @@
+# How the Test Case Generation skills get into TCM
+
+This page explains how TCM takes in the three Test Case Generation skills, and how an assistant runs them through TCM. It does not cover the Test Case Generator screen.
+
+The full design is in [`docs/superpowers/specs/2026-12-09-tcm-skills-design.md`](../superpowers/specs/2026-12-09-tcm-skills-design.md). The build plans are in `docs/superpowers/plans/2026-12-09-skills-phase1` to `phase4`.
+
+## The three skills
+
+| Skill | What it does | What it touches |
+|---|---|---|
+| `phx-test-analysis` | Reads the requirement and solution documents and draws the user journeys mapped to UACs. Writes the questions for the BA and the Solution Engineer. | Local files only |
+| `phx-test-design` | Applies the test design techniques, writes `test-cases.json`, and draws the mind map. | Local files only |
+| `phx-test-case-generation` | Runs the other two for one feature, from the wiki and back to it. It has four steps: setup, analysis, design and upload. | The ADO wiki, the task, test plans, suites and test cases, through its Python scripts |
+
+The first two skills do the thinking. The third does the Azure DevOps work. TCM takes over that Azure DevOps work, and leaves the thinking as it is.
+
+## 1. Getting the skills onto the machine
+
+- **Where the skills live.** They are kept on phr-foundry (`hsenidBiz/phr-foundry`), the public Claude Code plugin marketplace, in a kit folder: `plugins/<kit>/skills/<skill>/`.
+- **How TCM gets them.** TCM reads the marketplace list through the GitHub API. It downloads one skill folder at a pinned commit into the app's data folder (`skills/<kit>/<skill>/<commit>/`), then swaps it into place in one step. A failed download leaves the old copy as it was.
+- **Updates.** "Update available" shows when that skill's own folder changed on phr-foundry. A change to another skill does not flag it.
+- **Before they are published.** Until the skills are on phr-foundry, a local folder can be added as a skill source. TCM reads the folder in place and never copies or deletes it.
+- **Where to manage them.** The Skills card in Settings lists, installs, updates and removes skills. It shows only while Experimental features is on.
+
+## 2. tcm.json: the map between a skill and TCM
+
+`tcm.json` is a small file the skill's author puts next to `SKILL.md` in the skill's folder on phr-foundry. It is the only thing that tells TCM how a skill connects to TCM. Claude Code ignores it; only TCM reads it.
+
+```json
+{
+  "schema": 1,
+  "skill": "phx-test-case-generation",
+  "screen": "test-case-generator",
+  "uses": ["phx-test-analysis", "phx-test-design"],
+  "replaces": {
+    "scripts/workspace.py setup":   "skill_setup",
+    "scripts/workspace.py status":  "skill_status",
+    "scripts/workspace.py publish": "skill_publish",
+    "scripts/workspace.py upload":  "skill_upload",
+    "scripts/ado.py whoami":        "get_current_pbi",
+    "scripts/flowkit.py":           "draw_journeys",
+    "scripts/mindkit.py":           "draw_test_design"
+  },
+  "ui": {
+    "review":    "review_panel",
+    "confirm":   "confirm_dialog",
+    "documents": "document_viewer",
+    "diagram":   "diagram_area",
+    "cases":     "case_list"
+  },
+  "formats": { "journeys": 1, "test_design": 1 }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `schema` | The version of this file's format. It must be 1. |
+| `skill` | It must match the folder name, so a map can't be attached to the wrong skill. |
+| `screen` | Which coded TCM screen hosts the skill. Left out for a skill with no screen of its own. |
+| `uses` | The other skills it calls, so TCM can check they are installed too. |
+| `replaces` | "Where the skill says run this script, call this TCM tool instead." |
+| `ui` | Which of the skill's chat questions TCM shows as its own panels or dialogs, such as "Upload these? yes / no". |
+| `formats` | The version of the diagram data format the skill writes. TCM refuses a version newer than its drawer understands, rather than drawing it wrong. |
+
+What TCM does with it:
+
+- **At install,** it checks every name against what TCM offers. A map that asks for a tool, panel, screen or format TCM doesn't have is refused, and the skill is not installed.
+- **At run time,** `get_skill` turns `replaces` into a note placed in front of the unchanged `SKILL.md`, for example: "In TCM, don't run `scripts/flowkit.py`; call `draw_journeys`."
+- **In Settings,** the Skills card shows "Uses: …" from it, or "Not mapped for TCM" when a skill has no `tcm.json`.
+
+## 3. How the assistant starts it: `/tcm:generate-test-cases`
+
+Two different things make TCM visible to Claude Code:
+
+| What | Where it is written | What it gives |
+|---|---|---|
+| TCM's tool server | `~/.claude.json`, the `tcm` entry under `mcpServers` (machine-wide), or the project entry for one repository | The tools: `get_skill`, `skill_setup` and the rest |
+| The slash commands | `.claude/commands/tcm/<name>.md`, machine-wide in `~/.claude/commands/tcm/` or per repository in `<repo>/.claude/commands/tcm/` | `/tcm:<name>` in the chat |
+
+Slash commands are not in `~/.claude.json`. Claude Code turns each file in a `commands/tcm/` folder into a `/tcm:` command. That is how `/tcm:gen-tests` and `/tcm:begin-test-case-writing` appear today:
+
+- They are defined in the `COMMANDS` list in `src-tauri/src/ai_tools.rs`, and `command_markdown` renders each one.
+- `write_commands_in` (`src-tauri/src/commands/ai_tools.rs`) writes them to the folder that matches how Claude Code was registered on the AI Bridge screen.
+- Each file carries TCM's "generated by Test Case Manager" marker. A file without the marker is never overwritten, and stale files of TCM's are removed.
+- Switching a module runs `resync_commands` (`src-tauri/src/commands/modules.rs`), which rewrites the set.
+
+`/tcm:generate-test-cases` is one more entry in `COMMANDS`, with these differences:
+
+- **It follows the Experimental switch.** Turning Experimental features on writes `generate-test-cases.md`. Turning it off removes it, through the same resync.
+- **Its body is short.** It tells the assistant to call `get_skill("phx-test-case-generation")`, then follow what comes back, for the step named after the command (setup, analysis, design or upload).
+- **The allow rules follow the switch too.** The read-only skill tools can be allowed automatically. `skill_publish` and `skill_upload` never are.
+
+Two limits carry over from today:
+
+- **Claude Code only.** Like the other `/tcm:` commands, the command file is written for Claude Code. Other assistants still get the tools through the tool server, but no slash command.
+- **No command files from a development build.** A development build never writes them (`src-tauri/src/dev_identity.rs`).
+
+## 4. What stays with the skills and what TCM takes over
+
+| Part of the skills | Who does it in TCM |
+|---|---|
+| Reading the requirement, journeys, edge cases, questions, test design techniques, writing `test-cases.json` | The assistant, following `phx-test-analysis` and `phx-test-design` as written. It writes into a workspace folder TCM gives it: `skill-work/<feature>/` in the app's data folder. |
+| `ado.py whoami` and the `az login` token | TCM's own sign-in. No Azure CLI, no token on disk, and nothing reaches the assistant. |
+| `workspace.py setup`: download the Requirement and Solution pages, keep each page's version | `skill_setup`, using TCM's existing wiki reading |
+| `workspace.py status`: the registry and the state of each stage | `skill_status` |
+| `flowkit.py`: draw `journeys.svg` | `draw_journeys`, rewritten in Rust |
+| `mindkit.py`: draw `test-cases.svg` and write `test-design.md` and `test-cases.md` | `draw_test_design`, rewritten in Rust |
+| `workspace.py publish`: wiki pages, attachments and the task comment | `skill_publish`: a dry run first, then the person's Yes in TCM, then one audited wiki-write module |
+| `workspace.py upload`: the plan, the suite, the test cases and their links | `skill_upload` turns the test cases into TCM's import JSON and puts them in the PBI's queue. TCM's existing upload creates them under the PBI's requirement suite, and the new IDs go back to the design skill. |
+| The skill's chat questions, such as "Upload these? (yes / no)" | `ask_user`, which shows the question in TCM and waits for the answer there |
+
+The result:
+
+- no Python;
+- no `az login`;
+- no personal access token;
+- every write to Azure DevOps goes through TCM.
+
+## 5. Safety rules that come with it
+
+- **Wiki writes.** Updating a wiki page or adding an attachment needs an HTTP PUT. TCM has only sent GET, POST and PATCH until now. The PUTs live in one audited file, `src-tauri/src/ado/wiki_write.rs`, and a suite test fails the build if PUT appears anywhere else. This is the same pattern as the single DELETE in `ado/deletion.rs`.
+- **Nothing is overwritten unseen.** A wiki page that changed since it was read is never overwritten ("changed on the wiki since it was read"). The feature page and the Requirement and Solution pages are never written.
+- **Dry run first.** Every publish and every upload is shown before anything is sent, and the Yes is given in TCM, not typed in the chat.
+- **Skill files are data.** TCM never runs a script from a skill and never loads HTML or script from GitHub.
+
+## 6. Compared with Playwright
+
+**Alike:** in both, TCM uses something maintained in another repository. TCM supplies the plumbing (sign-in, Azure DevOps, the queue and the upload) rather than copying the logic.
+
+**Different:**
+
+| | Playwright | Test Case Generation skills |
+|---|---|---|
+| When it arrives | The rules snapshot is copied into TCM at release time (the `pw-rules` refresh in the release script). The Runner reads the person's own clone of the test repository. | Fetched at run time from phr-foundry, one skill at a time |
+| How a change reaches people | With the next TCM release | A change to a skill's wording or rules reaches everyone without a TCM release, through "Update available" |
+| What still needs a TCM release | Any rules change | A skill that needs a tool TCM doesn't have yet. A change to the diagram data formats, because the drawing lives in TCM's Rust. |
+
+The cost of TCM drawing the diagrams is two copies of the drawing logic:
+
+- The Python scripts stay for people who run the skills in Claude Code outside TCM.
+- The Rust port is checked byte for byte against what those scripts produce.
+- `formats` in `tcm.json` stops a skill that expects a newer format.
+
+## 7. What has to happen outside TCM
+
+The three skills and their `tcm.json` files have to be published to phr-foundry as a kit, for example `qa-kit`. That is a change in the phr-foundry repository, for its maintainer. Until then, TCM can use them from a local folder.
