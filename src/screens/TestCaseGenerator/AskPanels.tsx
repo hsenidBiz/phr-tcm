@@ -23,7 +23,8 @@ function AskBody({ ask }: { ask: PendingAsk }) {
       await unwrapStr(commands.skillAskAnswer(ask.id, a));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
+      // Only a failure frees the buttons. After a success the panel stays disabled until the
+      // keyed remount (the next ask, or none) replaces it.
       inFlight.current = false;
       setBusy(false);
     }

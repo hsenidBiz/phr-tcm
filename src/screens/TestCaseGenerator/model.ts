@@ -287,15 +287,20 @@ export function readPublishPlan(payload: unknown): PublishView | null {
     action: parentRaw?.action === "create" ? ("create" as const) : ("exists" as const),
   };
   const attachments: PublishView["attachments"] = [];
-  if (Array.isArray(payload.attachments)) {
+  if (payload.attachments !== undefined && payload.attachments !== null) {
+    // Fail closed: the yes must never cover a file or comment the panel could not show.
+    if (!Array.isArray(payload.attachments)) return null;
     for (const a of payload.attachments) {
-      if (!isObj(a) || typeof a.file !== "string" || typeof a.name !== "string") continue;
-      if (a.action !== "upload" && a.action !== "keep") continue;
+      if (!isObj(a) || typeof a.file !== "string" || typeof a.name !== "string") return null;
+      if (a.action !== "upload" && a.action !== "keep") return null;
       attachments.push({ file: a.file, name: a.name, action: a.action });
     }
   }
   let comment: PublishView["comment"] = null;
-  if (isObj(payload.comment) && typeof payload.comment.task === "number" && typeof payload.comment.text === "string") {
+  if (payload.comment !== undefined && payload.comment !== null) {
+    if (!isObj(payload.comment) || typeof payload.comment.task !== "number" || typeof payload.comment.text !== "string") {
+      return null;
+    }
     comment = {
       task: payload.comment.task,
       title: strOrNull(payload.comment.title),

@@ -157,3 +157,14 @@ test("a created or updated page with nothing to show is not a plan", () => {
   expect(readPublishPlan({ ...DRY, pages: [{ ...page, action: "update" }] })).toBeNull();
   expect(readPublishPlan({ ...DRY, pages: [{ ...page, action: "unchanged" }] })).not.toBeNull();
 });
+
+test("a malformed attachment or comment makes the whole plan unreadable", () => {
+  expect(readPublishPlan({ ...DRY, attachments: [{ file: "f", name: "n", action: "remove" }] })).toBeNull();
+  expect(readPublishPlan({ ...DRY, attachments: [{ file: "f" }] })).toBeNull();
+  expect(readPublishPlan({ ...DRY, attachments: "x" })).toBeNull();
+  expect(readPublishPlan({ ...DRY, comment: "Test analysis published." })).toBeNull();
+  expect(readPublishPlan({ ...DRY, comment: { task: "77", text: "x" } })).toBeNull();
+  expect(readPublishPlan({ ...DRY, comment: null })?.comment).toBeNull();
+  const { comment: _c, ...noComment } = DRY as Record<string, unknown>;
+  expect(readPublishPlan(noComment)?.comment).toBeNull();
+});

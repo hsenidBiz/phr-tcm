@@ -110,3 +110,47 @@ test("a double press sends one answer", async () => {
   await new Promise((r) => setTimeout(r, 20));
   expect(sent).toHaveLength(1);
 });
+
+test("a successful answer leaves the panel disabled", async () => {
+  const sent = answers();
+  render(<AskPanels feature="leave" ask={general} onShowFeature={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.getByRole("button", { name: "Yes" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "No" })).toBeDisabled();
+});
+
+test("buttons are disabled while the answer is in flight", async () => {
+  let release: () => void = () => {};
+  mockIPC((cmd) => (cmd === "skill_ask_answer" ? new Promise<null>((r) => { release = () => r(null); }) : null));
+  render(<AskPanels feature="leave" ask={general} onShowFeature={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "No" })).toBeDisabled());
+  release();
+});
+
+test("Looks right sends a yes", async () => {
+  const sent = answers();
+  render(<AskPanels feature="leave" ask={review} onShowFeature={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Looks right" }));
+  await waitFor(() => expect(sent).toEqual([{ id: 8, answer: { yes: true, text: null } }]));
+});
+
+test("a blank note sends no text", async () => {
+  const sent = answers();
+  render(<AskPanels feature="leave" ask={review} onShowFeature={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Needs changes" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "What needs to change" }), { target: { value: "   " } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(sent).toEqual([{ id: 8, answer: { yes: false, text: null } }]));
+});
+
+test("an omitted page shows its sentence in the panel that holds the yes", () => {
+  answers();
+  const payload = { ...DRY, pages: [{ ...DRY.pages[0], new_text: null, diff_omitted: "too large" }] };
+  render(<AskPanels feature="leave" ask={{ ...publish, payload }} onShowFeature={() => {}} />);
+  const panel = screen.getByRole("region", { name: publish.title });
+  expect(within(panel).getByText("The changes to this page are too large to show here.")).toBeInTheDocument();
+  expect(within(panel).getByRole("button", { name: "Yes, upload to the wiki" })).toBeInTheDocument();
+});
