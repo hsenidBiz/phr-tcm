@@ -129,7 +129,7 @@ export function questionRows(md: string): QuestionRow[] {
 
 /** Removes markdown images whose target is a bare local file name (no scheme, no leading "/"). */
 export function stripLocalImages(md: string): string {
-  return md.replace(/!\[[^\]]*\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)/g, (whole, target: string) =>
+  return md.replace(/!\[[^[\]\n]*\]\(\s*([^()\s]+)(?:\s+"[^"\n]*")?\s*\)/g, (whole, target: string) =>
     /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") ? whole : "",
   );
 }
@@ -171,19 +171,31 @@ function readCase(v: unknown, topic: string): DesignCase | null {
   };
 }
 
-function walkTopics(topics: unknown, path: string[], out: DesignCase[]): void {
-  if (!Array.isArray(topics)) return;
-  for (const t of topics) {
+const MAX_DEPTH = 32;
+const MAX_CASES = 20000;
+
+/** Walks the topic tree with an explicit stack (no recursion), ignoring levels past MAX_DEPTH. */
+function walkTopics(topics: unknown, out: DesignCase[]): void {
+  type Node = { t: unknown; prefix: string; depth: number };
+  const stack: Node[] = [];
+  const push = (list: unknown, prefix: string, depth: number) => {
+    if (!Array.isArray(list) || depth >= MAX_DEPTH) return;
+    for (let i = list.length - 1; i >= 0; i--) stack.push({ t: list[i], prefix, depth });
+  };
+  push(topics, "", 0);
+  while (stack.length > 0 && out.length < MAX_CASES) {
+    const { t, prefix, depth } = stack.pop() as Node;
     if (!isObj(t)) continue;
-    const here = [...path, str(t.label)];
-    const topic = here.filter((p) => p !== "").join(" / ");
+    const label = str(t.label);
+    const topic = label === "" ? prefix : prefix === "" ? label : `${prefix} / ${label}`;
     if (Array.isArray(t.cases)) {
       for (const c of t.cases) {
+        if (out.length >= MAX_CASES) break;
         const r = readCase(c, topic);
         if (r) out.push(r);
       }
     }
-    walkTopics(t.children, here, out);
+    push(t.children, topic, depth + 1);
   }
 }
 
@@ -197,9 +209,14 @@ export function readDesign(json: string): DesignRead {
     return { ok: false, error: `test-cases.json could not be read: ${msg}` };
   }
   if (!isObj(data)) return { ok: false, error: "test-cases.json could not be read: it is not a design file" };
-  const cases: DesignCase[] = [];
-  walkTopics(data.topics, [], cases);
-  return { ok: true, title: str(data.title), commonPreconditions: strings(data.common_preconditions), cases };
+  try {
+    const cases: DesignCase[] = [];
+    walkTopics(data.topics, cases);
+    return { ok: true, title: str(data.title), commonPreconditions: strings(data.common_preconditions), cases };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return { ok: false, error: `test-cases.json could not be read: ${msg}` };
+  }
 }
 
 /** A design case in the shape View Test Cases' row draws, plus what the row shows in place of "#id". */
@@ -220,7 +237,7 @@ export function toCaseRow(c: DesignCase, common: string[]): { full: TestCaseFull
     priority: c.priority,
   };
   const idLabel = c.ado !== null ? `${c.id} · #${c.ado}` : c.id;
-  const meta = [c.priority !== null ? `P${c.priority}` : null, c.type, `${c.steps.length} steps`]
+  const meta = [c.priority !== null ? `P${c.priority}` : null, c.type, c.steps.length === 1 ? "1 step" : `${c.steps.length} steps`]
     .filter((p): p is string => !!p)
     .join(" · ");
   return { full, idLabel, meta };
@@ -252,13 +269,16 @@ export function readPublishPlan(payload: unknown): PublishView | null {
   for (const p of payload.pages) {
     if (!isObj(p) || typeof p.path !== "string") return null;
     if (p.action !== "create" && p.action !== "update" && p.action !== "unchanged") return null;
+    const newText = strOrNull(p.new_text);
+    const omitted = strOrNull(p.diff_omitted);
+    if (p.action !== "unchanged" && newText === null && omitted === null) return null;
     pages.push({
       file: str(p.file),
       path: p.path,
       action: p.action,
-      newText: strOrNull(p.new_text),
+      newText,
       oldText: strOrNull(p.old_text),
-      omitted: strOrNull(p.diff_omitted),
+      omitted,
     });
   }
   const parentRaw = isObj(payload.parent_page) ? payload.parent_page : null;

@@ -86,7 +86,7 @@ test("a design case becomes a View Test Cases row", () => {
   if (!r.ok) throw new Error(r.error);
   const row = toCaseRow(r.cases[0], r.commonPreconditions);
   expect(row.idLabel).toBe("TC01 · #1234");
-  expect(row.meta).toBe("P2 · positive · 1 steps");
+  expect(row.meta).toBe("P2 · positive · 1 step");
   expect(row.full.id).toBe(1234);
   expect(row.full.steps).toEqual([{ action: "Open Leave.", expected: "The form opens." }]);
   expect(row.full.preconditions).toBe("- Leave module is on.\n- Signed in as an employee.");
@@ -118,4 +118,42 @@ test("a payload that is not the dry run reads as null", () => {
   expect(readPublishPlan({ pages: "x" })).toBeNull();
   expect(readPublishPlan({ ...DRY, pages: [{ path: 3, action: "create" }] })).toBeNull();
   expect(readPublishPlan({ ...DRY, pages: [{ path: "/p", action: "remove" }] })).toBeNull();
+});
+
+test("deeply nested topics are read without throwing", () => {
+  const n = 10000;
+  const json = `{"topics":` + `[{"label":"t","children":`.repeat(n) + "[]" + "}]".repeat(n) + "}";
+  const r = readDesign(json);
+  expect(typeof r.ok).toBe("boolean");
+  const deep = JSON.stringify({ topics: [{ label: "a", cases: [{ id: "TC01" }], children: [{ label: "b", cases: [{ id: "TC02" }] }] }] });
+  const d = readDesign(deep);
+  if (!d.ok) throw new Error(d.error);
+  expect(d.cases.map((c) => c.topic)).toEqual(["a", "a / b"]);
+});
+
+test("a design file whose root is not an object is a sentence", () => {
+  for (const raw of ["null", "[]", "5", '"s"']) {
+    const r = readDesign(raw);
+    expect(r.ok).toBe(false);
+  }
+});
+
+test("degenerate markdown is stripped in bounded time", () => {
+  for (const bad of ["![".repeat(500000), "![a](".repeat(170000)]) {
+    const t0 = performance.now();
+    stripLocalImages(bad);
+    expect(performance.now() - t0).toBeLessThan(500);
+  }
+});
+
+test("a design case with several steps says steps, one says step", () => {
+  const c = { id: "TC", title: "", type: "", priority: null, technique: "", topic: "", preconditions: [], steps: [{ do: "a", expect: "b" }, { do: "c", expect: "d" }], ado: null };
+  expect(toCaseRow(c, []).meta).toBe("2 steps");
+});
+
+test("a created or updated page with nothing to show is not a plan", () => {
+  const page = { file: "f", path: "/p", action: "create", new_text: null, old_text: null, diff_omitted: null };
+  expect(readPublishPlan({ ...DRY, pages: [page] })).toBeNull();
+  expect(readPublishPlan({ ...DRY, pages: [{ ...page, action: "update" }] })).toBeNull();
+  expect(readPublishPlan({ ...DRY, pages: [{ ...page, action: "unchanged" }] })).not.toBeNull();
 });
