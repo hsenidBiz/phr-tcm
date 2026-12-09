@@ -27,6 +27,29 @@ fn block() -> WikiBlock {
     }
 }
 
+/// A temp folder holding a workspace folder named as setup names this feature's.
+struct Ws {
+    _t: tempfile::TempDir,
+    p: std::path::PathBuf,
+}
+
+impl Ws {
+    fn path(&self) -> &Path {
+        &self.p
+    }
+}
+
+fn ws_named(name: &str) -> Ws {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join(name);
+    std::fs::create_dir_all(&p).unwrap();
+    Ws { _t: t, p }
+}
+
+fn ws() -> Ws {
+    ws_named("feature")
+}
+
 fn put(dir: &Path, rel: &str, text: &str) {
     let p = dir.join(rel);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -85,7 +108,7 @@ fn published_current(p: &PublishPlan) -> Current {
 
 #[test]
 fn first_publish_plans_creates() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let reg = new_registry(block());
     let p = plan(dir.path(), &reg, &fresh()).unwrap();
@@ -118,7 +141,7 @@ fn first_publish_plans_creates() {
 
 #[test]
 fn unchanged_svg_keeps_name() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let mut reg = new_registry(block());
     let sha = file_sha(&dir.path().join("test-analysis/journeys.svg")).unwrap();
@@ -134,7 +157,7 @@ fn unchanged_svg_keeps_name() {
 
 #[test]
 fn changed_svg_bumps_n() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let mut reg = new_registry(block());
     reg.stages.analysis.attachments.insert(
@@ -148,7 +171,7 @@ fn changed_svg_bumps_n() {
 
 #[test]
 fn moved_version_refused() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let mut reg = new_registry(block());
     reg.stages.analysis.pages.insert(
@@ -167,7 +190,7 @@ fn moved_version_refused() {
 
 #[test]
 fn nothing_changed() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let mut reg = new_registry(block());
     let first = plan(dir.path(), &reg, &fresh()).unwrap();
@@ -187,7 +210,7 @@ fn nothing_changed() {
 
 #[test]
 fn an_edited_page_is_an_update_with_the_old_text() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let mut reg = new_registry(block());
     let first = plan(dir.path(), &reg, &fresh()).unwrap();
@@ -212,7 +235,7 @@ fn an_edited_page_is_an_update_with_the_old_text() {
 
 #[test]
 fn an_oversized_page_gets_diff_omitted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let mut reg = new_registry(block());
     let first = plan(dir.path(), &reg, &fresh()).unwrap();
@@ -230,7 +253,7 @@ fn an_oversized_page_gets_diff_omitted() {
 
 #[test]
 fn an_oversized_new_page_gets_diff_omitted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     put(dir.path(), "test-analysis/questions-and-answers.md", &"y\n".repeat(200 * 1024));
     let mut reg = new_registry(block());
@@ -249,7 +272,7 @@ fn an_oversized_new_page_gets_diff_omitted() {
 
 #[test]
 fn design_blocked_until_analysis_published() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     put(dir.path(), "test-design/test-design.md", "# Design\n");
     let reg = new_registry(block());
@@ -263,7 +286,7 @@ fn design_blocked_until_analysis_published() {
 
 #[test]
 fn design_plans_once_analysis_is_published() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     put(dir.path(), "test-design/test-design.md", "# Design\n");
     let mut reg = new_registry(block());
@@ -281,7 +304,7 @@ fn design_plans_once_analysis_is_published() {
 
 #[test]
 fn nothing_to_publish_without_a_page() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     let reg = new_registry(block());
     let err = plan(dir.path(), &reg, &fresh()).unwrap_err();
     assert_eq!(err, "Nothing to publish: test-analysis holds no page");
@@ -289,10 +312,10 @@ fn nothing_to_publish_without_a_page() {
 
 #[test]
 fn page_paths_come_from_the_registry() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws_named("other-feature");
     analysis(dir.path());
     let mut reg = new_registry(block());
-    reg.wiki.feature_path = "/Other Feature/".into();
+    reg.wiki.feature_path = "/Other Feature".into();
     let paths = paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap();
     assert_eq!(
         paths,
@@ -311,7 +334,7 @@ fn page_paths_come_from_the_registry() {
 
 #[test]
 fn an_unusable_registry_wiki_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     for (project, wiki, path) in [
         ("..", "HRM.wiki", "/Feature"),
@@ -331,7 +354,7 @@ fn an_unusable_registry_wiki_is_refused() {
 
 #[test]
 fn a_missing_wiki_plans_no_creates() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let reg = new_registry(block());
     let mut cur = fresh();
@@ -351,8 +374,8 @@ fn make_link(link: &Path, target: &Path) {
 
 #[test]
 fn a_linked_stage_folder_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir().unwrap();
+    let dir = ws();
+    let outside = ws();
     put(outside.path(), "test-analysis.md", "# Secret\n");
     make_link(&dir.path().join("test-analysis"), outside.path());
     let reg = new_registry(block());
@@ -364,9 +387,9 @@ fn a_linked_stage_folder_is_refused() {
 #[test]
 fn another_stages_linked_folder_is_refused_too() {
     // The states hash every stage's files, so a link anywhere stops the plan before that.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
-    let outside = tempfile::tempdir().unwrap();
+    let outside = ws();
     put(outside.path(), "test-design.md", "# Elsewhere\n");
     make_link(&dir.path().join("test-design"), outside.path());
     let err = plan(dir.path(), &new_registry(block()), &fresh()).unwrap_err();
@@ -379,7 +402,7 @@ fn task() -> WorkItemBrief {
 
 #[test]
 fn plan_carries_the_comment_and_the_task() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     analysis(dir.path());
     let reg = new_registry(block());
     let mut cur = fresh();
@@ -397,7 +420,7 @@ fn plan_carries_the_comment_and_the_task() {
 
 #[test]
 fn comment_text_analysis() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     put(dir.path(), "test-analysis/test-analysis.md", "# A\n\nOpen questions: 2 of 3\n");
     let urls = vec![
         ("Test analysis".to_string(), "https://x/a?pagePath=%2FF&b=1".to_string()),
@@ -431,7 +454,7 @@ fn comment_text_analysis() {
 
 #[test]
 fn comment_text_design() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ws();
     let mut cases = Vec::new();
     for i in 0..12 {
         let kind = if i % 12 < 7 { "positive" } else { "negative" };
@@ -447,4 +470,88 @@ fn comment_text_design() {
     // Not valid JSON: no counts line.
     put(dir.path(), "test-design/test-cases.json", "{");
     assert_eq!(comment_lines(dir.path(), &DESIGN, &urls).len(), 2);
+}
+
+#[test]
+fn design_counts_follow_first_seen_order() {
+    let dir = ws();
+    let cases = serde_json::json!([
+        {"id": "a", "type": "negative"}, {"id": "b", "type": "positive"}, {"id": "c", "type": "negative"},
+        {"id": "d", "type": "edge"}
+    ]);
+    let spec = serde_json::json!({"topics": [{"title": "T", "cases": cases}]});
+    put(dir.path(), "test-design/test-cases.json", &spec.to_string());
+    let lines = comment_lines(dir.path(), &DESIGN, &[("Test design".to_string(), "https://x/a".to_string())]);
+    assert_eq!(lines.last().unwrap().0, "Test cases: 4 (2 negative, 1 positive, 1 edge).");
+}
+
+#[test]
+fn an_invalid_cases_file_stops_either_stage() {
+    let dir = ws();
+    analysis(dir.path());
+    put(dir.path(), "test-design/test-design.md", "# Design
+");
+    put(dir.path(), "test-design/test-cases.json", "{");
+    let reg = new_registry(block());
+    let want = "test-design/test-cases.json is not valid JSON.";
+    assert_eq!(plan(dir.path(), &reg, &fresh()).unwrap_err(), want);
+    assert_eq!(plan_publish(dir.path(), &reg, &DESIGN, &fresh()).unwrap_err(), want);
+    assert_eq!(paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err(), want);
+}
+
+#[test]
+fn the_registry_is_bound_to_its_folder() {
+    let dir = ws();
+    analysis(dir.path());
+    let mismatch = "This workspace does not match its feature page: run skill_setup again.";
+    for path in ["/Other", "/F/Requirements", "/Feature/Sub"] {
+        let mut reg = new_registry(block());
+        reg.wiki.feature_path = path.into();
+        assert_eq!(paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err(), mismatch, "{path}");
+        assert_eq!(plan(dir.path(), &reg, &fresh()).unwrap_err(), mismatch);
+    }
+    // The slug with the page id is the other name setup may have picked.
+    let dir = ws_named("feature-1234");
+    analysis(dir.path());
+    assert!(paths_to_read(dir.path(), &new_registry(block()), &ANALYSIS).is_ok());
+    let dir = ws_named("feature-9999");
+    analysis(dir.path());
+    assert_eq!(paths_to_read(dir.path(), &new_registry(block()), &ANALYSIS).unwrap_err(), mismatch);
+}
+
+#[test]
+fn odd_feature_paths_and_organizations_are_refused() {
+    let dir = ws_named("x");
+    analysis(dir.path());
+    for path in ["/", "//x", "/F/", "/F//x", "/F/./x", "/F/../x", ""] {
+        let mut reg = new_registry(block());
+        reg.wiki.feature_path = path.into();
+        let err = paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err();
+        assert!(err.contains("cannot use"), "{path}: {err}");
+    }
+    let dir = ws();
+    analysis(dir.path());
+    for org in ["http://dev.azure.com/org", "javascript://x/org", "ftp://h/o"] {
+        let mut reg = new_registry(block());
+        reg.wiki.organization = org.into();
+        let err = paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err();
+        assert!(err.contains("cannot use"), "{org}: {err}");
+    }
+    let mut reg = new_registry(block());
+    reg.wiki.organization = "org".into();
+    assert!(paths_to_read(dir.path(), &reg, &ANALYSIS).is_ok());
+}
+
+#[test]
+fn a_withheld_create_page_says_so() {
+    let dir = ws();
+    analysis(dir.path());
+    put(dir.path(), "test-analysis/questions-and-answers.md", &"y
+".repeat(200 * 1024));
+    let p = plan(dir.path(), &new_registry(block()), &fresh()).unwrap();
+    assert_eq!(p.pages[1].action, "create");
+    let j = dry_run_json(&p);
+    assert!(j["pages"][1]["new_text"].is_null());
+    assert_eq!(j["pages"][1]["diff_omitted"], DIFF_OMITTED);
+    assert!(j["pages"][0]["diff_omitted"].is_null());
 }

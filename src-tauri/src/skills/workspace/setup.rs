@@ -457,11 +457,18 @@ fn apply_stage(
 
 /// The feature's folder under the work root: its slug, or the slug with the
 /// page id when that name is a Windows device name or another feature's.
-pub fn pick_folder(work_root: &Path, feature_path: &str, page_id: i64) -> Result<String, String> {
+/// The folder names a feature may live in: its slug, then the slug with the page id.
+pub fn folder_candidates(feature_path: &str, page_id: i64) -> [String; 2] {
     let base = crate::workspace::slug(leaf(feature_path));
     let cut = |s: &str, room: usize| s.chars().take(room).collect::<String>().trim_end_matches('-').to_string();
     let suffix = format!("-{page_id}");
-    let candidates = [cut(&base, MAX_FOLDER_CHARS), format!("{}{suffix}", cut(&base, MAX_FOLDER_CHARS.saturating_sub(suffix.len())))];
+    [cut(&base, MAX_FOLDER_CHARS), format!("{}{suffix}", cut(&base, MAX_FOLDER_CHARS.saturating_sub(suffix.len())))]
+}
+
+/// The feature's folder under the work root: its slug, or the slug with the
+/// page id when that name is a Windows device name or another feature's.
+pub fn pick_folder(work_root: &Path, feature_path: &str, page_id: i64) -> Result<String, String> {
+    let candidates = folder_candidates(feature_path, page_id);
     let mut owner = None;
     for name in candidates.iter().filter(|n| valid_feature(n)) {
         let dir: PathBuf = feature_dir_in(work_root, name)?;

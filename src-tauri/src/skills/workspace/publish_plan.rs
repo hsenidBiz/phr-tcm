@@ -10,7 +10,8 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use super::links::{attachment_name, link_targets, page_path, page_url, stage_page_links, to_wiki, unknown_links};
-use super::registry::{blocked, file_sha, refresh, stage_files, stage_of, Registry};
+use super::registry::{blocked, file_sha, read_cases, refresh, stage_files, stage_of, Registry};
+use super::setup::folder_candidates;
 use super::stages::{StageSpec, STAGES};
 use super::join_no_links;
 use crate::ado::wiki_read::{segment_ok, VersionedPage};
@@ -104,16 +105,24 @@ fn checked_files(dir: &Path, spec: &StageSpec) -> Result<(Vec<String>, Vec<Strin
     Ok((pages, files))
 }
 
-/// The registry's wiki, as far as a path can be built from it.
-fn check_wiki(reg: &Registry) -> Result<(), String> {
+/// The registry's wiki, as far as a path can be built from it. The record
+/// sits in a folder the assistant writes to, so it is bound to its folder: the
+/// folder must be the one setup picks for this feature page.
+fn check_wiki(dir: &Path, reg: &Registry) -> Result<(), String> {
     let w = &reg.wiki;
     let route_ok = |s: &str| segment_ok(s) && !s.contains("..");
-    let path_ok = w.feature_path.starts_with('/') && !w.feature_path.split('/').any(|s| s == "..") && !w.feature_path.contains('\\');
-    if route_ok(&w.project) && route_ok(&w.wiki) && path_ok {
-        Ok(())
-    } else {
-        Err("The workspace record names a wiki Test Case Manager cannot use: run skill_setup again.".to_string())
+    let segments_ok = w.feature_path.strip_prefix('/').is_some_and(|rest| {
+        !rest.is_empty() && rest.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+    }) && !w.feature_path.contains('\\');
+    let org_ok = w.organization.trim().starts_with("https://") || !w.organization.contains("://");
+    if !(route_ok(&w.project) && route_ok(&w.wiki) && segments_ok && org_ok) {
+        return Err("The workspace record names a wiki Test Case Manager cannot use: run skill_setup again.".to_string());
     }
+    let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !folder_candidates(&w.feature_path, w.feature_id).iter().any(|c| c == folder) {
+        return Err("This workspace does not match its feature page: run skill_setup again.".to_string());
+    }
+    Ok(())
 }
 
 /// The checks that come before any read of the wiki: links, the wiki block,
@@ -131,7 +140,9 @@ fn prepare(dir: &Path, reg: &Registry, spec: &StageSpec) -> Result<Prep, String>
         Some(found) => found,
         None => checked_files(dir, spec)?,
     };
-    check_wiki(reg)?;
+    check_wiki(dir, reg)?;
+    // A cases file that is not valid JSON stops either stage, as it does in the published script.
+    read_cases(dir)?;
     let mut fresh = reg.clone();
     refresh(dir, &mut fresh);
     if let Some(why) = blocked(&fresh).get(spec.key) {
@@ -296,13 +307,14 @@ pub fn dry_run_json(p: &PublishPlan) -> Value {
         .pages
         .iter()
         .map(|pg| {
+            let withheld = pg.new_text.len() > DIFF_CAP_BYTES;
             json!({
                 "file": pg.file,
                 "path": pg.path,
                 "action": pg.action,
-                "new_text": (pg.new_text.len() <= DIFF_CAP_BYTES).then_some(&pg.new_text),
+                "new_text": (!withheld).then_some(&pg.new_text),
                 "old_text": pg.old_text,
-                "diff_omitted": pg.diff_omitted,
+                "diff_omitted": pg.diff_omitted.or(withheld.then_some(DIFF_OMITTED)),
             })
         })
         .collect();
