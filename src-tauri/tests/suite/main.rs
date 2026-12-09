@@ -50,6 +50,7 @@ mod result_files;
 mod agents;
 mod ai_bridge;
 mod ai_tools;
+mod skill_slash_command;
 mod current_pbi;
 mod all_projects_board;
 mod all_projects_bridge;

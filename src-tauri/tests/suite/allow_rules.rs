@@ -27,7 +27,7 @@ fn api_on() -> BTreeSet<Module> {
 }
 
 fn state(db: bool, modules: BTreeSet<Module>, disabled: &[&str]) -> AllowState {
-    AllowState { db, modules, disabled: Some(disabled.iter().map(|s| s.to_string()).collect()) }
+    AllowState { db, modules, disabled: Some(disabled.iter().map(|s| s.to_string()).collect()), experimental: false }
 }
 
 /// A machine with Claude Code installed and our server registered in one
@@ -189,7 +189,7 @@ fn a_tool_is_wanted_while_its_module_is_on_and_the_person_has_not_switched_it_of
     assert_eq!(st.want_tool("save_autorun_script"), RuleWant::Put);
     assert_eq!(st.want_tool("try_autorun_action"), RuleWant::Take, "switched off on the tab");
     assert_eq!(st.want_tool("run_api_template"), RuleWant::Take, "its module is off");
-    let unknown = AllowState { db: false, modules: auto_run_on(), disabled: None };
+    let unknown = AllowState { db: false, modules: auto_run_on(), disabled: None, experimental: false };
     assert_eq!(unknown.want_tool("save_autorun_script"), RuleWant::Leave, "the person's list is not known yet");
     assert_eq!(unknown.want_tool("run_api_template"), RuleWant::Take, "a module that is off needs no list");
 }
@@ -284,7 +284,7 @@ fn a_tool_switched_off_on_the_tab_has_no_rule() {
 #[test]
 fn until_the_tabs_list_is_known_a_module_on_writes_nothing_but_a_module_off_still_takes_out() {
     let m = machine(None);
-    let unknown = |modules| AllowState { db: false, modules, disabled: None };
+    let unknown = |modules| AllowState { db: false, modules, disabled: None, experimental: false };
     m.apply(&unknown(auto_run_on()));
     assert!(!m.file().exists(), "no rule for a tool the person may have switched off");
 

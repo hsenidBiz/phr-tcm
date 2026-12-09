@@ -79,9 +79,9 @@ fn every_tool_gets_a_command_and_each_describes_itself() {
     // Auto Test is still in development: its tools are hidden and its
     // commands (`setup`, `heal`) are left out with them wherever they are
     // off, so nothing in the picker points at it.
-    const TOOLS: [&str; 10] = [
+    const TOOLS: [&str; 11] = [
         "begin-test-case-writing", "optimize", "get-wiki-info", "page", "setup", "discover", "map-menus", "heal",
-        "gen-tests", "explore",
+        "gen-tests", "explore", "generate-test-cases",
     ];
     let stems: Vec<&str> = COMMANDS.iter().map(|c| c.stem).collect();
     assert_eq!(stems, TOOLS, "one command per tool, in call order");

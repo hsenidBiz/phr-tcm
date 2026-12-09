@@ -908,6 +908,20 @@ pub const COMMANDS: &[CommandSpec] = &[
             "   (remove it in the browser), or a record changed again since.",
         ],
     },
+    CommandSpec {
+        stem: "generate-test-cases",
+        tool: "get_skill",
+        desc: "Generate test cases for a feature from its wiki page: setup, analysis, design, upload",
+        hint: "[setup <wiki page> | analysis | design | upload <PBI id>] [--task <id>]",
+        body: &[
+            "Run the test case generation skill in Test Case Manager for: $ARGUMENTS",
+            "",
+            "Call `get_skill` with name `phx-test-case-generation` and follow what it returns: the preamble first, then the skill.",
+            "The preamble names the TCM tools that stand in for the skill's scripts; never run the scripts.",
+            "When the skill calls the test analysis or test design skill, call `get_skill` with that name too.",
+            "Questions for the person go through `ask_user` in TCM, and the yes to publish is given in TCM, never in the chat.",
+        ],
+    },
 ];
 
 /// Static description of one AI tool: where its MCP config lives, how to
@@ -1908,6 +1922,33 @@ pub const CURSOR_AUTORUN_ENTRIES: &[&str] = &[
 pub const CURSOR_API_TEMPLATE_ENTRIES: &[&str] =
     &["tcm:run_api_template", "tcm:prove_api_template", "tcm:save_api_flow"];
 
+/// The skill tools Claude Code is told to allow without asking while
+/// Experimental is on: the ones that only read, compute, or write inside the
+/// skill workspace. `skill_publish` and `skill_upload` are never here: each
+/// needs the person's own yes in TCM.
+pub const CLAUDE_SKILL_RULES: &[&str] = &[
+    "mcp__tcm__get_skill",
+    "mcp__tcm__skill_status",
+    "mcp__tcm__skill_setup",
+    "mcp__tcm__draw_journeys",
+    "mcp__tcm__draw_test_design",
+    "mcp__tcm__ask_user",
+    "mcp__tcm__pairwise",
+    "mcp__tcm__skill_sources",
+];
+
+/// `CLAUDE_SKILL_RULES` as Cursor's allowlist entries.
+pub const CURSOR_SKILL_ENTRIES: &[&str] = &[
+    "tcm:get_skill",
+    "tcm:skill_status",
+    "tcm:skill_setup",
+    "tcm:draw_journeys",
+    "tcm:draw_test_design",
+    "tcm:ask_user",
+    "tcm:pairwise",
+    "tcm:skill_sources",
+];
+
 /// The tool an allow entry is for: `mcp__tcm__<tool>` (Claude Code) or
 /// `tcm:<tool>` (Cursor). An entry of neither shape is returned whole.
 pub fn entry_tool(entry: &str) -> &str {
@@ -1940,12 +1981,18 @@ pub struct AllowState {
     pub db: bool,
     pub modules: BTreeSet<crate::modules::Module>,
     pub disabled: Option<Vec<String>>,
+    /// Experimental features offered (`experimental::tools_offered`): the
+    /// skill tools' entries are in only while it is.
+    pub experimental: bool,
 }
 
 impl AllowState {
     /// `tool`'s entry: out while its module is off or the person switched
     /// the tool off, in otherwise (`Leave` while the person's list is not known).
     pub fn want_tool(&self, tool: &str) -> RuleWant {
+        if EXPERIMENTAL_TOOLS.contains(&tool) && !self.experimental {
+            return RuleWant::Take;
+        }
         if effective_disabled_for(&[], &self.modules).iter().any(|t| t == tool) {
             return RuleWant::Take;
         }
@@ -1974,11 +2021,23 @@ pub fn plan_allow(
     autorun: &[&'static str],
     api_templates: &[&'static str],
 ) -> AllowPlan {
+    plan_allow_with(state, db, autorun, api_templates, &[])
+}
+
+/// `plan_allow` with the Experimental skill tools' entries as well: in while
+/// Experimental is on and the tool is not switched off, out otherwise.
+pub fn plan_allow_with(
+    state: &AllowState,
+    db: &[&'static str],
+    autorun: &[&'static str],
+    api_templates: &[&'static str],
+    skills: &[&'static str],
+) -> AllowPlan {
     let mut plan = AllowPlan::default();
     for e in db {
         if state.db { plan.put.push(e) } else { plan.take.push(e) }
     }
-    for e in autorun.iter().chain(api_templates) {
+    for e in autorun.iter().chain(api_templates).chain(skills) {
         match state.want_tool(entry_tool(e)) {
             RuleWant::Put => plan.put.push(e),
             RuleWant::Take => plan.take.push(e),

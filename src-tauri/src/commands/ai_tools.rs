@@ -14,8 +14,8 @@ use crate::ai_tools::{
     legacy_command_path, merge_entry, migrate_claude_permissions, migrate_cursor_permissions,
     project_command_dir, agent_dir, project_agent_dir, AGENT_PREFIX,
     remove_entry, remove_legacy_command, set_claude_allow, set_cursor_allow, superseded_by,
-    tcm_server, plan_allow, AllowPlan, AllowState, DetectedTool, McpServer, ToolSpec, CLAUDE_API_TEMPLATE_RULES,
-    CLAUDE_AUTORUN_RULES, CLAUDE_DB_RULES, CURSOR_API_TEMPLATE_ENTRIES, CURSOR_AUTORUN_ENTRIES, CURSOR_DB_ENTRIES,
+    tcm_server, plan_allow_with, AllowPlan, AllowState, DetectedTool, McpServer, ToolSpec, CLAUDE_API_TEMPLATE_RULES,
+    CLAUDE_AUTORUN_RULES, CLAUDE_DB_RULES, CLAUDE_SKILL_RULES, CURSOR_SKILL_ENTRIES, CURSOR_API_TEMPLATE_ENTRIES, CURSOR_AUTORUN_ENTRIES, CURSOR_DB_ENTRIES,
     COMMAND_MARKER, LEGACY_DB_SERVER, MANAGED_SERVERS, TCM_SERVER, TOOL_SPECS,
 };
 use crate::ai_tools::{
@@ -248,7 +248,7 @@ pub fn sync_allow_rules_in(
     disabled: Option<Vec<String>>,
 ) -> Vec<AutoApproveOutcome> {
     match_allow_files_with(root, |db| {
-        let state = AllowState { db, modules: crate::modules::current(), disabled };
+        let state = AllowState { db, modules: crate::modules::current(), disabled, experimental: crate::experimental::tools_offered() };
         apply_allow_in(tools, &state, working_dir, root)
     })
 }
@@ -318,6 +318,9 @@ struct AllowFile {
     /// The API Templates module's, likewise
     /// (`ai_tools::CLAUDE_API_TEMPLATE_RULES` / `CURSOR_API_TEMPLATE_ENTRIES`).
     api_templates: &'static [&'static str],
+    /// The skill tools' entries, in while Experimental is on
+    /// (`ai_tools::CLAUDE_SKILL_RULES` / `CURSOR_SKILL_ENTRIES`).
+    skills: &'static [&'static str],
     /// Carries the server's old-name entries in this file over to its
     /// current name (`ai_tools::migrate_*_permissions`).
     migrate: fn(&str) -> Result<Option<String>, String>,
@@ -334,6 +337,7 @@ const CLAUDE_ALLOW: AllowFile = AllowFile {
     db: CLAUDE_DB_RULES,
     autorun: CLAUDE_AUTORUN_RULES,
     api_templates: CLAUDE_API_TEMPLATE_RULES,
+    skills: CLAUDE_SKILL_RULES,
     migrate: migrate_claude_permissions,
 };
 
@@ -346,13 +350,14 @@ const CURSOR_ALLOW: AllowFile = AllowFile {
     db: CURSOR_DB_ENTRIES,
     autorun: CURSOR_AUTORUN_ENTRIES,
     api_templates: CURSOR_API_TEMPLATE_ENTRIES,
+    skills: CURSOR_SKILL_ENTRIES,
     migrate: migrate_cursor_permissions,
 };
 
 impl AllowFile {
     /// The entries to put in and take out for `state`.
     fn plan(&self, state: &AllowState) -> AllowPlan {
-        plan_allow(state, self.db, self.autorun, self.api_templates)
+        plan_allow_with(state, self.db, self.autorun, self.api_templates, self.skills)
     }
 }
 
@@ -675,7 +680,7 @@ pub fn retry_allow_writes(
             if !still_newest() {
                 return None;
             }
-            let state = AllowState { db, ..state.clone() };
+            let state = AllowState { db, experimental: crate::experimental::tools_offered(), ..state.clone() };
             Some(apply_allow_pass(tools, &state, working_dir, data_root).1)
         });
         let Some(failed) = failed else { return true };
