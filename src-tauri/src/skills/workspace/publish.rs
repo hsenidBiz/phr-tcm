@@ -23,23 +23,22 @@ use serde_json::{json, Value};
 
 use super::links::{attachment_link, attachment_name, page_url, stage_page_links};
 use super::publish_plan::{dry_run_json, parent_path, paths_to_read, plan_publish, Current, PublishPlan};
-use super::registry::{file_sha, load, log, save, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
+use super::registry::{file_sha, log, save, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
 use super::setup::{describe, leaf, normalize_path};
 use super::common::{ado_text, fail, today, Failure};
 use super::SETUP_LOCK;
 use super::stages::{StageSpec, ANALYSIS, DESIGN};
-use super::{feature_dir_in, join_no_links};
+use super::{join_no_links, open_in};
 use crate::ado::endpoints::percent_decode;
 use crate::ado::wiki_read::{WikiRef, MAX_ATTACHMENT_BYTES};
 use crate::ado::wiki_write::{WikiWriteError, MAX_ATTACHMENT_TRIES};
 use crate::ado::{AdoClient, AdoError};
-use crate::skills::ask::{ask, AskKind, AskOutcome, NewAsk, PUBLISH_CONFIRM_SECS};
+use crate::skills::ask::{ask, AskKind, AskOutcome, NewAsk};
 
 const CHANGED_WHILE_WAITING: &str = "The workspace changed while waiting for an answer: publish again.";
 const NOT_THIS_FEATURE: &str = "This workspace does not match its feature page: run skill_setup again.";
 const NO_FREE_NAME: &str =
     "Could not find a free name for an attachment on the wiki. Remove its old versions from the wiki or rename the file, then publish again.";
-const OTHER_ORG: &str = "That workspace belongs to another organization.";
 const NOTHING_NEW: &str = "Nothing is new: every page and file is as the wiki holds it.";
 const STALE_TITLE: &str = "Nothing changed here. Mark the stage as up to date?";
 const ANALYSIS_REPUBLISHED: &str = "the test analysis was published again";
@@ -96,17 +95,6 @@ fn stage_spec(key: &str) -> Option<StageSpec> {
     }
 }
 
-/// `skill_publish` with the work root read from the app's settings and the
-/// person given the usual time to answer.
-pub async fn skill_publish(c: &AdoClient, org: &str, project: &str, body: &str) -> (u16, String) {
-    match crate::skills::runtime::work_root() {
-        Ok(root) => {
-            skill_publish_with(c, &root, org, project, body, Duration::from_secs(PUBLISH_CONFIRM_SECS)).await
-        }
-        Err(e) => (503, json!({ "error": e }).to_string()),
-    }
-}
-
 /// Publish one stage of a feature's workspace. `org` and `project` are the
 /// signed-in ones; `confirm` is how long the person has to answer.
 pub async fn skill_publish_with(
@@ -121,19 +109,6 @@ pub async fn skill_publish_with(
         Ok(v) => (200, v.to_string()),
         Err((code, msg)) => (code, json!({ "error": msg }).to_string()),
     }
-}
-
-/// The workspace and its registry, after the organization check.
-fn open_workspace(work_root: &Path, feature: &str, org: &str) -> Result<(std::path::PathBuf, Registry), Failure> {
-    let dir = feature_dir_in(work_root, feature).map_err(|e| fail(400, e))?;
-    let reg = match load(&dir).map_err(|e| fail(400, e))? {
-        Some(r) => r,
-        None => return Err(fail(404, "There is no workspace with that name: run setup first.")),
-    };
-    if !registry_org_is(&reg.wiki.organization, org) {
-        return Err(fail(400, OTHER_ORG));
-    }
-    Ok((dir, reg))
 }
 
 /// What the wiki holds now: every page with its text, the parent without, the
@@ -248,7 +223,7 @@ async fn publish_inner(
         ),
     };
     let feature = req.feature.trim();
-    let (dir, reg) = open_workspace(work_root, feature, org)?;
+    let (dir, reg) = open_in(work_root, feature, Some(org))?;
     // Every request below goes to the signed-in organization, to the registry's project and wiki.
     let w = WikiRef { org: org.trim().to_string(), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() };
 
@@ -312,7 +287,7 @@ async fn publish_inner(
     let _one_at_a_time = SETUP_LOCK.lock().await;
     // The person said yes to what they were shown. Look at the folder and the files again,
     // and go on only if the plan is the same one.
-    let (dir, mut reg_now) = match open_workspace(work_root, feature, org) {
+    let (dir, mut reg_now) = match open_in(work_root, feature, Some(org)) {
         Ok(found) => found,
         Err((404, _)) => return Err(fail(409, CHANGED_WHILE_WAITING)),
         Err(other) => return Err(other),
@@ -337,18 +312,6 @@ async fn publish_inner(
 /// Do what the plan says, in the published script's order: the attachments, the
 /// parent page, the pages, the records, the ledger and then the comment. The
 /// registry is saved on every way out once anything was attempted.
-pub async fn execute(
-    c: &AdoClient,
-    w: &WikiRef,
-    dir: &Path,
-    reg: &mut Registry,
-    plan: &PublishPlan,
-    cur: &Current,
-    today: &str,
-) -> Result<Value, String> {
-    execute_in(c, w, &w.project.clone(), dir, reg, plan, cur, today).await
-}
-
 async fn execute_in(
     c: &AdoClient,
     w: &WikiRef,

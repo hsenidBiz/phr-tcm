@@ -7,19 +7,15 @@
 
 use super::*;
 use crate::skills::ask::{AskOutcome, ASK_TIMEOUT_SECS, BUSY, TIMED_OUT};
+use crate::skills::workspace::common::{reply as error, sign_in_first};
 use crate::skills::workspace::valid_feature;
 use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
-const SIGN_IN_FIRST: &str = "sign in to Test Case Manager first";
 const BAD_FEATURE: &str = "feature is the workspace name skill_setup returned";
 const NOT_AN_OBJECT: &str = "the body must be a JSON object";
 const FILES_OUTSIDE: &str = "each file must be a path inside the workspace";
-
-fn error(code: u16, text: &str) -> (u16, String) {
-    (code, serde_json::json!({ "error": text }).to_string())
-}
 
 fn work_root() -> Result<std::path::PathBuf, (u16, String)> {
     crate::skills::runtime::work_root().map_err(|e| error(503, &e))
@@ -72,20 +68,25 @@ pub async fn skills_setup_in(
 ) -> (u16, String) {
     match client {
         Some(c) => crate::skills::workspace::setup_read::skill_setup_in(c, work_root, &ctx.org, &ctx.project, body).await,
-        None => (503, SIGN_IN_FIRST.into()),
+        None => sign_in_first(),
     }
 }
 
-/// `GET /skills/status?feature=[&check_wiki=true]`.
-pub async fn skills_status(client: Option<&crate::ado::AdoClient>, target: &str) -> (u16, String) {
+/// `GET /skills/status?feature=[&check_wiki=true]`: with `check_wiki`, the signed-in organization's wiki.
+pub async fn skills_status(ctx: &BridgeContext, client: Option<&crate::ado::AdoClient>, target: &str) -> (u16, String) {
     match work_root() {
-        Ok(root) => skills_status_in(client, &root, target).await,
+        Ok(root) => skills_status_in(ctx, client, &root, target).await,
         Err(refused) => refused,
     }
 }
 
-pub async fn skills_status_in(client: Option<&crate::ado::AdoClient>, work_root: &Path, target: &str) -> (u16, String) {
-    crate::skills::workspace::setup_read::skill_status_in(client, work_root, target).await
+pub async fn skills_status_in(
+    ctx: &BridgeContext,
+    client: Option<&crate::ado::AdoClient>,
+    work_root: &Path,
+    target: &str,
+) -> (u16, String) {
+    crate::skills::workspace::setup_read::skill_status_in(client, work_root, &ctx.org, target).await
 }
 
 #[derive(serde::Deserialize)]
@@ -189,7 +190,7 @@ pub async fn skills_publish_in(
             let wait = Duration::from_secs(crate::skills::ask::PUBLISH_CONFIRM_SECS);
             crate::skills::workspace::publish::skill_publish_with(c, work_root, &ctx.org, &ctx.project, body, wait).await
         }
-        None => (503, SIGN_IN_FIRST.into()),
+        None => sign_in_first(),
     }
 }
 
@@ -209,7 +210,7 @@ pub async fn skills_upload_in(
 ) -> (u16, String) {
     match client {
         Some(c) => crate::skills::workspace::upload::skill_upload_in(ctx, c, work_root, body).await,
-        None => (503, SIGN_IN_FIRST.into()),
+        None => sign_in_first(),
     }
 }
 

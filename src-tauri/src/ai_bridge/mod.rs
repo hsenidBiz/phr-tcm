@@ -1273,7 +1273,7 @@ pub async fn route_as(
         // The skill tools (Experimental features): thin wrappers over the skill handlers.
         ("GET", "/skills/get") => skills_get(target).await,
         ("POST", "/skills/setup") => skills_setup(ctx, client, body).await,
-        ("GET", "/skills/status") => skills_status(client, target).await,
+        ("GET", "/skills/status") => skills_status(ctx, client, target).await,
         ("POST", "/skills/draw-journeys") => skills_draw_journeys(body).await,
         ("POST", "/skills/draw-test-design") => skills_draw_test_design(body).await,
         ("POST", "/skills/publish") => skills_publish(ctx, client, body).await,

@@ -14,13 +14,13 @@ use super::setup::{
     apply_setup, describe, leaf, normalize_path, pick_folder, plan_setup, Prefer, Snapshot, NO_REQUIREMENT,
 };
 use super::stages::STAGES;
-use super::common::{ado_text, fail, today, Failure};
-use super::{feature_dir_in, SETUP_LOCK};
+use super::common::{ado_text, fail, reply, sign_in_first, today, Failure};
+use super::{feature_dir_in, open_in, OTHER_ORG, SETUP_LOCK};
+use super::publish::registry_org_is;
 use crate::ado::endpoints::{percent_decode, percent_encode_segment};
 use crate::ado::wiki_read::{resolve_feature_page, FeatureRef, TreeNode, VersionedPage, WikiRef};
 use crate::ado::{AdoClient, AdoError};
 
-const SIGN_IN_FIRST: &str = "sign in to Test Case Manager first";
 const NO_PAGE: &str = "There is no wiki page at that path.";
 const NO_WIKI: &str = "That wiki, or its project, was not found: check the wiki's name.";
 const CHANGED_WHILE_RUNNING: &str = "The workspace changed while setup ran: run it again.";
@@ -47,11 +47,7 @@ async fn page_or_why(c: &AdoClient, w: &WikiRef, path: &str, content: bool) -> R
 }
 
 /// Read the feature page, its tree, the Requirement and Solution documents and the stages' pages.
-pub async fn read_snapshot(c: &AdoClient, w: &WikiRef, feature_path: &str) -> Result<Snapshot, String> {
-    read_snapshot_in(c, w, feature_path).await.map_err(|(_, m)| m)
-}
-
-async fn read_snapshot_in(c: &AdoClient, w: &WikiRef, feature_path: &str) -> Result<Snapshot, Failure> {
+async fn read_snapshot(c: &AdoClient, w: &WikiRef, feature_path: &str) -> Result<Snapshot, Failure> {
     let feature = page_or_why(c, w, feature_path, false).await?;
     if feature.id.is_none() {
         return Err(fail(404, NO_PAGE));
@@ -106,24 +102,13 @@ struct SetupBody {
     feature: Option<String>,
 }
 
-fn org_name(organization: &str) -> String {
-    percent_decode(organization.trim().trim_end_matches('/').rsplit('/').next().unwrap_or(""))
-}
-
-fn wiki_ref(reg: &Registry) -> WikiRef {
-    WikiRef { org: org_name(&reg.wiki.organization), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() }
+/// Where the registry's wiki is, in the signed-in organization (never the registry's own).
+fn wiki_ref(reg: &Registry, org: &str) -> WikiRef {
+    WikiRef { org: org.trim().to_string(), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() }
 }
 
 fn non_empty(s: &Option<String>) -> Option<&str> {
     s.as_deref().map(str::trim).filter(|s| !s.is_empty())
-}
-
-/// `skill_setup` with the work root read from the app's settings.
-pub async fn skill_setup(c: &AdoClient, org: &str, project: &str, body: &str) -> (u16, String) {
-    match crate::skills::runtime::work_root() {
-        Ok(root) => skill_setup_in(c, &root, org, project, body).await,
-        Err(e) => (503, json!({ "error": e }).to_string()),
-    }
 }
 
 /// Download a feature's documents and stage pages into its workspace.
@@ -156,13 +141,11 @@ async fn setup_inner(
 
     // An existing workspace named by `feature`: where it points, if no page is given.
     let named = match non_empty(&req.feature) {
-        Some(f) => {
-            let dir = feature_dir_in(work_root, f).map_err(|e| fail(400, e))?;
-            match load(&dir).map_err(|e| fail(400, e))? {
-                Some(reg) => Some((f.to_string(), reg)),
-                None => return Err(fail(404, "There is no workspace with that name: give the feature page to set one up.")),
-            }
-        }
+        Some(f) => match open_in(work_root, f, None) {
+            Ok((_, reg)) => Some((f.to_string(), reg)),
+            Err((404, _)) => return Err(fail(404, "There is no workspace with that name: give the feature page to set one up.")),
+            Err(other) => return Err(other),
+        },
         None => None,
     };
     let (w, feature_path) = match non_empty(&req.wiki_page) {
@@ -176,16 +159,16 @@ async fn setup_inner(
         }
         None => match &named {
             Some((_, reg)) => {
-                if !org_name(&reg.wiki.organization).eq_ignore_ascii_case(org) {
-                    return Err(fail(400, "That workspace belongs to another organization."));
+                if !registry_org_is(&reg.wiki.organization, org) {
+                    return Err(fail(400, OTHER_ORG));
                 }
-                (wiki_ref(reg), normalize_path(&reg.wiki.feature_path))
+                (wiki_ref(reg, org), normalize_path(&reg.wiki.feature_path))
             }
             None => return Err(fail(400, "Give the feature's wiki page, or the name of a workspace to refresh.")),
         },
     };
 
-    let snap = read_snapshot_in(c, &w, &feature_path).await?;
+    let snap = read_snapshot(c, &w, &feature_path).await?;
     let feature_id = snap.feature.id.ok_or_else(|| fail(404, NO_PAGE))?;
     let folder = match &named {
         Some((f, _)) => f.clone(),
@@ -202,7 +185,7 @@ async fn setup_inner(
     // Plan against the files as they are now; the attachments are read next, then the plan is made again.
     let plan = {
         let dir = feature_dir_in(work_root, &folder).map_err(|e| fail(400, e))?;
-        let reg = load(&dir).map_err(|e| fail(400, e))?.unwrap_or_else(|| new_registry(block.clone()));
+        let reg = load(&dir).map_err(|e| fail(500, e))?.unwrap_or_else(|| new_registry(block.clone()));
         plan_setup(&dir, &reg, &snap, prefer).map_err(|m| fail(400, m))?
     };
     let mut fetched = BTreeMap::new();
@@ -216,7 +199,7 @@ async fn setup_inner(
 
     // The path is made again here, right before the writes: a folder could have become a link while we waited.
     let dir = feature_dir_in(work_root, &folder).map_err(|e| fail(400, e))?;
-    let mut reg = load(&dir).map_err(|e| fail(400, e))?.unwrap_or_else(|| new_registry(block.clone()));
+    let mut reg = load(&dir).map_err(|e| fail(500, e))?.unwrap_or_else(|| new_registry(block.clone()));
     let again = plan_setup(&dir, &reg, &snap, prefer).map_err(|m| fail(400, m))?;
     if again.fetch != plan.fetch {
         return Err(fail(409, CHANGED_WHILE_RUNNING));
@@ -231,14 +214,6 @@ async fn setup_inner(
     Ok(out)
 }
 
-/// `skill_status` with the work root read from the app's settings.
-pub async fn skill_status(c: Option<&AdoClient>, target: &str) -> (u16, String) {
-    match crate::skills::runtime::work_root() {
-        Ok(root) => skill_status_in(c, &root, target).await,
-        Err(e) => (503, json!({ "error": e }).to_string()),
-    }
-}
-
 fn query_value(target: &str, key: &str) -> Option<String> {
     let query = target.split_once('?').map_or(target, |(_, q)| q);
     query.split('&').find_map(|pair| {
@@ -248,41 +223,40 @@ fn query_value(target: &str, key: &str) -> Option<String> {
 }
 
 /// The state of every stage and the next step. With `check_wiki=true` it also
-/// reads each document's version (no text) and lists the pages that moved.
-pub async fn skill_status_in(c: Option<&AdoClient>, work_root: &Path, target: &str) -> (u16, String) {
-    let reply = |code: u16, msg: &str| (code, json!({ "error": msg }).to_string());
+/// reads each document's version (no text) and lists the pages that moved: from
+/// the signed-in organization `org` only, so the registry must name it.
+pub async fn skill_status_in(c: Option<&AdoClient>, work_root: &Path, org: &str, target: &str) -> (u16, String) {
     let Some(feature) = query_value(target, "feature").filter(|f| !f.trim().is_empty()) else {
         return reply(400, "Say which workspace: feature=<its folder name>.");
     };
     let check = matches!(query_value(target, "check_wiki").as_deref(), Some("true" | "1"));
-    if check && c.is_none() {
-        return reply(503, SIGN_IN_FIRST);
-    }
-    let dir = match feature_dir_in(work_root, feature.trim()) {
-        Ok(d) => d,
-        Err(e) => return reply(400, &e),
+    let (true, Some(c)) = (check, c) else {
+        if check {
+            return sign_in_first();
+        }
+        return match open_in(work_root, feature.trim(), None) {
+            // Read-only: the states are worked out for the answer, and the registry file is left as it is.
+            Ok((dir, mut reg)) => (200, describe(&dir, &mut reg).to_string()),
+            Err((code, msg)) => reply(code, &msg),
+        };
     };
-    let mut reg = match load(&dir) {
-        Ok(Some(r)) => r,
-        Ok(None) => return reply(404, "There is no workspace with that name: run setup first."),
-        Err(e) => return reply(400, &e),
+    let (dir, mut reg) = match open_in(work_root, feature.trim(), Some(org)) {
+        Ok(found) => found,
+        Err((code, msg)) => return reply(code, &msg),
     };
-    // Read-only: the states are worked out for the answer, and the registry file is left as it is.
     let mut out = describe(&dir, &mut reg);
-    if let (true, Some(c)) = (check, c) {
-        let w = wiki_ref(&reg);
-        let mut moved = Vec::new();
-        for i in &reg.inputs {
-            match c.wiki_page_versioned(&w, &i.page, false).await {
-                Ok(Some(p)) if p.version == i.version => {}
-                Ok(_) => moved.push(i.page.clone()),
-                Err(e) => {
-                    let (code, msg) = ado_text(&e);
-                    return reply(code, &msg);
-                }
+    let w = wiki_ref(&reg, org);
+    let mut moved = Vec::new();
+    for i in &reg.inputs {
+        match c.wiki_page_versioned(&w, &i.page, false).await {
+            Ok(Some(p)) if p.version == i.version => {}
+            Ok(_) => moved.push(i.page.clone()),
+            Err(e) => {
+                let (code, msg) = ado_text(&e);
+                return reply(code, &msg);
             }
         }
-        out["wiki_changed"] = json!(moved);
     }
+    out["wiki_changed"] = json!(moved);
     (200, out.to_string())
 }

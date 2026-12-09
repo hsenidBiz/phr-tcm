@@ -42,13 +42,7 @@ pub fn preamble(map: &SkillMap) -> String {
     out
 }
 
-fn answer(code: u16, v: serde_json::Value) -> (u16, String) {
-    (code, v.to_string())
-}
-
-fn message(code: u16, text: &str) -> (u16, String) {
-    answer(code, json!({ "error": text }))
-}
+use super::workspace::common::reply as message;
 
 /// The skill `name` from the library under `library_root`, as JSON text.
 pub fn skill_text(library_root: &Path, name: &str) -> (u16, String) {
@@ -104,5 +98,5 @@ pub fn skill_text(library_root: &Path, name: &str) -> (u16, String) {
     if map.is_none() {
         out["note"] = json!(NO_MAP);
     }
-    answer(200, out)
+    (200, out.to_string())
 }

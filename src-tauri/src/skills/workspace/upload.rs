@@ -20,11 +20,11 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::registry::{blocked, case_id, known_ids, load, log, read_cases, refresh, save, sha, status, Registry};
-use super::common::{ado_text, fail, today, Failure};
+use super::registry::{blocked, case_id, known_ids, log, read_cases, refresh, save, sha, status, Registry};
+use super::common::{ado_text, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
 use super::upload_map::{entry_for, import_json};
-use super::{feature_dir_in, join_no_links};
+use super::{join_no_links, open_in};
 use crate::ado::AdoClient;
 use crate::ai_bridge::BridgeContext;
 use crate::skills::draw::MAX_LAYOUT_BYTES;
@@ -33,9 +33,7 @@ use crate::skills::local::{read_capped, ReadError};
 pub const SELECT_PBI_FIRST: &str = "Select PBI {pbi} in Test Case Manager first: the queue that receives these cases is the selected PBI's. Then call skill_upload again.";
 pub const MODULE_NEEDED: &str = "The Module is needed: call skill_upload again with module, written exactly as Azure DevOps lists it.";
 
-const SIGN_IN_FIRST: &str = "sign in to Test Case Manager first";
 const BAD_REQUEST: &str = "The request needs a feature and the PBI number.";
-const OTHER_ORG: &str = "That workspace belongs to another organization.";
 const NO_CASES: &str = "test-design/test-cases.json holds no test case.";
 const SAME_TITLES: &str = "Two test cases in test-design/test-cases.json have the same title: give each its own title, then call skill_upload again.";
 const QUEUED_UNREADABLE: &str = "The file queued for this PBI could not be read: it is not valid JSON, or it is too big. Ask the person to fix it or remove it in Test Case Manager, then call skill_upload again.";
@@ -55,14 +53,6 @@ struct UploadBody {
     pbi: Option<Value>,
     #[serde(default)]
     module: Option<String>,
-}
-
-/// `skill_upload` with the work root read from the app's settings.
-pub async fn skill_upload(ctx: &BridgeContext, c: &AdoClient, body: &str) -> (u16, String) {
-    match crate::skills::runtime::work_root() {
-        Ok(root) => skill_upload_in(ctx, c, &root, body).await,
-        Err(e) => (503, json!({ "error": e }).to_string()),
-    }
 }
 
 /// Queue a feature's test cases for the selected PBI, or read their ids back.
@@ -181,17 +171,10 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     if ctx.current_pbi.as_ref().map(|p| p.id) != Some(pbi) {
         return Err(fail(409, SELECT_PBI_FIRST.replace("{pbi}", &pbi.to_string())));
     }
-    let dir = feature_dir_in(work_root, feature).map_err(|e| fail(400, e))?;
 
     // One setup, publish or upload at a time while the registry is read and written.
     let _one_at_a_time = SETUP_LOCK.lock().await;
-    let mut reg = match load(&dir).map_err(|e| fail(400, e))? {
-        Some(r) => r,
-        None => return Err(fail(404, "There is no workspace with that name: run setup first.")),
-    };
-    if !super::publish::registry_org_is(&reg.wiki.organization, &ctx.org) {
-        return Err(fail(400, OTHER_ORG));
-    }
+    let (dir, mut reg) = open_in(work_root, feature, Some(&ctx.org))?;
     refresh(&dir, &mut reg);
     if let Some(why) = blocked(&reg).get("upload") {
         return Err(fail(409, format!("Cannot upload the test cases: {why}")));

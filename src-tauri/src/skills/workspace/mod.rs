@@ -40,11 +40,6 @@ pub fn valid_feature(feature: &str) -> bool {
         && crate::fs_safe::plain_folder_name(feature)
 }
 
-/// `work_root()/feature`, after the name check.
-pub fn feature_dir(feature: &str) -> Result<PathBuf, String> {
-    feature_dir_in(&crate::skills::runtime::work_root()?, feature)
-}
-
 /// `work_root/feature`. An invalid name is refused before any join, and so is
 /// a folder that is a symlink or junction, which could lead out of the root.
 pub fn feature_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, String> {
@@ -70,15 +65,33 @@ pub fn feature_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, String
 /// The said text when a feature has no registry yet.
 pub const NO_WORKSPACE: &str = "There is no workspace with that name: run setup first.";
 
-/// `feature_dir_in`, and the workspace must already be set up (it has a registry).
-/// The error is the status and sentence a route answers with; nothing is created.
-pub fn existing_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, (u16, String)> {
+/// Said when a workspace's registry names another organization than the signed-in one.
+pub const OTHER_ORG: &str = "That workspace belongs to another organization.";
+
+/// The one way a handler opens a workspace that must already exist: the
+/// folder (name and link checks), then its registry, then, when `org` is
+/// given, the check that the registry names that organization. The error is
+/// the status and sentence a route answers with: 400 for a bad name or
+/// another organization, 404 for no workspace, 500 for a damaged registry.
+/// Nothing is created.
+pub fn open_in(work_root: &Path, feature: &str, org: Option<&str>) -> Result<(PathBuf, Registry), (u16, String)> {
     let dir = feature_dir_in(work_root, feature).map_err(|e| (400, e))?;
-    match load(&dir) {
-        Ok(Some(_)) => Ok(dir),
-        Ok(None) => Err((404, NO_WORKSPACE.to_string())),
-        Err(e) => Err((500, e)),
+    let reg = match load(&dir) {
+        Ok(Some(r)) => r,
+        Ok(None) => return Err((404, NO_WORKSPACE.to_string())),
+        Err(e) => return Err((500, e)),
+    };
+    if let Some(org) = org {
+        if !publish::registry_org_is(&reg.wiki.organization, org) {
+            return Err((400, OTHER_ORG.to_string()));
+        }
     }
+    Ok((dir, reg))
+}
+
+/// `open_in` without the organization check, for the folder only.
+pub fn existing_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, (u16, String)> {
+    open_in(work_root, feature, None).map(|(dir, _)| dir)
 }
 
 pub(crate) fn is_link(meta: &std::fs::Metadata) -> bool {

@@ -3,6 +3,9 @@
 
 use crate::ado::AdoError;
 
+/// Said, as JSON with a 503, when a skill tool needs the person signed in.
+pub(crate) const SIGN_IN_FIRST: &str = "sign in to Test Case Manager first";
+
 pub(crate) type Failure = (u16, String);
 
 pub(crate) fn fail(code: u16, msg: impl Into<String>) -> Failure {
@@ -27,4 +30,14 @@ pub(crate) fn ado_text(e: &AdoError) -> Failure {
 
 pub(crate) fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// A skill route's error answer: `{"error": text}`.
+pub(crate) fn reply(code: u16, text: &str) -> (u16, String) {
+    (code, serde_json::json!({ "error": text }).to_string())
+}
+
+/// The one answer for "not signed in" across the skill routes.
+pub(crate) fn sign_in_first() -> (u16, String) {
+    reply(503, SIGN_IN_FIRST)
 }

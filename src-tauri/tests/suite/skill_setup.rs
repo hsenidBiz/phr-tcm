@@ -483,31 +483,59 @@ async fn skill_status_route() {
     let (code, _) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;
     assert_eq!(code, 200);
 
-    let (code, text) = skill_status_in(None, root.path(), "feature=feature").await;
+    let (code, text) = skill_status_in(None, root.path(), "org", "feature=feature").await;
     assert_eq!(code, 200);
     let out: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(out["next"], "design", "the analysis came down as published");
     assert!(out.get("wiki_changed").is_none());
 
-    let (code, text) = skill_status_in(None, root.path(), "feature=feature&check_wiki=true").await;
+    let (code, text) = skill_status_in(None, root.path(), "org", "feature=feature&check_wiki=true").await;
     assert_eq!(code, 503);
     assert!(text.contains("sign in to Test Case Manager first"));
 
-    let (code, _) = skill_status_in(None, root.path(), "").await;
+    let (code, _) = skill_status_in(None, root.path(), "org", "").await;
     assert_eq!(code, 400);
-    let (code, _) = skill_status_in(None, root.path(), "feature=nothing-here").await;
+    let (code, _) = skill_status_in(None, root.path(), "org", "feature=nothing-here").await;
     assert_eq!(code, 404);
 
     let s2 = MockServer::start().await;
     mock_wiki(&s2, "\"b2\"").await;
     let c2 = AdoClient::with_base_url("t".into(), s2.uri());
-    let (code, text) = skill_status_in(Some(&c2), root.path(), "feature=feature&check_wiki=true").await;
+    let (code, text) = skill_status_in(Some(&c2), root.path(), "org", "feature=feature&check_wiki=true").await;
     assert_eq!(code, 200, "{text}");
     let out: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(out["wiki_changed"], serde_json::json!(["/Feature/Requirement/DocB"]));
     for r in s2.received_requests().await.unwrap() {
         assert!(!r.url.query().unwrap_or("").contains("includeContent=true"), "status reads versions only");
     }
+}
+
+#[tokio::test]
+async fn status_check_wiki_reads_only_the_signed_in_organization() {
+    let s = MockServer::start().await;
+    mock_wiki(&s, "\"b1\"").await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let root = tempfile::tempdir().unwrap();
+    let (code, _) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;
+    assert_eq!(code, 200);
+
+    // The registry sits in a folder the assistant can write to: an edited organization is refused.
+    let ws = root.path().join("feature");
+    let mut reg = load(&ws).unwrap().unwrap();
+    reg.wiki.organization = "https://dev.azure.com/someone-else".into();
+    v2_lib::skills::workspace::save(&ws, &mut reg).unwrap();
+    let before = s.received_requests().await.unwrap().len();
+    let (code, text) = skill_status_in(Some(&c), root.path(), "org", "feature=feature&check_wiki=true").await;
+    assert_eq!(code, 400, "{text}");
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["error"], "That workspace belongs to another organization.");
+    assert_eq!(s.received_requests().await.unwrap().len(), before, "no request left for another organization");
+    // Without check_wiki nothing is read from the wiki, so the plain status still answers.
+    let (code, _) = skill_status_in(Some(&c), root.path(), "org", "feature=feature").await;
+    assert_eq!(code, 200);
+    // Refreshing by name refuses it the same way.
+    let (code, text) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"feature":"feature"}"#).await;
+    assert_eq!(code, 400, "{text}");
+    assert_eq!(s.received_requests().await.unwrap().len(), before);
 }
 
 #[tokio::test]

@@ -65,15 +65,15 @@ async fn no_client_503() {
         skills_publish_in(&c, None, d.path(), r#"{"feature":"demo","stage":"analysis"}"#).await,
         skills_upload_in(&c, None, d.path(), r#"{"feature":"demo","pbi":1}"#).await,
     ] {
-        assert_eq!(got, (503, "sign in to Test Case Manager first".to_string()));
+        assert_eq!(got, (503, json!({ "error": "sign in to Test Case Manager first" }).to_string()));
     }
 }
 
 #[tokio::test]
 async fn status_asks_for_a_feature() {
     let d = tempfile::tempdir().unwrap();
-    assert_eq!(skills_status_in(None, d.path(), "/skills/status").await.0, 400);
-    assert_eq!(skills_status_in(None, d.path(), "/skills/status?feature=..%2Fx").await.0, 400);
+    assert_eq!(skills_status_in(&ctx(), None, d.path(), "/skills/status").await.0, 400);
+    assert_eq!(skills_status_in(&ctx(), None, d.path(), "/skills/status?feature=..%2Fx").await.0, 400);
 }
 
 #[tokio::test]
@@ -277,4 +277,19 @@ async fn every_dispatched_pair_is_routed() {
         assert_ne!(got, (404, String::new()), "{method} {path}");
         assert_ne!(got.1, v2_lib::ai_bridge::WRITE_REFUSAL, "{method} {path}");
     }
+}
+
+#[tokio::test]
+async fn a_damaged_registry_is_a_500_everywhere() {
+    use v2_lib::skills::workspace::REGISTRY;
+    let d = tempfile::tempdir().unwrap();
+    let dir = set_up(d.path(), "demo");
+    std::fs::write(dir.join(REGISTRY), "{ not json").unwrap();
+    assert_eq!(skills_draw_journeys_in(d.path(), r#"{"feature":"demo"}"#).await.0, 500);
+    assert_eq!(skills_draw_test_design_in(d.path(), r#"{"feature":"demo"}"#).await.0, 500);
+    assert_eq!(skills_sources_in(d.path(), r#"{"feature":"demo","code":"x"}"#).await.0, 500);
+    assert_eq!(skills_status_in(&ctx(), None, d.path(), "/skills/status?feature=demo").await.0, 500);
+    let got = skills_ask_in(d.path(), r#"{"title":"t","feature":"demo"}"#, Duration::from_millis(10)).await;
+    assert_eq!(got.0, 500);
+    assert!(!got.1.contains("not json"), "{}", got.1);
 }
