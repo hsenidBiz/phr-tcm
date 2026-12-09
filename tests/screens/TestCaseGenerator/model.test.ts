@@ -1,0 +1,121 @@
+// tests/screens/TestCaseGenerator/model.test.ts
+import { expect, test } from "vitest";
+import {
+  commandLine, edgeCases, journeyCharts, questionRows, readDesign, readPublishPlan, stageLabel, stripLocalImages, toCaseRow,
+} from "../../../src/screens/TestCaseGenerator/model";
+
+test("each state reads as a plain word with its tone", () => {
+  expect(stageLabel("pending")).toEqual({ text: "Not started", tone: "muted" });
+  expect(stageLabel("stale")).toEqual({ text: "Out of date", tone: "warning" });
+  expect(stageLabel("stale", true)).toEqual({ text: "Partly uploaded", tone: "warning" });
+  expect(stageLabel("done", true)).toEqual({ text: "Done", tone: "success" });
+  expect(stageLabel("odd")).toEqual({ text: "odd", tone: "muted" });
+});
+
+test("command lines follow the command's hint and the --dir rule", () => {
+  expect(commandLine("setup", { featurePath: "/HR/Leave", wiki: "HR.wiki" }))
+    .toBe('/tcm:generate-test-cases setup "/HR/Leave" --wiki "HR.wiki"');
+  expect(commandLine("setup", { featurePath: "/HR/Leave" })).toBeNull();
+  expect(commandLine("setup", { feature: "leave" })).toBe("/tcm:generate-test-cases setup --dir leave");
+  expect(commandLine("analysis", { feature: "leave" })).toBe("/tcm:generate-test-cases analysis --dir leave");
+  expect(commandLine("upload", { feature: "leave", pbiId: 42 })).toBe("/tcm:generate-test-cases upload 42 --dir leave");
+  expect(commandLine("upload", { feature: "leave", pbiId: null })).toBeNull();
+  expect(commandLine("setup", {})).toBeNull();
+});
+
+test("journey charts come in drawing order", () => {
+  expect(journeyCharts(["test-analysis/journeys-2.svg", "test-analysis/journeys.json", "test-analysis/journeys-10.svg", "test-analysis/journeys-1.svg"]))
+    .toEqual(["test-analysis/journeys-1.svg", "test-analysis/journeys-2.svg", "test-analysis/journeys-10.svg"]);
+  expect(journeyCharts(["test-analysis/journeys.svg"])).toEqual(["test-analysis/journeys.svg"]);
+});
+
+const ANALYSIS = `### Apply for leave
+1. Open the form (UAC 1.1)
+#### Edge cases
+| No. | Edge case | UACs | Derived or stated |
+|---|---|---|---|
+| EC1 | No leave balance left. | UAC 1.2 | Stated |
+### Cancel leave
+#### Edge cases
+| No. | Edge case | UACs | Derived or stated |
+|---|---|---|---|
+| EC2 | Cancelled after approval. | UAC 2.1 | Derived |`;
+
+test("edge cases are read from every journey's table", () => {
+  expect(edgeCases(ANALYSIS)).toEqual([
+    { no: "EC1", journey: "Apply for leave", text: "No leave balance left.", uacs: "UAC 1.2", kind: "Stated" },
+    { no: "EC2", journey: "Cancel leave", text: "Cancelled after approval.", uacs: "UAC 2.1", kind: "Derived" },
+  ]);
+  expect(edgeCases("no tables here")).toEqual([]);
+});
+
+test("the questions summary is read row by row", () => {
+  const md = `## Summary\n\n| No. | Question | For | Status |\n|---|---|---|---|\n| Q1 | Is half a day allowed? | BA | Open |\n\n## For the BA\n| Q9 | not in summary | BA | Open |`;
+  expect(questionRows(md)).toEqual([{ no: "Q1", question: "Is half a day allowed?", owner: "BA", status: "Open" }]);
+});
+
+test("local image links are dropped, web ones kept", () => {
+  expect(stripLocalImages("A\n![User journeys](journeys.svg)\nB ![x](https://example.com/a.png)"))
+    .toBe("A\n\nB ![x](https://example.com/a.png)");
+});
+
+const DESIGN = JSON.stringify({
+  title: "Test design: Leave",
+  common_preconditions: ["Leave module is on."],
+  topics: [{ label: "Apply", children: [{ label: "Form", cases: [
+    { id: "TC01", type: "positive", priority: 2, title: "Form opens", technique: "Requirement check",
+      preconditions: ["Signed in as an employee."], steps: [{ do: "Open Leave.", expect: "The form opens." }], ado: 1234 },
+  ] }] }],
+});
+
+test("design cases are found at any depth, with their topic path", () => {
+  const r = readDesign(DESIGN);
+  if (!r.ok) throw new Error(r.error);
+  expect(r.commonPreconditions).toEqual(["Leave module is on."]);
+  expect(r.cases).toEqual([expect.objectContaining({ id: "TC01", topic: "Apply / Form", ado: 1234, priority: 2 })]);
+});
+
+test("a broken test-cases.json is a sentence, not a crash", () => {
+  const r = readDesign("{ nope");
+  expect(r.ok).toBe(false);
+  if (!r.ok) expect(r.error).toMatch(/^test-cases\.json could not be read: /);
+});
+
+test("a design case becomes a View Test Cases row", () => {
+  const r = readDesign(DESIGN);
+  if (!r.ok) throw new Error(r.error);
+  const row = toCaseRow(r.cases[0], r.commonPreconditions);
+  expect(row.idLabel).toBe("TC01 · #1234");
+  expect(row.meta).toBe("P2 · positive · 1 steps");
+  expect(row.full.id).toBe(1234);
+  expect(row.full.steps).toEqual([{ action: "Open Leave.", expected: "The form opens." }]);
+  expect(row.full.preconditions).toBe("- Leave module is on.\n- Signed in as an employee.");
+});
+
+const DRY = {
+  dry_run: true, stage: "analysis",
+  parent_page: { path: "/HR/Leave/Test Analysis", action: "create" },
+  attachments: [{ file: "test-analysis/journeys.svg", name: "journeys-1a2b.svg", action: "upload", n: 1 }],
+  pages: [
+    { file: "test-analysis/test-analysis.md", path: "/HR/Leave/Test Analysis/Test analysis", action: "create", new_text: "# A\nB", old_text: null, diff_omitted: null },
+    { file: "test-analysis/questions-and-answers.md", path: "/HR/Leave/Test Analysis/Questions and answers", action: "update", new_text: null, old_text: null, diff_omitted: "too large to show the changes" },
+  ],
+  links_left_as_they_are: [], comment: { task: 77, title: "Analyse leave", type: "Task", text: "Test analysis published." },
+  changed: true, wiki: { project: "HR", wiki: "HR.wiki", parent_page: "/HR/Leave/Test Analysis" },
+};
+
+test("the publish dry run is read page by page", () => {
+  const v = readPublishPlan(DRY);
+  expect(v?.parent).toEqual({ path: "/HR/Leave/Test Analysis", action: "create" });
+  expect(v?.pages[0]).toEqual({ file: "test-analysis/test-analysis.md", path: "/HR/Leave/Test Analysis/Test analysis", action: "create", newText: "# A\nB", oldText: null, omitted: null });
+  expect(v?.pages[1].omitted).toBe("too large to show the changes");
+  expect(v?.attachments).toEqual([{ file: "test-analysis/journeys.svg", name: "journeys-1a2b.svg", action: "upload" }]);
+  expect(v?.comment).toEqual({ task: 77, title: "Analyse leave", type: "Task", text: "Test analysis published." });
+});
+
+test("a payload that is not the dry run reads as null", () => {
+  expect(readPublishPlan(null)).toBeNull();
+  expect(readPublishPlan({ pages: "x" })).toBeNull();
+  expect(readPublishPlan({ ...DRY, pages: [{ path: 3, action: "create" }] })).toBeNull();
+  expect(readPublishPlan({ ...DRY, pages: [{ path: "/p", action: "remove" }] })).toBeNull();
+});
