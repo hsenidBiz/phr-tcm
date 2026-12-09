@@ -258,12 +258,55 @@ fn feature_dir_in_does_not_follow_a_junction() {
         .args(["/C", "mklink", "/J"])
         .arg(&link)
         .arg(outside.path())
-        .output();
-    match made {
-        Ok(o) if o.status.success() => {
-            assert!(link.exists());
-            assert!(feature_dir_in(root.path(), "sneaky").is_err());
-        }
-        other => eprintln!("junction could not be created, test skipped: {other:?}"),
-    }
+        .output()
+        .expect("cmd runs");
+    assert!(made.status.success(), "mklink /J must work on this machine: {made:?}");
+    assert!(link.exists());
+    assert!(feature_dir_in(root.path(), "sneaky").is_err());
+}
+
+#[test]
+fn a_recorded_file_that_cannot_be_read_counts_as_changed() {
+    // A file over the read cap cannot be hashed; with no recorded hash it used to read as "unchanged".
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "test-analysis/test-analysis.md", "x");
+    let big = std::fs::OpenOptions::new().write(true).open(dir.path().join("test-analysis/test-analysis.md")).unwrap();
+    big.set_len(64 * 1024 * 1024 + 1).unwrap();
+    drop(big);
+    assert!(file_sha(&dir.path().join("test-analysis/test-analysis.md")).is_err());
+    let mut reg = new_registry(wiki());
+    reg.stages.analysis.pages.insert(
+        "test-analysis.md".into(),
+        PageRec { path: "/Feature/Test Analysis/Test analysis".into(), version: None, sha: None },
+    );
+    refresh(dir.path(), &mut reg);
+    assert_eq!(reg.stages.analysis.state, "drafted");
+}
+
+#[test]
+fn a_bad_cases_file_shows_in_status_as_a_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reg = new_registry(wiki());
+    cases_file(dir.path(), "{");
+    let s = status(dir.path(), &mut reg);
+    assert_eq!(s["note"], "test-design/test-cases.json is not valid JSON.");
+    cases_file(dir.path(), TWO_CASES);
+    assert!(status(dir.path(), &mut reg).get("note").is_none());
+    std::fs::write(dir.path().join("test-design/test-cases.json"), vec![b' '; 3 * 1024 * 1024]).unwrap();
+    assert!(status(dir.path(), &mut reg)["note"].as_str().unwrap().contains("too big"));
+}
+
+#[test]
+fn error_sentences_hold_no_local_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let here = dir.path().to_str().unwrap().to_string();
+    put(dir.path(), REGISTRY, "{");
+    assert!(!load(dir.path()).unwrap_err().contains(&here));
+    std::fs::write(dir.path().join(REGISTRY), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    assert!(!load(dir.path()).unwrap_err().contains(&here));
+    cases_file(dir.path(), "{");
+    assert!(!read_cases(dir.path()).unwrap_err().contains(&here));
+    let missing = dir.path().join("nothing-here");
+    assert!(!file_sha(&missing.join("x.md")).unwrap_err().contains(&here));
+    assert!(!feature_dir_in(dir.path(), "../x").unwrap_err().contains(&here));
 }

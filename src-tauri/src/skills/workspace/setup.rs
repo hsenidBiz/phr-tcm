@@ -1,0 +1,463 @@
+//! `setup` of the published `workspace.py`, as a plan and an apply: the plan
+//! reads the files and a snapshot of the wiki and writes nothing; the apply
+//! writes the documents and pages and records what it did. A snapshot is read
+//! by `setup_read`. Wiki text and the registry are untrusted: every name that
+//! becomes a path is checked here before it is used.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde_json::{json, Value};
+
+use super::links::{from_wiki, stage_page_links};
+use super::registry::{
+    file_sha, load, local_changed, log, read_cases, save, stage_files, stage_of, stage_of_mut, status, text_sha,
+    AttRec, Input, PageRec, Registry,
+};
+use super::stages::{StageSpec, ATTACHMENT_TYPES, STAGES};
+use super::{feature_dir_in, join_no_links, valid_feature};
+use crate::ado::wiki_read::{TreeNode, VersionedPage};
+use crate::fs_safe::{plain_folder_name, safe_entry};
+
+pub const NO_REQUIREMENT: &str = "The feature page has no Requirement sub-page";
+pub const STALE_REASON: &str = "a requirement or solution page changed on the wiki";
+const INPUT_FOLDERS: [&str; 2] = ["requirement", "solution"];
+const MAX_NAME_CHARS: usize = 100;
+const MAX_FOLDER_CHARS: usize = 60;
+const WRITE_FAILED: &str = "A workspace file could not be written.";
+
+/// A picture of a wiki image link in a document: `![alt](/.attachments/...`.
+static PICTURE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\(/\.attachments/").expect("picture pattern"));
+
+/// What setup read from the wiki. `inputs`: (kind, the document page with its
+/// text, how many pages lie under it that were not read).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub feature: VersionedPage,
+    pub tree: TreeNode,
+    pub inputs: Vec<(String, VersionedPage, usize)>,
+    /// Stage key -> local file -> the wiki page of it, for the pages that exist.
+    pub stage_pages: BTreeMap<&'static str, BTreeMap<String, VersionedPage>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prefer {
+    Wiki,
+    Local,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetupPlan {
+    /// Stage key -> "download", "keep", "in sync", "adopt", "conflict", "keep local" or "nothing on the wiki".
+    pub actions: BTreeMap<&'static str, String>,
+    /// (`<stage folder>/<file>`, attachment name on the wiki) to read before applying.
+    pub fetch: Vec<(String, String)>,
+    pub notes: Vec<String>,
+    pub inputs_changed: bool,
+}
+
+/// `/` and the path without its outer slashes.
+pub fn normalize_path(p: &str) -> String {
+    format!("/{}", p.trim().trim_matches('/'))
+}
+
+pub fn leaf(path: &str) -> &str {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or("")
+}
+
+fn belongs_to(old: &str, new: &str) -> String {
+    format!("This workspace belongs to {old}: use another folder for {new}")
+}
+
+/// `safe_name` of the published script, kept to names Windows takes literally.
+fn safe_name(name: &str) -> Option<String> {
+    let replaced: String = name
+        .chars()
+        .map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '-' } else { c })
+        .collect();
+    let trim = |s: &str| s.trim_matches(|c| c == ' ' || c == '.').to_string();
+    let capped: String = trim(&replaced).chars().take(MAX_NAME_CHARS).collect();
+    let capped = trim(&capped);
+    if capped.is_empty() {
+        return None;
+    }
+    if plain_folder_name(&capped) {
+        return Some(capped);
+    }
+    // A device name (`con`, `con.x`) gets a suffix; its dots go too, since Windows reads `con.x` as the device.
+    let fixed = format!("{}-page", capped.replace('.', "-"));
+    plain_folder_name(&fixed).then_some(fixed)
+}
+
+struct NewInput<'a> {
+    kind: &'a str,
+    page: &'a VersionedPage,
+    rel: String,
+}
+
+/// The documents setup keeps, with their local names, and the notes about those it leaves out.
+fn plan_inputs(snap: &Snapshot) -> Result<(Vec<NewInput<'_>>, Vec<String>), String> {
+    let mut out = Vec::new();
+    let mut notes = Vec::new();
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    for (kind, page, deeper) in &snap.inputs {
+        let Some(folder) = INPUT_FOLDERS.iter().find(|f| *f == kind) else { continue };
+        if page.content.trim().is_empty() {
+            notes.push(format!("{} has no text and was left out", page.path));
+            continue;
+        }
+        if *deeper > 0 {
+            notes.push(format!("{deeper} page(s) under {} were not downloaded", page.path));
+        }
+        let pictures = PICTURE.find_iter(&page.content).count();
+        if pictures > 0 {
+            notes.push(format!("{pictures} picture(s) in {} were not downloaded", page.path));
+        }
+        let name = safe_name(leaf(&page.path)).ok_or_else(|| "A wiki page has a name that cannot be a file name".to_string())?;
+        // Two pages can share a file name once the odd characters are gone; neither may replace the other.
+        let mut rel = format!("{folder}/{name}.md");
+        let mut n = 1;
+        while !used.insert(rel.to_ascii_lowercase()) {
+            n += 1;
+            rel = format!("{folder}/{name}-{n}.md");
+        }
+        out.push(NewInput { kind: folder, page, rel });
+    }
+    Ok((out, notes))
+}
+
+/// `requirement/<name>` or `solution/<name>`, and nothing else: a recorded
+/// file name is data an assistant can write.
+fn input_parts(file: &str) -> Option<Vec<&str>> {
+    let parts = safe_entry(file)?;
+    (parts.len() == 2 && INPUT_FOLDERS.contains(&parts[0])).then_some(parts)
+}
+
+/// A local attachment name that is one plain file of a kind the wiki holds,
+/// and an attachment name that cannot change the route. Both come from wiki text.
+fn attachment_ok(local: &str, name: &str) -> bool {
+    let lower = local.to_ascii_lowercase();
+    plain_folder_name(local)
+        && !local.chars().any(char::is_control)
+        && ATTACHMENT_TYPES.iter().any(|t| lower.ends_with(t))
+        && !name.is_empty()
+        && name != "."
+        && !name.contains(['/', '\\'])
+        && !name.contains("..")
+        && !name.chars().any(char::is_control)
+}
+
+struct ViewPage {
+    path: String,
+    version: Option<String>,
+    text: String,
+}
+
+struct StageView {
+    pages: BTreeMap<String, ViewPage>,
+    attached: BTreeMap<String, (String, u32)>,
+    notes: Vec<String>,
+}
+
+fn stage_view(feature_path: &str, feature_id: i64, spec: &StageSpec, snap: &Snapshot) -> StageView {
+    let links = stage_page_links(feature_path, spec);
+    let mut view = StageView { pages: BTreeMap::new(), attached: BTreeMap::new(), notes: Vec::new() };
+    let Some(on_wiki) = snap.stage_pages.get(spec.key) else { return view };
+    for (file, _) in spec.pages {
+        let Some(page) = on_wiki.get(file) else { continue };
+        let (text, found) = from_wiki(&page.content, feature_id, &links);
+        view.pages.insert(file.to_string(), ViewPage { path: page.path.clone(), version: page.version.clone(), text });
+        for (local, (name, n)) in found {
+            if attachment_ok(&local, &name) {
+                view.attached.insert(local, (name, n));
+            } else {
+                view.notes.push(format!("A file attached to the {} was not downloaded: its name is not one Test Case Manager saves", spec.what.to_lowercase()));
+            }
+        }
+    }
+    view
+}
+
+fn is_regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !super::is_link(&m))
+}
+
+/// The work of `sync_stage` up to the writes: what to do with one stage.
+fn stage_action(dir: &Path, reg: &Registry, spec: &StageSpec, view: &StageView, prefer: Option<Prefer>) -> String {
+    if view.pages.is_empty() {
+        return "nothing on the wiki".to_string();
+    }
+    let st = stage_of(reg, spec);
+    let (have_pages, have_files) = stage_files(dir, spec);
+    let folder = dir.join(spec.folder);
+    let action = if have_pages.is_empty() && have_files.is_empty() {
+        "download"
+    } else if !st.pages.is_empty() {
+        let mine = local_changed(dir, st, spec);
+        let theirs = view.pages.keys().collect::<BTreeSet<_>>() != st.pages.keys().collect::<BTreeSet<_>>()
+            || view.pages.iter().any(|(f, p)| st.pages.get(f).and_then(|r| r.version.as_ref()) != p.version.as_ref())
+            || view.attached.iter().map(|(f, (n, _))| (f, Some(n))).collect::<BTreeMap<_, _>>()
+                != st.attachments.iter().map(|(f, r)| (f, r.name.as_ref())).collect::<BTreeMap<_, _>>();
+        match (mine, theirs) {
+            (true, true) => "conflict",
+            (_, true) => "download",
+            (true, false) => "keep",
+            (false, false) => "in sync",
+        }
+    } else {
+        let same = view.pages.keys().collect::<BTreeSet<_>>() == have_pages.iter().collect::<BTreeSet<_>>()
+            && view.pages.iter().all(|(f, p)| file_sha(&folder.join(f)).ok().is_some_and(|s| s == text_sha(&p.text)));
+        if same {
+            "adopt"
+        } else {
+            "conflict"
+        }
+    };
+    match (action, prefer) {
+        ("conflict", Some(Prefer::Wiki)) => "download",
+        ("conflict", Some(Prefer::Local)) => "keep local",
+        (a, _) => a,
+    }
+    .to_string()
+}
+
+/// Work out what setup would do; write nothing.
+pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Prefer>) -> Result<SetupPlan, String> {
+    let new_path = normalize_path(&snap.feature.path);
+    let old_path = normalize_path(&reg.wiki.feature_path);
+    if old_path != new_path {
+        return Err(belongs_to(&reg.wiki.feature_path, &snap.feature.path));
+    }
+    if !snap.inputs.iter().any(|(k, _, _)| k == "requirement") {
+        return Err(NO_REQUIREMENT.to_string());
+    }
+    let (inputs, mut notes) = plan_inputs(snap)?;
+    let before: BTreeSet<(&str, Option<&str>)> = reg.inputs.iter().map(|i| (i.page.as_str(), i.version.as_deref())).collect();
+    let now: BTreeSet<(&str, Option<&str>)> = inputs.iter().map(|i| (i.page.path.as_str(), i.page.version.as_deref())).collect();
+    let inputs_changed = !reg.inputs.is_empty() && before != now;
+    let kept: BTreeSet<&str> = inputs.iter().map(|i| i.rel.as_str()).collect();
+    for old in reg.inputs.iter().filter(|i| !kept.contains(i.file.as_str())) {
+        match input_parts(&old.file) {
+            None => notes.push("A recorded document had a name that was not safe and was left alone".to_string()),
+            Some(parts) => {
+                if join_no_links(dir, &parts).is_ok_and(|p| is_regular_file(&p)) {
+                    notes.push(format!("{} is no longer on the wiki and was removed", old.file));
+                }
+            }
+        }
+    }
+    let feature_id = snap.feature.id.unwrap_or(reg.wiki.feature_id);
+    let mut actions = BTreeMap::new();
+    let mut fetch = Vec::new();
+    for spec in STAGES.iter() {
+        let view = stage_view(&new_path, feature_id, spec, snap);
+        notes.extend(view.notes.iter().cloned());
+        let action = stage_action(dir, reg, spec, &view, prefer);
+        if action == "download" || action == "adopt" {
+            for (file, (name, _)) in &view.attached {
+                if action == "download" || !dir.join(spec.folder).join(file).is_file() {
+                    fetch.push((format!("{}/{file}", spec.folder), name.clone()));
+                }
+            }
+        }
+        actions.insert(spec.key, action);
+    }
+    if inputs_changed {
+        notes.push("A requirement or solution page changed on the wiki since the last setup".to_string());
+    }
+    Ok(SetupPlan { actions, fetch, notes, inputs_changed })
+}
+
+/// One file in the workspace, written atomically: no part of the way is a
+/// link, and a folder on the way is made when missing.
+fn write_inside(dir: &Path, parts: &[&str], text: &str) -> Result<(), String> {
+    let target = join_no_links(dir, parts)?;
+    let folder = target.parent().ok_or_else(|| WRITE_FAILED.to_string())?;
+    std::fs::create_dir_all(folder).map_err(|e| {
+        crate::applog::warn(format!("skills: could not create {}: {e}", folder.display()));
+        WRITE_FAILED.to_string()
+    })?;
+    // The folder was just made: look again, so a link put there in between is not written through.
+    let target = join_no_links(dir, parts)?;
+    if std::fs::symlink_metadata(&target).is_ok_and(|m| m.is_dir()) {
+        return Err("A workspace file is a folder.".to_string());
+    }
+    crate::ai_tools::atomic_write(&target, text).map_err(|e| {
+        crate::applog::warn(format!("skills: could not write the workspace file: {e}"));
+        WRITE_FAILED.to_string()
+    })
+}
+
+/// `status`, with the folder name as the feature and the page path beside it.
+pub fn describe(dir: &Path, reg: &mut Registry) -> Value {
+    let mut out = status(dir, reg);
+    out["feature_page"] = json!(reg.wiki.feature_path);
+    out["feature"] = json!(dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+    out
+}
+
+/// Do what the plan says. `fetched`: `<stage folder>/<file>` -> the attachment's bytes.
+pub fn apply_setup(
+    dir: &Path,
+    reg: &mut Registry,
+    snap: &Snapshot,
+    plan: &SetupPlan,
+    fetched: &BTreeMap<String, Vec<u8>>,
+    today: &str,
+) -> Result<Value, String> {
+    let new_path = normalize_path(&snap.feature.path);
+    if normalize_path(&reg.wiki.feature_path) != new_path {
+        return Err(belongs_to(&reg.wiki.feature_path, &snap.feature.path));
+    }
+    let first = reg.ledger.is_empty();
+    let mut notes = plan.notes.clone();
+    std::fs::create_dir_all(dir).map_err(|e| {
+        crate::applog::warn(format!("skills: could not create {}: {e}", dir.display()));
+        "The workspace folder could not be created.".to_string()
+    })?;
+
+    // Documents: the wiki always wins.
+    let (inputs, _) = plan_inputs(snap)?;
+    let mut new_inputs = Vec::new();
+    for i in &inputs {
+        let parts = input_parts(&i.rel).ok_or_else(|| WRITE_FAILED.to_string())?;
+        write_inside(dir, &parts, &i.page.content)?;
+        new_inputs.push(Input { kind: i.kind.to_string(), page: i.page.path.clone(), file: i.rel.clone(), version: i.page.version.clone() });
+    }
+    let kept: BTreeSet<&str> = new_inputs.iter().map(|i| i.file.as_str()).collect();
+    for old in reg.inputs.iter().filter(|i| !kept.contains(i.file.as_str())) {
+        if let Some(parts) = input_parts(&old.file) {
+            if let Ok(path) = join_no_links(dir, &parts) {
+                if is_regular_file(&path) && std::fs::remove_file(&path).is_err() {
+                    notes.push(format!("{} could not be removed", old.file));
+                }
+            }
+        }
+    }
+    reg.inputs = new_inputs;
+
+    // Stages.
+    let feature_id = snap.feature.id.unwrap_or(reg.wiki.feature_id);
+    for spec in STAGES.iter() {
+        let action = plan.actions.get(spec.key).map(String::as_str).unwrap_or("nothing on the wiki");
+        let view = stage_view(&new_path, feature_id, spec, snap);
+        apply_stage(dir, reg, spec, action, &view, fetched, &mut notes)?;
+    }
+    if plan.inputs_changed {
+        for spec in STAGES.iter() {
+            let st = stage_of_mut(reg, spec);
+            if !st.pages.is_empty() {
+                st.stale = Some(STALE_REASON.to_string());
+            }
+        }
+    }
+
+    // Test cases that already carry an ADO id keep it.
+    match read_cases(dir) {
+        Ok((_, cases)) => {
+            for (id, wid) in super::registry::known_ids(reg, &cases) {
+                reg.stages.upload.cases.entry(id).or_insert(wid);
+            }
+        }
+        Err(note) => notes.push(note),
+    }
+    let line = format!("setup: {} from {}", if first { "workspace created" } else { "workspace refreshed" }, reg.wiki.feature_path);
+    log(reg, &line, today);
+    save(dir, reg)?;
+    let mut out = describe(dir, reg);
+    let documents: Vec<&str> = reg.inputs.iter().map(|i| i.file.as_str()).collect();
+    out["documents"] = json!(documents);
+    out["wiki_sync"] = json!(plan.actions);
+    out["notes"] = json!(notes);
+    let conflicts: Vec<&str> = plan.actions.iter().filter(|(_, a)| *a == "conflict").map(|(k, _)| *k).collect();
+    if !conflicts.is_empty() {
+        out["conflicts"] = json!(format!(
+            "The local files and the wiki both changed for: {}. Nothing was overwritten. Run setup again with prefer set to \"wiki\" or \"local\".",
+            conflicts.join(", ")
+        ));
+    }
+    Ok(out)
+}
+
+fn apply_stage(
+    dir: &Path,
+    reg: &mut Registry,
+    spec: &StageSpec,
+    action: &str,
+    view: &StageView,
+    fetched: &BTreeMap<String, Vec<u8>>,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
+    let folder = dir.join(spec.folder);
+    if action == "download" {
+        for (file, page) in &view.pages {
+            write_inside(dir, &[spec.folder, file.as_str()], &page.text)?;
+        }
+    }
+    if action == "download" || action == "adopt" {
+        for (file, _) in &view.attached {
+            if action == "adopt" && folder.join(file).is_file() {
+                continue;
+            }
+            let Some(bytes) = fetched.get(&format!("{}/{file}", spec.folder)) else {
+                return Err("A file the wiki holds was not downloaded: run setup again.".to_string());
+            };
+            match String::from_utf8(bytes.clone()) {
+                Ok(text) => write_inside(dir, &[spec.folder, file.as_str()], &text)?,
+                Err(_) => notes.push(format!("A file attached to the {} is not text and was not downloaded", spec.what.to_lowercase())),
+            }
+        }
+        let st = stage_of_mut(reg, spec);
+        st.pages = view
+            .pages
+            .iter()
+            .map(|(f, p)| {
+                let sha = file_sha(&folder.join(f)).ok();
+                (f.clone(), PageRec { path: p.path.clone(), version: p.version.clone(), sha })
+            })
+            .collect();
+        st.attachments = view
+            .attached
+            .iter()
+            .filter(|(f, _)| folder.join(f).is_file())
+            .map(|(f, (name, n))| (f.clone(), AttRec { name: Some(name.clone()), n: *n, sha: file_sha(&folder.join(f)).ok() }))
+            .collect();
+    } else if action == "keep local" {
+        // The person chose the local files over a newer wiki: record the wiki's versions, so the
+        // next publish updates those pages. The hashes stay, so the stage reads as drafted.
+        let st = stage_of_mut(reg, spec);
+        for (f, p) in &view.pages {
+            let rec = st.pages.entry(f.clone()).or_insert_with(|| PageRec { path: p.path.clone(), version: None, sha: None });
+            rec.version = p.version.clone();
+        }
+        for (f, (name, n)) in &view.attached {
+            let rec = st.attachments.entry(f.clone()).or_insert_with(|| AttRec { name: None, n: 0, sha: None });
+            rec.name = Some(name.clone());
+            rec.n = *n;
+        }
+    }
+    Ok(())
+}
+
+/// The feature's folder under the work root: its slug, or the slug with the
+/// page id when that name is a Windows device name or another feature's.
+pub fn pick_folder(work_root: &Path, feature_path: &str, page_id: i64) -> Result<String, String> {
+    let base = crate::workspace::slug(leaf(feature_path));
+    let cut = |s: &str, room: usize| s.chars().take(room).collect::<String>().trim_end_matches('-').to_string();
+    let suffix = format!("-{page_id}");
+    let candidates = [cut(&base, MAX_FOLDER_CHARS), format!("{}{suffix}", cut(&base, MAX_FOLDER_CHARS.saturating_sub(suffix.len())))];
+    let mut owner = None;
+    for name in candidates.iter().filter(|n| valid_feature(n)) {
+        let dir: PathBuf = feature_dir_in(work_root, name)?;
+        match load(&dir) {
+            Ok(None) => return Ok(name.clone()),
+            Ok(Some(r)) if normalize_path(&r.wiki.feature_path) == normalize_path(feature_path) => return Ok(name.clone()),
+            Ok(Some(r)) => owner = Some(r.wiki.feature_path),
+            Err(_) => owner = Some("another feature".to_string()),
+        }
+    }
+    Err(belongs_to(&owner.unwrap_or_else(|| "another feature".to_string()), feature_path))
+}
+

@@ -5,11 +5,14 @@
 
 pub mod links;
 pub mod registry;
+pub mod setup;
+pub mod setup_read;
 pub mod stages;
 
 use std::path::{Path, PathBuf};
 
 pub use registry::*;
+pub use setup::*;
 pub use stages::*;
 
 /// The registry's file name, in the feature's folder.
@@ -54,7 +57,7 @@ pub fn feature_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, String
     }
 }
 
-fn is_link(meta: &std::fs::Metadata) -> bool {
+pub(crate) fn is_link(meta: &std::fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;
     }
@@ -67,4 +70,32 @@ fn is_link(meta: &std::fs::Metadata) -> bool {
         }
     }
     false
+}
+
+const LINK_REFUSED: &str = "A workspace folder or file is a link, which is not followed.";
+
+/// `base` joined with `parts`, when none of those parts that already exist
+/// is a symlink or junction, and every part but the last is a folder. The
+/// parts are not checked for being plain names: do that first.
+pub(crate) fn join_no_links(base: &Path, parts: &[&str]) -> Result<PathBuf, String> {
+    let mut cur = base.to_path_buf();
+    for (i, part) in parts.iter().enumerate() {
+        cur.push(part);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(meta) => {
+                if is_link(&meta) {
+                    return Err(LINK_REFUSED.to_string());
+                }
+                if i + 1 < parts.len() && !meta.is_dir() {
+                    return Err("A workspace folder is a file.".to_string());
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                crate::applog::warn(format!("skills: could not inspect {}: {e}", cur.display()));
+                return Err("A workspace file could not be read.".to_string());
+            }
+        }
+    }
+    Ok(cur)
 }

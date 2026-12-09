@@ -1908,7 +1908,7 @@ fn unfile_wiki_path(raw: &str) -> Option<String> {
 
 /// Percent-decoding for URL pieces. `+` is left alone: it is literal in a
 /// path, and a page title may legitimately contain one.
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

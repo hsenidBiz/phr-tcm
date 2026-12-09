@@ -3,6 +3,7 @@
 //! Field names and order follow the published file verbatim.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -206,13 +207,16 @@ pub fn text_sha(text: &str) -> String {
 }
 
 /// A markdown file by its text (line endings set aside), any other by its bytes.
+/// The file is read through a cap, not sized first: a file that grows between
+/// a size check and a read is still stopped at the cap.
 pub fn file_sha(path: &Path) -> Result<String, String> {
     const FAILED: &str = "A workspace file could not be read.";
-    let meta = std::fs::metadata(path).map_err(|_| FAILED.to_string())?;
-    if meta.len() > MAX_HASHED_FILE_BYTES {
+    let file = std::fs::File::open(path).map_err(|_| FAILED.to_string())?;
+    let mut data = Vec::new();
+    file.take(MAX_HASHED_FILE_BYTES + 1).read_to_end(&mut data).map_err(|_| FAILED.to_string())?;
+    if data.len() as u64 > MAX_HASHED_FILE_BYTES {
         return Err("A workspace file is too big to read.".to_string());
     }
-    let data = std::fs::read(path).map_err(|_| FAILED.to_string())?;
     if path.extension().and_then(|e| e.to_str()) == Some("md") {
         Ok(text_sha(&String::from_utf8_lossy(&data)))
     } else {
@@ -220,7 +224,7 @@ pub fn file_sha(path: &Path) -> Result<String, String> {
     }
 }
 
-fn stage_of<'a>(reg: &'a Registry, spec: &StageSpec) -> &'a Stage {
+pub(crate) fn stage_of<'a>(reg: &'a Registry, spec: &StageSpec) -> &'a Stage {
     if spec.key == ANALYSIS.key {
         &reg.stages.analysis
     } else {
@@ -228,7 +232,7 @@ fn stage_of<'a>(reg: &'a Registry, spec: &StageSpec) -> &'a Stage {
     }
 }
 
-fn stage_of_mut<'a>(reg: &'a mut Registry, spec: &StageSpec) -> &'a mut Stage {
+pub(crate) fn stage_of_mut<'a>(reg: &'a mut Registry, spec: &StageSpec) -> &'a mut Stage {
     if spec.key == ANALYSIS.key {
         &mut reg.stages.analysis
     } else {
@@ -237,7 +241,9 @@ fn stage_of_mut<'a>(reg: &'a mut Registry, spec: &StageSpec) -> &'a mut Stage {
 }
 
 /// (markdown files present, attachment files present), as names inside the stage's folder.
-fn stage_files(dir: &Path, spec: &StageSpec) -> (Vec<String>, Vec<String>) {
+/// Deliberate divergence from the published script: a file named exactly `.svg`
+/// or `.json` counts as an attachment here (Python sees no suffix on it).
+pub fn stage_files(dir: &Path, spec: &StageSpec) -> (Vec<String>, Vec<String>) {
     let folder = dir.join(spec.folder);
     let pages = spec.pages.iter().filter(|(f, _)| folder.join(f).is_file()).map(|(f, _)| f.to_string()).collect();
     let mut attachments: Vec<String> = match std::fs::read_dir(&folder) {
@@ -257,14 +263,17 @@ fn stage_files(dir: &Path, spec: &StageSpec) -> (Vec<String>, Vec<String>) {
 }
 
 /// True when a local file differs from what was last published, is new, or is gone.
-fn local_changed(dir: &Path, st: &Stage, spec: &StageSpec) -> bool {
+/// A recorded file that cannot be read counts as changed, whatever was recorded.
+pub fn local_changed(dir: &Path, st: &Stage, spec: &StageSpec) -> bool {
     let folder = dir.join(spec.folder);
     let (pages, attachments) = stage_files(dir, spec);
     let same = |names: &[String], recorded: Vec<(&String, &Option<String>)>| {
         if names.len() != recorded.len() || !names.iter().all(|n| recorded.iter().any(|(k, _)| *k == n)) {
             return false;
         }
-        recorded.iter().all(|(name, sha)| file_sha(&folder.join(name)).ok().as_ref() == sha.as_ref())
+        recorded
+            .iter()
+            .all(|(name, sha)| file_sha(&folder.join(name)).ok().is_some_and(|s| Some(&s) == sha.as_ref()))
     };
     let page_recs = st.pages.iter().map(|(k, v)| (k, &v.sha)).collect();
     let att_recs = st.attachments.iter().map(|(k, v)| (k, &v.sha)).collect();
@@ -279,6 +288,8 @@ fn case_id(case: &Value) -> Option<String> {
     }
 }
 
+/// Deliberate divergence: only a positive whole number (or a string of one)
+/// counts as an ADO id. Python's `int()` also takes floats and negatives.
 fn ado_id(case: &Value) -> Option<i64> {
     match case.get("ado")? {
         Value::Number(n) => n.as_i64().filter(|i| *i > 0),
@@ -347,6 +358,8 @@ pub fn refresh(dir: &Path, reg: &mut Registry) {
         .to_string();
     }
     let cases = read_cases(dir).map(|(_, c)| c).unwrap_or_default();
+    // Deliberate divergence: the upload counts only cases with a usable id
+    // (Python raises on a case with none).
     let have = known_ids(reg, &cases);
     let ids: Vec<String> = cases.iter().filter_map(case_id).collect();
     let missing = ids.iter().filter(|id| !have.contains_key(*id)).count();
@@ -401,7 +414,7 @@ pub fn status(dir: &Path, reg: &mut Registry) -> Value {
         stages.insert(name.into(), Value::Object(entry));
     }
     stages.insert("upload".into(), json!({ "state": reg.stages.upload.state }));
-    json!({
+    let mut out = json!({
         "workspace": dir.to_string_lossy(),
         "feature": reg.wiki.feature_path,
         "stages": stages,
@@ -410,5 +423,10 @@ pub fn status(dir: &Path, reg: &mut Registry) -> Value {
         "requirement_only": !reg.inputs.iter().any(|i| i.kind == "solution"),
         "sources": reg.sources,
         "module": reg.module,
-    })
+    });
+    // A cases file that cannot be read must not look like "no cases".
+    if let Err(note) = read_cases(dir) {
+        out["note"] = json!(note);
+    }
+    out
 }
