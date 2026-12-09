@@ -243,8 +243,9 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Files whose `root` is not the Auto Test root (a clone, the help folder).
-const NOT_AUTORUN_ROOTS: [&str; 7] = [
+/// Files whose `root` is not the Auto Test root (a clone, the help folder,
+/// the skill library).
+const NOT_AUTORUN_ROOTS: [&str; 8] = [
     "pw_repo/",
     "pw_export/clone.rs",
     "pw_export/export.rs",
@@ -252,6 +253,7 @@ const NOT_AUTORUN_ROOTS: [&str; 7] = [
     "guide.rs",
     "workspace.rs",
     "commands/guide.rs",
+    "skills/",
 ];
 
 /// The string value of `const NAME: &str = "..."` in `text`. The name must
