@@ -1,0 +1,174 @@
+use std::path::{Path, PathBuf};
+
+use v2_lib::skills::drift::{check, check_with, TcmState};
+
+const HOST: &str = "phx-test-case-generation";
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/skills").join(name)
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().flatten() {
+        let dest = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).unwrap();
+        }
+    }
+}
+
+/// A copy of a published skill's files in a temp folder.
+fn copy_of(name: &str) -> (tempfile::TempDir, PathBuf) {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join(name);
+    copy_dir(&fixture(name), &dir);
+    (t, dir)
+}
+
+fn skill_with(text: &str) -> (tempfile::TempDir, PathBuf) {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join(HOST);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), text).unwrap();
+    (t, dir)
+}
+
+fn reason(state: TcmState) -> String {
+    match state {
+        TcmState::NotReady { reason } => reason,
+        other => panic!("expected NotReady, got {other:?}"),
+    }
+}
+
+#[test]
+fn map_has_every_published_call() {
+    for name in ["phx-test-case-generation", "phx-test-analysis", "phx-test-design"] {
+        assert_eq!(check(&fixture(name), name), TcmState::Ready, "{name}");
+    }
+    // the host together with the skills it uses
+    let used = |n: &str| Some(fixture(n));
+    assert_eq!(check_with(&fixture(HOST), HOST, &used), TcmState::Ready);
+}
+
+#[test]
+fn uncovered_call_is_not_ready() {
+    let (_t, dir) = skill_with("Run `workspace.py rebuild --dir x` first.");
+    let r = reason(check(&dir, HOST));
+    assert!(r.contains("scripts/workspace.py rebuild"), "{r}");
+    assert!(r.contains("does not replace yet"), "{r}");
+
+    // the long form, and a script the map has never heard of
+    let (_t, dir) = skill_with("python \"<this skill's folder>/scripts/workspace.py\" nuke --dir x");
+    assert!(reason(check(&dir, HOST)).contains("scripts/workspace.py nuke"));
+    let (_t, dir) = skill_with("python \"<f>/scripts/evil.py\" a b");
+    assert!(reason(check(&dir, HOST)).contains("scripts/evil.py"));
+    // a covered call is fine
+    let (_t, dir) = skill_with("Run `workspace.py setup \"<page>\"`, then `ado.py whoami`.");
+    assert_eq!(check(&dir, HOST), TcmState::Ready);
+}
+
+#[test]
+fn calls_in_references_and_templates_count_but_other_files_do_not() {
+    let (_t, dir) = skill_with("# ok");
+    std::fs::create_dir_all(dir.join("references/deep")).unwrap();
+    std::fs::write(dir.join("references/deep/a.md"), "see `workspace.py rebuild`").unwrap();
+    assert!(reason(check(&dir, HOST)).contains("rebuild"));
+    std::fs::remove_file(dir.join("references/deep/a.md")).unwrap();
+    std::fs::create_dir_all(dir.join("templates")).unwrap();
+    std::fs::write(dir.join("templates/t.md"), "`workspace.py rebuild`").unwrap();
+    assert!(reason(check(&dir, HOST)).contains("rebuild"));
+    std::fs::remove_file(dir.join("templates/t.md")).unwrap();
+    // README and INSTALL are never read
+    std::fs::write(dir.join("README.md"), "`workspace.py rebuild` and scripts/ado.py | every call").unwrap();
+    std::fs::write(dir.join("INSTALL.md"), "scripts/zzz.py go").unwrap();
+    assert_eq!(check(&dir, HOST), TcmState::Ready);
+}
+
+#[test]
+fn flags_are_not_commands() {
+    let (_t, dir) = skill_with(
+        "python \"<f>/scripts/flowkit.py\" a.json b.svg\n\
+         `workspace.py --help`\n\
+         `workspace.py` and `ado.py` stand for these\n\
+         Only `workspace.py` writes it.\n\
+         python \"<f>/scripts/workspace.py\" <command> --dir \"<workspace>\"\n\
+         | `scripts/ado.py` | every call |\n\
+         python \"<f>/scripts/pairwise.py\" \"Size=S,M\" \"C=A,B\"\n",
+    );
+    assert_eq!(check(&dir, HOST), TcmState::Ready);
+}
+
+#[test]
+fn refused_example_is_not_ready() {
+    let (_t, dir) = copy_of("phx-test-analysis");
+    assert_eq!(check(&dir, "phx-test-analysis"), TcmState::Ready);
+    std::fs::write(dir.join("scripts/example.json"), r#"{"nodes": "not a list"}"#).unwrap();
+    assert_eq!(
+        reason(check(&dir, "phx-test-analysis")),
+        "The skill's example diagram data no longer matches what Test Case Manager draws."
+    );
+    std::fs::write(dir.join("scripts/example.json"), "not json").unwrap();
+    assert!(reason(check(&dir, "phx-test-analysis")).contains("example diagram data"));
+
+    let (_t, dir) = copy_of("phx-test-design");
+    std::fs::write(dir.join("scripts/example.json"), "[]").unwrap();
+    assert!(reason(check(&dir, "phx-test-design")).contains("example diagram data"));
+
+    // the host reports a used skill's refused example
+    let (_t2, bad) = copy_of("phx-test-analysis");
+    std::fs::write(bad.join("scripts/example.json"), "{}").unwrap();
+    let used = |n: &str| (n == "phx-test-analysis").then(|| bad.clone());
+    assert!(reason(check_with(&fixture(HOST), HOST, &used)).contains("example diagram data"));
+}
+
+#[test]
+fn unknown_skill_has_no_tools() {
+    let (_t, dir) = skill_with("`workspace.py rebuild`");
+    assert_eq!(check(&dir, "my-own-skill"), TcmState::NoTools);
+    // nothing is read for it, so even a missing folder is NoTools
+    assert_eq!(check(&dir.join("gone"), "my-own-skill"), TcmState::NoTools);
+}
+
+#[test]
+fn used_skill_maps_through_host() {
+    // a used skill is checked against the host's map: its calls are covered, an unknown one is not
+    let (_t, dir) = copy_of("phx-test-design");
+    assert_eq!(check(&dir, "phx-test-design"), TcmState::Ready);
+    std::fs::write(dir.join("references/extra.md"), "run `mindkit2.py go` or scripts/other.py").unwrap();
+    assert!(reason(check(&dir, "phx-test-design")).contains("mindkit2.py go"));
+}
+
+#[test]
+fn a_missing_folder_or_big_file_is_not_ready_not_a_panic() {
+    let t = tempfile::tempdir().unwrap();
+    assert!(reason(check(&t.path().join("gone"), HOST)).contains("folder"));
+    let (_t, dir) = skill_with("# ok");
+    std::fs::create_dir_all(dir.join("references")).unwrap();
+    std::fs::write(dir.join("references/big.md"), vec![b'a'; 600 * 1024]).unwrap();
+    assert!(reason(check(&dir, HOST)).contains("could not be read"));
+    std::fs::remove_file(dir.join("references/big.md")).unwrap();
+    for i in 0..201 {
+        std::fs::write(dir.join(format!("references/f{i}.md")), "x").unwrap();
+    }
+    assert!(reason(check(&dir, HOST)).contains("more files"));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_linked_folder_is_not_followed() {
+    let (_t, dir) = skill_with("# ok");
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("x.md"), "`workspace.py rebuild`").unwrap();
+    // a junction made with the shell: no admin rights needed
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(dir.join("references"))
+        .arg(outside.path())
+        .output();
+    if status.map(|o| o.status.success()).unwrap_or(false) {
+        assert_eq!(check(&dir, HOST), TcmState::Ready);
+    }
+}

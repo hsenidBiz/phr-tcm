@@ -46,7 +46,6 @@ pub struct AvailableSkill {
     pub name: String,
     pub path: String,
     pub folder_sha: String,
-    pub mapped: bool,
     pub description: Option<String>,
     pub files: Vec<TreeEntry>,
 }
@@ -221,7 +220,6 @@ pub fn skills_in_tree(kits: &[Kit], tree: &[TreeEntry]) -> Vec<AvailableSkill> {
                 name: name.to_string(),
                 path: folder.path.clone(),
                 folder_sha: folder.sha.clone(),
-                mapped: has("tcm.json"),
                 description: None,
                 files: files.clone(),
             });

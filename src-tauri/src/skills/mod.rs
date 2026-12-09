@@ -1,5 +1,6 @@
-//! Skills in TCM: folders of instructions (`SKILL.md`) an assistant follows,
-//! with a `tcm.json` beside them that maps the skill's scripts to TCM tools.
+//! Skills in TCM: folders of instructions (`SKILL.md`) an assistant follows.
+//! What TCM does in place of a skill's scripts is built into the app
+//! (`tcm_map`) and checked against each installed skill (`drift`).
 //! Skill files are data; they are never executed or loaded as HTML or script.
 
 pub mod index;
@@ -10,17 +11,17 @@ pub mod local;
 pub mod runtime;
 pub mod ask;
 pub mod draw;
-pub mod manifest;
+pub mod drift;
+pub mod pairwise;
 pub mod skill_md;
 pub mod workspace;
 pub mod source;
+pub mod tcm_map;
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
-
-use manifest::SkillManifest;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub enum SkillSource {
@@ -35,7 +36,6 @@ pub struct InstalledSkill {
     pub source: SkillSource,
     pub commit: Option<String>,
     pub dir: PathBuf,
-    pub manifest: Option<SkillManifest>,
     /// Foundry only: the git tree sha of the skill's folder when installed (update check).
     #[serde(default)]
     pub folder_sha: Option<String>,

@@ -11,7 +11,6 @@ fn skill(root: &Path, name: &str, source: SkillSource, commit: &str) -> Installe
         source,
         commit: Some(commit.into()),
         dir: root.join("phx").join(name),
-        manifest: None,
         folder_sha: None,
     }
 }

@@ -22,7 +22,7 @@ function row(over: Record<string, unknown> = {}) {
     commit: "abcdef1234567",
     installed: true,
     update_available: false,
-    mapped: true,
+    tcm: { state: "ready" },
     missing: false,
     description: null,
     screen: null,
@@ -74,18 +74,43 @@ test("hidden while Experimental is off", async () => {
   expect(calls.filter((c) => c.cmd.startsWith("skills_"))).toEqual([]);
 });
 
-test("lists installed skills with the tools their tcm.json maps", async () => {
+test("a ready skill says so and lists the tools TCM uses for it", async () => {
   ipc();
   renderIt();
-  expect(await screen.findByText("Uses: draw_journeys, skill_setup")).toBeInTheDocument();
+  expect(await screen.findByText("Ready for TCM")).toBeInTheDocument();
+  expect(screen.getByText("Uses: draw_journeys, skill_setup")).toBeInTheDocument();
   expect(screen.getByText("Shows: review_panel")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Remove phx-a" })).toBeInTheDocument();
 });
 
-test("an unmapped skill says so", async () => {
-  ipc(undefined, [row({ mapped: false, tools: [], ui_blocks: [] })]);
+test("a skill whose scripts TCM does not cover says why", async () => {
+  ipc(undefined, [
+    row({
+      tcm: { state: "not_ready", reason: "The skill calls scripts/workspace.py rebuild, which Test Case Manager does not replace yet." },
+      tools: [],
+      ui_blocks: [],
+    }),
+  ]);
   renderIt();
-  expect(await screen.findByText("Not mapped for TCM")).toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      "Not ready for TCM: The skill calls scripts/workspace.py rebuild, which Test Case Manager does not replace yet.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Ready for TCM")).toBeNull();
+});
+
+test("a skill with no TCM tools says so", async () => {
+  ipc(undefined, [row({ tcm: { state: "no_tools" }, tools: [], ui_blocks: [] })]);
+  renderIt();
+  expect(await screen.findByText("No TCM tools")).toBeInTheDocument();
+});
+
+test("a skill not installed shows no TCM line", async () => {
+  ipc(undefined, [], [row({ installed: false, tcm: null, tools: [], ui_blocks: [] })]);
+  renderIt();
+  expect(await screen.findByRole("button", { name: "Install phx-a" })).toBeInTheDocument();
+  expect(screen.queryByText(/for TCM|No TCM tools/)).toBeNull();
 });
 
 test("install calls Rust and shows the new installed list", async () => {

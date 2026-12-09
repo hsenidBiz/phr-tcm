@@ -40,7 +40,6 @@ fn skills_are_found_one_level_under_each_kit() {
     let s = &found[0];
     assert_eq!((s.kit.as_str(), s.name.as_str()), ("qa-kit", "phx-a"));
     assert_eq!(s.path, "plugins/qa-kit/skills/phx-a");
-    assert!(s.mapped);
     assert_eq!(s.files.len(), 3);
     assert_eq!(s.folder_sha, "sha-a");
     assert_eq!(s.description, None);

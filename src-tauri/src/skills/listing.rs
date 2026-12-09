@@ -4,10 +4,12 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 
+use super::drift::{check_with, TcmState};
 use super::install::update_available;
 use super::local::read_small;
 use super::skill_md::front_matter_value;
 use super::source::Listing;
+use super::tcm_map::host_of;
 use super::{InstalledSkill, SkillSource, SKILL_FILE};
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
@@ -18,7 +20,8 @@ pub struct SkillRow {
     pub commit: Option<String>,
     pub installed: bool,
     pub update_available: bool,
-    pub mapped: bool,
+    /// What TCM can do for the skill as installed; None while it is not installed.
+    pub tcm: Option<TcmState>,
     pub missing: bool,
     pub description: Option<String>,
     pub screen: Option<String>,
@@ -26,18 +29,20 @@ pub struct SkillRow {
     pub ui_blocks: Vec<String>,
 }
 
-fn sorted_unique<'a>(values: impl Iterator<Item = &'a String>) -> Vec<String> {
-    values.cloned().collect::<BTreeSet<_>>().into_iter().collect()
+fn sorted_unique<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
+    values.map(str::to_string).collect::<BTreeSet<_>>().into_iter().collect()
 }
 
-fn row_for(skill: &InstalledSkill, update: bool) -> SkillRow {
+fn row_for(skill: &InstalledSkill, update: bool, all: &[InstalledSkill]) -> SkillRow {
     let skill_file = skill.dir.join(SKILL_FILE);
     let description = read_small(&skill_file)
         .ok()
         .flatten()
         .and_then(|text| front_matter_value(&text, "description"))
         .filter(|d| !d.is_empty());
-    let manifest = skill.manifest.as_ref();
+    let map = host_of(&skill.name);
+    // The skills a host uses are looked up among the installed ones.
+    let used = |name: &str| all.iter().find(|s| s.name.eq_ignore_ascii_case(name)).map(|s| s.dir.clone());
     SkillRow {
         kit: skill.kit.clone(),
         name: skill.name.clone(),
@@ -45,17 +50,17 @@ fn row_for(skill: &InstalledSkill, update: bool) -> SkillRow {
         commit: skill.commit.clone(),
         installed: true,
         update_available: update,
-        mapped: manifest.is_some(),
+        tcm: Some(check_with(&skill.dir, &skill.name, &used)),
         missing: !skill_file.is_file(),
         description,
-        screen: manifest.and_then(|m| m.screen.clone()),
-        tools: manifest.map(|m| sorted_unique(m.replaces.values())).unwrap_or_default(),
-        ui_blocks: manifest.map(|m| sorted_unique(m.ui.values())).unwrap_or_default(),
+        screen: map.and_then(|m| m.screen).map(str::to_string),
+        tools: map.map(|m| sorted_unique(m.replaces.iter().map(|(_, tool)| *tool))).unwrap_or_default(),
+        ui_blocks: map.map(|m| sorted_unique(m.ui.iter().map(|(_, block)| *block))).unwrap_or_default(),
     }
 }
 
 pub fn installed_rows(installed: &[InstalledSkill]) -> Vec<SkillRow> {
-    installed.iter().map(|s| row_for(s, false)).collect()
+    installed.iter().map(|s| row_for(s, false, installed)).collect()
 }
 
 /// Every listed skill (installed or not), then installed Foundry skills the
@@ -67,7 +72,7 @@ pub fn available_rows(installed: &[InstalledSkill], listing: &Listing) -> Vec<Sk
             .iter()
             .find(|i| i.source == SkillSource::Foundry && i.kit == a.kit && i.name == a.name);
         match have {
-            Some(i) => rows.push(row_for(i, update_available(i, listing))),
+            Some(i) => rows.push(row_for(i, update_available(i, listing), installed)),
             None => rows.push(SkillRow {
                 kit: a.kit.clone(),
                 name: a.name.clone(),
@@ -75,7 +80,7 @@ pub fn available_rows(installed: &[InstalledSkill], listing: &Listing) -> Vec<Sk
                 commit: None,
                 installed: false,
                 update_available: false,
-                mapped: a.mapped,
+                tcm: None,
                 missing: false,
                 description: a.description.clone(),
                 screen: None,
@@ -87,7 +92,7 @@ pub fn available_rows(installed: &[InstalledSkill], listing: &Listing) -> Vec<Sk
     for i in installed {
         let listed = listing.skills.iter().any(|a| a.kit == i.kit && a.name == i.name);
         if i.source == SkillSource::Foundry && !listed {
-            rows.push(row_for(i, false));
+            rows.push(row_for(i, false, installed));
         }
     }
     rows

@@ -1,0 +1,194 @@
+//! Does the installed copy of a skill still match what Test Case Manager
+//! replaces? Read-only: the skill's `SKILL.md`, `references/` and
+//! `templates/` are scanned for script calls and checked against the
+//! built-in map (`tcm_map`), and the example data the skill ships is run
+//! through the validators TCM draws with. Nothing in a skill is run.
+
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::Serialize;
+
+use super::local::{read_capped, ReadError};
+use super::tcm_map::{has_commands, host_of, knows_script, tool_for, SkillMap};
+use super::workspace::is_link;
+use super::SKILL_FILE;
+
+/// Largest file the check reads.
+const MAX_FILE_BYTES: u64 = 512 * 1024;
+const MAX_MD_FILES: usize = 200;
+const MAX_DEPTH: usize = 6;
+
+const TOO_MANY: &str = "The skill has more files than Test Case Manager can check.";
+const BAD_FILE: &str = "A file in the skill could not be read as text, so Test Case Manager cannot check it.";
+const NO_FOLDER: &str = "The skill's folder could not be read.";
+const BAD_FORMAT: &str = "The skill's example diagram data no longer matches what Test Case Manager draws.";
+
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TcmState {
+    Ready,
+    NotReady { reason: String },
+    NoTools,
+}
+
+fn not_ready(reason: &str) -> TcmState {
+    TcmState::NotReady { reason: reason.to_string() }
+}
+
+/// `scripts/<file>.py`, an optional closing quote, then one space and a word.
+static FULL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"scripts/([A-Za-z0-9_-]+)\.py\b["']?(?:[ \t]+([A-Za-z][A-Za-z0-9_-]*))?"#).unwrap());
+/// The short form a skill defines for itself: `workspace.py <command> ...` in backticks.
+static SHORT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"`([A-Za-z0-9_-]+)\.py[ \t]+([A-Za-z][A-Za-z0-9_-]*)[^`\n]*`").unwrap());
+
+/// Every script call in `text`, in order: (`scripts/<file>.py`, command).
+fn calls_in(text: &str) -> Vec<(String, Option<String>)> {
+    let mut found: Vec<(usize, String, Option<String>)> = Vec::new();
+    for c in FULL.captures_iter(text) {
+        let at = c.get(0).map_or(0, |m| m.start());
+        found.push((at, format!("scripts/{}.py", &c[1]), c.get(2).map(|m| m.as_str().to_string())));
+    }
+    for c in SHORT.captures_iter(text) {
+        let at = c.get(0).map_or(0, |m| m.start());
+        found.push((at, format!("scripts/{}.py", &c[1]), Some(c[2].to_string())));
+    }
+    found.sort_by_key(|(at, _, _)| *at);
+    found.into_iter().map(|(_, s, c)| (s, c)).collect()
+}
+
+/// The first call the map does not cover, written the way the skill names it.
+fn uncovered(map: &SkillMap, text: &str) -> Option<String> {
+    for (script, command) in calls_in(text) {
+        if has_commands(map, &script) {
+            // A call with no command word (`<command>`, a flag) cannot be told apart: left alone.
+            let Some(c) = command else { continue };
+            if tool_for(map, &script, Some(&c)).is_none() {
+                return Some(format!("{script} {c}"));
+            }
+        } else if !knows_script(map, &script) || tool_for(map, &script, None).is_none() {
+            return Some(match command {
+                Some(c) => format!("{script} {c}"),
+                None => script,
+            });
+        }
+    }
+    None
+}
+
+/// `.md` files under `dir`, sorted, never through a link.
+fn markdown_under(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<(), &'static str> {
+    // The folder itself may be a link out of the skill: left alone, like every link below it.
+    match std::fs::symlink_metadata(dir) {
+        Ok(m) if m.is_dir() && !is_link(&m) => {}
+        _ => return Ok(()),
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return Ok(()) };
+    let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
+        if is_link(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            if depth < MAX_DEPTH {
+                markdown_under(&p, depth + 1, out)?;
+            }
+        } else if meta.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) {
+            if out.len() >= MAX_MD_FILES {
+                return Err(TOO_MANY);
+            }
+            out.push(p);
+        }
+    }
+    Ok(())
+}
+
+/// The text of a file inside the skill's folder; None when it is not there or is a link.
+fn read_inside(path: &Path) -> Result<Option<String>, &'static str> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if is_link(&m) || !m.is_file() => return Ok(None),
+        Ok(_) => {}
+        Err(_) => return Ok(None),
+    }
+    match read_capped(path, MAX_FILE_BYTES) {
+        Ok(t) => Ok(t),
+        Err(ReadError::TooLarge | ReadError::NotText | ReadError::Io) => Err(BAD_FILE),
+    }
+}
+
+/// Whether the example data a skill ships passes TCM's validator for it.
+fn example_ok(skill_dir: &Path, name: &str) -> Result<(), String> {
+    let text = match read_inside(&skill_dir.join("scripts").join("example.json")) {
+        Ok(Some(t)) => t,
+        Ok(None) => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let ok = |spec: &serde_json::Value| -> bool {
+        if name.eq_ignore_ascii_case("phx-test-analysis") {
+            super::draw::journeys::validate(spec).is_ok()
+        } else if name.eq_ignore_ascii_case("phx-test-design") {
+            super::draw::mindmap::check(spec, false).is_ok()
+        } else {
+            true
+        }
+    };
+    match serde_json::from_str(&text) {
+        Ok(spec) if ok(&spec) => Ok(()),
+        _ => Err(BAD_FORMAT.to_string()),
+    }
+}
+
+/// `check` that also looks at the example data of the skills the host uses,
+/// found by `used` (their installed folders).
+pub fn check_with(skill_dir: &Path, name: &str, used: &dyn Fn(&str) -> Option<PathBuf>) -> TcmState {
+    let Some(map) = host_of(name) else { return TcmState::NoTools };
+
+    let skill_text = match read_inside(&skill_dir.join(SKILL_FILE)) {
+        Ok(Some(t)) => t,
+        Ok(None) => return not_ready(NO_FOLDER),
+        Err(e) => return not_ready(e),
+    };
+    let mut files: Vec<PathBuf> = Vec::new();
+    for sub in ["references", "templates"] {
+        if let Err(e) = markdown_under(&skill_dir.join(sub), 0, &mut files) {
+            return not_ready(e);
+        }
+    }
+    let mut texts = vec![skill_text];
+    for f in &files {
+        match read_inside(f) {
+            Ok(Some(t)) => texts.push(t),
+            Ok(None) => {}
+            Err(e) => return not_ready(e),
+        }
+    }
+    for text in &texts {
+        if let Some(call) = uncovered(map, text) {
+            return TcmState::NotReady {
+                reason: format!("The skill calls {call}, which Test Case Manager does not replace yet."),
+            };
+        }
+    }
+
+    if let Err(reason) = example_ok(skill_dir, name) {
+        return TcmState::NotReady { reason };
+    }
+    if map.skill.eq_ignore_ascii_case(name) {
+        for other in map.uses {
+            if let Some(dir) = used(other) {
+                if let Err(reason) = example_ok(&dir, other) {
+                    return TcmState::NotReady { reason };
+                }
+            }
+        }
+    }
+    TcmState::Ready
+}
+
+pub fn check(skill_dir: &Path, name: &str) -> TcmState {
+    check_with(skill_dir, name, &|_| None)
+}

@@ -8907,7 +8907,8 @@ export type SkillRow = {
 	commit: string | null,
 	installed: boolean,
 	update_available: boolean,
-	mapped: boolean,
+	/**  What TCM can do for the skill as installed; None while it is not installed. */
+	tcm: TcmState | null,
 	missing: boolean,
 	description: string | null,
 	screen: string | null,
@@ -9500,6 +9501,8 @@ export type Target_Deserialize = string | LocatorStep_Deserialize | LocatorStep_
  *  always had, so every script saved before locators existed still runs.
  */
 export type Target_Serialize = string | LocatorStep_Serialize | LocatorStep_Serialize[];
+
+export type TcmState = { state: "ready" } | { state: "not_ready"; reason: string } | { state: "no_tools" };
 
 export type TeamRef = {
 	id: string,

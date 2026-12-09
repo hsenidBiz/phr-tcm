@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::manifest::{self, MANIFEST_FILE};
 use super::skill_md::front_matter_value;
 use super::{index, InstalledSkill, SkillSource, LOCAL_KIT, SKILL_FILE};
 use crate::fs_safe::plain_folder_name;
@@ -165,20 +164,6 @@ pub fn add_local(root: &Path, folder: &Path) -> Result<LocalAddAnswer, String> {
             ));
             continue;
         }
-        let manifest = match read_small(&dir.join(MANIFEST_FILE)) {
-            Ok(Some(t)) => match manifest::parse(&t, &name) {
-                Ok(m) => Some(m),
-                Err(why) => {
-                    answer.skipped.push(skip(&name, why.replace("so it was not installed", "so it was not added")));
-                    continue;
-                }
-            },
-            Ok(None) => None,
-            Err(why) => {
-                answer.skipped.push(skip(&name, unreadable(&name, &why)));
-                continue;
-            }
-        };
         index::upsert(
             root,
             InstalledSkill {
@@ -187,7 +172,6 @@ pub fn add_local(root: &Path, folder: &Path) -> Result<LocalAddAnswer, String> {
                 source: SkillSource::LocalFolder,
                 commit: None,
                 dir,
-                manifest,
                 folder_sha: None,
             },
         )?;

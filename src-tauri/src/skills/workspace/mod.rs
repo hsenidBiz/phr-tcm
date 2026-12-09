@@ -10,6 +10,7 @@ pub mod publish_plan;
 pub mod registry;
 pub mod setup;
 pub mod setup_read;
+pub mod sources;
 pub mod stages;
 pub mod upload;
 pub mod upload_map;

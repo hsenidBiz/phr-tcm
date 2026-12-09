@@ -70,7 +70,6 @@ fn listing_with(commit: &str, folder_sha: &str, files: Vec<TreeEntry>) -> Listin
             name: "phx-a".into(),
             path: SKILL_PATH.into(),
             folder_sha: folder_sha.into(),
-            mapped: false,
             description: None,
             files,
         }],
@@ -80,8 +79,6 @@ fn listing_with(commit: &str, folder_sha: &str, files: Vec<TreeEntry>) -> Listin
 fn listing(commit: &str, files: &[(&str, &[u8])]) -> Listing {
     listing_with(commit, &format!("sha-{commit}"), entries(files))
 }
-
-const MANIFEST: &[u8] = br#"{"schema":1,"skill":"phx-a"}"#;
 
 fn no_incoming(root: &Path) {
     let leftovers: Vec<_> = std::fs::read_dir(root)
@@ -97,12 +94,11 @@ async fn a_skill_installs_under_its_commit_and_is_recorded() {
     let _g = serial::skills();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a"), ("references/x.md", b"xx"), ("tcm.json", MANIFEST)];
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a"), ("references/x.md", b"xx")];
     let got = install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
     assert_eq!(std::fs::read(root.join("qa-kit/phx-a").join(A).join("references/x.md")).unwrap(), b"xx");
     let rec = installed_in(root, "phx-a").unwrap();
     assert_eq!(rec.commit.as_deref(), Some(A));
-    assert!(rec.manifest.is_some());
     assert_eq!(rec.folder_sha.as_deref(), Some(format!("sha-{A}").as_str()));
     assert_eq!(rec, got);
     no_incoming(root);
@@ -195,20 +191,6 @@ async fn oversize_and_too_many_files_are_refused_before_download() {
 }
 
 #[tokio::test]
-async fn a_refused_manifest_is_not_installed() {
-    let _g = serial::skills();
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let bad: &[u8] = br#"{"schema":1,"skill":"phx-a","replaces":{"scripts/x.py":"run_shell"}}"#;
-    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a"), ("tcm.json", bad)];
-    let r = install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await;
-    assert!(r.unwrap_err().contains("run_shell"));
-    assert!(installed_in(root, "phx-a").is_none());
-    assert!(!root.join("qa-kit/phx-a").join(A).exists());
-    no_incoming(root);
-}
-
-#[tokio::test]
 async fn a_missing_skill_md_is_refused() {
     let _g = serial::skills();
     let dir = tempfile::tempdir().unwrap();
@@ -241,7 +223,6 @@ async fn remove_deletes_a_foundry_copy_but_never_a_local_folder() {
             source: SkillSource::LocalFolder,
             commit: None,
             dir: own.path().to_path_buf(),
-            manifest: None,
             folder_sha: None,
         },
     )
@@ -287,7 +268,6 @@ async fn names_already_taken_locally_are_refused() {
             source: SkillSource::LocalFolder,
             commit: None,
             dir: own.path().to_path_buf(),
-            manifest: None,
             folder_sha: None,
         },
     )

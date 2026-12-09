@@ -55,11 +55,10 @@ fn nothing_to_add_says_so() {
 }
 
 #[test]
-fn a_refused_manifest_or_taken_name_is_skipped_with_its_reason() {
+fn a_taken_name_is_skipped_with_its_reason() {
     let root = tempfile::tempdir().unwrap();
     let outer = tempfile::tempdir().unwrap();
-    let a = skill(outer.path(), "phx-a", "phx-a");
-    std::fs::write(a.join("tcm.json"), r#"{"schema":1,"skill":"phx-a","replaces":{"x":"no_such_tool"}}"#).unwrap();
+    skill(outer.path(), "phx-a", "phx-a");
     skill(outer.path(), "phx-b", "phx-b");
     skill(outer.path(), "phx-c", "phx-c");
     index::upsert(
@@ -70,20 +69,15 @@ fn a_refused_manifest_or_taken_name_is_skipped_with_its_reason() {
             source: SkillSource::Foundry,
             commit: Some("c".into()),
             dir: root.path().join("qa-kit/phx-b/c"),
-            manifest: None,
             folder_sha: None,
         },
     )
     .unwrap();
     let got = add_local(root.path(), outer.path()).unwrap();
-    assert_eq!(got.added, vec!["phx-c"]);
-    assert_eq!(got.skipped.len(), 2);
-    assert_eq!(got.skipped[0].name, "phx-a");
-    assert!(got.skipped[0].reason.contains("no_such_tool"), "{:?}", got.skipped[0]);
-    assert!(got.skipped[0].reason.contains("was not added"), "{:?}", got.skipped[0]);
-    assert!(!got.skipped[0].reason.contains("not installed"), "{:?}", got.skipped[0]);
-    assert_eq!(got.skipped[1].name, "phx-b");
-    assert!(got.skipped[1].reason.contains("phr-foundry"), "{:?}", got.skipped[1]);
+    assert_eq!(got.added, vec!["phx-a", "phx-c"]);
+    assert_eq!(got.skipped.len(), 1);
+    assert_eq!(got.skipped[0].name, "phx-b");
+    assert!(got.skipped[0].reason.contains("phr-foundry"), "{:?}", got.skipped[0]);
 }
 
 #[test]
@@ -137,16 +131,4 @@ fn a_file_that_is_not_text_says_what_to_try() {
     assert!(got.added.is_empty());
     let reason = &got.skipped[0].reason;
     assert!(reason.contains("not text") && reason.contains("Check the file, then add the folder again."), "{reason}");
-}
-
-#[test]
-fn an_unreadable_manifest_points_at_the_logs() {
-    let root = tempfile::tempdir().unwrap();
-    let outer = tempfile::tempdir().unwrap();
-    let d = skill(outer.path(), "phx-a", "phx-a");
-    std::fs::create_dir_all(d.join("tcm.json")).unwrap();
-    let got = add_local(root.path(), &d).unwrap();
-    assert!(got.added.is_empty());
-    let reason = &got.skipped[0].reason;
-    assert!(reason.contains("could not be read") && reason.contains("Settings → Logs has the details."), "{reason}");
 }

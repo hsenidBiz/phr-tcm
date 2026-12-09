@@ -8,7 +8,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use super::manifest::{self, MANIFEST_FILE};
 use super::source::{
     is_commit, sentence, AvailableSkill, FoundrySource, Listing, SourceError, MAX_FILE_BYTES, MAX_SKILL_BYTES,
     MAX_SKILL_FILES,
@@ -154,11 +153,6 @@ pub async fn install<S: FoundrySource>(
     if !incoming.path.join(SKILL_FILE).is_file() {
         return Err(damaged(format!("{name} has no {SKILL_FILE}")));
     }
-    let manifest = match std::fs::read_to_string(incoming.path.join(MANIFEST_FILE)) {
-        Ok(text) => Some(manifest::parse(&text, name)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(damaged(format!("{MANIFEST_FILE} could not be read: {e}"))),
-    };
 
     let skill_dir = root.join(kit).join(name);
     let target = skill_dir.join(commit);
@@ -200,7 +194,6 @@ pub async fn install<S: FoundrySource>(
         source: SkillSource::Foundry,
         commit: Some(commit.clone()),
         dir: target.clone(),
-        manifest,
         folder_sha: Some(skill.folder_sha.clone()),
     };
     if let Err(e) = index::upsert(root, record.clone()) {
@@ -211,6 +204,10 @@ pub async fn install<S: FoundrySource>(
     }
     if let Some(old) = outgoing {
         let _ = std::fs::remove_dir_all(&old.path);
+    }
+    // A script call TCM does not cover yet is shown on the Skills card; the log keeps it too.
+    if let super::drift::TcmState::NotReady { reason } = super::drift::check(&target, name) {
+        crate::applog::warn(format!("skills: {name} is not ready for TCM: {reason}"));
     }
 
     // The same name under another kit: the old kit's folder is now unrecorded.
