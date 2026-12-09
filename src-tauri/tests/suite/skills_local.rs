@@ -80,6 +80,8 @@ fn a_refused_manifest_or_taken_name_is_skipped_with_its_reason() {
     assert_eq!(got.skipped.len(), 2);
     assert_eq!(got.skipped[0].name, "phx-a");
     assert!(got.skipped[0].reason.contains("no_such_tool"), "{:?}", got.skipped[0]);
+    assert!(got.skipped[0].reason.contains("was not added"), "{:?}", got.skipped[0]);
+    assert!(!got.skipped[0].reason.contains("not installed"), "{:?}", got.skipped[0]);
     assert_eq!(got.skipped[1].name, "phx-b");
     assert!(got.skipped[1].reason.contains("phr-foundry"), "{:?}", got.skipped[1]);
 }
@@ -107,4 +109,44 @@ fn re_adding_replaces_the_earlier_record() {
     let all = index::read(root.path());
     assert_eq!(all.len(), 1);
     assert!(all[0].dir.ends_with("y"));
+}
+
+#[test]
+fn two_folders_with_one_name_add_the_first_and_skip_the_rest() {
+    let root = tempfile::tempdir().unwrap();
+    let outer = tempfile::tempdir().unwrap();
+    skill(outer.path(), "a-folder", "phx-a");
+    skill(outer.path(), "b-folder", "PHX-A");
+    let got = add_local(root.path(), outer.path()).unwrap();
+    assert_eq!(got.added, vec!["phx-a"]);
+    assert_eq!(got.skipped.len(), 1);
+    let reason = &got.skipped[0].reason;
+    assert!(reason.contains("Another folder here is also called PHX-A"), "{reason}");
+    assert!(reason.contains("Rename one, then add the folder again."), "{reason}");
+    assert!(installed_in(root.path(), "phx-a").unwrap().dir.ends_with("a-folder"));
+}
+
+#[test]
+fn a_file_that_is_not_text_says_what_to_try() {
+    let root = tempfile::tempdir().unwrap();
+    let outer = tempfile::tempdir().unwrap();
+    let d = outer.path().join("bin");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("SKILL.md"), [0xff, 0xfe, 0x00, 0xc3, 0x28]).unwrap();
+    let got = add_local(root.path(), &d).unwrap();
+    assert!(got.added.is_empty());
+    let reason = &got.skipped[0].reason;
+    assert!(reason.contains("not text") && reason.contains("Check the file, then add the folder again."), "{reason}");
+}
+
+#[test]
+fn an_unreadable_manifest_points_at_the_logs() {
+    let root = tempfile::tempdir().unwrap();
+    let outer = tempfile::tempdir().unwrap();
+    let d = skill(outer.path(), "phx-a", "phx-a");
+    std::fs::create_dir_all(d.join("tcm.json")).unwrap();
+    let got = add_local(root.path(), &d).unwrap();
+    assert!(got.added.is_empty());
+    let reason = &got.skipped[0].reason;
+    assert!(reason.contains("could not be read") && reason.contains("Settings → Logs has the details."), "{reason}");
 }

@@ -22,11 +22,20 @@ async fn listing(refresh: bool) -> Result<Listing, String> {
     Ok(fresh)
 }
 
+/// File work off the main thread: a skill folder on a disconnected drive
+/// must not freeze the window.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| {
+        crate::applog::warn(format!("skills: the file work did not finish: {e}"));
+        install::SAVE_FAILED.to_string()
+    })
+}
+
 #[tauri::command]
 #[specta::specta]
-pub fn skills_list_installed(app: tauri::AppHandle) -> Result<Vec<SkillRow>, String> {
+pub async fn skills_list_installed(app: tauri::AppHandle) -> Result<Vec<SkillRow>, String> {
     crate::experimental::require()?;
-    Ok(installed_rows(&skills::list_installed(&app)))
+    blocking(move || installed_rows(&skills::list_installed(&app))).await
 }
 
 #[tauri::command]
@@ -34,14 +43,15 @@ pub fn skills_list_installed(app: tauri::AppHandle) -> Result<Vec<SkillRow>, Str
 pub async fn skills_list_available(app: tauri::AppHandle, refresh: bool) -> Result<Vec<SkillRow>, String> {
     crate::experimental::require()?;
     let listing = listing(refresh).await?;
-    Ok(available_rows(&skills::list_installed(&app), &listing))
+    blocking(move || available_rows(&skills::list_installed(&app), &listing)).await
 }
 
 async fn fetch_and_install(app: &tauri::AppHandle, kit: &str, name: &str) -> Result<Vec<SkillRow>, String> {
-    let root = skills::try_root(app).ok_or_else(|| install::INSTALL_FAILED.to_string())?;
+    let root = skills::try_root(app).ok_or_else(|| install::SAVE_FAILED.to_string())?;
     let listing = listing(true).await?;
     install::install(&root, &GithubFoundry::live(), &listing, kit, name).await?;
-    Ok(installed_rows(&skills::list_installed(app)))
+    let app = app.clone();
+    blocking(move || installed_rows(&skills::list_installed(&app))).await
 }
 
 #[tauri::command]
@@ -60,11 +70,14 @@ pub async fn skills_update(app: tauri::AppHandle, kit: String, name: String) -> 
 
 #[tauri::command]
 #[specta::specta]
-pub fn skills_remove(app: tauri::AppHandle, name: String) -> Result<Vec<SkillRow>, String> {
+pub async fn skills_remove(app: tauri::AppHandle, name: String) -> Result<Vec<SkillRow>, String> {
     crate::experimental::require()?;
-    let root = skills::try_root(&app).ok_or_else(|| install::REMOVE_FAILED.to_string())?;
-    install::remove(&root, &name)?;
-    Ok(installed_rows(&skills::list_installed(&app)))
+    let root = skills::try_root(&app).ok_or_else(|| install::SAVE_FAILED.to_string())?;
+    blocking(move || {
+        install::remove(&root, &name)?;
+        Ok(installed_rows(&skills::list_installed(&app)))
+    })
+    .await?
 }
 
 #[tauri::command]

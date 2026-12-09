@@ -30,7 +30,7 @@ pub struct SkippedSkill {
     pub reason: String,
 }
 
-/// The verbatim form of a drive path loses its prefix; any other form stays.; any other form is left as it is.
+/// The verbatim form of a drive path loses its prefix; any other form is left as it is.
 fn plain_path(p: PathBuf) -> PathBuf {
     let s = p.to_string_lossy();
     if let Some(rest) = s.strip_prefix(r"\\?\") {
@@ -88,6 +88,12 @@ fn skip(name: &str, reason: String) -> SkippedSkill {
     SkippedSkill { name: name.to_string(), reason }
 }
 
+/// The sentence for a file `read_small` refused: what is wrong and what to try.
+fn unreadable(name: &str, why: &str) -> String {
+    let logs = if why.contains("could not be read") { " Settings → Logs has the details." } else { "" };
+    format!("{name}: {why}, so it was not added. Check the file, then add the folder again.{logs}")
+}
+
 pub fn add_local(root: &Path, folder: &Path) -> Result<LocalAddAnswer, String> {
     if !is_dir(folder) {
         return Err(NOT_A_FOLDER.to_string());
@@ -108,7 +114,7 @@ pub fn add_local(root: &Path, folder: &Path) -> Result<LocalAddAnswer, String> {
             Ok(Some(t)) => t,
             Ok(None) => continue,
             Err(why) => {
-                answer.skipped.push(skip(&folder_name, format!("{folder_name}: {why}, so it was not added.")));
+                answer.skipped.push(skip(&folder_name, unreadable(&folder_name, &why)));
                 continue;
             }
         };
@@ -119,6 +125,15 @@ pub fn add_local(root: &Path, folder: &Path) -> Result<LocalAddAnswer, String> {
             answer.skipped.push(skip(
                 &name,
                 format!("{name} is not a name TCM can use for a skill. Rename its folder and add it again."),
+            ));
+            continue;
+        }
+        if answer.added.iter().any(|a| a.eq_ignore_ascii_case(&name)) {
+            answer.skipped.push(skip(
+                &name,
+                format!(
+                    "Another folder here is also called {name}, so this one was not added. Rename one, then add the folder again."
+                ),
             ));
             continue;
         }
@@ -133,13 +148,13 @@ pub fn add_local(root: &Path, folder: &Path) -> Result<LocalAddAnswer, String> {
             Ok(Some(t)) => match manifest::parse(&t, &name) {
                 Ok(m) => Some(m),
                 Err(why) => {
-                    answer.skipped.push(skip(&name, why));
+                    answer.skipped.push(skip(&name, why.replace("so it was not installed", "so it was not added")));
                     continue;
                 }
             },
             Ok(None) => None,
             Err(why) => {
-                answer.skipped.push(skip(&name, format!("{name}: {why}, so it was not added.")));
+                answer.skipped.push(skip(&name, unreadable(&name, &why)));
                 continue;
             }
         };

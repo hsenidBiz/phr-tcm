@@ -207,7 +207,7 @@ pub async fn install<S: FoundrySource>(
         crate::applog::warn(format!("skills: could not record {name}: {e}"));
         let _ = std::fs::remove_dir_all(&target);
         restore(&outgoing);
-        return Err(INSTALL_FAILED.to_string());
+        return Err(e);
     }
     if let Some(old) = outgoing {
         let _ = std::fs::remove_dir_all(&old.path);

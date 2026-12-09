@@ -38,11 +38,12 @@ fn the_spec_example_parses() {
 
 #[test]
 fn an_unknown_capability_is_refused() {
-    let cases: [(&str, serde_json::Value, &str); 4] = [
+    let cases: [(&str, serde_json::Value, &str); 5] = [
         ("run_shell", serde_json::json!({"scripts/x.py": "run_shell"}), "replaces"),
         ("html_frame", serde_json::json!({"page": "html_frame"}), "ui"),
         ("nope", serde_json::json!("nope"), "screen"),
         ("journeys", serde_json::json!({"journeys": 2}), "formats"),
+        ("flows", serde_json::json!({"flows": 1}), "formats"),
     ];
     for (needle, value, field) in cases {
         let mut v = example();
@@ -57,7 +58,11 @@ fn an_unknown_capability_is_refused() {
 fn schema_name_and_shape_are_checked() {
     let mut v = example();
     v["schema"] = serde_json::json!(2);
-    assert!(parse(&v.to_string(), FOLDER).is_err());
+    let err = parse(&v.to_string(), FOLDER).unwrap_err();
+    assert!(err.contains("Update TCM and try again."), "{err}");
+    v["schema"] = serde_json::json!(0);
+    let err = parse(&v.to_string(), FOLDER).unwrap_err();
+    assert!(!err.contains("Update TCM"), "{err}");
 
     assert!(parse(r#"{"schema":1,"skill":"other"}"#, "phx-x").is_err());
 

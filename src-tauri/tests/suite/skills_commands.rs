@@ -88,7 +88,7 @@ fn commands_source() -> String {
 #[test]
 fn every_skills_command_checks_experimental_first() {
     let src = commands_source();
-    let chunks: Vec<&str> = src.split("#[tauri::command]").collect();
+    let chunks: Vec<&str> = src.split("#[tauri::command").collect();
     assert_eq!(chunks.len() - 1, 6);
     for chunk in &chunks[1..] {
         let open = chunk.find('{').expect("a body");

@@ -77,8 +77,9 @@ pub fn parse(text: &str, folder_name: &str) -> Result<SkillManifest, String> {
 /// Refuses a manifest that names a capability TCM does not offer.
 pub fn check(m: &SkillManifest, folder_name: &str) -> Result<(), String> {
     if m.schema != 1 {
+        let next = if m.schema > 1 { " Update TCM and try again." } else { "" };
         return Err(format!(
-            "{folder_name} has a tcm.json for a version of the format TCM does not read (schema {}), so it was not installed.",
+            "{folder_name} has a tcm.json for a version of the format TCM does not read (schema {}), so it was not installed.{next}",
             m.schema
         ));
     }

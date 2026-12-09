@@ -420,7 +420,8 @@ async fn a_failed_upsert_rolls_the_new_copy_back() {
     install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
     std::fs::write(root.join("index.json"), "not json").unwrap();
     let r = install(root, &fake(files), &listing(B, files), "qa-kit", "phx-a").await;
-    assert_eq!(r.unwrap_err(), INSTALL_FAILED);
+    let err = r.unwrap_err();
+    assert!(err.contains("list of installed skills"), "{err}");
     assert!(!root.join("qa-kit/phx-a").join(B).exists());
     assert!(root.join("qa-kit/phx-a").join(A).join("SKILL.md").is_file());
     leftovers(root);
@@ -435,7 +436,8 @@ async fn a_failed_upsert_on_the_same_commit_restores_the_old_copy() {
     install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await.unwrap();
     std::fs::write(root.join("index.json"), "not json").unwrap();
     let r = install(root, &fake(files), &listing(A, files), "qa-kit", "phx-a").await;
-    assert_eq!(r.unwrap_err(), INSTALL_FAILED);
+    let err = r.unwrap_err();
+    assert!(err.contains("list of installed skills"), "{err}");
     assert!(root.join("qa-kit/phx-a").join(A).join("SKILL.md").is_file());
     leftovers(root);
 }
