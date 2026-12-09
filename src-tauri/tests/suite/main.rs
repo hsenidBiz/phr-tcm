@@ -231,6 +231,7 @@ mod seeder_tools;
 mod explore_send;
 mod extras;
 mod filewatch;
+mod fs_safe;
 mod guide;
 mod har;
 mod help;

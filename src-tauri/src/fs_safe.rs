@@ -27,3 +27,13 @@ pub fn safe_entry(name: &str) -> Option<Vec<&str>> {
     }
     Some(parts.into_iter().filter(|p| !p.is_empty() && *p != ".").collect())
 }
+
+/// `root` joined with the parts of `rel`, only when `rel` passes `safe_entry`
+/// and leaves at least one part. The result is always inside `root`.
+pub fn join_inside(root: &std::path::Path, rel: &str) -> Option<std::path::PathBuf> {
+    let parts = safe_entry(rel)?;
+    if parts.is_empty() {
+        return None;
+    }
+    Some(parts.into_iter().fold(root.to_path_buf(), |p, part| p.join(part)))
+}
