@@ -439,3 +439,19 @@ async fn a_failed_upsert_on_the_same_commit_restores_the_old_copy() {
     assert!(root.join("qa-kit/phx-a").join(A).join("SKILL.md").is_file());
     leftovers(root);
 }
+
+#[tokio::test]
+async fn a_case_only_kit_rename_keeps_the_fresh_install() {
+    let _g = serial::skills();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let files: &[(&str, &[u8])] = &[("SKILL.md", b"# a")];
+    let mut first = listing(A, files);
+    first.skills[0].kit = "QA-Kit".into();
+    install(root, &fake(files), &first, "QA-Kit", "phx-a").await.unwrap();
+    let got = install(root, &fake(files), &listing(B, files), "qa-kit", "phx-a").await.unwrap();
+    assert!(got.dir.join("SKILL.md").is_file());
+    let rec = installed_in(root, "phx-a").unwrap();
+    assert_eq!(rec.dir, got.dir);
+    assert!(rec.dir.join("SKILL.md").is_file());
+}

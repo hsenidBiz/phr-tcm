@@ -4,6 +4,7 @@
 
 pub mod index;
 pub mod install;
+pub mod local;
 pub mod manifest;
 pub mod skill_md;
 pub mod source;

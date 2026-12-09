@@ -216,7 +216,7 @@ pub async fn install<S: FoundrySource>(
     // The same name under another kit: the old kit's folder is now unrecorded.
     if let Some(prev) = previous {
         if prev.source == SkillSource::Foundry
-            && prev.kit != kit
+            && !prev.kit.eq_ignore_ascii_case(kit)
             && plain_folder_name(&prev.kit)
             && plain_folder_name(&prev.name)
         {

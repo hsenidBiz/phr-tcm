@@ -1,0 +1,161 @@
+//! A folder on the person's machine as a skill source. TCM records the
+//! folder in place; nothing is copied into the library and the folder is
+//! never changed or deleted.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use super::manifest::{self, MANIFEST_FILE};
+use super::skill_md::front_matter_value;
+use super::{index, InstalledSkill, SkillSource, LOCAL_KIT, SKILL_FILE};
+use crate::fs_safe::plain_folder_name;
+
+pub const NO_SKILL_FOUND: &str = "That folder has no SKILL.md, and none of the folders directly inside it has one.";
+pub const NOT_A_FOLDER: &str = "That is not a folder TCM can read.";
+
+/// A skill file bigger than this is not read from a person's folder.
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+pub struct LocalAddAnswer {
+    pub added: Vec<String>,
+    pub skipped: Vec<SkippedSkill>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+pub struct SkippedSkill {
+    pub name: String,
+    pub reason: String,
+}
+
+/// The verbatim form of a drive path loses its prefix; any other form stays.; any other form is left as it is.
+fn plain_path(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        let b = rest.as_bytes();
+        if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
+            return PathBuf::from(rest);
+        }
+    }
+    p
+}
+
+/// The file's text, or why it was not read. None when it does not exist.
+fn read_small(path: &Path) -> Result<Option<String>, String> {
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            crate::applog::warn(format!("skills: could not open {}: {e}", path.display()));
+            return Err("a file in it could not be read".into());
+        }
+    };
+    let mut bytes = Vec::new();
+    if let Err(e) = file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes) {
+        crate::applog::warn(format!("skills: could not read {}: {e}", path.display()));
+        return Err("a file in it could not be read".into());
+    }
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err("a file in it is too big to read".into());
+    }
+    String::from_utf8(bytes).map(Some).map_err(|_| "a file in it is not text".to_string())
+}
+
+fn is_dir(p: &Path) -> bool {
+    std::fs::metadata(p).map(|m| m.is_dir()).unwrap_or(false)
+}
+
+/// The folders to add: the folder itself when it holds SKILL.md, else each
+/// direct child folder that does, sorted by name.
+fn candidates(folder: &Path) -> Vec<PathBuf> {
+    if folder.join(SKILL_FILE).is_file() {
+        return vec![folder.to_path_buf()];
+    }
+    let mut found: Vec<PathBuf> = match std::fs::read_dir(folder) {
+        Ok(rd) => rd.flatten().map(|e| e.path()).filter(|p| is_dir(p) && p.join(SKILL_FILE).is_file()).collect(),
+        Err(e) => {
+            crate::applog::warn(format!("skills: could not list {}: {e}", folder.display()));
+            Vec::new()
+        }
+    };
+    found.sort();
+    found
+}
+
+fn skip(name: &str, reason: String) -> SkippedSkill {
+    SkippedSkill { name: name.to_string(), reason }
+}
+
+pub fn add_local(root: &Path, folder: &Path) -> Result<LocalAddAnswer, String> {
+    if !is_dir(folder) {
+        return Err(NOT_A_FOLDER.to_string());
+    }
+    let canonical = std::fs::canonicalize(folder).map(plain_path).map_err(|e| {
+        crate::applog::warn(format!("skills: could not resolve {}: {e}", folder.display()));
+        NOT_A_FOLDER.to_string()
+    })?;
+    let dirs = candidates(&canonical);
+    if dirs.is_empty() {
+        return Err(NO_SKILL_FOUND.to_string());
+    }
+
+    let mut answer = LocalAddAnswer { added: Vec::new(), skipped: Vec::new() };
+    for dir in dirs {
+        let folder_name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let text = match read_small(&dir.join(SKILL_FILE)) {
+            Ok(Some(t)) => t,
+            Ok(None) => continue,
+            Err(why) => {
+                answer.skipped.push(skip(&folder_name, format!("{folder_name}: {why}, so it was not added.")));
+                continue;
+            }
+        };
+        let name = front_matter_value(&text, "name")
+            .filter(|n| plain_folder_name(n))
+            .unwrap_or_else(|| folder_name.clone());
+        if !plain_folder_name(&name) {
+            answer.skipped.push(skip(
+                &name,
+                format!("{name} is not a name TCM can use for a skill. Rename its folder and add it again."),
+            ));
+            continue;
+        }
+        if index::name_taken_by_other_source(root, &name, SkillSource::LocalFolder) {
+            answer.skipped.push(skip(
+                &name,
+                format!("A skill called {name} is already installed from phr-foundry. Remove it first."),
+            ));
+            continue;
+        }
+        let manifest = match read_small(&dir.join(MANIFEST_FILE)) {
+            Ok(Some(t)) => match manifest::parse(&t, &name) {
+                Ok(m) => Some(m),
+                Err(why) => {
+                    answer.skipped.push(skip(&name, why));
+                    continue;
+                }
+            },
+            Ok(None) => None,
+            Err(why) => {
+                answer.skipped.push(skip(&name, format!("{name}: {why}, so it was not added.")));
+                continue;
+            }
+        };
+        index::upsert(
+            root,
+            InstalledSkill {
+                kit: LOCAL_KIT.to_string(),
+                name: name.clone(),
+                source: SkillSource::LocalFolder,
+                commit: None,
+                dir,
+                manifest,
+                folder_sha: None,
+            },
+        )?;
+        answer.added.push(name);
+    }
+    Ok(answer)
+}
