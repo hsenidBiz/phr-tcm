@@ -1279,4 +1279,33 @@ mod publish_run {
         assert_eq!(code, 409, "{out}");
         assert!(writes(&s).await.is_empty());
     }
+
+    #[tokio::test]
+    async fn a_page_the_wiki_holds_with_crlf_is_not_sent_again() {
+        let _g = serial::skill_ask();
+        let (t, dir) = root();
+        let (s, _) = published_wiki(&dir).await;
+        // The wiki hands the second page back with CRLF line endings; its text is the same.
+        let qa = std::fs::read_to_string(dir.join("test-analysis/questions-and-answers.md")).unwrap();
+        let qa_crlf = qa.replace("\n", "\r\n");
+        assert_ne!(qa, qa_crlf);
+        get_page(&s, A_QA, Some(&qa_crlf), "e1").await;
+        // A new picture is an upload, so the pages are updates.
+        put(&dir, "test-analysis/journeys.svg", "<svg>new</svg>");
+        for p in [A_PAGE, A_QA] {
+            put_page(&s, p, 201, "\"n\"").await;
+        }
+        Mock::given(method("PUT"))
+            .and(path(ATTACH))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"path": "/.attachments/x"})))
+            .mount(&s)
+            .await;
+        let answerer = answer_when_asked(true);
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        let w = writes(&s).await;
+        assert!(w.contains(&format!("PUT page {A_PAGE}")), "{w:?}");
+        assert!(!w.contains(&format!("PUT page {A_QA}")), "{w:?}");
+    }
 }

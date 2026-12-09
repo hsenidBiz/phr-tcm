@@ -193,8 +193,7 @@ fn ask_text(plan: &PublishPlan, spec: &StageSpec, reg: &Registry) -> String {
     )];
     if !plan.changed {
         lines.push("No page or file changed. The stage will be marked as up to date.".to_string());
-        return lines.join("
-");
+        return lines.join("\n");
     }
     if !plan.parent.1 {
         lines.push(format!("Create the page \"{}\".", leaf(&plan.parent.0)));
@@ -501,9 +500,7 @@ async fn write_all(
     for pg in &plan.pages {
         let f = file_name(&pg.file).to_string();
         let text = with_final_names(&pg.new_text, &plan.names, &names);
-        let on_wiki = cur.pages.get(&pg.path).and_then(|p| p.as_ref()).map(|p| p.content.replace("
-", "
-"));
+        let on_wiki = cur.pages.get(&pg.path).and_then(|p| p.as_ref()).map(|p| p.content.replace("\r\n", "\n"));
         let same = pg.action == "unchanged" || (pg.action == "update" && on_wiki.as_deref() == Some(text.as_str()));
         let version = if same {
             pg.version.clone()
