@@ -1,5 +1,7 @@
 # Skills in TCM: Experimental mode, the skill library, and the Test Case Generator
 
+> **Amendment, 9 December 2026 (owner decision): `tcm.json` is dropped.** The script-to-tool map is built into TCM, keyed by skill name, for the three Test Case Generation skills. At install and update TCM checks for drift: a `scripts/… <command>` call in `SKILL.md` or its references that TCM has no ability for, or a skill's own `example.json` that TCM's drawing checks refuse. The Skills card shows Ready for TCM, or Not ready for TCM with the reason. Skills TCM has no map for get a general note listing TCM's tools. Nothing TCM-specific is added to phr-foundry. Trade-off accepted: connecting a new skill needs a TCM release. Every mention of `tcm.json` below (the manifest, `replaces`, `ui`, `formats`, the "Not mapped" label, and Phase 4's proposed manifest) is superseded by this note.
+
 ## Context
 
 TCM will carry **skills**: instruction packs that an AI assistant runs, published on a public GitHub repo. That repo is `hsenidBiz/phr-foundry`, a Claude Code plugin marketplace: `.claude-plugin/marketplace.json`, then `plugins/<kit>/skills/<skill>/SKILL.md`.

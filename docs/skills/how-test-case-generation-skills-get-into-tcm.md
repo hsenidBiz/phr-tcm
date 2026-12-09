@@ -38,8 +38,8 @@ TCM keeps these two parts apart.
 | Create the test cases | `skill_upload`, then TCM's existing queue and upload |
 | Ask the person a question | `ask_user` and the Test Case Generator screen |
 
-**`tcm.json` joins the two parts.** It sits next to `SKILL.md` in phr-foundry and says which TCM ability takes the place of each script (section 2).
-- When the assistant asks for the skill, TCM hands back the unchanged `SKILL.md`, with a short note in front of it built from `tcm.json`, for example: "In TCM, don't run `scripts/flowkit.py`; call `draw_journeys`."
+**TCM's own map joins the two parts.** TCM knows, in its own code, which of its abilities takes the place of each script these skills run (section 2). Nothing extra is added to the skills in phr-foundry.
+- When the assistant asks for the skill, TCM hands back the unchanged `SKILL.md`, with a short note in front of it built from that map, for example: "In TCM, don't run `scripts/flowkit.py`; call `draw_journeys`."
 - The assistant follows the skill's own steps, and calls TCM wherever the skill would have run a script.
 
 So the skill feels built into TCM:
@@ -77,51 +77,31 @@ The person never runs a script, never signs in to the Azure CLI, and never handl
 - **Before they are published.** Until the skills are on phr-foundry, a local folder can be added as a skill source. TCM reads the folder in place and never copies or deletes it.
 - **Where to manage them.** The Skills card in Settings lists, installs, updates and removes skills. It shows only while Experimental features is on.
 
-## 2. tcm.json: the map between a skill and TCM
+## 2. The map between the skills and TCM
 
-`tcm.json` is a small file the skill's author puts next to `SKILL.md` in the skill's folder on phr-foundry. It is the only thing that tells TCM how a skill connects to TCM. Claude Code ignores it; only TCM reads it.
+The map lives in TCM's code, not in phr-foundry. Each script these skills run needs a TCM ability written for it, so the map belongs with that code: when TCM changes, its map changes in the same release.
 
-```json
-{
-  "schema": 1,
-  "skill": "phx-test-case-generation",
-  "screen": "test-case-generator",
-  "uses": ["phx-test-analysis", "phx-test-design"],
-  "replaces": {
-    "scripts/workspace.py setup":   "skill_setup",
-    "scripts/workspace.py status":  "skill_status",
-    "scripts/workspace.py publish": "skill_publish",
-    "scripts/workspace.py upload":  "skill_upload",
-    "scripts/ado.py whoami":        "get_current_pbi",
-    "scripts/flowkit.py":           "draw_journeys",
-    "scripts/mindkit.py":           "draw_test_design"
-  },
-  "ui": {
-    "review":    "review_panel",
-    "confirm":   "confirm_dialog",
-    "documents": "document_viewer",
-    "diagram":   "diagram_area",
-    "cases":     "case_list"
-  },
-  "formats": { "journeys": 1, "test_design": 1 }
-}
-```
-
-| Field | Meaning |
+| Where the skill says | TCM calls instead |
 |---|---|
-| `schema` | The version of this file's format. It must be 1. |
-| `skill` | It must match the folder name, so a map can't be attached to the wrong skill. |
-| `screen` | Which coded TCM screen hosts the skill. Left out for a skill with no screen of its own. |
-| `uses` | The other skills it calls, so TCM can check they are installed too. |
-| `replaces` | "Where the skill says run this script, call this TCM tool instead." |
-| `ui` | Which of the skill's chat questions TCM shows as its own panels or dialogs, such as "Upload these? yes / no". |
-| `formats` | The version of the diagram data format the skill writes. TCM refuses a version newer than its drawer understands, rather than drawing it wrong. |
+| `scripts/workspace.py setup` | `skill_setup` |
+| `scripts/workspace.py status` | `skill_status` |
+| `scripts/workspace.py publish` | `skill_publish` |
+| `scripts/workspace.py upload` | `skill_upload` |
+| `scripts/ado.py whoami` | `get_current_pbi` |
+| `scripts/flowkit.py` | `draw_journeys` |
+| `scripts/mindkit.py` | `draw_test_design` |
+
+The map also names the screen that hosts the skills (the Test Case Generator) and the skills `phx-test-case-generation` calls (`phx-test-analysis` and `phx-test-design`), so TCM can check they are installed too.
 
 What TCM does with it:
 
-- **At install,** it checks every name against what TCM offers. A map that asks for a tool, panel, screen or format TCM doesn't have is refused, and the skill is not installed.
-- **At run time,** `get_skill` turns `replaces` into a note placed in front of the unchanged `SKILL.md`, for example: "In TCM, don't run `scripts/flowkit.py`; call `draw_journeys`."
-- **In Settings,** the Skills card shows "Uses: …" from it, or "Not mapped for TCM" when a skill has no `tcm.json`.
+- **At run time,** `get_skill` turns the map into a note placed in front of the unchanged `SKILL.md`, for example: "In TCM, don't run `scripts/flowkit.py`; call `draw_journeys`."
+- **At install and at every update,** TCM checks the skill has not moved away from what TCM supports:
+  - It reads the `scripts/… <command>` calls in `SKILL.md` and its reference files. A call TCM has no ability for means the skill changed in a way TCM doesn't cover yet.
+  - It runs its own checks on the `example.json` files the skills ship with their drawing scripts. If TCM refuses a skill's own example, the diagram data format has changed and TCM's drawing needs updating.
+- **In Settings,** the Skills card shows **Ready for TCM**, or **Not ready for TCM** with the reason from those checks. A skill TCM has no map for shows that it has no TCM tools. An assistant can still read it, with a general note that lists what TCM offers.
+
+The trade-off: connecting a new skill to TCM needs a TCM release, even when it only reuses abilities TCM already has. In return, phr-foundry carries nothing TCM-specific and nobody keeps a second file in step with TCM.
 
 ## 3. How the assistant starts it: `/tcm:generate-test-cases`
 
@@ -194,8 +174,8 @@ The cost of TCM drawing the diagrams is two copies of the drawing logic:
 
 - The Python scripts stay for people who run the skills in Claude Code outside TCM.
 - The Rust port is checked byte for byte against what those scripts produce.
-- `formats` in `tcm.json` stops a skill that expects a newer format.
+- TCM checks each skill's own `example.json` files at install and update, so a change to the data format shows as **Not ready for TCM** instead of a wrong drawing.
 
 ## 7. What has to happen outside TCM
 
-The three skills and their `tcm.json` files have to be published to phr-foundry as a kit, for example `qa-kit`. That is a change in the phr-foundry repository, for its maintainer. Until then, TCM can use them from a local folder.
+The three skills have to be published to phr-foundry as a kit, for example `qa-kit`, exactly as they are: nothing TCM-specific is added to them. That is a change in the phr-foundry repository, for its maintainer. Until then, TCM can use them from a local folder.
