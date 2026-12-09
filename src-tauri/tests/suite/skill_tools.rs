@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use v2_lib::ai_tools::EXPERIMENTAL_TOOLS;
 
-const ON: &str = r#"{"disabled":[],"modules":[],"experimental":true}"#;
+const ON: &str = r#"{"disabled":[],"modules":[],"experimental":true,"asking":true}"#;
 const OFF: &str = r#"{"disabled":[],"modules":[],"experimental":false}"#;
 
 type Seen = Vec<(String, String, String)>;
@@ -115,4 +115,18 @@ fn dispatch_refuses_while_off() {
         assert_eq!(text, v2_lib::mcp::refusal_text_for(tool, &Default::default(), false), "{tool}");
         assert!(seen.iter().all(|(_, t, _)| t == "/tools"), "{tool} reached the bridge: {seen:?}");
     }
+}
+
+#[test]
+fn a_call_to_a_tool_that_asks_the_person_says_it_comes_later_while_no_screen_can_answer() {
+    const NO_SCREEN: &str = r#"{"disabled":[],"modules":[],"experimental":true}"#;
+    for (name, args) in [("ask_user", json!({"title": "t"})), ("skill_publish", json!({"feature": "f", "stage": "analysis"}))] {
+        let (result, seen) = call_tool(name, args, NO_SCREEN);
+        assert_eq!(result["isError"], json!(true), "{name}");
+        assert_eq!(result["content"][0]["text"], v2_lib::skills::ask::not_yet(name));
+        assert!(seen.iter().all(|(_, t, _)| t == "/tools"), "the route is never reached: {seen:?}");
+    }
+    // The other skill tools are still reached.
+    let (result, _) = call_tool("skill_status", json!({"feature": "f"}), NO_SCREEN);
+    assert_ne!(result["isError"], json!(true), "{result}");
 }

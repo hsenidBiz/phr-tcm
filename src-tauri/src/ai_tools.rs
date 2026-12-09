@@ -348,13 +348,21 @@ pub const EXPERIMENTAL_TOOLS: &[&str] = &[
     "pairwise",
 ];
 
-/// `off` with every experimental tool added (no duplicates) unless they are `offered`.
-pub fn with_experimental(mut off: Vec<String>, offered: bool) -> Vec<String> {
-    if !offered {
-        for t in EXPERIMENTAL_TOOLS {
-            if !off.iter().any(|o| o == t) {
-                off.push((*t).to_string());
-            }
+/// `off` with every experimental tool added (no duplicates) unless they are
+/// `offered`, and the tools that ask the person added too unless a screen can
+/// answer them (`skills::ask::SCREEN_READY`).
+pub fn with_experimental(off: Vec<String>, offered: bool) -> Vec<String> {
+    with_experimental_asking(off, offered, crate::skills::ask::asking_offered(offered, crate::skills::ask::SCREEN_READY))
+}
+
+/// `with_experimental` with the asking tools' answer passed in: `asking` is
+/// whether a screen can answer them (the app's `/tools` answer says, the proxy
+/// cannot read the app's switches). Only meaningful while `offered`.
+pub fn with_experimental_asking(mut off: Vec<String>, offered: bool, asking: bool) -> Vec<String> {
+    for t in EXPERIMENTAL_TOOLS {
+        let hidden = !offered || (!asking && crate::skills::ask::ASKING_TOOLS.contains(t));
+        if hidden && !off.iter().any(|o| o == t) {
+            off.push((*t).to_string());
         }
     }
     off
@@ -1243,17 +1251,25 @@ pub fn command_files_for(home: &str, disabled: &[String]) -> Vec<(PathBuf, Strin
 pub fn command_files_in(dir: &std::path::Path, disabled: &[String]) -> Vec<(PathBuf, String)> {
     let mut files: Vec<(PathBuf, String)> = COMMANDS
         .iter()
-        .filter(|c| !disabled.iter().any(|d| d == c.tool))
+        .filter(|c| !command_off(c, disabled))
         .map(|c| (dir.join(format!("{}.md", c.stem)), command_markdown(c)))
         .collect();
     for (old, new) in RENAMED_COMMANDS {
         let Some(spec) = COMMANDS.iter().find(|c| c.stem == *new) else { continue };
-        if disabled.iter().any(|d| d == spec.tool) {
+        if command_off(spec, disabled) {
             continue;
         }
         files.push((dir.join(format!("{old}.md")), renamed_command_markdown(old, spec)));
     }
     files
+}
+
+/// Whether a command is not written: its tool is off, or it is the skill
+/// command and a tool it needs to ask the person is off (it cannot get past
+/// its first question without them).
+fn command_off(c: &CommandSpec, disabled: &[String]) -> bool {
+    let off = |t: &str| disabled.iter().any(|d| d == t);
+    off(c.tool) || (c.stem == "generate-test-cases" && crate::skills::ask::ASKING_TOOLS.iter().any(|t| off(t)))
 }
 
 /// (old stem, new stem): an old command still answers, saying it was renamed, while it is listed here.
@@ -1925,7 +1941,8 @@ pub const CURSOR_API_TEMPLATE_ENTRIES: &[&str] =
 /// The skill tools Claude Code is told to allow without asking while
 /// Experimental is on: the ones that only read, compute, or write inside the
 /// skill workspace. `skill_publish` and `skill_upload` are never here: each
-/// needs the person's own yes in TCM.
+/// needs the person's own yes in TCM. `ask_user` is in the list but has no entry while no screen
+/// can answer it (`skills::ask::SCREEN_READY`).
 pub const CLAUDE_SKILL_RULES: &[&str] = &[
     "mcp__tcm__get_skill",
     "mcp__tcm__skill_status",
@@ -1990,7 +2007,16 @@ impl AllowState {
     /// `tool`'s entry: out while its module is off or the person switched
     /// the tool off, in otherwise (`Leave` while the person's list is not known).
     pub fn want_tool(&self, tool: &str) -> RuleWant {
+        self.want_tool_with(tool, crate::skills::ask::SCREEN_READY)
+    }
+
+    /// `want_tool` with whether a screen can answer a question passed in: the
+    /// tools that ask the person have no entry while none can.
+    pub fn want_tool_with(&self, tool: &str, screen_ready: bool) -> RuleWant {
         if EXPERIMENTAL_TOOLS.contains(&tool) && !self.experimental {
+            return RuleWant::Take;
+        }
+        if crate::skills::ask::ASKING_TOOLS.contains(&tool) && !crate::skills::ask::asking_offered(self.experimental, screen_ready) {
             return RuleWant::Take;
         }
         if effective_disabled_for(&[], &self.modules).iter().any(|t| t == tool) {
@@ -2033,12 +2059,24 @@ pub fn plan_allow_with(
     api_templates: &[&'static str],
     skills: &[&'static str],
 ) -> AllowPlan {
+    plan_allow_asking(state, db, autorun, api_templates, skills, crate::skills::ask::SCREEN_READY)
+}
+
+/// `plan_allow_with` with whether a screen can answer a question passed in.
+pub fn plan_allow_asking(
+    state: &AllowState,
+    db: &[&'static str],
+    autorun: &[&'static str],
+    api_templates: &[&'static str],
+    skills: &[&'static str],
+    screen_ready: bool,
+) -> AllowPlan {
     let mut plan = AllowPlan::default();
     for e in db {
         if state.db { plan.put.push(e) } else { plan.take.push(e) }
     }
     for e in autorun.iter().chain(api_templates).chain(skills) {
-        match state.want_tool(entry_tool(e)) {
+        match state.want_tool_with(entry_tool(e), screen_ready) {
             RuleWant::Put => plan.put.push(e),
             RuleWant::Take => plan.take.push(e),
             RuleWant::Leave => {}

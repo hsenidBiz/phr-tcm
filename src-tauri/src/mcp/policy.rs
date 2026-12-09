@@ -58,7 +58,10 @@ pub fn tool_policy_from(reply: Result<(u16, String), String>) -> (Vec<String>, B
     // yes (`experimental: true`, which already folds in Basic mode), so an
     // older app, a saved answer or a garbled one never offers them.
     let experimental_on = answer.as_ref().is_some_and(|v| v["experimental"].as_bool() == Some(true));
-    off = crate::ai_tools::with_experimental(off, experimental_on);
+    // `ask_user` and `skill_publish` wait for an answer in a screen: offered only on the app's
+    // explicit `asking: true`, so an app with no such screen (or an older one) never offers them.
+    let asking_on = answer.as_ref().is_some_and(|v| v["asking"].as_bool() == Some(true));
+    off = crate::ai_tools::with_experimental_asking(off, experimental_on, asking_on);
     // The tools Basic mode hides: named by the app's answer (decided there,
     // from the saved setting). Only a name this build knows as hidden counts,
     // and a core tool is added AFTER the core filter above, so it stays off.
@@ -148,13 +151,24 @@ pub const PREVIEW_LIVE_NO_ASK: &str = " The person has allowed database changes 
 /// The proxy's view of `/tools` for one call: what is switched off, which
 /// modules are on, and whether the held-back module is unlocked (which
 /// decides the words of a refusal).
-pub(super) fn tool_policy(call: BridgeCall) -> (Vec<String>, BTreeSet<Module>, bool, Vec<String>, bool) {
+pub(super) fn tool_policy(call: BridgeCall) -> (Vec<String>, BTreeSet<Module>, bool, Vec<String>, bool, bool) {
     let reply = call("GET", "/tools", "");
+    let asking_pending = asking_pending_in(&reply);
     let unlocked = unlocked_from(&reply);
     let hidden = simple_hidden_in(&reply);
     let live = answer_is_live(&reply);
     let (off, on) = tool_policy_from(reply);
-    (off, on, unlocked, hidden, live)
+    (off, on, unlocked, hidden, live, asking_pending)
+}
+
+/// Whether the app offers the skill tools but no screen can answer the ones that ask the person.
+pub fn asking_pending_in(reply: &Result<(u16, String), String>) -> bool {
+    match reply {
+        Ok((200, body)) => serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .is_some_and(|v| v["experimental"].as_bool() == Some(true) && v["asking"].as_bool() != Some(true)),
+        _ => false,
+    }
 }
 
 /// Whether `/tools`'s reply is the running app's own answer: a 200 that is not
@@ -189,6 +203,16 @@ pub fn refusal_text(name: &str, on: &BTreeSet<Module>) -> String {
 /// `refusal_text` with the unlock state passed in: the `--mcp` proxy never
 /// runs setup, so `extras::unlocked()` is always false there and the state
 /// comes from the `/tools` answer instead.
+/// `refusal_text_for`, and the sentence for a tool that asks the person while
+/// the skill tools are offered but no screen can answer (`asking_pending`).
+pub fn refusal_text_asking(name: &str, on: &BTreeSet<Module>, unlocked: bool, asking_pending: bool) -> String {
+    if asking_pending && crate::skills::ask::ASKING_TOOLS.contains(&name) {
+        crate::skills::ask::not_yet(name)
+    } else {
+        refusal_text_for(name, on, unlocked)
+    }
+}
+
 pub fn refusal_text_for(name: &str, on: &BTreeSet<Module>, unlocked: bool) -> String {
     if let Some(m) = crate::ai_tools::module_of_tool(name).filter(|m| !on.contains(m)) {
         format!("The `{name}` tool is not available: {}.", m.off_sentence_for(unlocked).trim_end_matches('.'))

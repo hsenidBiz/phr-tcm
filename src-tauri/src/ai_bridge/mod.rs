@@ -674,6 +674,9 @@ pub async fn route_as(
     if let Some(refused) = experimental_guard_for(path, crate::experimental::tools_offered()) {
         return refused;
     }
+    if let Some(refused) = asking_guard_for(path, crate::experimental::asking_on()) {
+        return refused;
+    }
     if let Some(refused) = network_guard(path, ctx.network_tools) {
         return refused;
     }
@@ -1236,6 +1239,9 @@ pub async fn route_as(
                 // The proxy hides the skill tools unless this is an explicit
                 // yes: Experimental on and Basic mode off.
                 "experimental": crate::experimental::tools_offered(),
+                // `ask_user` and `skill_publish` wait for a screen's answer: offered
+                // only on an explicit yes, which is no until that screen exists.
+                "asking": crate::experimental::asking_on(),
             });
             // The proxy words the Azure DevOps tools' descriptions by this:
             // they read across every project only while it is on. Sent only
@@ -1350,6 +1356,22 @@ pub fn experimental_guard_for(path: &str, offered: bool) -> Option<(u16, String)
     } else {
         None
     }
+}
+
+/// The routes of the tools that ask the person (`/skills/ask`, `/skills/publish`)
+/// are answered only while a screen can answer them (`experimental::asking_on`):
+/// 404 with the "arrives later" sentence otherwise. `asking` is explicit so both
+/// states stay testable.
+pub fn asking_guard_for(path: &str, asking: bool) -> Option<(u16, String)> {
+    if asking {
+        return None;
+    }
+    let tool = match path {
+        "/skills/ask" => "ask_user",
+        "/skills/publish" => "skill_publish",
+        _ => return None,
+    };
+    Some((404, crate::skills::ask::not_yet(tool)))
 }
 
 /// The guard `route` runs ONCE, before its match: a route whose module is

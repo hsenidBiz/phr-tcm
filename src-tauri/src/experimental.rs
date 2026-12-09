@@ -33,3 +33,9 @@ pub fn offered(on: bool, simple: bool) -> bool {
 pub fn tools_offered() -> bool {
     offered(on(), crate::simple_view::is_on())
 }
+
+/// Whether the tools that ask the person (`ask_user`, `skill_publish`) are
+/// offered now: the skill tools are, and a screen can answer a question.
+pub fn asking_on() -> bool {
+    crate::skills::ask::asking_offered(tools_offered(), crate::skills::ask::SCREEN_READY)
+}

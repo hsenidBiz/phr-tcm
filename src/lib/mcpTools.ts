@@ -559,6 +559,20 @@ export const EXPERIMENTAL_TOOLS = [
   "pairwise",
 ] as const;
 
+/** Whether a screen in Test Case Manager can answer a question. Mirrors `skills/ask.rs`'s `SCREEN_READY` (a test
+ * compares them): the Test Case Generator screen flips both. Until then `ask_user` and `skill_publish`, which
+ * wait for the person's answer, are not offered, so they are not listed either. */
+export const SCREEN_READY = false;
+
+/** The skill tools that wait for the person's answer. Mirrors `skills/ask.rs`'s `ASKING_TOOLS`. */
+export const ASKING_TOOLS = ["ask_user", "skill_publish"] as const;
+
+/** Whether `name` is a tool that asks the person and no screen can answer it. `screenReady` is explicit so both
+ * states are testable. */
+export function askingToolHidden(name: string, screenReady: boolean = SCREEN_READY): boolean {
+  return (ASKING_TOOLS as readonly string[]).includes(name) && !screenReady;
+}
+
 /** The tools an assistant does not get while app Basic mode is on: it reads
  * test cases and writes Auto Test scripts, and nothing else of the writing,
  * searching and report tools. Mirrors `simple_mode.rs`'s `SIMPLE_HIDDEN_TOOLS`
@@ -613,6 +627,7 @@ export function moduleOfTool(name: string): Module | null {
  * feeds `register`/`setBridgeContext`. */
 export function toolShown(name: string): boolean {
   if ((EXPERIMENTAL_TOOLS as readonly string[]).includes(name) && !(isExperimental() && !appSimpleModeSnapshot())) return false;
+  if (askingToolHidden(name)) return false;
   if (simpleHidesTool(name)) return false;
   const m = moduleOfTool(name);
   if (m !== null && !modulesSnapshot().has(m)) return false;

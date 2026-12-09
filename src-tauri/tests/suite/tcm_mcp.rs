@@ -990,13 +990,13 @@ use v2_lib::mcp::tool_policy_from;
 fn the_proxy_takes_the_modules_from_the_app() {
     let (off, on) = tool_policy_from(Ok((
         200,
-        r#"{"disabled":["search_wiki"],"modules":["db_access","writing_style","auto_run","api_templates","playwright","crystal_reports","seeder"],"network_tools":true,"experimental":true}"#.into(),
+        r#"{"disabled":["search_wiki"],"modules":["db_access","writing_style","auto_run","api_templates","playwright","crystal_reports","seeder"],"network_tools":true,"experimental":true,"asking":true}"#.into(),
     )));
     assert_eq!(on, Module::ALL.into_iter().collect());
     assert_eq!(off, vec!["search_wiki"]);
 
     let (off, on) =
-        tool_policy_from(Ok((200, r#"{"disabled":[],"modules":["db_access","auto_run","a_module_from_later"],"network_tools":true,"experimental":true}"#.into())));
+        tool_policy_from(Ok((200, r#"{"disabled":[],"modules":["db_access","auto_run","a_module_from_later"],"network_tools":true,"experimental":true,"asking":true}"#.into())));
     assert_eq!(on, [Module::DbAccess, Module::AutoRun].into_iter().collect(), "an unknown name is ignored");
     // Crystal Reports and Seeder are not named either, so their tools are off with them.
     let expected: Vec<String> = API_TOOLS.iter().chain(CRYSTAL_TOOLS).chain(SEEDER_TOOLS).map(|s| s.to_string()).collect();

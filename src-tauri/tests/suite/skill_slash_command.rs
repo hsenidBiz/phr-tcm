@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 
 use v2_lib::ai_tools::{
-    entry_tool, plan_allow_with, with_experimental, AllowState, COMMANDS, COMMAND_MARKER, CLAUDE_SKILL_RULES,
+    entry_tool, plan_allow_asking, with_experimental, with_experimental_asking, AllowState, COMMANDS, COMMAND_MARKER,
+    CLAUDE_SKILL_RULES,
     CURSOR_SKILL_ENTRIES, EXPERIMENTAL_TOOLS,
 };
 use v2_lib::commands::ai_tools::write_commands_with;
@@ -21,10 +22,28 @@ fn command_follows_experimental() {
     assert!(!off.path().join("generate-test-cases.md").exists());
 
     let on = tempfile::tempdir().unwrap();
-    write_commands_with(on.path(), &with_experimental(vec![], true)).unwrap();
+    write_commands_with(on.path(), &with_experimental_asking(vec![], true, true)).unwrap();
     let text = std::fs::read_to_string(on.path().join("generate-test-cases.md")).unwrap();
     assert!(text.contains("get_skill"), "{text}");
     assert!(text.contains(COMMAND_MARKER), "{text}");
+}
+
+#[test]
+fn command_is_not_written_while_no_screen_can_answer() {
+    // Experimental on, but the tools that ask the person are off: the command could not get past its first question.
+    let d = tempfile::tempdir().unwrap();
+    write_commands_with(d.path(), &with_experimental_asking(vec![], true, false)).unwrap();
+    assert!(!d.path().join("generate-test-cases.md").exists());
+    // Either asking tool off alone is enough.
+    for t in ["ask_user", "skill_publish"] {
+        let d = tempfile::tempdir().unwrap();
+        write_commands_with(d.path(), &[t.to_string()]).unwrap();
+        assert!(!d.path().join("generate-test-cases.md").exists(), "{t}");
+    }
+    // The production answer follows SCREEN_READY, which is false in this build.
+    let d = tempfile::tempdir().unwrap();
+    write_commands_with(d.path(), &with_experimental(vec![], true)).unwrap();
+    assert_eq!(d.path().join("generate-test-cases.md").exists(), v2_lib::skills::ask::SCREEN_READY);
 }
 
 #[test]
@@ -38,19 +57,31 @@ fn command_body_never_names_a_script_to_run() {
 
 #[test]
 fn skill_rules_follow_experimental() {
-    let off = plan_allow_with(&skill_state(false), &[], &[], &[], CLAUDE_SKILL_RULES);
+    let off = plan_allow_asking(&skill_state(false), &[], &[], &[], CLAUDE_SKILL_RULES, true);
     assert_eq!(off.take.len(), 8, "{off:?}");
     assert!(off.put.is_empty(), "{off:?}");
-    let on = plan_allow_with(&skill_state(true), &[], &[], &[], CLAUDE_SKILL_RULES);
+    let on = plan_allow_asking(&skill_state(true), &[], &[], &[], CLAUDE_SKILL_RULES, true);
     assert_eq!(on.put.len(), 8, "{on:?}");
     assert!(on.take.is_empty(), "{on:?}");
+}
+
+#[test]
+fn ask_user_is_never_auto_allowed_while_no_screen_can_answer() {
+    let state = skill_state(true);
+    let plan = plan_allow_asking(&state, &[], &[], &[], CLAUDE_SKILL_RULES, false);
+    assert_eq!(plan.take, vec!["mcp__tcm__ask_user"]);
+    assert_eq!(plan.put.len(), 7);
+    assert!(!plan.put.iter().any(|e| e.contains("ask_user")));
+    // The production plan follows SCREEN_READY.
+    let prod = v2_lib::ai_tools::plan_allow_with(&state, &[], &[], &[], CLAUDE_SKILL_RULES);
+    assert_eq!(prod.put.iter().any(|e| e.contains("ask_user")), v2_lib::skills::ask::SCREEN_READY);
 }
 
 #[test]
 fn a_tool_the_person_switched_off_stays_out_even_with_experimental_on() {
     let mut s = skill_state(true);
     s.disabled = Some(vec!["ask_user".to_string()]);
-    let plan = plan_allow_with(&s, &[], &[], &[], CLAUDE_SKILL_RULES);
+    let plan = plan_allow_asking(&s, &[], &[], &[], CLAUDE_SKILL_RULES, true);
     assert_eq!(plan.take, vec!["mcp__tcm__ask_user"]);
     assert_eq!(plan.put.len(), 7);
 }

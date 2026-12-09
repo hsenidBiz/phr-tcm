@@ -10,6 +10,29 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+/// Whether Test Case Manager has a screen that can answer a question. The
+/// Test Case Generator screen (Phase 3) is the first one: it flips this to
+/// `true`. Until then `ask_user` and `skill_publish`, the two tools that wait
+/// for the person, are not offered anywhere (`asking_offered`): no window
+/// could answer, so every call would only time out.
+pub const SCREEN_READY: bool = false;
+
+/// The tools that wait for the person's answer in Test Case Manager.
+pub const ASKING_TOOLS: &[&str] = &["ask_user", "skill_publish"];
+
+/// Whether the tools that ask the person are offered: Experimental's skill
+/// tools are offered (`experimental_offered`) and a screen can answer them.
+/// Both are passed in so each combination is testable; production passes
+/// `SCREEN_READY`.
+pub fn asking_offered(experimental_offered: bool, screen_ready: bool) -> bool {
+    experimental_offered && screen_ready
+}
+
+/// Said when an asking tool (or its bridge route) is called while no screen can answer.
+pub fn not_yet(tool: &str) -> String {
+    format!("The `{tool}` tool arrives with the Test Case Generator screen in a later update.")
+}
+
 /// How long `ask_user` waits for the person. Under the proxy's 300 s limit on
 /// one bridge call (`mcp/bridge.rs`).
 pub const ASK_TIMEOUT_SECS: u64 = 240;
