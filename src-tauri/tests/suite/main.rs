@@ -346,3 +346,4 @@ mod skill_sources;
 mod skill_pairwise;
 mod skill_text;
 mod skill_gating;
+mod skill_tools;

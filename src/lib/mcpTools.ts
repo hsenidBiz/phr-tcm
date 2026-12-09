@@ -14,6 +14,7 @@
 
 import { BRIDGE_SWITCH_KEYS, envScopedKey, subscribeActiveEnv } from "./activeEnv";
 import { appSimpleModeSnapshot } from "./appSimpleMode";
+import { isExperimental } from "./experimental";
 import { modulesSnapshot, type Module } from "./modules";
 import { isCaptureMode } from "../dev/capture";
 
@@ -381,6 +382,56 @@ export const MCP_TOOLS: McpToolInfo[] = [
     label: "Delete a tagged cycle",
     summary: "Delete one performance cycle that carries a tag this machine issued, with a dry run that shows what would go first.",
   },
+  {
+    name: "get_skill",
+    label: "Read a skill",
+    summary: "Read one installed skill, with a note on which Test Case Manager tool stands for each tool it names.",
+  },
+  {
+    name: "skill_setup",
+    label: "Set up a skill workspace",
+    summary: "Set up a feature's workspace record for a skill run, from a wiki page or a feature name.",
+  },
+  {
+    name: "skill_status",
+    label: "Skill run status",
+    summary: "Say where a feature stands in a skill run, optionally against the wiki's copy.",
+  },
+  {
+    name: "draw_journeys",
+    label: "Draw journeys",
+    summary: "Draw a feature's user journeys into its workspace.",
+  },
+  {
+    name: "draw_test_design",
+    label: "Draw the test design",
+    summary: "Draw a feature's test design into its workspace, with wiki pages if asked.",
+  },
+  {
+    name: "skill_publish",
+    label: "Publish to the wiki",
+    summary: "Publish a feature's analysis or design to the wiki, after the person's yes in Test Case Manager.",
+  },
+  {
+    name: "skill_upload",
+    label: "Queue designed cases",
+    summary: "Put a feature's designed cases into the selected PBI's queue for the person to review and upload.",
+  },
+  {
+    name: "ask_user",
+    label: "Ask the person",
+    summary: "Ask the person to review files or confirm something in Test Case Manager, and wait for the answer.",
+  },
+  {
+    name: "skill_sources",
+    label: "Record skill sources",
+    summary: "Record the code folder and knowledge source a run used, as text in the workspace record.",
+  },
+  {
+    name: "pairwise",
+    label: "Pairwise combinations",
+    summary: "Work out a pairwise set of value combinations. Computes only, writes nothing.",
+  },
   { name: "validate_cases", label: "Check a draft", summary: "Check a draft with the app's real importer." },
   { name: "get_tags", label: "Project tags", summary: "Tag names this project already uses." },
   { name: "optimize_cases", label: "Build the run sheet", summary: "Reorganise a draft into a tester-ready run sheet." },
@@ -492,6 +543,22 @@ export const CRYSTAL_TOOLS = [
 
 export const SEEDER_TOOLS = ["get_cycle_cleanup", "list_cleanup_cycles", "delete_cleanup_cycle"] as const;
 
+/** The skill tools: Experimental features' own, mirroring `ai_tools.rs`'s `EXPERIMENTAL_TOOLS` (a test compares
+ * them). Offered only while Experimental is on and Basic mode is off; the Experimental switch is their switch,
+ * so they have no row of their own on the AI Bridge tab. */
+export const EXPERIMENTAL_TOOLS = [
+  "get_skill",
+  "skill_setup",
+  "skill_status",
+  "draw_journeys",
+  "draw_test_design",
+  "skill_publish",
+  "skill_upload",
+  "ask_user",
+  "skill_sources",
+  "pairwise",
+] as const;
+
 /** The tools an assistant does not get while app Basic mode is on: it reads
  * test cases and writes Auto Test scripts, and nothing else of the writing,
  * searching and report tools. Mirrors `simple_mode.rs`'s `SIMPLE_HIDDEN_TOOLS`
@@ -545,10 +612,15 @@ export function moduleOfTool(name: string): Module | null {
  * DISPLAY ONLY: never wire this into `loadDisabledTools` or anything that
  * feeds `register`/`setBridgeContext`. */
 export function toolShown(name: string): boolean {
+  if ((EXPERIMENTAL_TOOLS as readonly string[]).includes(name) && !(isExperimental() && !appSimpleModeSnapshot())) return false;
   if (simpleHidesTool(name)) return false;
   const m = moduleOfTool(name);
   if (m !== null && !modulesSnapshot().has(m)) return false;
   return !(isCaptureMode() && (m === "auto_run" || m === "api_templates"));
+}
+
+export function isExperimentalTool(name: string): boolean {
+  return (EXPERIMENTAL_TOOLS as readonly string[]).includes(name);
 }
 
 export function isCoreTool(name: string): boolean {
@@ -635,7 +707,9 @@ export function toggleRow(disabled: string[], names: string[]): string[] {
  * screen can honour.
  */
 export function visibleTools(): McpToolInfo[] {
-  return MCP_TOOLS.filter((t) => !isCoreTool(t.name) && moduleOfTool(t.name) === null && !simpleHidesTool(t.name));
+  return MCP_TOOLS.filter(
+    (t) => !isCoreTool(t.name) && moduleOfTool(t.name) === null && !isExperimentalTool(t.name) && !simpleHidesTool(t.name),
+  );
 }
 
 /** Tools that were renamed, old name -> new. A saved list naming the old

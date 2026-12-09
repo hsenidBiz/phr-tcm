@@ -18,6 +18,7 @@ fn every_skill_tool_is_off_unless_the_answer_says_experimental() {
     let replies: Vec<Result<(u16, String), String>> = vec![
         Ok((200, r#"{"disabled":[],"modules":[],"experimental":false}"#.into())),
         Ok((200, r#"{"disabled":[]}"#.into())),
+        Ok((200, r#"{"disabled":[],"modules":[],"experimental":"true"}"#.into())),
         Ok((503, String::new())),
         Err("connection refused".into()),
         saved,

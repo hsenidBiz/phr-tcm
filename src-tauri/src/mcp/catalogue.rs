@@ -1026,6 +1026,7 @@ pub(super) fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool,
     ]});
     if let Some(list) = all["tools"].as_array_mut() {
         list.extend(seeder_tool_entries());
+        list.extend(super::skill_tools::skill_tool_entries());
     }
     let tools: Vec<serde_json::Value> = all["tools"]
         .as_array()

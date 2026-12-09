@@ -580,6 +580,27 @@ pub(super) fn tools_call_outcome(params: &serde_json::Value, call: BridgeCall, h
             }
             call("GET", &target, "")
         }
+        "get_skill" => {
+            let name = args["name"].as_str().unwrap_or("");
+            call("GET", &format!("/skills/get?name={}", urlencoding::encode(name)), "")
+        }
+        "skill_status" => {
+            let feature = args["feature"].as_str().unwrap_or("");
+            let mut target = format!("/skills/status?feature={}", urlencoding::encode(feature));
+            if args["check_wiki"].as_bool() == Some(true) {
+                target.push_str("&check_wiki=true");
+            }
+            call("GET", &target, "")
+        }
+        "skill_setup" => call("POST", "/skills/setup", &args.to_string()),
+        "draw_journeys" => call("POST", "/skills/draw-journeys", &args.to_string()),
+        "draw_test_design" => call("POST", "/skills/draw-test-design", &args.to_string()),
+        "skill_publish" => call("POST", "/skills/publish", &args.to_string()),
+        // Named `upload`, not `create`/`update`: the write-word fallback below would never refuse it.
+        "skill_upload" => call("POST", "/skills/upload", &args.to_string()),
+        "ask_user" => call("POST", "/skills/ask", &args.to_string()),
+        "skill_sources" => call("POST", "/skills/sources", &args.to_string()),
+        "pairwise" => call("POST", "/skills/pairwise", &args.to_string()),
         // An unknown tool whose NAME says the assistant wanted to mutate
         // Azure DevOps gets the refusal sentence, not a bare "unknown" -
         // "unknown tool update_test_case" reads as a spelling problem and

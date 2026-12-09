@@ -9,6 +9,7 @@ import {
   CRYSTAL_TOOLS,
   SEEDER_TOOLS,
   DB_TOOLS,
+  EXPERIMENTAL_TOOLS,
   NETWORK_TOOLS,
   RENAMED_TOOLS,
   clearModuleToolSwitches,
@@ -25,6 +26,7 @@ import {
   visibleRows,
   visibleTools,
 } from "../../src/lib/mcpTools";
+import { resetExperimentalStore, setExperimentalForTest } from "../../src/lib/experimental";
 import { ALL_MODULES, resetModulesStore, setModule, setModulesForTest } from "../../src/lib/modules";
 
 // The capture flag is a bare localStorage key this file's own tests set and
@@ -41,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   localStorage.removeItem("tcm-v2-dev-capture");
   resetModulesStore();
+  resetExperimentalStore();
   clearMocks();
 });
 
@@ -133,8 +136,10 @@ test("core tools are never listed, whatever is switched on", () => {
   expect(listed).toContain("get_tags");
   // Only the core tools and the module tools are missing: a module's tools
   // have no switch, the module being on is the switch.
+  // The skill tools have no switch either: the Experimental switch is theirs.
   const moduleTools = MCP_TOOLS.filter((t) => moduleOfTool(t.name) !== null).length;
-  expect(listed.length).toBe(MCP_TOOLS.length - CORE_TOOLS.length - moduleTools);
+  expect(listed.length).toBe(MCP_TOOLS.length - CORE_TOOLS.length - moduleTools - EXPERIMENTAL_TOOLS.length);
+  for (const name of EXPERIMENTAL_TOOLS) expect(listed).not.toContain(name);
 });
 
 test("a saved list naming a core tool is ignored on load", () => {
@@ -168,6 +173,11 @@ test("the core and per-module tool lists match the Rust side", () => {
   expect(extractList("DB_TOOLS")).toEqual([...DB_TOOLS]);
   expect(extractList("CRYSTAL_TOOLS")).toEqual([...CRYSTAL_TOOLS]);
   expect(extractList("SEEDER_TOOLS")).toEqual([...SEEDER_TOOLS]);
+  expect(extractList("EXPERIMENTAL_TOOLS")).toEqual([...EXPERIMENTAL_TOOLS]);
+  for (const name of EXPERIMENTAL_TOOLS) {
+    expect(MCP_TOOLS.some((t) => t.name === name), `${name} has a row`).toBe(true);
+    expect(moduleOfTool(name)).toBeNull();
+  }
   // The network tools are Auto Test's, behind their own switch besides.
   expect(extractList("NETWORK_TOOLS")).toEqual([...NETWORK_TOOLS]);
   for (const name of NETWORK_TOOLS) expect(AUTORUN_TOOLS as readonly string[]).toContain(name);
@@ -588,4 +598,12 @@ test("the browser summaries say whose browser it is", () => {
   expect(summary("reset_autorun_browser")).toBe(
     "Give the assistant's own Auto Test browser a clean page - other tabs closed, back at the home page - without signing out, or let go of a broken one. Never another assistant's.",
   );
+});
+
+test("the skill tools are shown only while Experimental is on", () => {
+  expect(toolShown("get_skill")).toBe(false);
+  setExperimentalForTest(true);
+  for (const name of EXPERIMENTAL_TOOLS) expect(toolShown(name)).toBe(true);
+  setExperimentalForTest(false);
+  for (const name of EXPERIMENTAL_TOOLS) expect(toolShown(name)).toBe(false);
 });

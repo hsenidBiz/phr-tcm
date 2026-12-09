@@ -8,6 +8,7 @@
 mod identity;
 mod protocol;
 mod catalogue;
+mod skill_tools;
 mod policy;
 mod guide_tool;
 mod tool_calls;
