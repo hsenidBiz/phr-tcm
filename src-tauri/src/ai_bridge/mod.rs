@@ -317,7 +317,7 @@ pub fn set_intake_sink(f: IntakeSink) {
     let _ = INTAKE_SINK.set(f);
 }
 
-fn announce_intake_path(path: &str) {
+pub(crate) fn announce_intake_path(path: &str) {
     if let Some(f) = INTAKE_SINK.get() {
         f(path.to_string());
     }

@@ -11,6 +11,8 @@ pub mod registry;
 pub mod setup;
 pub mod setup_read;
 pub mod stages;
+pub mod upload;
+pub mod upload_map;
 
 use std::path::{Path, PathBuf};
 

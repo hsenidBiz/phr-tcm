@@ -280,7 +280,7 @@ pub fn local_changed(dir: &Path, st: &Stage, spec: &StageSpec) -> bool {
     !(same(&pages, page_recs) && same(&attachments, att_recs))
 }
 
-fn case_id(case: &Value) -> Option<String> {
+pub(crate) fn case_id(case: &Value) -> Option<String> {
     match case.get("id")? {
         Value::String(s) => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
