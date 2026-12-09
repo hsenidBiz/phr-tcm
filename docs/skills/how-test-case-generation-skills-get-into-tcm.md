@@ -1,6 +1,6 @@
 # How the Test Case Generation skills get into TCM
 
-This page explains how TCM takes in the three Test Case Generation skills, and how an assistant runs them through TCM. It does not cover the Test Case Generator screen.
+This page explains how TCM takes in the three Test Case Generation skills, how an assistant runs them through TCM, and how a person reaches them. It covers the Test Case Generator screen only as far as it shows how the skill reaches a person, not its layout.
 
 The full design is in [`docs/superpowers/specs/2026-12-09-tcm-skills-design.md`](../superpowers/specs/2026-12-09-tcm-skills-design.md). The build plans are in `docs/superpowers/plans/2026-12-09-skills-phase1` to `phase4`.
 
@@ -13,6 +13,61 @@ The full design is in [`docs/superpowers/specs/2026-12-09-tcm-skills-design.md`]
 | `phx-test-case-generation` | Runs the other two for one feature, from the wiki and back to it. It has four steps: setup, analysis, design and upload. | The ADO wiki, the task, test plans, suites and test cases, through its Python scripts |
 
 The first two skills do the thinking. The third does the Azure DevOps work. TCM takes over that Azure DevOps work, and leaves the thinking as it is.
+
+## The idea: the instructions stay in phr-foundry, the abilities are built into TCM
+
+A skill has two parts:
+
+- **Its instructions:** `SKILL.md` and its reference files. This is what the assistant reads: how to analyse a requirement, which test design techniques to apply, what to ask the BA, the order of the steps.
+- **What it can do:** the Python scripts that sign in, download wiki pages, draw the diagrams, publish to the wiki and create test cases.
+
+TCM keeps these two parts apart.
+
+**The instructions are never copied into TCM.** They stay in phr-foundry, owned by whoever maintains the skills.
+- TCM downloads a copy at a pinned commit into its data folder, and the assistant reads that copy.
+- TCM never edits the text and never ships it inside the app.
+- When the skill's authors improve the wording or the rules, they change phr-foundry. Each person picks the change up with **Update** in Settings, with no new TCM release.
+
+**What the skill can do is built into TCM, in code.** Each script is replaced by a TCM ability that TCM ships and tests like any other feature:
+
+| What the scripts did | Built into TCM as |
+|---|---|
+| Sign in, read and write Azure DevOps | TCM's own sign-in and Azure DevOps code |
+| Draw the journeys and the mind map | `draw_journeys` and `draw_test_design`, written in Rust |
+| Publish to the wiki, comment on the task | `skill_publish`, through the one audited wiki-write file |
+| Create the test cases | `skill_upload`, then TCM's existing queue and upload |
+| Ask the person a question | `ask_user` and the Test Case Generator screen |
+
+**`tcm.json` joins the two parts.** It sits next to `SKILL.md` in phr-foundry and says which TCM ability takes the place of each script (section 2).
+- When the assistant asks for the skill, TCM hands back the unchanged `SKILL.md`, with a short note in front of it built from `tcm.json`, for example: "In TCM, don't run `scripts/flowkit.py`; call `draw_journeys`."
+- The assistant follows the skill's own steps, and calls TCM wherever the skill would have run a script.
+
+So the skill feels built into TCM:
+- its steps run on TCM's own screens;
+- its writes go through TCM's own sign-in and checks;
+- its diagrams are drawn by TCM.
+
+The words that drive it still belong to phr-foundry. The same skill also still works on its own in Claude Code outside TCM, with its Python scripts.
+
+## How a person reaches it
+
+1. **Turn it on.** Settings → General → **Experimental features**. Until this is on, nothing below shows: no screen, no Skills card, no `/tcm:` command and no skill tools.
+2. **Install the skills.** The **Skills** card in Settings lists what phr-foundry offers. Installing the Test Case Generation kit downloads all three skills. Or, until they are published, point TCM at a local folder.
+3. **Open the screen.** **Test Case Generator** appears in the sidebar, in the test cases group, marked Experimental. It is hidden in Basic mode. On it the person picks:
+   - the feature's wiki page;
+   - the PBI.
+4. **Start a step from the assistant.** The screen shows the next step as a line to copy, for example `/tcm:generate-test-cases analysis`. The person pastes it into Claude Code. TCM writes that command for Claude Code when Experimental is on (section 3).
+5. **Watch and answer in TCM.** While the assistant works, the screen updates:
+   - the downloaded documents;
+   - the journeys diagram;
+   - the questions;
+   - the mind map;
+   - the test cases.
+
+   When the skill needs a decision, such as "publish these pages?" or "upload these cases?", the question appears on the screen and the person answers there, not in the chat.
+6. **Upload as usual.** **Send to queue** puts the generated cases into Import Test Cases for that PBI. The person reviews them and uploads them with TCM's normal upload, which creates them under the PBI's suite.
+
+The person never runs a script, never signs in to the Azure CLI, and never handles a token. The assistant never sees the person's sign-in.
 
 ## 1. Getting the skills onto the machine
 
