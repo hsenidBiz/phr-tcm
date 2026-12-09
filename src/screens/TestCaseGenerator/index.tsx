@@ -46,7 +46,18 @@ export default function TestCaseGenerator({
   const feature = saved && list.some((w) => w.feature === saved) ? saved : list.length === 1 ? list[0].feature : null;
   const status = useWorkspaceStatus(org, feature);
 
+  const retry = (what: { error: Error; refetch: () => unknown }) => (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-danger">
+      <span>{what.error.message}</span>
+      <Button variant="outline" size="sm" onClick={() => void what.refetch()}>
+        <IconRefresh aria-hidden />
+        Try again
+      </Button>
+    </div>
+  );
+
   if (installed.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (installed.error) return retry(installed);
   if (!installed.data) {
     return (
       <div className="space-y-3 rounded-md border border-border bg-surface p-4">
@@ -70,20 +81,15 @@ export default function TestCaseGenerator({
         </p>
       </div>
       <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={setGeneratorFeature} />
-      {list.length === 0 && (
+      {workspaces.isLoading && <Skeleton className="h-24 w-full" />}
+      {workspaces.error && retry(workspaces)}
+      {workspaces.isSuccess && list.length === 0 && (
         <p className="text-sm text-muted">
           No workspace yet. Find the feature's wiki page above and paste the setup line into the assistant.
         </p>
       )}
-      {feature && status.error && (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-danger">
-          <span>{String(status.error)}</span>
-          <Button variant="outline" size="sm" onClick={() => void status.refetch()}>
-            <IconRefresh aria-hidden />
-            Try again
-          </Button>
-        </div>
-      )}
+      {feature && status.isLoading && <Skeleton className="h-24 w-full" />}
+      {feature && status.error && retry(status)}
       {feature && view && (
         <>
           <StageTable status={view} pbiId={pbi?.id ?? null} />
@@ -103,9 +109,9 @@ export default function TestCaseGenerator({
               </button>
             ))}
           </div>
-          {tab === "documents" && <DocumentsPanel org={org} feature={feature} inputs={view.inputs} />}
-          {tab === "analysis" && <AnalysisPanel org={org} feature={feature} files={view.files} />}
-          {tab === "design" && <DesignPanel org={org} feature={feature} files={view.files} />}
+          {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} />}
+          {tab === "analysis" && <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} />}
+          {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} />}
           {tab === "queue" && (
             <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />
           )}

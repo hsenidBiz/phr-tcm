@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
 import { setGeneratorFeature } from "../../../src/lib/generatorFeature";
@@ -51,4 +51,64 @@ test("one workspace opens by itself with its stages and tabs", async () => {
   expect(screen.getByText(/No test analysis yet/)).toBeInTheDocument();
   expect(screen.getByText("No PBI picked. Pick one in the bar above to send cases to its queue.")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/Auto Run/);
+});
+
+const ONE = [{ feature: "leave", title: "Leave", feature_path: "/HR/Leave" }];
+const TWO = [...ONE, { feature: "payroll", title: "Payroll", feature_path: "/HR/Payroll" }];
+const PBI = { id: 42, title: "Leave", work_item_type: "Product Backlog Item", project: "HR" };
+
+test("a picked PBI is named on the header line", async () => {
+  renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: ONE, skill_workspace_status: STATUS, skill_ask_pending: null }, { pbi: PBI });
+  expect(await screen.findByText("PBI #42 Leave")).toBeInTheDocument();
+});
+
+test("a failed workspace list shows its error and Try again, not the empty line", async () => {
+  let calls = 0;
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") { calls += 1; throw "The workspace folder could not be read."; }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("The workspace folder could not be read.")).toBeInTheDocument();
+  expect(screen.queryByText(/No workspace yet/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(calls).toBe(2));
+});
+
+test("a status error shows the plain sentence and Try again reads it again", async () => {
+  let calls = 0;
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_workspace_status") { calls += 1; throw "That workspace could not be read."; }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const msg = await screen.findByText("That workspace could not be read.");
+  expect(msg.textContent).not.toMatch(/^Error/);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(calls).toBe(2));
+});
+
+test("a saved feature that is not listed, with two workspaces, chooses nothing", async () => {
+  setGeneratorFeature("gone");
+  renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: TWO, skill_workspace_status: STATUS, skill_ask_pending: null });
+  await screen.findByText(/No PBI picked/);
+  await waitFor(() => expect(screen.queryByRole("table", { name: "Stages" })).toBeNull());
+});
+
+test("a waiting question shows even with no workspace", async () => {
+  const ask = { id: 10, feature: null, kind: "confirm", title: "Use the newer page?", text: "The wiki has a newer page.", files: [], payload: null };
+  renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: [], skill_ask_pending: ask });
+  expect(await screen.findByText("Use the newer page?")).toBeInTheDocument();
 });
