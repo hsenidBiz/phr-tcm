@@ -1,0 +1,414 @@
+//! The registry of a skill workspace (`references/registry.md`) and the rules
+//! that work out each stage's state from the files and the records.
+//! Field names and order follow the published file verbatim.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::stages::{StageSpec, ANALYSIS, ATTACHMENT_TYPES, DESIGN, STAGES};
+use super::REGISTRY;
+use crate::skills::draw::MAX_LAYOUT_BYTES;
+use crate::skills::local::{read_capped, ReadError};
+
+const MAX_REGISTRY_BYTES: u64 = 1024 * 1024;
+const MAX_HASHED_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_TOPIC_DEPTH: usize = 100;
+const CASES_FILE: &str = "test-cases.json";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WikiBlock {
+    pub organization: String,
+    pub project: String,
+    pub wiki: String,
+    pub feature_path: String,
+    pub feature_id: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sources {
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub knowledge: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Input {
+    pub kind: String,
+    pub page: String,
+    pub file: String,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageRec {
+    pub path: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub sha: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttRec {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub n: u32,
+    #[serde(default)]
+    pub sha: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stage {
+    pub state: String,
+    #[serde(default)]
+    pub stale: Option<String>,
+    #[serde(default)]
+    pub task: Option<i32>,
+    #[serde(default)]
+    pub pages: BTreeMap<String, PageRec>,
+    #[serde(default)]
+    pub attachments: BTreeMap<String, AttRec>,
+}
+
+/// TCM keeps no plan or suite here (its own upload owns them): both are
+/// written as `null` so the published skill still reads the file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Upload {
+    pub state: String,
+    #[serde(default)]
+    pub pbi: Option<i32>,
+    #[serde(default)]
+    pub plan: Option<Value>,
+    #[serde(default)]
+    pub suite: Option<Value>,
+    #[serde(default)]
+    pub cases: BTreeMap<String, i64>,
+    /// Case id -> the queued file (a TCM addition).
+    #[serde(default)]
+    pub queued: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stages {
+    pub analysis: Stage,
+    pub design: Stage,
+    pub upload: Upload,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Registry {
+    pub version: u32,
+    pub wiki: WikiBlock,
+    #[serde(default)]
+    pub sources: Sources,
+    #[serde(default)]
+    pub module: Option<String>,
+    #[serde(default)]
+    pub inputs: Vec<Input>,
+    pub stages: Stages,
+    #[serde(default)]
+    pub ledger: Vec<String>,
+}
+
+fn pending_stage() -> Stage {
+    Stage {
+        state: "pending".into(),
+        stale: None,
+        task: None,
+        pages: BTreeMap::new(),
+        attachments: BTreeMap::new(),
+    }
+}
+
+pub fn new_registry(wiki: WikiBlock) -> Registry {
+    Registry {
+        version: 1,
+        wiki,
+        sources: Sources::default(),
+        module: None,
+        inputs: Vec::new(),
+        stages: Stages {
+            analysis: pending_stage(),
+            design: pending_stage(),
+            upload: Upload {
+                state: "pending".into(),
+                pbi: None,
+                plan: None,
+                suite: None,
+                cases: BTreeMap::new(),
+                queued: BTreeMap::new(),
+            },
+        },
+        ledger: Vec::new(),
+    }
+}
+
+fn read_error(e: ReadError, what: &str) -> String {
+    match e {
+        ReadError::TooLarge => format!("{what} is too big to read."),
+        ReadError::NotText => format!("{what} is not text."),
+        ReadError::Io => format!("{what} could not be read."),
+    }
+}
+
+/// The registry in `dir`: None when there is none, an error sentence when it
+/// cannot be read or is not the shape this app writes.
+pub fn load(dir: &Path) -> Result<Option<Registry>, String> {
+    let text = match read_capped(&dir.join(REGISTRY), MAX_REGISTRY_BYTES) {
+        Ok(Some(t)) => t,
+        Ok(None) => return Ok(None),
+        Err(e) => return Err(read_error(e, "The workspace record")),
+    };
+    serde_json::from_str::<Registry>(&text).map(Some).map_err(|e| {
+        crate::applog::warn(format!("skills: the workspace record is not valid: {e}"));
+        "The workspace record is damaged: it is not the shape Test Case Manager expects. Run setup again.".to_string()
+    })
+}
+
+/// Work out the states, then write the registry: atomic, pretty, a trailing newline.
+pub fn save(dir: &Path, reg: &mut Registry) -> Result<(), String> {
+    refresh(dir, reg);
+    let mut text = serde_json::to_string_pretty(reg).map_err(|_| "The workspace record could not be written.".to_string())?;
+    text.push('\n');
+    std::fs::create_dir_all(dir).map_err(|e| {
+        crate::applog::warn(format!("skills: could not create {}: {e}", dir.display()));
+        "The workspace folder could not be created.".to_string()
+    })?;
+    crate::ai_tools::atomic_write(&dir.join(REGISTRY), &text).map_err(|e| {
+        crate::applog::warn(format!("skills: could not write the workspace record: {e}"));
+        "The workspace record could not be written.".to_string()
+    })
+}
+
+/// One ledger line: the date, then the text.
+pub fn log(reg: &mut Registry, text: &str, today: &str) {
+    reg.ledger.push(format!("{today} {text}"));
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn sha(data: &[u8]) -> String {
+    hex(&Sha256::digest(data))
+}
+
+/// Hash of a page's text with line endings set aside, since the wiki may store them its own way.
+pub fn text_sha(text: &str) -> String {
+    sha(text.replace("\r\n", "\n").as_bytes())
+}
+
+/// A markdown file by its text (line endings set aside), any other by its bytes.
+pub fn file_sha(path: &Path) -> Result<String, String> {
+    const FAILED: &str = "A workspace file could not be read.";
+    let meta = std::fs::metadata(path).map_err(|_| FAILED.to_string())?;
+    if meta.len() > MAX_HASHED_FILE_BYTES {
+        return Err("A workspace file is too big to read.".to_string());
+    }
+    let data = std::fs::read(path).map_err(|_| FAILED.to_string())?;
+    if path.extension().and_then(|e| e.to_str()) == Some("md") {
+        Ok(text_sha(&String::from_utf8_lossy(&data)))
+    } else {
+        Ok(sha(&data))
+    }
+}
+
+fn stage_of<'a>(reg: &'a Registry, spec: &StageSpec) -> &'a Stage {
+    if spec.key == ANALYSIS.key {
+        &reg.stages.analysis
+    } else {
+        &reg.stages.design
+    }
+}
+
+fn stage_of_mut<'a>(reg: &'a mut Registry, spec: &StageSpec) -> &'a mut Stage {
+    if spec.key == ANALYSIS.key {
+        &mut reg.stages.analysis
+    } else {
+        &mut reg.stages.design
+    }
+}
+
+/// (markdown files present, attachment files present), as names inside the stage's folder.
+fn stage_files(dir: &Path, spec: &StageSpec) -> (Vec<String>, Vec<String>) {
+    let folder = dir.join(spec.folder);
+    let pages = spec.pages.iter().filter(|(f, _)| folder.join(f).is_file()).map(|(f, _)| f.to_string()).collect();
+    let mut attachments: Vec<String> = match std::fs::read_dir(&folder) {
+        Ok(rd) => rd
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| {
+                let lower = n.to_ascii_lowercase();
+                ATTACHMENT_TYPES.iter().any(|t| lower.ends_with(t))
+            })
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    attachments.sort();
+    (pages, attachments)
+}
+
+/// True when a local file differs from what was last published, is new, or is gone.
+fn local_changed(dir: &Path, st: &Stage, spec: &StageSpec) -> bool {
+    let folder = dir.join(spec.folder);
+    let (pages, attachments) = stage_files(dir, spec);
+    let same = |names: &[String], recorded: Vec<(&String, &Option<String>)>| {
+        if names.len() != recorded.len() || !names.iter().all(|n| recorded.iter().any(|(k, _)| *k == n)) {
+            return false;
+        }
+        recorded.iter().all(|(name, sha)| file_sha(&folder.join(name)).ok().as_ref() == sha.as_ref())
+    };
+    let page_recs = st.pages.iter().map(|(k, v)| (k, &v.sha)).collect();
+    let att_recs = st.attachments.iter().map(|(k, v)| (k, &v.sha)).collect();
+    !(same(&pages, page_recs) && same(&attachments, att_recs))
+}
+
+fn case_id(case: &Value) -> Option<String> {
+    match case.get("id")? {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn ado_id(case: &Value) -> Option<i64> {
+    match case.get("ado")? {
+        Value::Number(n) => n.as_i64().filter(|i| *i > 0),
+        Value::String(s) => s.trim().parse::<i64>().ok().filter(|i| *i > 0),
+        _ => None,
+    }
+}
+
+fn collect(topics: Option<&Value>, out: &mut Vec<Value>, depth: usize) {
+    let Some(list) = topics.and_then(|t| t.as_array()) else { return };
+    if depth > MAX_TOPIC_DEPTH {
+        return;
+    }
+    for topic in list {
+        if let Some(cases) = topic.get("cases").and_then(|c| c.as_array()) {
+            out.extend(cases.iter().filter(|c| c.is_object()).cloned());
+        }
+        collect(topic.get("children"), out, depth + 1);
+    }
+}
+
+/// The test cases of `test-design/test-cases.json` in file order, with the
+/// whole file. (None, []) when there is no file.
+pub fn read_cases(dir: &Path) -> Result<(Option<Value>, Vec<Value>), String> {
+    let path = dir.join(DESIGN.folder).join(CASES_FILE);
+    let text = match read_capped(&path, MAX_LAYOUT_BYTES as u64) {
+        Ok(Some(t)) => t,
+        Ok(None) => return Ok((None, Vec::new())),
+        Err(e) => return Err(read_error(e, "test-design/test-cases.json")),
+    };
+    let spec: Value = serde_json::from_str(&text).map_err(|_| "test-design/test-cases.json is not valid JSON.".to_string())?;
+    let mut cases = Vec::new();
+    collect(spec.get("topics"), &mut cases, 0);
+    Ok((Some(spec), cases))
+}
+
+/// Test case id -> ADO id, from the `ado` field of test-cases.json and then the registry.
+pub fn known_ids(reg: &Registry, cases: &[Value]) -> BTreeMap<String, i64> {
+    let mut ids = BTreeMap::new();
+    for c in cases {
+        if let (Some(id), Some(ado)) = (case_id(c), ado_id(c)) {
+            ids.insert(id, ado);
+        }
+    }
+    for (id, wid) in &reg.stages.upload.cases {
+        ids.insert(id.clone(), *wid);
+    }
+    ids
+}
+
+/// Work out the state of every stage from the files and the records.
+pub fn refresh(dir: &Path, reg: &mut Registry) {
+    for spec in STAGES.iter() {
+        let (pages, attachments) = stage_files(dir, spec);
+        let changed = local_changed(dir, stage_of(reg, spec), spec);
+        let st = stage_of_mut(reg, spec);
+        st.state = if pages.is_empty() && attachments.is_empty() {
+            "pending"
+        } else if changed {
+            "drafted"
+        } else if st.stale.as_deref().is_some_and(|s| !s.is_empty()) {
+            "stale"
+        } else {
+            "published"
+        }
+        .to_string();
+    }
+    let cases = read_cases(dir).map(|(_, c)| c).unwrap_or_default();
+    let have = known_ids(reg, &cases);
+    let ids: Vec<String> = cases.iter().filter_map(case_id).collect();
+    let missing = ids.iter().filter(|id| !have.contains_key(*id)).count();
+    reg.stages.upload.state = if ids.is_empty() || missing == ids.len() {
+        "pending"
+    } else if missing > 0 {
+        "stale"
+    } else {
+        "done"
+    }
+    .to_string();
+}
+
+/// Why a step cannot run yet: design waits for the analysis, upload for the design.
+pub fn blocked(reg: &Registry) -> BTreeMap<&'static str, String> {
+    let mut out = BTreeMap::new();
+    if reg.stages.analysis.state != "published" {
+        out.insert("design", format!("the test analysis is {}: publish it first", reg.stages.analysis.state));
+    }
+    if reg.stages.design.state != "published" {
+        out.insert("upload", format!("the test design is {}: publish it first", reg.stages.design.state));
+    }
+    out
+}
+
+/// The first stage that is not finished, in the order analysis, design, upload.
+pub fn next_step(reg: &Registry) -> Option<&'static str> {
+    if reg.stages.analysis.state != "published" {
+        Some("analysis")
+    } else if reg.stages.design.state != "published" {
+        Some("design")
+    } else if reg.stages.upload.state != "done" {
+        Some("upload")
+    } else {
+        None
+    }
+}
+
+/// `workspace.py status()`, plus the workspace's own folder.
+pub fn status(dir: &Path, reg: &mut Registry) -> Value {
+    refresh(dir, reg);
+    let mut stages = serde_json::Map::new();
+    for (name, state, stale) in [
+        ("analysis", &reg.stages.analysis.state, &reg.stages.analysis.stale),
+        ("design", &reg.stages.design.state, &reg.stages.design.stale),
+    ] {
+        let mut entry = serde_json::Map::new();
+        entry.insert("state".into(), json!(state));
+        if let (Some(why), "stale") = (stale.as_deref().filter(|s| !s.is_empty()), state.as_str()) {
+            entry.insert("because".into(), json!(why));
+        }
+        stages.insert(name.into(), Value::Object(entry));
+    }
+    stages.insert("upload".into(), json!({ "state": reg.stages.upload.state }));
+    json!({
+        "workspace": dir.to_string_lossy(),
+        "feature": reg.wiki.feature_path,
+        "stages": stages,
+        "next": next_step(reg).unwrap_or("nothing: every stage is published"),
+        "blocked": blocked(reg),
+        "requirement_only": !reg.inputs.iter().any(|i| i.kind == "solution"),
+        "sources": reg.sources,
+        "module": reg.module,
+    })
+}

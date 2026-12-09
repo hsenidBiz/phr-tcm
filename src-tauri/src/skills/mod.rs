@@ -12,6 +12,7 @@ pub mod ask;
 pub mod draw;
 pub mod manifest;
 pub mod skill_md;
+pub mod workspace;
 pub mod source;
 
 use std::path::{Path, PathBuf};
