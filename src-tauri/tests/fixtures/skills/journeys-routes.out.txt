@@ -1,0 +1,11 @@
+written journeys-routes.svg: 11 steps (1 existing), 18 lines, 1464x1044
+WARNINGS, fix before using the chart:
+  - node a: label is too long for the shape (40 characters)
+  - node a: note is too long (62 characters)
+  - edge a -> c: line passes through b
+  - edge d -> d: a node cannot link to itself
+  - edge a -> h: line passes through b, c. Move a node, set bend, or use via
+  - edge i -> k: line passes through l
+  - edge b -> i: loop passes through g. Use via
+  - edge e -> a: loop passes through c. Use via
+  - decision i: needs two or more branches, each with a label

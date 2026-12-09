@@ -64,7 +64,7 @@ pub struct Layout {
 }
 
 /// Python `str()` of a JSON value.
-fn py_str(v: &Value) -> String {
+pub(super) fn py_str(v: &Value) -> String {
     match v {
         Value::Null => "None".into(),
         Value::Bool(true) => "True".into(),
@@ -117,6 +117,8 @@ fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
+/// The grid counts in whole numbers: a non-integer `col`, `row` or lane row is
+/// truncated here where Python would keep the float.
 fn as_int(v: &Value) -> i64 {
     v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0)
 }
@@ -219,15 +221,20 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
                 from: py_str(from),
                 to: py_str(to),
                 label: e.get("label").filter(|v| truthy(Some(v))).map(py_str),
-                bend: e.get("bend").filter(|v| !v.is_null()).map(py_str),
-                via: e.get("via").and_then(Value::as_array).map(|pts| {
-                    pts.iter()
-                        .filter_map(|p| {
-                            let p = p.as_array()?;
-                            Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?))
-                        })
-                        .collect()
-                }),
+                // Python `e.get("bend") or ...` and `if e.get("via"):` - falsy is absent.
+                bend: e.get("bend").filter(|v| truthy(Some(v))).map(py_str),
+                via: e
+                    .get("via")
+                    .and_then(Value::as_array)
+                    .map(|pts| {
+                        pts.iter()
+                            .filter_map(|p| {
+                                let p = p.as_array()?;
+                                Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .filter(|pts| !pts.is_empty()),
             });
         }
     }

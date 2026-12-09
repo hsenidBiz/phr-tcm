@@ -1,0 +1,39 @@
+{
+  "title": "Routes <&> \"quoted\"",
+  "lanes_from_col": 0,
+  "lanes": [{"title": "One & two", "rows": [0, 1]}, {"title": "Three", "rows": [2, 3]}, {"title": "Four", "rows": [4, 4]}],
+  "nodes": [
+    {"id":"a","kind":"human","col":0,"row":0,"label":"Start the very long label that overflows","uac":["UAC 1.1"],"q":[3,4],"note":["a note line that is far too long to fit in the column width ok","second"]},
+    {"id":"b","kind":"system","col":1,"row":0,"label":"B","uac":["UAC 1.2","UAC 1.10"]},
+    {"id":"c","kind":"decision","col":2,"row":0,"label":"Decide?","uac":["UAC 2.1","Other 3"],"q":[1,2]},
+    {"id":"d","kind":"outcome","col":3,"row":0,"label":"D","uac":["UAC 1.3"]},
+    {"id":"e","kind":"stop","col":2,"row":1,"label":"E","uac":["UAC 1.4"]},
+    {"id":"f","kind":"human","col":0,"row":1,"label":"F","uac":["UAC 1.5"]},
+    {"id":"g","kind":"human","col":1,"row":2,"label":"G","existing":"x"},
+    {"id":"h","kind":"system","col":3,"row":2,"label":"H","uac":["UAC 1.6"]},
+    {"id":"i","kind":"decision","col":0,"row":3,"label":"I?","uac":["UAC 1.7"]},
+    {"id":"j","kind":"question","col":2,"row":3,"q":[7,8],"label":"J outcome"},
+    {"id":"k","kind":"outcome","col":4,"row":4,"label":"K","uac":["UAC 1.8"]},
+    {"id":"l","kind":"human","col":0,"row":4,"label":"L","uac":["UAC 1.9"]}
+  ],
+  "edges": [
+    {"from":"a","to":"b"},
+    {"from":"a","to":"c","label":"through"},
+    {"from":"b","to":"c","label":"yes"},
+    {"from":"c","to":"d","label":"ok"},
+    {"from":"c","to":"e","label":"no"},
+    {"from":"e","to":"f","label":"back"},
+    {"from":"f","to":"a"},
+    {"from":"d","to":"d"},
+    {"from":"g","to":"h","label":"far"},
+    {"from":"g","to":"j","bend":"near","label":"near"},
+    {"from":"a","to":"h","label":"bendy"},
+    {"from":"i","to":"j"},
+    {"from":"i","to":"k","label":"dec"},
+    {"from":"h","to":"g","label":"loop"},
+    {"from":"d","to":"k","via":[[3.5,1],[4,2.5],[4,9]],"label":"via"},
+    {"from":"l","to":"g","via":[[0,3]]},
+    {"from":"b","to":"i","label":"down","bend":"far"},
+    {"from":"e","to":"a","label":"up"}
+  ]
+}
