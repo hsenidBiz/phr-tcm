@@ -261,3 +261,11 @@ pub fn sign_in_trial() -> MutexGuard<'static, ()> {
     static L: Mutex<()> = Mutex::new(());
     hold(&L)
 }
+
+/// The skill install claim (`skills::install`): one install at a time,
+/// process-wide, so a claim held by one test would refuse another's install.
+/// Taken by every test that installs. Held alone.
+pub fn skills() -> MutexGuard<'static, ()> {
+    static L: Mutex<()> = Mutex::new(());
+    hold(&L)
+}

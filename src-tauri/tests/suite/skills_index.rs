@@ -162,3 +162,11 @@ fn front_matter_handles_quotes_bom_and_nested_keys() {
     let text = "\u{feff}---\nmeta:\n  name: nested\nname: 'phx-a'\n---\n";
     assert_eq!(front_matter_value(text, "name").as_deref(), Some("phx-a"));
 }
+
+#[test]
+fn installed_in_ignores_ascii_case_in_the_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    index::upsert(root, skill(root, "phx-a", SkillSource::Foundry, "c1")).unwrap();
+    assert!(v2_lib::skills::installed_in(root, "PHX-A").is_some());
+}

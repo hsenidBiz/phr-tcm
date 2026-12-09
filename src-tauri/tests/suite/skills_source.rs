@@ -158,3 +158,27 @@ async fn a_truncated_tree_is_refused() {
     let err = list_available(&GithubFoundry::loopback(port_of(&server))).await.unwrap_err();
     assert_eq!(err, LIST_FAILED);
 }
+
+#[test]
+fn file_names_are_percent_encoded_per_segment() {
+    let g = GithubFoundry::loopback(1);
+    assert_eq!(
+        g.file_url(SHA, "plugins/a b/c#d?e%f.md"),
+        format!("http://127.0.0.1:1/raw/hsenidBiz/phr-foundry/{SHA}/plugins/a%20b/c%23d%3Fe%25f.md")
+    );
+}
+
+#[tokio::test]
+async fn a_head_commit_that_is_not_40_lowercase_hex_is_refused() {
+    use v2_lib::skills::source::{FoundrySource, SourceError};
+    for bad in ["abc", "0123456789ABCDEF0123456789abcdef01234567", "../../0123456789abcdef0123456789abcdef0123"] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/hsenidBiz/phr-foundry/commits/main"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "sha": bad })))
+            .mount(&server)
+            .await;
+        let r = GithubFoundry::loopback(port_of(&server)).head().await;
+        assert!(matches!(r, Err(SourceError::Failed(_))), "{bad}: {r:?}");
+    }
+}

@@ -3,6 +3,7 @@
 //! Skill files are data; they are never executed or loaded as HTML or script.
 
 pub mod index;
+pub mod install;
 pub mod manifest;
 pub mod skill_md;
 pub mod source;
@@ -62,7 +63,7 @@ pub fn list_installed(app: &tauri::AppHandle) -> Vec<InstalledSkill> {
 }
 
 pub fn installed_in(root: &Path, name: &str) -> Option<InstalledSkill> {
-    index::read(root).into_iter().find(|s| s.name == name)
+    index::read(root).into_iter().find(|s| s.name.eq_ignore_ascii_case(name))
 }
 
 /// Every installed skill, sorted by kit then name.

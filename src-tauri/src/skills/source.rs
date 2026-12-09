@@ -98,7 +98,8 @@ impl GithubFoundry {
     }
 
     pub fn file_url(&self, commit: &str, path: &str) -> String {
-        format!("{}/{REPO}/{commit}/{path}", self.raw)
+        let encoded: Vec<String> = path.split('/').map(|seg| urlencoding::encode(seg).into_owned()).collect();
+        format!("{}/{REPO}/{commit}/{}", self.raw, encoded.join("/"))
     }
 
     fn client(&self) -> reqwest::Client {
@@ -135,6 +136,10 @@ impl FoundrySource for GithubFoundry {
         }
         let resp = self.get(&self.head_url(), true).await?;
         let head: Head = resp.json().await.map_err(|e| SourceError::Failed(format!("head commit: {e}")))?;
+        let sha_ok = head.sha.len() == 40 && head.sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !sha_ok {
+            return Err(SourceError::Failed(format!("head commit {:?} is not a 40-character hex sha", head.sha)));
+        }
         Ok(head.sha)
     }
 
