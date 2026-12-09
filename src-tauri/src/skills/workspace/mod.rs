@@ -63,6 +63,20 @@ pub fn feature_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, String
     }
 }
 
+/// The said text when a feature has no registry yet.
+pub const NO_WORKSPACE: &str = "There is no workspace with that name: run setup first.";
+
+/// `feature_dir_in`, and the workspace must already be set up (it has a registry).
+/// The error is the status and sentence a route answers with; nothing is created.
+pub fn existing_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, (u16, String)> {
+    let dir = feature_dir_in(work_root, feature).map_err(|e| (400, e))?;
+    match load(&dir) {
+        Ok(Some(_)) => Ok(dir),
+        Ok(None) => Err((404, NO_WORKSPACE.to_string())),
+        Err(e) => Err((500, e)),
+    }
+}
+
 pub(crate) fn is_link(meta: &std::fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;

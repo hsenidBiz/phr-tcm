@@ -8,6 +8,7 @@
 use super::*;
 use crate::skills::ask::{AskOutcome, ASK_TIMEOUT_SECS, BUSY, TIMED_OUT};
 use crate::skills::workspace::valid_feature;
+use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
@@ -92,9 +93,23 @@ struct DrawBody {
     #[serde(default)]
     feature: String,
     #[serde(default)]
-    json: Option<String>,
-    #[serde(default)]
+    json: Option<Value>,
+    #[serde(default = "pages_by_default")]
     pages: bool,
+}
+
+fn pages_by_default() -> bool {
+    true
+}
+
+/// The layout as text: a string as given, an object or list written out.
+fn layout_text(json: Option<Value>) -> Result<Option<String>, (u16, String)> {
+    match json {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(v @ (Value::Object(_) | Value::Array(_))) => Ok(Some(v.to_string())),
+        Some(_) => Err(error(400, "json is the layout, as JSON text")),
+    }
 }
 
 /// The workspace folder a draw body names, with the rest of the body.
@@ -103,7 +118,7 @@ fn draw_target(work_root: &Path, body: &str) -> Result<(std::path::PathBuf, Draw
     if !valid_feature(&req.feature) {
         return Err(error(400, BAD_FEATURE));
     }
-    let dir = crate::skills::workspace::feature_dir_in(work_root, &req.feature).map_err(|e| error(400, &e))?;
+    let dir = crate::skills::workspace::existing_dir_in(work_root, &req.feature).map_err(|(c, e)| error(c, &e))?;
     Ok((dir, req))
 }
 
@@ -120,8 +135,12 @@ pub async fn skills_draw_journeys_in(work_root: &Path, body: &str) -> (u16, Stri
         Ok(t) => t,
         Err(refused) => return refused,
     };
+    let json = match layout_text(req.json) {
+        Ok(j) => j,
+        Err(refused) => return refused,
+    };
     off_thread(move || {
-        let (code, v) = crate::skills::draw::draw_journeys_in(&dir, req.json.as_deref());
+        let (code, v) = crate::skills::draw::draw_journeys_in(&dir, json.as_deref());
         (code, v.to_string())
     })
     .await
@@ -140,8 +159,12 @@ pub async fn skills_draw_test_design_in(work_root: &Path, body: &str) -> (u16, S
         Ok(t) => t,
         Err(refused) => return refused,
     };
+    let json = match layout_text(req.json) {
+        Ok(j) => j,
+        Err(refused) => return refused,
+    };
     off_thread(move || {
-        let (code, v) = crate::skills::draw::draw_test_design_in(&dir, req.json.as_deref(), req.pages);
+        let (code, v) = crate::skills::draw::draw_test_design_in(&dir, json.as_deref(), req.pages);
         (code, v.to_string())
     })
     .await
@@ -215,7 +238,7 @@ fn files_inside(dir: &Path, files: &[String]) -> bool {
     files.iter().all(|rel| {
         crate::fs_safe::join_inside(dir, rel)
             .and_then(|p| p.canonicalize().ok())
-            .is_some_and(|canon| crate::workspace::is_inside(&canon_dir, &canon))
+            .is_some_and(|canon| canon.is_file() && crate::workspace::is_inside(&canon_dir, &canon))
     })
 }
 
@@ -236,9 +259,9 @@ pub async fn skills_ask_in(work_root: &Path, body: &str, wait: Duration) -> (u16
     match new.feature.as_deref() {
         Some(feature) if !valid_feature(feature) => return error(400, BAD_FEATURE),
         Some(feature) => {
-            let dir = match crate::skills::workspace::feature_dir_in(work_root, feature) {
+            let dir = match crate::skills::workspace::existing_dir_in(work_root, feature) {
                 Ok(d) => d,
-                Err(e) => return error(400, &e),
+                Err((code, e)) => return error(code, &e),
             };
             if !files_inside(&dir, &new.files) {
                 return error(400, FILES_OUTSIDE);

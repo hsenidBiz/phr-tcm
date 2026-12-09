@@ -45,7 +45,7 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
                 "json": { "type": "string", "description": "The layout as JSON text. Leave out to use the workspace file." },
-                "pages": { "type": "boolean", "description": "true: also write the page files in the workspace (default false)." },
+                "pages": { "type": "boolean", "description": "true: also write the page files in the workspace (default true)." },
             }), &["feature"]),
         },
         {

@@ -1,6 +1,5 @@
 //! The `/skills/` bridge routes: the `_in` twins, which take the folder, so no test touches the process-wide roots.
 
-use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -9,6 +8,7 @@ use v2_lib::ai_bridge::{
     skills_setup_in, skills_sources_in, skills_status_in, skills_upload_in, BridgeContext,
 };
 use v2_lib::skills::ask::{self, AskAnswer, BUSY, TIMED_OUT};
+use v2_lib::skills::workspace::{feature_dir_in, new_registry, save, WikiBlock};
 use v2_lib::skills::{index, InstalledSkill, SkillSource};
 
 use crate::serial;
@@ -17,8 +17,18 @@ const J_JSON: &str = include_str!("../fixtures/skills/journeys-example.json");
 const J_SVG: &str = include_str!("../fixtures/skills/journeys-example.svg");
 const T_JSON: &str = include_str!("../fixtures/skills/test-cases-example.json");
 
-fn body(v: &Value) -> Value {
-    v.clone()
+/// A workspace as skill_setup leaves it: a folder with a registry.
+fn set_up(root: &std::path::Path, feature: &str) -> std::path::PathBuf {
+    let dir = feature_dir_in(root, feature).unwrap();
+    let mut reg = new_registry(WikiBlock {
+        organization: "https://dev.azure.com/org".into(),
+        project: "P".into(),
+        wiki: "W".into(),
+        feature_path: "/Feature".into(),
+        feature_id: 12,
+    });
+    save(&dir, &mut reg).unwrap();
+    dir
 }
 
 fn parse(answer: &(u16, String)) -> Value {
@@ -69,21 +79,38 @@ async fn status_asks_for_a_feature() {
 #[tokio::test]
 async fn draw_through_route() {
     let d = tempfile::tempdir().unwrap();
-    let demo = d.path().join("demo");
-    std::fs::create_dir_all(&demo).unwrap();
+    let demo = set_up(d.path(), "demo");
     let got = skills_draw_journeys_in(d.path(), &json!({ "feature": "demo", "json": J_JSON }).to_string()).await;
     assert_eq!(got.0, 200, "{got:?}");
     assert_eq!(parse(&got)["written"], json!(["test-analysis/journeys.svg"]));
     assert_eq!(std::fs::read_to_string(demo.join("test-analysis/journeys.svg")).unwrap(), J_SVG);
 
-    let got = skills_draw_test_design_in(d.path(), &json!({ "feature": "demo", "json": T_JSON, "pages": true }).to_string()).await;
+    // `pages` is true unless said otherwise: the map and both page files.
+    let got = skills_draw_test_design_in(d.path(), &json!({ "feature": "demo", "json": T_JSON }).to_string()).await;
     assert_eq!(got.0, 200, "{got:?}");
-    let written = parse(&got)["written"].as_array().unwrap().len();
-    assert_eq!(written, 3, "the map and both pages: {got:?}");
+    assert_eq!(parse(&got)["written"].as_array().unwrap().len(), 3, "{got:?}");
+    let got = skills_draw_test_design_in(d.path(), &json!({ "feature": "demo", "pages": false }).to_string()).await;
+    assert_eq!(parse(&got)["written"].as_array().unwrap().len(), 1, "{got:?}");
+    // The layout may be given as an object too.
+    let layout: Value = serde_json::from_str(J_JSON).unwrap();
+    let got = skills_draw_journeys_in(d.path(), &json!({ "feature": "demo", "json": layout }).to_string()).await;
+    assert_eq!(got.0, 200, "{got:?}");
+    assert_eq!(skills_draw_journeys_in(d.path(), r#"{"feature":"demo","json":5}"#).await.0, 400);
 
     // Without json the workspace's own file is drawn.
     let got = skills_draw_journeys_in(d.path(), r#"{"feature":"demo"}"#).await;
     assert_eq!(got.0, 200, "{got:?}");
+}
+
+#[tokio::test]
+async fn draw_into_a_workspace_nobody_set_up_is_404() {
+    let d = tempfile::tempdir().unwrap();
+    let b = json!({ "feature": "demo", "json": J_JSON }).to_string();
+    for got in [skills_draw_journeys_in(d.path(), &b).await, skills_draw_test_design_in(d.path(), &b).await] {
+        assert_eq!(got.0, 404, "{got:?}");
+        assert_eq!(parse(&got)["error"], "There is no workspace with that name: run setup first.");
+    }
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0, "nothing was created");
 }
 
 #[tokio::test]
@@ -120,15 +147,16 @@ async fn sources_and_pairwise_reach_their_handlers() {
     let got = skills_sources_in(d.path(), r#"{"feature":"demo","code":"c"}"#).await;
     assert_eq!(got.0, 404, "no workspace yet: {got:?}");
 
-    let got = skills_pairwise(&body(&json!({ "parameters": ["A=1,2", "B=x,y"] })).to_string()).await;
+    let got = skills_pairwise(&json!({ "parameters": ["A=1,2", "B=x,y"] }).to_string()).await;
     assert_eq!(got.0, 200, "{got:?}");
-    assert!(!parse(&got).to_string().is_empty());
+    assert!(!parse(&got)["rows"].as_array().expect("rows").is_empty(), "{got:?}");
     assert_eq!(skills_pairwise(r#"{"parameters":["nonsense"]}"#).await.0, 400);
 }
 
 fn workspace_with(file: &str) -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
-    let path = d.path().join("demo").join(file);
+    let dir = set_up(d.path(), "demo");
+    let path = dir.join(file);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, "text").unwrap();
     d
@@ -149,6 +177,7 @@ async fn ask_files_must_be_inside() {
     for b in [
         ask_with(json!(["requirement/../../etc"]), Some("demo")),
         ask_with(json!(["requirement/missing.md"]), Some("demo")),
+        ask_with(json!(["requirement"]), Some("demo")),
         ask_with(json!(["/etc/passwd"]), Some("demo")),
         ask_with(json!(["requirement/a.md"]), None),
         ask_with(json!(["requirement/a.md"]), Some("../x")),
@@ -157,6 +186,10 @@ async fn ask_files_must_be_inside() {
         assert_eq!(got.0, 400, "{b}: {got:?}");
     }
     assert!(ask::pending().is_none(), "a refused question is never raised");
+    // A feature nobody set up: 404, and no question raised.
+    let got = skills_ask_in(d.path(), &json!({ "kind": "confirm", "title": "t", "feature": "other" }).to_string(), wait).await;
+    assert_eq!(got.0, 404, "{got:?}");
+    assert!(ask::pending().is_none());
     // A file that is there goes through to the person, and times out unanswered.
     let got = skills_ask_in(d.path(), &ask_with(json!(["requirement/a.md"]), Some("demo")), wait).await;
     assert_eq!(got, (200, json!({ "answered": false, "reason": TIMED_OUT }).to_string()));
@@ -185,6 +218,12 @@ async fn ask_route_answered_and_busy() {
     assert_eq!(busy.0, 409, "{busy:?}");
     assert_eq!(parse(&busy)["error"], BUSY);
 
+    // A body cannot answer: the question is still the same one, still waiting.
+    let sneaky = r#"{"kind":"confirm","title":"x","answer":{"yes":true}}"#;
+    let got = skills_ask_in(&root, sneaky, Duration::from_millis(50)).await;
+    assert_eq!(got.0, 409, "{got:?}");
+    assert_eq!(ask::pending().map(|p| p.id), Some(pending.id));
+
     ask::answer(pending.id, AskAnswer { yes: true, text: Some("fine".into()) }).unwrap();
     let got = first.await.unwrap();
     assert_eq!(got, (200, json!({ "answered": true, "yes": true, "text": "fine" }).to_string()));
@@ -199,26 +238,43 @@ async fn ask_body_errors_are_400() {
     }
 }
 
-/// Nothing reachable from the bridge answers a question: only the window does.
-#[test]
-fn no_bridge_code_answers_a_question() {
-    fn rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(dir).unwrap().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                rs_files(&p, out);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                out.push(p);
-            }
+/// Every pair the proxy sends reaches a route: none falls through to the unknown-route 404 / write refusal.
+#[tokio::test]
+async fn every_dispatched_pair_is_routed() {
+    use v2_lib::ai_bridge::route;
+    let _g = serial::app_settings();
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = v2_lib::app_settings::update(|s| {
+                s.experimental = false;
+                s.app_simple_mode = None;
+            });
         }
     }
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    rs_files(&src.join("ai_bridge"), &mut files);
-    rs_files(&src.join("mcp"), &mut files);
-    assert!(files.len() > 10);
-    for f in files {
-        let text = std::fs::read_to_string(&f).unwrap();
-        assert!(!text.contains("ask::answer"), "{} answers a question", f.display());
+    let d = tempfile::tempdir().unwrap();
+    let _restore = Restore;
+    v2_lib::app_settings::init(d.path().to_path_buf());
+    v2_lib::app_settings::update(|s| {
+        s.experimental = true;
+        s.app_simple_mode = Some(false);
+    })
+    .unwrap();
+    for (method, path) in [
+        ("GET", "/skills/get?name=x"),
+        ("POST", "/skills/setup"),
+        ("GET", "/skills/status?feature=x"),
+        ("POST", "/skills/draw-journeys"),
+        ("POST", "/skills/draw-test-design"),
+        ("POST", "/skills/publish"),
+        ("POST", "/skills/upload"),
+        ("POST", "/skills/ask"),
+        ("POST", "/skills/sources"),
+        ("POST", "/skills/pairwise"),
+    ] {
+        // the answer is whatever the handler says, never the router's empty 404.
+        let got = route(&ctx(), None, method, path, "{}", "1").await;
+        assert_ne!(got, (404, String::new()), "{method} {path}");
+        assert_ne!(got.1, v2_lib::ai_bridge::WRITE_REFUSAL, "{method} {path}");
     }
 }
