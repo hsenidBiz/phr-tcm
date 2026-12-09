@@ -677,7 +677,7 @@ mod publish_run {
             .await
             .unwrap()
             .iter()
-            .filter(|r| r.method.to_string() != "GET")
+            .filter(|r| r.method.as_str() != "GET")
             .map(label)
             .collect()
     }
@@ -799,7 +799,7 @@ mod publish_run {
         // Page reads carry content; the parent is read without it; the wiki root settles whether the wiki exists.
         let reads: Vec<(String, String)> = reqs
             .iter()
-            .filter(|r| r.method.to_string() == "GET" && r.url.path().ends_with("/pages"))
+            .filter(|r| r.method.as_str() == "GET" && r.url.path().ends_with("/pages"))
             .map(|r| {
                 let q = |k: &str| r.url.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string()).unwrap();
                 (q("path"), q("includeContent"))
@@ -816,7 +816,7 @@ mod publish_run {
             assert_eq!(sent["content"], pg.new_text.as_str());
             assert!(!sent["content"].as_str().unwrap().contains('\r'));
         }
-        let comment = reqs.iter().find(|r| r.method.to_string() == "POST").unwrap();
+        let comment = reqs.iter().find(|r| r.method.as_str() == "POST").unwrap();
         let sent: Value = serde_json::from_slice(&comment.body).unwrap();
         let html = sent["text"].as_str().unwrap();
         assert!(html.contains("Test analysis uploaded to the wiki.") && html.contains("Open questions: 2 of 3."), "{html}");

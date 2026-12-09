@@ -133,8 +133,7 @@ impl Drawer {
         let w = self.cols.w_at(depth);
         let (xf, wf, cy) = (x as f64, w as f64, node.cy);
         let label = node.label.as_str();
-        let room;
-        if depth == 0 {
+        let room = if depth == 0 {
             self.shapes.push(format!(
                 "<rect x=\"{x}\" y=\"{}\" width=\"{w}\" height=\"{ROOT_H}\" rx=\"22\" fill=\"{INK}\"/>",
                 f1(cy - ROOT_H as f64 / 2.0)
@@ -152,7 +151,7 @@ impl Drawer {
                 FONT,
                 false,
             );
-            room = w - 24;
+            w - 24
         } else if depth == 1 {
             self.shapes.push(format!(
                 "<rect x=\"{x}\" y=\"{}\" width=\"{w}\" height=\"{LAYER_H}\" rx=\"6\" fill=\"{}\" stroke=\"{}\" \
@@ -162,7 +161,7 @@ impl Drawer {
                 LAYER.1
             ));
             text(&mut self.shapes, xf + wf / 2.0, cy + 4.5, label, "13", "middle", "600", INK, FONT, false);
-            room = w - 16;
+            w - 16
         } else {
             self.shapes.push(format!(
                 "<rect x=\"{x}\" y=\"{}\" width=\"{w}\" height=\"{SCEN_H}\" rx=\"6\" fill=\"{}\" stroke=\"{}\" \
@@ -172,8 +171,8 @@ impl Drawer {
                 SCENARIO.1
             ));
             text(&mut self.shapes, xf + wf / 2.0, cy + 4.5, label, "12.5", "middle", "600", INK, FONT, false);
-            room = w - 16;
-        }
+            w - 16
+        };
         if clen(label) as f64 * 7.2 > room as f64 {
             self.warnings.push(format!(
                 "{label}: name is too long for the shape ({} characters)",

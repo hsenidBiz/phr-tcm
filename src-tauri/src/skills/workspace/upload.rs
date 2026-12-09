@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 
 use super::registry::{blocked, case_id, known_ids, log, read_cases, refresh, save, sha, Registry};
 use super::setup::describe;
-use super::common::{ado_text, fail, today, Failure, SIGN_IN_FIRST};
+use super::common::{ado_text, blocking, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
 use super::upload_map::{entry_for, import_json};
 use super::{join_no_links, open_in};
@@ -179,7 +179,14 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     // One setup, publish or upload at a time while the registry is read and written.
     let _one_at_a_time = SETUP_LOCK.lock().await;
     let (dir, mut reg) = open_in(work_root, feature, Some(&ctx.org))?;
-    refresh(&dir, &mut reg);
+    // Hashing the stage files: off the async threads.
+    let (job_dir, job_reg) = (dir.clone(), reg);
+    reg = blocking(move || {
+        let mut reg = job_reg;
+        refresh(&job_dir, &mut reg);
+        reg
+    })
+    .await?;
     if let Some(why) = blocked(&reg).get("upload") {
         return Err(fail(409, format!("Cannot upload the test cases: {why}")));
     }

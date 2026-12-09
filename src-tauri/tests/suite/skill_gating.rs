@@ -123,7 +123,7 @@ fn the_asking_tools_are_offered_only_with_experimental_and_a_screen() {
 /// asking tools, their slash command and their allow rules all come on with it.
 #[test]
 fn the_screen_is_not_ready_in_this_build() {
-    assert!(!SCREEN_READY);
+    assert!(!std::hint::black_box(SCREEN_READY));
 }
 
 #[tokio::test]

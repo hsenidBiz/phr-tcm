@@ -163,8 +163,8 @@ fn a_question_is_capped() {
 fn constants() {
     // The proxy gives up on a bridge call after 300 s (mcp/bridge.rs): a
     // question must end, and a publish confirm before the ask it sits in.
-    assert!(ASK_TIMEOUT_SECS < 300 && PUBLISH_CONFIRM_SECS < 300);
-    assert!(PUBLISH_CONFIRM_SECS < ASK_TIMEOUT_SECS);
+    const _: () = assert!(ASK_TIMEOUT_SECS < 300 && PUBLISH_CONFIRM_SECS < 300);
+    const _: () = assert!(PUBLISH_CONFIRM_SECS < ASK_TIMEOUT_SECS);
     // The reads and writes after the yes (up to 20 tries per attachment, the pages) need room too.
     assert_eq!(PUBLISH_CONFIRM_SECS, 150);
     assert!(TIMED_OUT.contains("answer in Test Case Manager"));

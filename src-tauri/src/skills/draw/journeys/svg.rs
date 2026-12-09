@@ -346,15 +346,14 @@ pub fn draw(layout: &Layout) -> Drawn {
             } else {
                 uac_text(&n.uac)
             };
-            let limit: f64;
-            if kind == Kind::Decision {
+            let limit: f64 = if kind == Kind::Decision {
                 chip(&mut top, cx - 30.0 - chip_w(&u), cy - 30.0, &u, PURPLE);
-                limit = 120.0;
+                120.0
             } else {
                 let fill = if n.existing.is_some() { GREY } else { PURPLE };
                 chip(&mut top, cx - bw2 + 6.0, cy - bh2, &u, fill);
-                limit = (BW - 12 - 34 * n.q.len() as i64) as f64;
-            }
+                (BW - 12 - 34 * n.q.len() as i64) as f64
+            };
             if chip_w(&u) > limit {
                 warnings.push(format!("node {}: UAC tag is too wide ({u})", n.id));
             }

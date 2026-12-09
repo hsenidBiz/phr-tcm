@@ -14,7 +14,7 @@ use super::setup::{
     apply_setup, describe, leaf, normalize_path, pick_folder, plan_setup, Prefer, Snapshot, NO_REQUIREMENT,
 };
 use super::stages::STAGES;
-use super::common::{ado_text, fail, reply, sign_in_first, today, Failure};
+use super::common::{ado_text, blocking, fail, reply, sign_in_first, today, Failure};
 use super::{feature_dir_in, open_in, OTHER_ORG, SETUP_LOCK};
 use super::publish::registry_org_is;
 use crate::ado::endpoints::{percent_decode, percent_encode_segment};
@@ -205,7 +205,14 @@ async fn setup_inner(
         return Err(fail(409, CHANGED_WHILE_RUNNING));
     }
     reg.wiki = block;
-    let mut out = apply_setup(&dir, &mut reg, &snap, &again, &fetched, &today()).map_err(|m| {
+    // Hashing and writing files: off the async threads.
+    let job_dir = dir.clone();
+    let (_, applied) = blocking(move || {
+        let applied = apply_setup(&job_dir, &mut reg, &snap, &again, &fetched, &today());
+        (reg, applied)
+    })
+    .await?;
+    let mut out = applied.map_err(|m| {
         crate::applog::warn(format!("skills: setup stopped while writing: {m}"));
         fail(500, format!("{m} Some workspace files may have been updated before this stopped: run skill_setup again with prefer: wiki."))
     })?;
@@ -236,7 +243,10 @@ pub async fn skill_status_in(c: Option<&AdoClient>, work_root: &Path, org: &str,
         }
         return match open_in(work_root, feature.trim(), None) {
             // Read-only: the states are worked out for the answer, and the registry file is left as it is.
-            Ok((dir, mut reg)) => (200, describe(&dir, &mut reg).to_string()),
+            Ok((dir, mut reg)) => match blocking(move || describe(&dir, &mut reg).to_string()).await {
+                Ok(text) => (200, text),
+                Err((code, msg)) => reply(code, &msg),
+            },
             Err((code, msg)) => reply(code, &msg),
         };
     };
@@ -244,7 +254,15 @@ pub async fn skill_status_in(c: Option<&AdoClient>, work_root: &Path, org: &str,
         Ok(found) => found,
         Err((code, msg)) => return reply(code, &msg),
     };
-    let mut out = describe(&dir, &mut reg);
+    let (reg, mut out) = match blocking(move || {
+        let out = describe(&dir, &mut reg);
+        (reg, out)
+    })
+    .await
+    {
+        Ok(done) => done,
+        Err((code, msg)) => return reply(code, &msg),
+    };
     let w = wiki_ref(&reg, org);
     let mut moved = Vec::new();
     for i in &reg.inputs {

@@ -28,6 +28,14 @@ pub(crate) fn ado_text(e: &AdoError) -> Failure {
     }
 }
 
+/// File work (hashing, reading, writing) run off the async threads. A job that panicked is a 500.
+pub(crate) async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, Failure> {
+    tokio::task::spawn_blocking(job).await.map_err(|e| {
+        crate::applog::warn(format!("skills: a workspace job stopped: {e}"));
+        fail(500, "That could not be done. Settings → Logs has the details.")
+    })
+}
+
 pub(crate) fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }

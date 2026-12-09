@@ -91,7 +91,7 @@ fn items(v: &Value) -> Vec<String> {
     }
 }
 
-fn rows<'a>(v: Option<&'a Value>) -> Vec<&'a Value> {
+fn rows(v: Option<&Value>) -> Vec<&Value> {
     match v {
         Some(Value::Array(a)) => a.iter().collect(),
         _ => Vec::new(),
@@ -168,7 +168,8 @@ fn design_page(c: &Checked, warnings: &mut Vec<String>) -> String {
     );
     page.push("|---|---|---|---|---|---|---|".into());
     // technique -> scenario index -> (scenario name, case ids), in file order
-    let mut by_tech: HashMap<&str, Vec<(usize, &str, Vec<String>)>> = HashMap::new();
+    type Row<'r> = (usize, &'r str, Vec<String>);
+    let mut by_tech: HashMap<&str, Vec<Row>> = HashMap::new();
     for (tech, idx, scenario, cid) in &c.derived {
         let list = by_tech.entry(tech.as_str()).or_default();
         match list.iter_mut().find(|e| e.0 == *idx) {

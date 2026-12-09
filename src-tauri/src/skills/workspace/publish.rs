@@ -25,7 +25,7 @@ use super::links::{attachment_link, attachment_name, page_url, stage_page_links}
 use super::publish_plan::{dry_run_json, parent_path, paths_to_read, plan_publish, Current, PublishPlan};
 use super::registry::{file_sha, log, save, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
 use super::setup::{describe, leaf, normalize_path};
-use super::common::{ado_text, fail, today, Failure};
+use super::common::{ado_text, blocking, fail, today, Failure};
 use super::SETUP_LOCK;
 use super::stages::{StageSpec, ANALYSIS, DESIGN};
 use super::{join_no_links, open_in};
@@ -317,6 +317,7 @@ async fn publish_inner(
 /// Do what the plan says, in the published script's order: the attachments, the
 /// parent page, the pages, the records, the ledger and then the comment. The
 /// registry is saved on every way out once anything was attempted.
+#[allow(clippy::too_many_arguments)]
 async fn execute_in(
     c: &AdoClient,
     w: &WikiRef,
@@ -329,7 +330,10 @@ async fn execute_in(
 ) -> Result<Value, String> {
     let spec = stage_spec(plan.stage).ok_or_else(|| "That stage cannot be published.".to_string())?;
     // Everything the writes need from the disk is read before the first write.
-    let inputs = read_inputs(dir, &spec, plan)?;
+    let inputs = {
+        let (job_dir, job_plan) = (dir.to_path_buf(), plan.clone());
+        blocking(move || read_inputs(&job_dir, &spec, &job_plan)).await.map_err(|(_, m)| m)??
+    };
     let mut attempted = false;
     let out = write_all(c, w, signed_in_project, dir, reg, plan, cur, &spec, &inputs, today, &mut attempted).await;
     if attempted {

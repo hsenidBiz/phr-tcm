@@ -243,10 +243,9 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
     let inputs_changed = !reg.inputs.is_empty() && before != now;
     let kept: BTreeSet<String> = inputs.iter().map(|i| i.rel.to_ascii_lowercase()).collect();
     for old in reg.inputs.iter().filter(|i| !kept.contains(&i.file.to_ascii_lowercase())) {
-        match input_parts(&old.file) {
-            None => notes.push("A recorded document had a name that was not safe and was left alone".to_string()),
-            // Removal is reported by the apply, after it worked.
-            Some(_) => {}
+        // A name that is safe is removed, and the apply reports that after it worked.
+        if input_parts(&old.file).is_none() {
+            notes.push("A recorded document had a name that was not safe and was left alone".to_string());
         }
     }
     let feature_id = snap.feature.id.unwrap_or(reg.wiki.feature_id);
@@ -407,7 +406,7 @@ fn apply_stage(
     if action == "download" || action == "adopt" {
         // Only a file that is the wiki's now, or (adopt) already matched, is recorded.
         let mut recorded: BTreeSet<&String> = BTreeSet::new();
-        for (file, _) in &view.attached {
+        for file in view.attached.keys() {
             if action == "adopt" && folder.join(file).is_file() {
                 recorded.insert(file);
                 continue;
