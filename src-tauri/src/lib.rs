@@ -93,7 +93,7 @@ pub use state::SubmitCancel;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         ai_bridge, ai_tools, api_templates, app_settings, auth, autorun, autorun_publish, autorun_record,
-        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skills,
+        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_ask, skills,
         test_files, testplan, upload_journal, workspace, writing_style,
     };
     Builder::<tauri::Wry>::new()
@@ -438,6 +438,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skills::skills_update,
             skills::skills_remove,
             skills::skills_add_local,
+            skill_ask::skill_ask_pending,
+            skill_ask::skill_ask_answer,
             app_settings::get_app_settings,
             app_settings::set_close_to_tray,
             app_settings::set_experimental,
@@ -703,6 +705,14 @@ pub fn run() {
                 skills::events::on_workspace_changed(move |feature| {
                     use tauri_specta::Event as _;
                     let _ = events::SkillWorkspaceChanged { feature: feature.to_string() }.emit(&app);
+                });
+            }
+            // The waiting question appeared or went: say so to the window.
+            {
+                let app = app.handle().clone();
+                skills::events::on_ask_changed(move || {
+                    use tauri_specta::Event as _;
+                    let _ = events::SkillAskChanged { pending: skills::ask::pending().is_some() }.emit(&app);
                 });
             }
             // The same for the data an assistant adds beside the scripts

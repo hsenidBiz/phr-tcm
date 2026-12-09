@@ -1780,6 +1780,23 @@ export const commands = {
 	skillsUpdate: (kit: string, name: string) => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_update", { kit, name })),
 	skillsRemove: (name: string) => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_remove", { name })),
 	skillsAddLocal: (path: string) => typedError<LocalAddAnswer, string>(__TAURI_INVOKE("skills_add_local", { path })),
+	/**
+	 *  The question waiting for the person, if any. None while Experimental
+	 *  features are off.
+	 */
+	skillAskPending: () => __TAURI_INVOKE<{
+	id: number,
+	feature: string | null,
+	kind: AskKind,
+	title: string,
+	text: string,
+	/**  Workspace-relative, for the review panel. */
+	files: string[],
+	/**  For example the publish dry run. Any JSON: `unknown` in TypeScript. */
+	payload: unknown,
+} | null>("skill_ask_pending"),
+	/**  The person's answer to the waiting question. */
+	skillAskAnswer: (id: number, answer: AskAnswer) => typedError<null, string>(__TAURI_INVOKE("skill_ask_answer", { id, answer })),
 	/**  The settings as the app is using them now. */
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
 	/**  Whether closing the main window keeps the app running in the tray. */
@@ -3426,6 +3443,13 @@ export type AreasAll = {
 	paths: string[],
 	coverage: ProjectCoverage,
 };
+
+export type AskAnswer = {
+	yes: boolean,
+	text?: string | null,
+};
+
+export type AskKind = "review" | "confirm" | "publish";
 
 export type AssignedItem = {
 	id: number,
@@ -6757,6 +6781,18 @@ export type PdfSpec_Serialize = {
 	contains?: Phrases | null,
 	pages?: PdfPages_Serialize | null,
 	on_page?: PdfOnPage[] | null,
+};
+
+export type PendingAsk = {
+	id: number,
+	feature: string | null,
+	kind: AskKind,
+	title: string,
+	text: string,
+	/**  Workspace-relative, for the review panel. */
+	files: string[],
+	/**  For example the publish dry run. Any JSON: `unknown` in TypeScript. */
+	payload: unknown,
 };
 
 /**

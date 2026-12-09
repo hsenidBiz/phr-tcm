@@ -276,3 +276,10 @@ pub fn skill_events() -> MutexGuard<'static, ()> {
     static L: Mutex<()> = Mutex::new(());
     hold(&L)
 }
+
+/// The one-slot pending question (`skills::ask`): process-wide, so every test
+/// that raises or answers one takes this. Held alone.
+pub fn skill_ask() -> MutexGuard<'static, ()> {
+    static L: Mutex<()> = Mutex::new(());
+    hold(&L)
+}
