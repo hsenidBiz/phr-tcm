@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.1",
+    date: "2026-12-09",
+    items: [
+      "Settings → General has a new Experimental features switch. It is off unless you turn it on, and it shows features that are still being tried out",
+      "With Experimental features on, Settings has a Skills card: it lists the skills on phr-foundry, the shared skill library on GitHub, and installs, updates and removes them. You can also add skills from a folder on this computer; TCM reads that folder where it is and never changes it",
+      "Each skill shows which TCM tools it is set up to use, or Not mapped for TCM when it has no TCM settings yet",
+    ],
+  },
+  {
     version: "2.5.2",
     date: "2026-12-08",
     items: [
