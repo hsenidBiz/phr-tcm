@@ -1,6 +1,12 @@
 //! The draw entry points: a layout in, files in the workspace out.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use serde_json::json;
+use v2_lib::skills::events::on_workspace_changed;
+
+use crate::serial;
 use v2_lib::skills::draw::{draw_journeys_in, draw_test_design_in, FIX_EVERY, MAX_LAYOUT_BYTES};
 
 const J_JSON: &str = include_str!("../fixtures/skills/journeys-example.json");
@@ -128,6 +134,86 @@ fn a_write_failure_is_a_500_that_names_no_path() {
     std::fs::write(d.path().join("test-analysis"), "x").unwrap();
     let (s, v) = draw_journeys_in(d.path(), Some(J_JSON));
     assert_eq!(s, 500);
-    let text = v.to_string();
-    assert!(!text.contains(d.path().to_string_lossy().as_ref()), "{text}");
+    let sentence = v["errors"][0].as_str().unwrap();
+    assert_eq!(sentence, "The files could not be written. Settings → Logs has the details.");
+    assert!(!sentence.contains(d.path().to_string_lossy().as_ref()));
+    assert!(!sentence.contains(":\\") && !sentence.contains('/'), "{sentence}");
+    assert!(v.get("written").is_none());
+}
+
+#[test]
+fn a_part_way_failure_reports_what_landed_and_announces_it() {
+    let _g = serial::skill_events();
+    let d = ws();
+    let name = d.path().file_name().unwrap().to_string_lossy().to_string();
+    let heard = Arc::new(AtomicUsize::new(0));
+    let (h, n) = (heard.clone(), name.clone());
+    on_workspace_changed(move |f| {
+        if f == n {
+            h.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    // A folder where test-design.md should go: that rename fails after the map landed.
+    std::fs::create_dir_all(d.path().join("test-design/test-design.md")).unwrap();
+    let (s, v) = draw_test_design_in(d.path(), Some(T_JSON), true);
+    assert_eq!(s, 500, "{v}");
+    assert_eq!(v["written"], json!(["test-design/test-cases.svg"]));
+    assert_eq!(heard.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn invalid_utf8_in_the_file_is_a_400() {
+    let d = ws();
+    std::fs::create_dir_all(d.path().join("test-analysis")).unwrap();
+    std::fs::write(d.path().join("test-analysis/journeys.json"), [0xff, 0xfe, 0x00, 0x41]).unwrap();
+    let (s, v) = draw_journeys_in(d.path(), None);
+    assert_eq!(s, 400);
+    assert!(v["errors"][0].as_str().unwrap().contains("not text"), "{v}");
+}
+
+#[test]
+fn the_workspace_change_is_announced_on_success_only() {
+    let _g = serial::skill_events();
+    let d = ws();
+    let name = d.path().file_name().unwrap().to_string_lossy().to_string();
+    let heard = Arc::new(AtomicUsize::new(0));
+    let (h, n) = (heard.clone(), name);
+    on_workspace_changed(move |f| {
+        if f == n {
+            h.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    assert_eq!(draw_journeys_in(d.path(), Some("{}")).0, 400);
+    assert_eq!(draw_test_design_in(d.path(), Some("{}"), false).0, 400);
+    assert_eq!(heard.load(Ordering::SeqCst), 0);
+    assert_eq!(draw_journeys_in(d.path(), Some(J_JSON)).0, 200);
+    assert_eq!(heard.load(Ordering::SeqCst), 1);
+    assert_eq!(draw_test_design_in(d.path(), Some(T_JSON), false).0, 200);
+    assert_eq!(heard.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn inline_design_json_is_saved() {
+    let d = ws();
+    assert_eq!(draw_test_design_in(d.path(), Some(T_JSON), false).0, 200);
+    assert_eq!(read(&d, "test-design/test-cases.json"), T_JSON);
+}
+
+#[test]
+fn invalid_inline_json_leaves_an_existing_file_untouched() {
+    let d = ws();
+    std::fs::create_dir_all(d.path().join("test-analysis")).unwrap();
+    std::fs::write(d.path().join("test-analysis/journeys.json"), J_JSON).unwrap();
+    let (s, _) = draw_journeys_in(d.path(), Some(r#"{"nodes":[]}"#));
+    assert_eq!(s, 400);
+    assert_eq!(read(&d, "test-analysis/journeys.json"), J_JSON);
+}
+
+#[test]
+fn journeys_warnings_add_the_fix_sentence() {
+    let d = ws();
+    let (s, v) = draw_journeys_in(d.path(), Some(include_str!("../fixtures/skills/journeys-routes.json")));
+    assert_eq!(s, 200, "{v}");
+    assert!(!v["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(v["fix"], FIX_EVERY);
 }

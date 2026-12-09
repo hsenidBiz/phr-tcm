@@ -33,9 +33,13 @@ fn too_large() -> Answer {
     bad(vec!["That layout is too large to draw (the limit is 2 MB).".to_string()])
 }
 
-fn server_error(what: &str, raw: &str) -> Answer {
-    crate::applog::warn(format!("skills: draw could not {what}: {raw}"));
-    (500, json!({ "errors": [format!("The files could not be {what}. Settings → Logs has the details.")] }))
+fn server_error(what: &str, raw: &str, written: &[String]) -> Answer {
+    crate::applog::warn(format!("skills: draw could not be {what}: {raw}"));
+    let mut v = json!({ "errors": [format!("The files could not be {what}. Settings → Logs has the details.")] });
+    if !written.is_empty() {
+        v["written"] = json!(written);
+    }
+    (500, v)
 }
 
 /// The layout text: the inline `json`, else the workspace file.
@@ -46,19 +50,18 @@ fn layout_text(dir: &Path, rel_dir: &str, file: &str, json: Option<&str>) -> Res
         }
         return Ok(j.replace("\r\n", "\n"));
     }
-    let path = dir.join(rel_dir).join(file);
-    if std::fs::metadata(&path).map(|m| m.len() > MAX_LAYOUT_BYTES as u64).unwrap_or(false) {
-        return Err(too_large());
-    }
-    match crate::skills::local::read_capped(&path, MAX_LAYOUT_BYTES as u64) {
-        Ok(Some(t)) => Ok(t.replace("\r\n", "\n")),
+    use crate::skills::local::ReadError;
+    match crate::skills::local::read_capped(&dir.join(rel_dir).join(file), MAX_LAYOUT_BYTES as u64) {
+        Ok(Some(t)) => Ok(t.replace("
+
+", "
+")),
         Ok(None) => Err(bad(vec![format!(
             "No {rel_dir}/{file} in this workspace: write it first, or pass json."
         )])),
-        Err(why) if why.contains("not text") => {
-            Err(bad(vec![format!("{rel_dir}/{file} is not text, so it cannot be drawn.")]))
-        }
-        Err(_) => Err(server_error("read", "see the earlier log line")),
+        Err(ReadError::TooLarge) => Err(too_large()),
+        Err(ReadError::NotText) => Err(bad(vec![format!("{rel_dir}/{file} is not text, so it cannot be drawn.")])),
+        Err(ReadError::Io) => Err(server_error("read", "see the earlier log line", &[])),
     }
 }
 
@@ -66,15 +69,23 @@ fn parse(text: &str) -> Result<Value, Answer> {
     serde_json::from_str(text).map_err(|e| bad(vec![format!("the layout is not valid JSON: {e}")]))
 }
 
+/// Writes each file; the names written are returned. On failure the 500
+/// carries the names that did land, and the workspace change is announced.
 fn write_all(dir: &Path, rel_dir: &str, files: &[(&str, &str)]) -> Result<Vec<String>, Answer> {
     let folder = dir.join(rel_dir);
-    if let Err(e) = std::fs::create_dir_all(&folder) {
-        return Err(server_error("written", &format!("{}: {e}", folder.display())));
-    }
     let mut written = Vec::new();
+    let fail = |raw: String, written: &[String]| {
+        if !written.is_empty() {
+            announce(dir);
+        }
+        server_error("written", &raw, written)
+    };
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        return Err(fail(format!("{}: {e}", folder.display()), &written));
+    }
     for (name, text) in files {
         if let Err(e) = crate::ai_tools::atomic_write(&folder.join(name), text) {
-            return Err(server_error("written", &format!("{}: {e}", folder.join(name).display())));
+            return Err(fail(format!("{}: {e}", folder.join(name).display()), &written));
         }
         written.push(format!("{rel_dir}/{name}"));
     }
@@ -111,17 +122,16 @@ pub fn draw_journeys_in(dir: &Path, json: Option<&str>) -> (u16, Value) {
     };
     let drawn = journeys::draw(&layout);
     let svg = drawn.svg.replace("\r\n", "\n");
-    let mut files: Vec<(&str, &str)> = Vec::new();
+    // The layout is the assistant's own input: saved, but not reported.
     if json.is_some() {
-        files.push((JOURNEYS_JSON, &text));
+        if let Err(a) = write_all(dir, ANALYSIS_DIR, &[(JOURNEYS_JSON, &text)]) {
+            return a;
+        }
     }
-    files.push((JOURNEYS_SVG, &svg));
-    let mut written = match write_all(dir, ANALYSIS_DIR, &files) {
+    let written = match write_all(dir, ANALYSIS_DIR, &[(JOURNEYS_SVG, &svg)]) {
         Ok(w) => w,
         Err(a) => return a,
     };
-    // Only the drawing is reported: the layout is the assistant's own input.
-    written.retain(|w| !w.ends_with(JOURNEYS_JSON));
     announce(dir);
     let v = json!({
         "written": written,
@@ -159,20 +169,20 @@ pub fn draw_test_design_in(dir: &Path, json: Option<&str>, pages: bool) -> (u16,
         None
     };
     let svg = map.svg.replace("\r\n", "\n");
-    let mut files: Vec<(&str, &str)> = Vec::new();
     if json.is_some() {
-        files.push((CASES_JSON, &text));
+        if let Err(a) = write_all(dir, DESIGN_DIR, &[(CASES_JSON, &text)]) {
+            return a;
+        }
     }
-    files.push((MAP_FILE, &svg));
+    let mut files: Vec<(&str, &str)> = vec![(MAP_FILE, &svg)];
     if let Some(p) = &page_files {
         files.push((DESIGN_PAGE, &p.design_md));
         files.push((CASES_PAGE, &p.cases_md));
     }
-    let mut written = match write_all(dir, DESIGN_DIR, &files) {
+    let written = match write_all(dir, DESIGN_DIR, &files) {
         Ok(w) => w,
         Err(a) => return a,
     };
-    written.retain(|w| !w.ends_with(CASES_JSON));
     announce(dir);
     let prio = |i: usize| checked.by_priority[i].len();
     let v = json!({

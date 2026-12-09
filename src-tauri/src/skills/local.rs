@@ -42,30 +42,46 @@ fn plain_path(p: PathBuf) -> PathBuf {
     p
 }
 
+/// Why a file was not read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReadError {
+    TooLarge,
+    NotText,
+    /// Logged already; the file could not be opened or read.
+    Io,
+}
+
 /// The file's text, or why it was not read. None when it does not exist.
 pub fn read_small(path: &Path) -> Result<Option<String>, String> {
-    read_capped(path, MAX_FILE_BYTES)
+    read_capped(path, MAX_FILE_BYTES).map_err(|e| {
+        match e {
+            ReadError::TooLarge => "a file in it is too big to read",
+            ReadError::NotText => "a file in it is not text",
+            ReadError::Io => "a file in it could not be read",
+        }
+        .to_string()
+    })
 }
 
 /// `read_small` with the cap given: a file over `max` bytes is refused.
-pub fn read_capped(path: &Path, max: u64) -> Result<Option<String>, String> {
+pub fn read_capped(path: &Path, max: u64) -> Result<Option<String>, ReadError> {
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
             crate::applog::warn(format!("skills: could not open {}: {e}", path.display()));
-            return Err("a file in it could not be read".into());
+            return Err(ReadError::Io);
         }
     };
     let mut bytes = Vec::new();
     if let Err(e) = file.take(max + 1).read_to_end(&mut bytes) {
         crate::applog::warn(format!("skills: could not read {}: {e}", path.display()));
-        return Err("a file in it could not be read".into());
+        return Err(ReadError::Io);
     }
     if bytes.len() as u64 > max {
-        return Err("a file in it is too big to read".into());
+        return Err(ReadError::TooLarge);
     }
-    String::from_utf8(bytes).map(Some).map_err(|_| "a file in it is not text".to_string())
+    String::from_utf8(bytes).map(Some).map_err(|_| ReadError::NotText)
 }
 
 fn is_dir(p: &Path) -> bool {
