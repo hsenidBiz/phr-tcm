@@ -17,7 +17,7 @@ export default function CaseDetail({
 }: {
   c: TestCaseFull;
   note: string;
-  onSaveNote: (text: string) => void;
+  onSaveNote?: (text: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note);
@@ -82,71 +82,73 @@ export default function CaseDetail({
         <p className="px-3 py-2 text-xs text-muted">This test case has no steps.</p>
       )}
 
-      <div className="border-t border-border/60 px-3 py-2">
-        {editing ? (
-          <div className="space-y-2">
-            <Textarea
-              aria-label={`Comment for #${c.id}`}
-              className="h-20 w-full"
-              placeholder="e.g. Step 3 needs the new confirmation dialog"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                disabled={draft === note}
-                title={draft === note ? "Nothing changed yet" : undefined}
-                onClick={() => {
-                  onSaveNote(draft);
-                  setEditing(false);
-                }}
-              >
-                <IconConfirm aria-hidden />
-                Save comment
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
+      {onSaveNote && (
+        <div className="border-t border-border/60 px-3 py-2">
+          {editing ? (
+            <div className="space-y-2">
+              <Textarea
+                aria-label={`Comment for #${c.id}`}
+                className="h-20 w-full"
+                placeholder="e.g. Step 3 needs the new confirmation dialog"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={draft === note}
+                  title={draft === note ? "Nothing changed yet" : undefined}
+                  onClick={() => {
+                    onSaveNote?.(draft);
+                    setEditing(false);
+                  }}
+                >
+                  <IconConfirm aria-hidden />
+                  Save comment
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setDraft(note);
+                    setEditing(false);
+                  }}
+                >
+                  <IconCancel aria-hidden />
+                  Cancel
+                </Button>
+                <span className="text-[11px] text-faint">
+                  Saved locally
+                </span>
+              </div>
+            </div>
+          ) : note ? (
+            <div className="flex items-start gap-2 rounded-md bg-accent-soft/60 px-2.5 py-1.5">
+              <p className="whitespace-pre-wrap text-xs text-text">{note}</p>
+              <button
+                className="ml-auto shrink-0 text-xs text-accent hover:underline"
                 onClick={() => {
                   setDraft(note);
-                  setEditing(false);
+                  setEditing(true);
                 }}
               >
-                <IconCancel aria-hidden />
-                Cancel
-              </Button>
-              <span className="text-[11px] text-faint">
-                Saved locally
-              </span>
+                Edit
+              </button>
             </div>
-          </div>
-        ) : note ? (
-          <div className="flex items-start gap-2 rounded-md bg-accent-soft/60 px-2.5 py-1.5">
-            <p className="whitespace-pre-wrap text-xs text-text">{note}</p>
+          ) : (
             <button
-              className="ml-auto shrink-0 text-xs text-accent hover:underline"
+              className="flex items-center gap-1.5 rounded px-1 py-0.5 text-xs text-faint transition-colors hover:text-accent"
               onClick={() => {
-                setDraft(note);
+                setDraft("");
                 setEditing(true);
               }}
             >
-              Edit
+              <MessageSquarePlus size={13} />
+              Add comment
             </button>
-          </div>
-        ) : (
-          <button
-            className="flex items-center gap-1.5 rounded px-1 py-0.5 text-xs text-faint transition-colors hover:text-accent"
-            onClick={() => {
-              setDraft("");
-              setEditing(true);
-            }}
-          >
-            <MessageSquarePlus size={13} />
-            Add comment
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -17,6 +17,8 @@ export const ViewRow = memo(function ViewRow({
   onToggleOpen,
   onComment,
   onSaveNote,
+  idLabel,
+  meta,
   index,
   measure,
   tabbable = false,
@@ -34,8 +36,12 @@ export const ViewRow = memo(function ViewRow({
   onRowFocus?: (id: number) => void;
   onCardClick: (c: TestCaseFull, e: MouseEvent) => void;
   onToggleOpen: (id: number) => void;
-  onComment: (c: TestCaseFull) => void;
-  onSaveNote: (id: number, text: string) => void;
+  onComment?: (c: TestCaseFull) => void;
+  onSaveNote?: (id: number, text: string) => void;
+  /** Shown instead of `#id`, for cases that have no work item yet. */
+  idLabel?: string;
+  /** Shown instead of the step count and automation status. */
+  meta?: string;
 }) {
   return (
     <li
@@ -53,7 +59,7 @@ export const ViewRow = memo(function ViewRow({
     >
       <div className="flex items-center gap-2 px-3 py-2 text-sm">
         <button
-          aria-label={`Expand #${c.id}`}
+          aria-label={`Expand ${idLabel ?? `#${c.id}`}`}
           className="text-muted hover:text-accent"
           onClick={(e) => {
             e.stopPropagation();
@@ -62,7 +68,7 @@ export const ViewRow = memo(function ViewRow({
         >
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
-        <span className="id-mono text-faint">#{c.id}</span>
+        <span className="id-mono text-faint">{idLabel ?? `#${c.id}`}</span>
         <span className="text-text">{c.title}</span>
         {note && (
           <button
@@ -73,7 +79,7 @@ export const ViewRow = memo(function ViewRow({
               // A focused dialog for the comment - no need to
               // expand the whole case.
               e.stopPropagation();
-              onComment(c);
+              onComment?.(c);
             }}
           >
             <MessageSquare size={11} />
@@ -81,11 +87,11 @@ export const ViewRow = memo(function ViewRow({
           </button>
         )}
         <span className="ml-auto text-xs text-faint">
-          {c.steps.length} steps · {c.automation_status}
+          {meta ?? `${c.steps.length} steps · ${c.automation_status}`}
         </span>
       </div>
       <Collapse open={open}>
-        <CaseDetail c={c} note={note} onSaveNote={(text) => onSaveNote(c.id, text)} />
+        <CaseDetail c={c} note={note} onSaveNote={onSaveNote && ((text) => onSaveNote(c.id, text))} />
       </Collapse>
     </li>
   );
