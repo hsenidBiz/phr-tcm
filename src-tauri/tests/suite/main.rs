@@ -344,3 +344,4 @@ mod skill_tcm_map;
 mod skill_drift;
 mod skill_sources;
 mod skill_pairwise;
+mod skill_text;

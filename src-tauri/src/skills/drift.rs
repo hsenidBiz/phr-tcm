@@ -84,7 +84,7 @@ fn uncovered(map: &SkillMap, text: &str) -> Option<String> {
 }
 
 /// `.md` files under `dir`, sorted, never through a link.
-fn markdown_under(dir: &Path, depth: usize, seen: &mut usize, out: &mut Vec<PathBuf>) -> Result<(), &'static str> {
+pub(crate) fn markdown_under(dir: &Path, depth: usize, seen: &mut usize, out: &mut Vec<PathBuf>) -> Result<(), &'static str> {
     // The folder itself may be a link out of the skill: left alone, like every link below it.
     match std::fs::symlink_metadata(dir) {
         Ok(m) if m.is_dir() && !is_link(&m) => {}
@@ -116,9 +116,9 @@ fn markdown_under(dir: &Path, depth: usize, seen: &mut usize, out: &mut Vec<Path
     Ok(())
 }
 
-/// The text of a file inside the skill's folder; None when it is not there or
-/// any folder or file between `root` and it is a link.
-fn read_inside(root: &Path, path: &Path) -> Result<Option<String>, &'static str> {
+/// The text of a file inside the skill's folder, read up to `max` bytes; None
+/// when it is not there or any folder or file between `root` and it is a link.
+pub(crate) fn read_inside_capped(root: &Path, path: &Path, max: u64) -> Result<Option<String>, ReadError> {
     let Ok(rel) = path.strip_prefix(root) else { return Ok(None) };
     let mut cur = root.to_path_buf();
     let parts: Vec<_> = rel.components().collect();
@@ -131,10 +131,11 @@ fn read_inside(root: &Path, path: &Path) -> Result<Option<String>, &'static str>
             Err(_) => return Ok(None),
         }
     }
-    match read_capped(path, MAX_FILE_BYTES) {
-        Ok(t) => Ok(t),
-        Err(ReadError::TooLarge | ReadError::NotText | ReadError::Io) => Err(BAD_FILE),
-    }
+    read_capped(path, max)
+}
+
+fn read_inside(root: &Path, path: &Path) -> Result<Option<String>, &'static str> {
+    read_inside_capped(root, path, MAX_FILE_BYTES).map_err(|_| BAD_FILE)
 }
 
 /// Whether the example data a skill ships passes TCM's validator for it.

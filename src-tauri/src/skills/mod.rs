@@ -14,6 +14,7 @@ pub mod draw;
 pub mod drift;
 pub mod pairwise;
 pub mod skill_md;
+pub mod skill_text;
 pub mod workspace;
 pub mod source;
 pub mod tcm_map;
