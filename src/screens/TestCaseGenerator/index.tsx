@@ -1,0 +1,116 @@
+import { useState } from "react";
+import type { PbiHit } from "../../bindings";
+import { Button } from "../../components/ui/button";
+import { Skeleton } from "../../components/ui/skeleton";
+import { IconRefresh, IconSettings } from "../../lib/actionIcons";
+import { cn } from "../../lib/cn";
+import { setGeneratorFeature, useGeneratorFeature } from "../../lib/generatorFeature";
+import AnalysisPanel from "./AnalysisPanel";
+import AskPanels from "./AskPanels";
+import DesignPanel from "./DesignPanel";
+import DocumentsPanel from "./DocumentsPanel";
+import FeaturePicker from "./FeaturePicker";
+import { useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus } from "./queries";
+import SendToQueue from "./SendToQueue";
+import StageTable from "./StageTable";
+
+type Tab = "documents" | "analysis" | "design" | "queue";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "documents", label: "Documents" },
+  { id: "analysis", label: "Analysis" },
+  { id: "design", label: "Design" },
+  { id: "queue", label: "Send to queue" },
+];
+
+export default function TestCaseGenerator({
+  org,
+  project,
+  pbi,
+  onOpenImport,
+  onOpenSettings,
+}: {
+  org: string;
+  /** The bridge's project (R14). */
+  project: string;
+  pbi: PbiHit | null;
+  onOpenImport: () => void;
+  onOpenSettings: () => void;
+}) {
+  const installed = useGeneratorInstalled();
+  const workspaces = useWorkspaces(org);
+  const saved = useGeneratorFeature();
+  const ask = usePendingAsk();
+  const [tab, setTab] = useState<Tab>("documents");
+
+  const list = workspaces.data ?? [];
+  const feature = saved && list.some((w) => w.feature === saved) ? saved : list.length === 1 ? list[0].feature : null;
+  const status = useWorkspaceStatus(org, feature);
+
+  if (installed.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (!installed.data) {
+    return (
+      <div className="space-y-3 rounded-md border border-border bg-surface p-4">
+        <p className="text-sm font-medium text-text">The test case generation skill is not installed.</p>
+        <p className="text-sm text-muted">Install it from Settings, in the Skills card under Experimental features.</p>
+        <Button variant="outline" size="sm" onClick={onOpenSettings}>
+          <IconSettings aria-hidden />
+          Open Settings
+        </Button>
+      </div>
+    );
+  }
+
+  const view = status.data;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <FeaturePicker org={org} project={project} workspaces={list} feature={feature} onFeature={setGeneratorFeature} />
+        <p className="text-sm text-muted">
+          {pbi ? `PBI #${pbi.id} ${pbi.title}` : "No PBI picked. Pick one in the bar above to send cases to its queue."}
+        </p>
+      </div>
+      <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={setGeneratorFeature} />
+      {list.length === 0 && (
+        <p className="text-sm text-muted">
+          No workspace yet. Find the feature's wiki page above and paste the setup line into the assistant.
+        </p>
+      )}
+      {feature && status.error && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-danger">
+          <span>{String(status.error)}</span>
+          <Button variant="outline" size="sm" onClick={() => void status.refetch()}>
+            <IconRefresh aria-hidden />
+            Try again
+          </Button>
+        </div>
+      )}
+      {feature && view && (
+        <>
+          <StageTable status={view} pbiId={pbi?.id ?? null} />
+          <div role="tablist" aria-label="Workspace" className="flex gap-1 border-b border-border">
+            {TABS.map(({ id, label }) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={tab === id}
+                className={cn(
+                  "-mb-px border-b-2 px-3 py-1.5 text-sm font-medium transition-colors",
+                  tab === id ? "border-accent text-text" : "border-transparent text-muted hover:text-accent",
+                )}
+                onClick={() => setTab(id)}
+              >
+                <span className="label-trim">{label}</span>
+              </button>
+            ))}
+          </div>
+          {tab === "documents" && <DocumentsPanel org={org} feature={feature} inputs={view.inputs} />}
+          {tab === "analysis" && <AnalysisPanel org={org} feature={feature} files={view.files} />}
+          {tab === "design" && <DesignPanel org={org} feature={feature} files={view.files} />}
+          {tab === "queue" && (
+            <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
