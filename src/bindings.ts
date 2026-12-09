@@ -1781,8 +1781,8 @@ export const commands = {
 	skillsRemove: (name: string) => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_remove", { name })),
 	skillsAddLocal: (path: string) => typedError<LocalAddAnswer, string>(__TAURI_INVOKE("skills_add_local", { path })),
 	/**
-	 *  The question waiting for the person, if any. None while Experimental
-	 *  features are off.
+	 *  The question waiting for the person, if any. None while the skill tools
+	 *  are not offered (Experimental off, or Basic mode on).
 	 */
 	skillAskPending: () => __TAURI_INVOKE<{
 	id: number,
