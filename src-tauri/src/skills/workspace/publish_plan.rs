@@ -25,7 +25,7 @@ pub use super::comment::{comment_html, comment_lines};
 pub const DIFF_CAP_BYTES: usize = 256 * 1024;
 pub const DIFF_OMITTED: &str = "too large to show the changes";
 const MAX_PAGE_BYTES: u64 = 4 * 1024 * 1024;
-const WIKI_NOT_FOUND: &str = "The wiki for this feature was not found.";
+pub const WIKI_NOT_FOUND: &str = "The wiki for this feature was not found.";
 
 /// What the wiki holds now, read by the caller from the paths of `paths_to_read`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

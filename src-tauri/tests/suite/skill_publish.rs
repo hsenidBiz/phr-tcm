@@ -555,3 +555,537 @@ fn a_withheld_create_page_says_so() {
     assert_eq!(j["pages"][1]["diff_omitted"], DIFF_OMITTED);
     assert!(j["pages"][0]["diff_omitted"].is_null());
 }
+
+/// The whole route: the person's yes in TCM, then the writes, against a mock wiki.
+mod publish_run {
+    use std::time::Duration;
+
+    use serde_json::Value;
+    use v2_lib::ado::AdoClient;
+    use v2_lib::skills::ask::{self, answer, AskAnswer};
+    use v2_lib::skills::workspace::publish::{registry_org_is, skill_publish_with};
+    use v2_lib::skills::workspace::{load, save, REGISTRY};
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+    use super::*;
+    use crate::serial;
+
+    const PAGES: &str = "/org/HRM/_apis/wiki/wikis/HRM.wiki/pages";
+    const ATTACH: &str = "/org/HRM/_apis/wiki/wikis/HRM.wiki/attachments";
+    const BODY: &str = r#"{"feature":"feature","stage":"analysis"}"#;
+    const PARENT: &str = "/Feature/Test Analysis";
+
+    async fn get_page(s: &MockServer, p: &str, content: Option<&str>, etag: &str) {
+        let mut b = serde_json::json!({"id": 5, "path": p});
+        if let Some(c) = content {
+            b["content"] = c.into();
+        }
+        Mock::given(method("GET"))
+            .and(path(PAGES))
+            .and(query_param("path", p))
+            .and(query_param("includeContent", if content.is_some() { "true" } else { "false" }))
+            .respond_with(ResponseTemplate::new(200).insert_header("ETag", etag).set_body_json(b))
+            .mount(s)
+            .await;
+    }
+
+    async fn put_page(s: &MockServer, p: &str, code: u16, etag: &str) {
+        Mock::given(method("PUT"))
+            .and(path(PAGES))
+            .and(query_param("path", p))
+            .respond_with(ResponseTemplate::new(code).insert_header("ETag", etag))
+            .mount(s)
+            .await;
+    }
+
+    /// A wiki that has the root page only, takes every write, and knows task 5.
+    async fn wiki() -> MockServer {
+        let s = MockServer::start().await;
+        get_page(&s, "/", None, "\"r\"").await;
+        put_page(&s, PARENT, 201, "\"parent1\"").await;
+        put_page(&s, A_PAGE, 201, "\"p1\"").await;
+        put_page(&s, A_QA, 201, "\"p2\"").await;
+        Mock::given(method("PUT"))
+            .and(path(ATTACH))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"path": "/.attachments/x"})))
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/org/_apis/wit/workitems/5"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": 5,
+                "fields": {"System.Title": "Write tests", "System.WorkItemType": "Task", "System.TeamProject": "HRM"}
+            })))
+            .mount(&s)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/org/HRM/_apis/wit/workItems/5/comments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 77})))
+            .mount(&s)
+            .await;
+        s
+    }
+
+    fn client(s: &MockServer) -> AdoClient {
+        AdoClient::with_base_url("t".into(), s.uri())
+    }
+
+    /// A work root holding the analysis workspace, named as setup names it.
+    fn root() -> (tempfile::TempDir, std::path::PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("feature");
+        std::fs::create_dir_all(&dir).unwrap();
+        analysis(&dir);
+        save(&dir, &mut new_registry(block())).unwrap();
+        (t, dir)
+    }
+
+    fn label(r: &Request) -> String {
+        let q = |k: &str| r.url.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string()).unwrap_or_default();
+        let p = r.url.path();
+        if p.ends_with("/attachments") {
+            format!("{} attach {}", r.method, q("name"))
+        } else if p.ends_with("/pages") {
+            format!("{} page {}", r.method, q("path"))
+        } else {
+            format!("{} {p}", r.method)
+        }
+    }
+
+    async fn writes(s: &MockServer) -> Vec<String> {
+        s.received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.method.to_string() != "GET")
+            .map(label)
+            .collect()
+    }
+
+    /// Wait for the question, then answer it as the person would in the window.
+    fn answer_when_asked(yes: bool) -> tokio::task::JoinHandle<ask::PendingAsk> {
+        tokio::spawn(async move {
+            for _ in 0..400 {
+                if let Some(p) = ask::pending() {
+                    answer(p.id, AskAnswer { yes, text: None }).unwrap();
+                    return p;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("no question was raised");
+        })
+    }
+
+    async fn run(s: &MockServer, root: &Path, body: &str, wait: Duration) -> (u16, Value) {
+        let (code, text) = skill_publish_with(&client(s), root, "org", "HRM", body, wait).await;
+        (code, serde_json::from_str(&text).unwrap_or_else(|_| panic!("not JSON: {text}")))
+    }
+
+    #[tokio::test]
+    async fn no_answer_writes_nothing() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let before = std::fs::read_to_string(dir.join(REGISTRY)).unwrap();
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_millis(50)).await;
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["sent"], false);
+        assert_eq!(out["answer"], "timed_out");
+        assert_eq!(out["dry_run"], true);
+        assert!(writes(&s).await.is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join(REGISTRY)).unwrap(), before);
+        assert!(ask::pending().is_none());
+    }
+
+    #[tokio::test]
+    async fn no_writes_nothing() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let before = std::fs::read_to_string(dir.join(REGISTRY)).unwrap();
+        let answerer = answer_when_asked(false);
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        let asked = answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["sent"], false);
+        assert_eq!(out["answer"], "no");
+        assert_eq!(asked.title, "Upload the test analysis to the wiki?");
+        assert_eq!(asked.feature.as_deref(), Some("feature"));
+        assert_eq!(asked.payload["dry_run"], true);
+        assert!(asked.files.contains(&"test-analysis/test-analysis.md".to_string()));
+        assert!(writes(&s).await.is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join(REGISTRY)).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn busy_writes_nothing() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, _dir) = root();
+        // Someone else's question is waiting.
+        let other = tokio::spawn(ask::ask(
+            ask::NewAsk {
+                feature: None,
+                kind: ask::AskKind::Confirm,
+                title: "other".into(),
+                text: String::new(),
+                files: vec![],
+                payload: Value::Null,
+            },
+            Duration::from_millis(400),
+        ));
+        for _ in 0..100 {
+            if ask::pending().is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        assert_eq!((code, &out["answer"]), (200, &Value::from("busy")), "{out}");
+        assert!(writes(&s).await.is_empty());
+        other.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn yes_writes_in_order() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let answerer = answer_when_asked(true);
+        // A feature_path in the request is never read.
+        let body = r#"{"feature":"feature","stage":"analysis","task":5,"feature_path":"/Other","organization":"x"}"#;
+        let (code, out) = run(&s, t.path(), body, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["stage"], "analysis");
+        assert_eq!(out["changed"], true);
+        assert_eq!(out["comment_id"], 77);
+        assert_eq!(out["published"][0]["page"], "Test analysis");
+        assert!(out["published"][0]["url"].as_str().unwrap().starts_with("https://dev.azure.com/org/HRM/"));
+        assert_eq!(out["status"]["stages"]["analysis"]["state"], "published");
+
+        assert_eq!(
+            writes(&s).await,
+            vec![
+                "PUT attach F1234-journeys-v1.json".to_string(),
+                "PUT attach F1234-journeys-v1.svg".to_string(),
+                format!("PUT page {PARENT}"),
+                format!("PUT page {A_PAGE}"),
+                format!("PUT page {A_QA}"),
+                "POST /org/HRM/_apis/wit/workItems/5/comments".to_string(),
+            ]
+        );
+        let reqs = s.received_requests().await.unwrap();
+        // Page reads carry content; the parent is read without it; the wiki root settles whether the wiki exists.
+        let reads: Vec<(String, String)> = reqs
+            .iter()
+            .filter(|r| r.method.to_string() == "GET" && r.url.path().ends_with("/pages"))
+            .map(|r| {
+                let q = |k: &str| r.url.query_pairs().find(|(a, _)| a == k).map(|(_, v)| v.to_string()).unwrap();
+                (q("path"), q("includeContent"))
+            })
+            .collect();
+        for (p, c) in [(A_PAGE, "true"), (A_QA, "true"), (PARENT, "false"), ("/", "false")] {
+            assert!(reads.contains(&(p.to_string(), c.to_string())), "{p} {c}: {reads:?}");
+        }
+        // Creates carry no If-Match; the bodies are the planned text, LF only.
+        let planned = plan(&dir, &new_registry(block()), &fresh()).unwrap();
+        for (r, pg) in reqs.iter().filter(|r| label(r) == format!("PUT page {A_PAGE}") || label(r) == format!("PUT page {A_QA}")).zip(&planned.pages) {
+            assert!(!r.headers.contains_key("if-match"));
+            let sent: Value = serde_json::from_slice(&r.body).unwrap();
+            assert_eq!(sent["content"], pg.new_text.as_str());
+            assert!(!sent["content"].as_str().unwrap().contains('\r'));
+        }
+        let comment = reqs.iter().find(|r| r.method.to_string() == "POST").unwrap();
+        let sent: Value = serde_json::from_slice(&comment.body).unwrap();
+        let html = sent["text"].as_str().unwrap();
+        assert!(html.contains("Test analysis uploaded to the wiki.") && html.contains("Open questions: 2 of 3."), "{html}");
+
+        let reg = load(&dir).unwrap().unwrap();
+        let st = &reg.stages.analysis;
+        assert_eq!(st.state, "published");
+        assert_eq!(st.task, Some(5));
+        assert_eq!(st.pages["test-analysis.md"].version.as_deref(), Some("\"p1\""));
+        assert_eq!(st.pages["questions-and-answers.md"].version.as_deref(), Some("\"p2\""));
+        assert_eq!(st.attachments["journeys.svg"].name.as_deref(), Some("F1234-journeys-v1.svg"));
+        assert_eq!(st.attachments["journeys.json"].n, 1);
+        assert!(st.stale.is_none());
+        let last = reg.ledger.last().unwrap();
+        assert!(last.contains("analysis: commented on task 5"), "{last}");
+        assert!(reg.ledger.iter().any(|l| l.contains("analysis: published test-analysis.md, questions-and-answers.md")));
+    }
+
+    #[tokio::test]
+    async fn publishing_the_analysis_again_marks_the_design_stale() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let mut reg = load(&dir).unwrap().unwrap();
+        reg.stages.design.pages.insert("test-design.md".into(), PageRec { path: "/Feature/Test Design/Test design".into(), version: None, sha: None });
+        save(&dir, &mut reg).unwrap();
+        let answerer = answer_when_asked(true);
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        let reg = load(&dir).unwrap().unwrap();
+        assert_eq!(reg.stages.design.stale.as_deref(), Some("the test analysis was published again"));
+    }
+
+    #[tokio::test]
+    async fn name_taken_retries() {
+        let _g = serial::skill_ask();
+        let s = MockServer::start().await;
+        get_page(&s, "/", None, "\"r\"").await;
+        put_page(&s, PARENT, 201, "\"parent1\"").await;
+        put_page(&s, A_PAGE, 201, "\"p1\"").await;
+        put_page(&s, A_QA, 201, "\"p2\"").await;
+        // The svg's first name is taken; every other upload lands.
+        Mock::given(method("PUT"))
+            .and(path(ATTACH))
+            .and(query_param("name", "F1234-journeys-v1.svg"))
+            .respond_with(ResponseTemplate::new(409))
+            .up_to_n_times(1)
+            .mount(&s)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path(ATTACH))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"path": "/.attachments/x"})))
+            .mount(&s)
+            .await;
+        let (t, dir) = root();
+        let answerer = answer_when_asked(true);
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        let w = writes(&s).await;
+        assert!(w.contains(&"PUT attach F1234-journeys-v1.svg".to_string()));
+        assert!(w.contains(&"PUT attach F1234-journeys-v2.svg".to_string()), "{w:?}");
+        let reg = load(&dir).unwrap().unwrap();
+        let rec = &reg.stages.analysis.attachments["journeys.svg"];
+        assert_eq!((rec.name.as_deref(), rec.n), (Some("F1234-journeys-v2.svg"), 2));
+        // The page that shows the picture links the name that landed.
+        let first = s
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|r| label(r) == format!("PUT page {A_PAGE}"))
+            .unwrap();
+        let sent: Value = serde_json::from_slice(&first.body).unwrap();
+        let text = sent["content"].as_str().unwrap();
+        assert!(text.contains("](/.attachments/F1234-journeys-v2.svg)"), "{text}");
+        assert!(!text.contains("journeys-v1.svg"), "{text}");
+        assert!(text.contains("[journeys.json](/.attachments/F1234-journeys-v1.json)"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn moved_on_put_stops_before_comment() {
+        let _g = serial::skill_ask();
+        let s = MockServer::start().await;
+        get_page(&s, "/", None, "\"r\"").await;
+        put_page(&s, PARENT, 201, "\"parent1\"").await;
+        put_page(&s, A_PAGE, 412, "\"x\"").await;
+        Mock::given(method("PUT"))
+            .and(path(ATTACH))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"path": "/.attachments/x"})))
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/org/_apis/wit/workitems/5"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": 5, "fields": {"System.Title": "T", "System.WorkItemType": "Task", "System.TeamProject": "HRM"}
+            })))
+            .mount(&s)
+            .await;
+        let (t, dir) = root();
+        let answerer = answer_when_asked(true);
+        let body = r#"{"feature":"feature","stage":"analysis","task":5}"#;
+        let (code, out) = run(&s, t.path(), body, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 502, "{out}");
+        assert!(out["error"].as_str().unwrap().contains("changed on the wiki since it was read"), "{out}");
+        assert!(!writes(&s).await.iter().any(|w| w.starts_with("POST")));
+        // What landed before the failure is recorded.
+        let reg = load(&dir).unwrap().unwrap();
+        assert_eq!(reg.stages.analysis.attachments.len(), 2);
+        assert!(reg.stages.analysis.pages.is_empty());
+        assert!(reg.stages.analysis.task.is_none());
+        assert_eq!(reg.stages.analysis.state, "drafted");
+    }
+
+    /// Everything as the registry records it, and the wiki holds the same.
+    async fn published_wiki(dir: &Path) -> (MockServer, Registry) {
+        let mut reg = load(dir).unwrap().unwrap();
+        let p = plan(dir, &reg, &fresh()).unwrap();
+        record_published(dir, &mut reg, &p);
+        save(dir, &mut reg).unwrap();
+        let s = MockServer::start().await;
+        get_page(&s, "/", None, "\"r\"").await;
+        get_page(&s, PARENT, None, "\"parent1\"").await;
+        for pg in &p.pages {
+            get_page(&s, &pg.path, Some(&pg.new_text), "e1").await;
+        }
+        (s, reg)
+    }
+
+    #[tokio::test]
+    async fn nothing_new_asks_nothing() {
+        let _g = serial::skill_ask();
+        let (t, dir) = root();
+        let (s, _) = published_wiki(&dir).await;
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["dry_run"], true);
+        assert_eq!(out["sent"], false);
+        assert_eq!(out["note"], "Nothing is new: every page and file is as the wiki holds it.");
+        assert!(ask::pending().is_none());
+        assert!(writes(&s).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stale_stage_asks_to_be_marked_up_to_date() {
+        let _g = serial::skill_ask();
+        let (t, dir) = root();
+        let (s, mut reg) = published_wiki(&dir).await;
+        reg.stages.analysis.stale = Some("a requirement or solution page changed on the wiki".into());
+        save(&dir, &mut reg).unwrap();
+        assert_eq!(load(&dir).unwrap().unwrap().stages.analysis.state, "stale");
+        let answerer = answer_when_asked(true);
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        let asked = answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(asked.title, "Nothing changed here. Mark the stage as up to date?");
+        assert_eq!(out["changed"], false);
+        assert!(writes(&s).await.is_empty());
+        let reg = load(&dir).unwrap().unwrap();
+        assert!(reg.stages.analysis.stale.is_none());
+        assert_eq!(reg.stages.analysis.state, "published");
+    }
+
+    #[tokio::test]
+    async fn the_workspace_changing_during_the_wait_stops_the_publish() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let edit = dir.join("test-analysis/test-analysis.md");
+        let answerer = tokio::spawn(async move {
+            for _ in 0..400 {
+                if let Some(p) = ask::pending() {
+                    // The text the person is shown is not the text on disk any more.
+                    std::fs::write(&edit, "# Something else\n").unwrap();
+                    answer(p.id, AskAnswer { yes: true, text: None }).unwrap();
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("no question was raised");
+        });
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 409, "{out}");
+        assert_eq!(out["error"], "The workspace changed while waiting for an answer: publish again.");
+        assert!(writes(&s).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_registry_changing_during_the_wait_stops_the_publish() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let d2 = dir.clone();
+        let answerer = tokio::spawn(async move {
+            for _ in 0..400 {
+                if let Some(p) = ask::pending() {
+                    let mut reg = load(&d2).unwrap().unwrap();
+                    reg.stages.analysis.attachments.insert(
+                        "journeys.svg".into(),
+                        AttRec { name: Some("F1234-journeys-v1.svg".into()), n: 1, sha: Some("0".into()) },
+                    );
+                    save(&d2, &mut reg).unwrap();
+                    answer(p.id, AskAnswer { yes: true, text: None }).unwrap();
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("no question was raised");
+        });
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 409, "{out}");
+        assert!(writes(&s).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_missing_wiki_is_refused_before_anything_is_asked() {
+        let _g = serial::skill_ask();
+        let s = MockServer::start().await; // every read answers 404
+        let (t, _dir) = root();
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        assert_eq!(code, 404, "{out}");
+        assert_eq!(out["error"], "The wiki for this feature was not found.");
+        assert!(ask::pending().is_none());
+        assert!(writes(&s).await.is_empty());
+    }
+
+    #[test]
+    fn the_registry_org_must_name_the_signed_in_org() {
+        for ok in ["org", "ORG", "https://dev.azure.com/org", "https://dev.azure.com/Org/", "https://org.visualstudio.com", "HTTPS://Org.VisualStudio.com/"] {
+            assert!(registry_org_is(ok, "org"), "{ok}");
+        }
+        for bad in [
+            "",
+            "other",
+            "https://evil.example/org",
+            "https://evil.example",
+            "http://dev.azure.com/org",
+            "https://dev.azure.com/org/more",
+            "https://dev.azure.com/other",
+            "https://org.visualstudio.com.evil.example",
+            "https://evil.example/dev.azure.com/org",
+            "https://dev.azure.com.evil.example/org",
+            "ftp://org.visualstudio.com",
+            "org/x",
+            "https://x.visualstudio.com",
+        ] {
+            assert!(!registry_org_is(bad, "org"), "{bad}");
+        }
+        assert!(!registry_org_is("org", ""));
+    }
+
+    #[tokio::test]
+    async fn another_host_in_the_registry_sends_nothing() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let mut reg = load(&dir).unwrap().unwrap();
+        reg.wiki.organization = "https://evil.example/org".into();
+        save(&dir, &mut reg).unwrap();
+        let (code, out) = run(&s, t.path(), r#"{"feature":"feature","stage":"analysis","task":5}"#, Duration::from_secs(5)).await;
+        assert_eq!(code, 400, "{out}");
+        let msg = out["error"].as_str().unwrap();
+        assert_eq!(msg, "That workspace belongs to another organization.");
+        assert!(!msg.contains("evil") && !msg.contains("http"));
+        assert!(s.received_requests().await.unwrap().is_empty());
+        assert!(ask::pending().is_none());
+    }
+
+    #[tokio::test]
+    async fn bad_requests_are_refused_without_a_request() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, _dir) = root();
+        for (body, code) in [
+            ("not json", 400),
+            (r#"{"feature":"feature","stage":"upload"}"#, 400),
+            (r#"{"feature":"feature","stage":"analysis","task":0}"#, 400),
+            (r#"{"feature":"feature","stage":"analysis","task":"x"}"#, 400),
+            (r#"{"feature":"../x","stage":"analysis"}"#, 400),
+            (r#"{"feature":"nothing-here","stage":"analysis"}"#, 404),
+        ] {
+            let (c, out) = run(&s, t.path(), body, Duration::from_millis(50)).await;
+            assert_eq!(c, code, "{body}: {out}");
+        }
+        assert!(s.received_requests().await.unwrap().is_empty());
+    }
+}

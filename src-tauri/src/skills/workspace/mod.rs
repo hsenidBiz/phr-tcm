@@ -5,6 +5,7 @@
 
 pub mod comment;
 pub mod links;
+pub mod publish;
 pub mod publish_plan;
 pub mod registry;
 pub mod setup;

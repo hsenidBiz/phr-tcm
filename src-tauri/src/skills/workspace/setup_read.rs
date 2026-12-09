@@ -29,14 +29,14 @@ const WIKI_CHANGED_WHILE_READING: &str = "A wiki page changed while it was being
 /// One setup at a time: two at once would write the same files.
 static SETUP_LOCK: Mutex<()> = Mutex::const_new(());
 
-type Failure = (u16, String);
+pub(super) type Failure = (u16, String);
 
-fn fail(code: u16, msg: impl Into<String>) -> Failure {
+pub(super) fn fail(code: u16, msg: impl Into<String>) -> Failure {
     (code, msg.into())
 }
 
 /// A sentence for a failed wiki call. The raw error goes to the log, never to the person.
-fn ado_text(e: &AdoError) -> Failure {
+pub(super) fn ado_text(e: &AdoError) -> Failure {
     match e {
         AdoError::NotFound => fail(404, "That wiki page, or the wiki, was not found, or its name cannot be used."),
         AdoError::Unauthorized => fail(401, "Azure DevOps did not accept the sign-in: sign in again."),
@@ -139,7 +139,7 @@ fn wiki_ref(reg: &Registry) -> WikiRef {
     WikiRef { org: org_name(&reg.wiki.organization), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() }
 }
 
-fn today() -> String {
+pub(super) fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 

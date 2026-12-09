@@ -455,8 +455,6 @@ fn apply_stage(
     Ok(())
 }
 
-/// The feature's folder under the work root: its slug, or the slug with the
-/// page id when that name is a Windows device name or another feature's.
 /// The folder names a feature may live in: its slug, then the slug with the page id.
 pub fn folder_candidates(feature_path: &str, page_id: i64) -> [String; 2] {
     let base = crate::workspace::slug(leaf(feature_path));
