@@ -166,7 +166,7 @@ fn warnings_match() {
         "edges": [
             {"from":"a","to":"c"},
             {"from":"c","to":"d"},
-            {"from":"d","to":"x","label":"Yes"}
+            {"from":"d","to":"x"}
         ]
     }));
     assert_eq!(
@@ -213,4 +213,58 @@ fn routes_example_matches_golden() {
         .filter_map(|l| l.strip_prefix("  - ").map(str::to_string))
         .collect();
     assert_eq!(d.warnings, bullets);
+}
+
+fn node(extra: Value) -> Value {
+    let mut n = json!({"id":"a","kind":"human","col":0,"row":0,"label":"A","uac":["U"]});
+    for (k, v) in extra.as_object().unwrap() {
+        n[k] = v.clone();
+    }
+    n
+}
+
+#[test]
+fn grid_values_are_refused_not_panicked_on() {
+    let msg = "node a: col and row must be whole numbers from 0 to 200";
+    for extra in [
+        json!({"row": -3}),
+        json!({"row": 1e9}),
+        json!({"col": 0.5}),
+        json!({"col": "x"}),
+        json!({"row": 201}),
+    ] {
+        assert_eq!(errs(json!({"nodes": [node(extra)]})), vec![msg, "no nodes"]);
+    }
+    // a whole float is fine, as in Python
+    assert!(validate(&json!({"nodes": [node(json!({"col": 1.0}))]})).is_ok());
+    let n = || node(json!({}));
+    assert_eq!(
+        errs(json!({"nodes": [n()], "lanes_from_col": -1})),
+        vec!["lanes_from_col must be a whole number from 0 to 200"]
+    );
+    for rows in [json!([-1, 0]), json!([0, 1e9]), json!([0.5, 1]), json!([])] {
+        assert_eq!(
+            errs(json!({"nodes": [n()], "lanes": [{"title": "L1", "rows": rows}]})),
+            vec!["lane L1: rows must be whole numbers from 0 to 200"]
+        );
+    }
+    // an edge to a refused node is not also reported as unknown
+    let bad = node(json!({"id":"b","row":-1}));
+    assert_eq!(
+        errs(json!({"nodes": [n(), bad], "edges": [{"from":"a","to":"b"}]})),
+        vec!["node b: col and row must be whole numbers from 0 to 200"]
+    );
+}
+
+#[test]
+fn falsy_notes_draw_nothing() {
+    for note in [json!(false), json!(0), json!({}), json!(""), json!([])] {
+        let d = drawn(json!({"nodes": [node(json!({"note": note}))]}));
+        assert!(
+            !d.svg.contains(v2_lib::skills::draw::palette::MONO),
+            "note drawn: {note}"
+        );
+    }
+    let d = drawn(json!({"nodes": [node(json!({"note": "hi"}))]}));
+    assert!(d.svg.contains(">hi</text>"));
 }

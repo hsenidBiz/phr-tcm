@@ -73,7 +73,7 @@ impl<'a> Grid<'a> {
             placed.push(Placed {
                 node: n,
                 cx: (X0 + n.col * CW) as f64 + BW as f64 / 2.0,
-                cy: row_y[n.row.max(0) as usize],
+                cy: row_y.get(n.row.max(0) as usize).or(row_y.last()).copied().unwrap_or(0.0),
                 hw: BW as f64 / 2.0,
                 hh: if n.kind == Kind::Decision {
                     DH as f64 / 2.0
@@ -104,7 +104,8 @@ impl<'a> Grid<'a> {
         let last = self.nrows - 1;
         let lo = (r.trunc() as i64).min(last).max(0);
         let hi = (lo + 1).min(last);
-        let (ylo, yhi) = (self.row_y[lo as usize], self.row_y[hi as usize]);
+        let at = |i: i64| self.row_y.get(i as usize).copied().unwrap_or(0.0);
+        let (ylo, yhi) = (at(lo), at(hi));
         (
             (X0 as f64) + c * CW as f64 + BW as f64 / 2.0,
             ylo + (yhi - ylo) * (r - lo as f64),

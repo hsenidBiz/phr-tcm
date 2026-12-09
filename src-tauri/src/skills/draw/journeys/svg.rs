@@ -4,9 +4,9 @@
 use serde_json::Value;
 
 use super::route::{label_at, route, Grid, Pt, BH, BW, CW, DH, LANE_HEAD, RH, X0};
-use super::validate::{py_str, Kind, Layout};
+use super::validate::{Kind, Layout};
 use crate::skills::draw::palette::{FONT, GREY, INK, LINE, MONO, ORANGE, PURPLE, STYLE};
-use crate::skills::draw::pyfmt::{chip_w, clen, f1, py_float, py_round, text, uac_text};
+use crate::skills::draw::pyfmt::{chip_w, clen, f1, py_float, py_round, py_str, text, uac_text};
 
 pub struct Drawn {
     pub svg: String,
@@ -74,11 +74,6 @@ fn chip(layer: &mut Vec<String>, x: f64, yc: f64, label: &str, fill: &str) -> f6
         false,
     );
     w
-}
-
-/// Python `str(q)` for a question number.
-fn q_str(q: &Value) -> String {
-    py_str(q)
 }
 
 pub fn draw(layout: &Layout) -> Drawn {
@@ -210,7 +205,12 @@ pub fn draw(layout: &Layout) -> Drawn {
     // ---------- lanes ----------
     let band_x = X0 + layout.lanes_from_col * CW - 16;
     let last_row = g.row_y.len() as i64 - 1;
-    let row_at = |r: i64| g.row_y[r.clamp(0, last_row) as usize];
+    let row_at = |r: i64| {
+        g.row_y
+            .get(r.clamp(0, last_row.max(0)) as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
     for (i, (title, first, last)) in layout.lanes.iter().enumerate() {
         let y0 = row_at(*first) - RH as f64 / 2.0 - LANE_HEAD as f64 + 6.0;
         let y1 = row_at(*last) + RH as f64 / 2.0 - 4.0;
@@ -292,7 +292,7 @@ pub fn draw(layout: &Layout) -> Drawn {
                 t(&mut shapes, cx + 11.0, cy + 4.5, &label);
                 room = BW - 46;
             } else if kind == Kind::Question {
-                let qs: Vec<String> = n.q.iter().map(q_str).collect();
+                let qs: Vec<String> = n.q.iter().map(py_str).collect();
                 label = format!("Q{}  {}", qs.join(", Q"), label);
                 text(
                     &mut shapes,
@@ -369,7 +369,7 @@ pub fn draw(layout: &Layout) -> Drawn {
                 n.q.iter().rev().collect()
             };
             for q in flags {
-                let tag = format!("Q{}", q_str(q));
+                let tag = format!("Q{}", py_str(q));
                 let wq = chip_w(&tag);
                 if kind == Kind::Decision {
                     chip(&mut top, fx, fy, &tag, ORANGE);
@@ -446,7 +446,7 @@ pub fn draw(layout: &Layout) -> Drawn {
         format!("<rect width=\"{w}\" height=\"{h}\" fill=\"#FFFFFF\"/>"),
     ];
     svg.extend(bg);
-    svg.extend(lines.iter().cloned());
+    svg.extend(lines);
     svg.extend(shapes);
     svg.extend(top);
     svg.push("</svg>".to_string());

@@ -6,6 +6,8 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::skills::draw::pyfmt::{py_repr_str, py_str};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Human,
@@ -63,46 +65,12 @@ pub struct Layout {
     pub edges: Vec<Edge>,
 }
 
-/// Python `str()` of a JSON value.
-pub(super) fn py_str(v: &Value) -> String {
-    match v {
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
 /// Python `repr()` of a JSON value (strings get Python's quoting rules).
 fn py_repr(v: &Value) -> String {
     match v {
         Value::String(s) => py_repr_str(s),
         other => py_str(other),
     }
-}
-
-fn py_repr_str(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
-    let mut out = String::from(quote);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
-                out.push_str(&format!("\\x{:02x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
 }
 
 /// Python truthiness of a JSON value.
@@ -116,6 +84,19 @@ fn truthy(v: Option<&Value>) -> bool {
         Some(Value::Bool(true)) => true,
     }
 }
+
+/// A whole number from 0 to `GRID_MAX` (1.0 counts as whole, as in Python),
+/// or None. Rows and columns come from an assistant, and the grid allocates
+/// one entry per row.
+fn whole(v: &Value) -> Option<i64> {
+    let n = match v {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))?,
+        _ => return None,
+    };
+    (0..=GRID_MAX).contains(&n).then_some(n)
+}
+
+const GRID_MAX: i64 = 200;
 
 /// The grid counts in whole numbers: a non-integer `col`, `row` or lane row is
 /// truncated here where Python would keep the float.
@@ -187,7 +168,14 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
                 errors.push(format!("node {id}: no label"));
             }
         }
-        let (col, row) = (as_int(&n["col"]), as_int(&n["row"]));
+        let (col, row) = match (whole(&n["col"]), whole(&n["row"])) {
+            (Some(c), Some(r)) => (c, r),
+            _ => {
+                errors.push(format!("node {id}: col and row must be whole numbers from 0 to 200"));
+                seen.insert(key, ());
+                continue;
+            }
+        };
         if let Some(other) = cell.get(&(col, row)) {
             errors.push(format!("nodes {other} and {id} share column {col}, row {row}"));
         }
@@ -206,7 +194,7 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
                 Some(Value::Null) | None => Vec::new(),
                 Some(other) => vec![other.clone()],
             },
-            note: strings(n.get("note")),
+            note: if truthy(n.get("note")) { strings(n.get("note")) } else { Vec::new() },
         });
     }
 
@@ -236,6 +224,19 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
                     })
                     .filter(|pts| !pts.is_empty()),
             });
+        }
+    }
+
+    if let Some(v) = spec.get("lanes_from_col") {
+        if whole(v).is_none() {
+            errors.push("lanes_from_col must be a whole number from 0 to 200".to_string());
+        }
+    }
+    for ln in spec.get("lanes").and_then(Value::as_array).unwrap_or(&empty) {
+        let rows = ln.get("rows").and_then(Value::as_array).unwrap_or(&empty);
+        if rows.first().and_then(whole).is_none() || rows.last().and_then(whole).is_none() {
+            let name = ln.get("title").map(py_str).unwrap_or_default();
+            errors.push(format!("lane {name}: rows must be whole numbers from 0 to 200"));
         }
     }
 
