@@ -1,0 +1,65 @@
+//! The Test Case Generator screen's own commands over the skill workspaces.
+//! Each wraps the functions the AI bridge routes use (`skills::workspace::view`);
+//! every one refuses while Experimental features are off.
+
+use crate::skills::workspace::view::{self, SkillUploadView, SkillWorkspaceSummary, SkillWorkspaceView};
+
+const FAILED: &str = "That could not be done. Settings → Logs has the details.";
+
+async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(job).await.map_err(|e| {
+        crate::applog::warn(format!("skills: a workspace read stopped: {e}"));
+        FAILED.to_string()
+    })
+}
+
+/// The organization's workspaces, by title.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_workspaces(organization: String) -> Result<Vec<SkillWorkspaceSummary>, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    blocking(move || view::workspaces_in(&root, &organization)).await
+}
+
+/// One workspace: its stages, the next step, the steps that wait, its files.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_workspace_status(organization: String, feature: String) -> Result<SkillWorkspaceView, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    blocking(move || view::status_in(&root, &organization, &feature)).await?
+}
+
+/// A text file of a workspace, by its path inside the workspace folder.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_workspace_file(organization: String, feature: String, path: String) -> Result<String, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    blocking(move || view::file_in(&root, &organization, &feature, &path)).await?
+}
+
+/// Queue the feature's test cases for the PBI selected in the app, or read their ids back.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_upload(
+    app: tauri::AppHandle,
+    organization: String,
+    project: String,
+    feature: String,
+    pbi: crate::ai_bridge::CurrentPbi,
+    module: Option<String>,
+) -> Result<SkillUploadView, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    let token = crate::state::get_fresh_token(&app).await.map_err(|e| crate::skills::workspace::common::ado_text(&e).1)?;
+    let client = crate::ado::AdoClient::new(token);
+    let ctx = crate::ai_bridge::BridgeContext { org: organization, project, current_pbi: Some(pbi), ..Default::default() };
+    let out = view::upload_in(&ctx, &client, &root, &feature, module.as_deref()).await?;
+    if let Some(path) = out.file.filter(|_| out.view.queued + out.view.waiting > 0) {
+        use tauri_specta::Event as _;
+        let _ = crate::events::IntakeOutputPath { path }.emit(&app);
+    }
+    Ok(out.view)
+}

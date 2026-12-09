@@ -16,8 +16,8 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const EXAMPLE: &str = include_str!("../fixtures/skills/test-cases-example.json");
-const PBI: i32 = 144816;
-const MODULE: &str = "Leave Management";
+pub(crate) const PBI: i32 = 144816;
+pub(crate) const MODULE: &str = "Leave Management";
 
 fn put(dir: &Path, rel: &str, text: &str) {
     let p = dir.join(rel);
@@ -25,7 +25,7 @@ fn put(dir: &Path, rel: &str, text: &str) {
     std::fs::write(p, text).unwrap();
 }
 
-fn ctx(current: i32) -> BridgeContext {
+pub(crate) fn ctx(current: i32) -> BridgeContext {
     BridgeContext {
         org: "org".into(),
         project: "HRM".into(),
@@ -34,7 +34,7 @@ fn ctx(current: i32) -> BridgeContext {
     }
 }
 
-fn two_cases() -> String {
+pub(crate) fn two_cases() -> String {
     json!({
         "feature_slug": "document-upload",
         "common_preconditions": ["The module is active. (Code a/b.config)"],
@@ -49,7 +49,7 @@ fn two_cases() -> String {
 }
 
 /// A workspace folder named `feature` whose design stage is published.
-fn workspace(root: &Path, cases: &str) -> PathBuf {
+pub(crate) fn workspace(root: &Path, cases: &str) -> PathBuf {
     let dir = root.join("feature");
     put(&dir, "test-design/test-cases.json", cases);
     let mut reg = new_registry(WikiBlock {
@@ -66,7 +66,7 @@ fn workspace(root: &Path, cases: &str) -> PathBuf {
 }
 
 /// A mock whose PBI links the given (id, title) test cases. Keep the server while the client is used.
-async fn mock_pbi(linked: &[(i64, &str)]) -> (MockServer, AdoClient) {
+pub(crate) async fn mock_pbi(linked: &[(i64, &str)]) -> (MockServer, AdoClient) {
     let s = MockServer::start().await;
     let relations: Vec<Value> = linked
         .iter()
@@ -185,7 +185,7 @@ fn queue_file(dir: &Path) -> PathBuf {
     dir.join("upload").join(format!("pbi-{PBI}.json"))
 }
 
-fn read_queue(dir: &Path) -> Value {
+pub(crate) fn read_queue(dir: &Path) -> Value {
     parse(&std::fs::read_to_string(queue_file(dir)).unwrap())
 }
 

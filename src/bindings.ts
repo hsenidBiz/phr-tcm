@@ -1797,6 +1797,14 @@ export const commands = {
 } | null>("skill_ask_pending"),
 	/**  The person's answer to the waiting question. */
 	skillAskAnswer: (id: number, answer: AskAnswer) => typedError<null, string>(__TAURI_INVOKE("skill_ask_answer", { id, answer })),
+	/**  The organization's workspaces, by title. */
+	skillWorkspaces: (organization: string) => typedError<SkillWorkspaceSummary[], string>(__TAURI_INVOKE("skill_workspaces", { organization })),
+	/**  One workspace: its stages, the next step, the steps that wait, its files. */
+	skillWorkspaceStatus: (organization: string, feature: string) => typedError<SkillWorkspaceView, string>(__TAURI_INVOKE("skill_workspace_status", { organization, feature })),
+	/**  A text file of a workspace, by its path inside the workspace folder. */
+	skillWorkspaceFile: (organization: string, feature: string, path: string) => typedError<string, string>(__TAURI_INVOKE("skill_workspace_file", { organization, feature, path })),
+	/**  Queue the feature's test cases for the PBI selected in the app, or read their ids back. */
+	skillUpload: (organization: string, project: string, feature: string, pbi: CurrentPbi, module: string | null) => typedError<SkillUploadView, string>(__TAURI_INVOKE("skill_upload", { organization, project, feature, pbi, module })),
 	/**  The settings as the app is using them now. */
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
 	/**  Whether closing the main window keeps the app running in the tray. */
@@ -8900,6 +8908,18 @@ export type SkillAskChanged = {
 	pending: boolean,
 };
 
+export type SkillBlockedStep = {
+	step: string,
+	reason: string,
+};
+
+export type SkillInputView = {
+	kind: string,
+	page: string,
+	file: string,
+	version: string | null,
+};
+
 export type SkillRow = {
 	kit: string,
 	name: string,
@@ -8918,6 +8938,19 @@ export type SkillRow = {
 
 export type SkillSource = "Foundry" | "LocalFolder";
 
+export type SkillStageView = {
+	state: string,
+	because: string | null,
+};
+
+export type SkillUploadView = {
+	done: boolean,
+	queued: number,
+	waiting: number,
+	ado_ids_text: string,
+	notes: string[],
+};
+
 /**
  *  Emitted when a skill's workspace changed (a file written, a stage marked),
  *  so a screen showing that feature reads it again. `feature` is the
@@ -8925,6 +8958,30 @@ export type SkillSource = "Foundry" | "LocalFolder";
  */
 export type SkillWorkspaceChanged = {
 	feature: string,
+};
+
+export type SkillWorkspaceSummary = {
+	feature: string,
+	title: string,
+	feature_path: string,
+};
+
+export type SkillWorkspaceView = {
+	feature: string,
+	title: string,
+	feature_path: string,
+	wiki: string,
+	requirement_only: boolean,
+	analysis: SkillStageView,
+	design: SkillStageView,
+	upload: SkillStageView,
+	upload_pbi: number | null,
+	next: string | null,
+	blocked: SkillBlockedStep[],
+	inputs: SkillInputView[],
+	files: string[],
+	module: string | null,
+	note: string | null,
 };
 
 export type SkippedCase = {

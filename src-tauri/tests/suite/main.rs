@@ -341,6 +341,7 @@ mod skill_workspace_links;
 mod skill_setup;
 mod skill_publish;
 mod skill_upload;
+mod skill_workspace_commands;
 mod skill_tcm_map;
 mod skill_drift;
 mod skill_sources;

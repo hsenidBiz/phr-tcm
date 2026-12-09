@@ -230,7 +230,7 @@ fn a_crlf_file_on_disk_draws_the_golden() {
 
 /// A junction at `link` to `target` (`mklink /J` needs no admin rights). Asserts it was made.
 #[cfg(windows)]
-fn junction(link: &std::path::Path, target: &std::path::Path) {
+pub(crate) fn junction(link: &std::path::Path, target: &std::path::Path) {
     let made = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(link).arg(target).output().unwrap();
     assert!(made.status.success(), "mklink /J failed: {}", String::from_utf8_lossy(&made.stderr));
     assert!(std::fs::symlink_metadata(link).is_ok(), "the junction was not made");
