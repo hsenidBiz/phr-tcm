@@ -3,6 +3,7 @@
 //! A Rust port of the registry and stage-state rules of the published
 //! `workspace.py`. Skill files are data; nothing here runs them.
 
+pub mod links;
 pub mod registry;
 pub mod stages;
 

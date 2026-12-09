@@ -337,3 +337,4 @@ mod workspace;
 mod writing_style;
 mod skills_source;
 mod skill_workspace_registry;
+mod skill_workspace_links;

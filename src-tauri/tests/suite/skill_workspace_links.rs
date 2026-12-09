@@ -1,0 +1,148 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use v2_lib::skills::workspace::links::{
+    attachment_link, attachment_name, from_wiki, page_link, page_path, page_url, stage_page_links, to_wiki, unknown_links,
+    FOOTER,
+};
+use v2_lib::skills::workspace::{WikiBlock, ANALYSIS};
+
+fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+fn pages() -> BTreeMap<String, String> {
+    stage_page_links("/F/", &ANALYSIS)
+}
+
+fn names() -> BTreeMap<String, String> {
+    map(&[("journeys.svg", "F1234-journeys-v2.svg"), ("journeys.json", "F1234-journeys-v1.json")])
+}
+
+#[test]
+fn page_link_matches_python() {
+    // Values printed by workspace.page_link in the published script.
+    assert_eq!(page_link("/F/Test Analysis/Questions and answers"), "/F/Test-Analysis/Questions-and-answers");
+    assert_eq!(page_link("/A-B c"), "/A%2DB-c");
+    assert_eq!(page_link("/Ünï é/a&b+c"), "/%C3%9Cn%C3%AF-%C3%A9/a%26b%2Bc");
+    assert_eq!(page_link(""), "/");
+}
+
+#[test]
+fn paths_and_names() {
+    assert_eq!(page_path("/F/", "Test Analysis", None), "/F/Test Analysis");
+    assert_eq!(page_path("/F", "Test Analysis", Some("Questions and answers")), "/F/Test Analysis/Questions and answers");
+    assert_eq!(page_path("/F", "P", Some("")), "/F/P");
+    assert_eq!(attachment_name(1234, "my file.svg", 3), "F1234-my file-v3.svg");
+    assert_eq!(attachment_name(1, "dir/a.b.json", 1), "F1-a.b-v1.json");
+    assert_eq!(attachment_name(1, "dir\\a.b.json", 1), "F1-a.b-v1.json");
+    assert_eq!(attachment_name(1, ".hidden", 1), "F1-.hidden-v1");
+    assert_eq!(attachment_link("F1-my file-v3.svg"), "/.attachments/F1-my%20file-v3.svg");
+    assert_eq!(attachment_link("F1-é-v3.svg"), "/.attachments/F1-%C3%A9-v3.svg");
+}
+
+#[test]
+fn page_url_encodes_every_segment() {
+    let w = WikiBlock {
+        organization: "https://dev.azure.com/o r".into(),
+        project: "P x".into(),
+        wiki: "W/w".into(),
+        feature_path: "/F".into(),
+        feature_id: 1,
+    };
+    assert_eq!(page_url(&w, "/F/a b"), "https://dev.azure.com/o%20r/P%20x/_wiki/wikis/W%2Fw?pagePath=%2FF%2Fa%20b");
+}
+
+#[test]
+fn up_rewrites() {
+    let text = "![User journeys](journeys.svg) [q](questions-and-answers.md) [x](notes.md)\n";
+    let out = to_wiki(text, &pages(), &names(), &["journeys.json".to_string()]);
+    assert_eq!(
+        out,
+        "![User journeys](/.attachments/F1234-journeys-v2.svg) [q](/F/Test-Analysis/Questions-and-answers) [x](notes.md)\n\
+         \n---\n\nData files: [journeys.json](/.attachments/F1234-journeys-v1.json)\n"
+    );
+    assert!(out.contains(FOOTER));
+    assert_eq!(to_wiki("plain", &pages(), &names(), &[]), "plain");
+}
+
+#[test]
+fn round_trip() {
+    let one = "# Analysis\n\n![User journeys](journeys.svg)\n\nSee [the questions](questions-and-answers.md) and [notes](notes.md).\n";
+    let two = "# Q\n\n[back](test-analysis.md) ![j](journeys.svg)";
+    for x in [one, two] {
+        let up = to_wiki(x, &pages(), &names(), &["journeys.json".to_string()]);
+        let (down, found) = from_wiki(&up, 1234, &pages());
+        assert_eq!(down, x);
+        let mut want = BTreeMap::new();
+        want.insert("journeys.svg".to_string(), ("F1234-journeys-v2.svg".to_string(), 2));
+        want.insert("journeys.json".to_string(), ("F1234-journeys-v1.json".to_string(), 1));
+        assert_eq!(found, want);
+    }
+}
+
+#[test]
+fn other_features_attachment_left() {
+    let t = "![a](/.attachments/F999-journeys-v1.svg)";
+    let (down, found) = from_wiki(t, 1234, &pages());
+    assert_eq!(down, t);
+    assert!(found.is_empty());
+}
+
+#[test]
+fn lazy_split_matches_python() {
+    // Python printed: ('![a](a-v1.svg) b-v1.svg.png x c d.svg\n/.attachments/F999-j-v1.svg',
+    //   {'a-v1.svg': ('F1234-a-v1-v2.svg', 2), 'b-v1.svg.png': ('F1234-b-v1.svg-v3.png', 3), 'c d.svg': ('F1234-c d-v2.svg', 2)})
+    let t = "![a](/.attachments/F1234-a-v1-v2.svg) /.attachments/F1234-b-v1.svg-v3.png x /.attachments/F1234-c%20d-v2.svg\n/.attachments/F999-j-v1.svg";
+    let (down, found) = from_wiki(t, 1234, &BTreeMap::new());
+    assert_eq!(down, "![a](a-v1.svg) b-v1.svg.png x c d.svg\n/.attachments/F999-j-v1.svg");
+    let mut want = BTreeMap::new();
+    want.insert("a-v1.svg".to_string(), ("F1234-a-v1-v2.svg".to_string(), 2));
+    want.insert("b-v1.svg.png".to_string(), ("F1234-b-v1.svg-v3.png".to_string(), 3));
+    want.insert("c d.svg".to_string(), ("F1234-c d-v2.svg".to_string(), 2));
+    assert_eq!(found, want);
+}
+
+#[test]
+fn unknown_links_reported() {
+    let known: BTreeSet<String> = ["a.md".to_string()].into();
+    let t = "[x](notes.md) [y](http://a) [z](#a) [w](/abs) [m](mailto:a) [k](a.md)";
+    assert_eq!(unknown_links(t, &known), vec!["notes.md".to_string()]);
+}
+
+#[test]
+fn no_panics_on_odd_input() {
+    let p = BTreeMap::new();
+    for t in [
+        "",
+        "/.attachments/F1234-",
+        "/.attachments/F1234-é-v",
+        "/.attachments/F1234-é-vé",
+        "/.attachments/F1234-éé-v1.é",
+        "/.attachments/F1234-a-v99999999999.svg",
+        "/.attachments/F1234-a-v1.svg",
+        "](",
+        "](x",
+        "%",
+        "%E",
+        "%ZZ",
+        "/.attachments/F1234-%C3-v1.svg",
+        "日本語-v1.svg](/.attachments/F1234-日-v2.svg)",
+    ] {
+        let _ = from_wiki(t, 1234, &p);
+        let _ = to_wiki(t, &p, &p, &["missing.json".to_string()]);
+        let _ = unknown_links(t, &BTreeSet::new());
+    }
+    // A link at the very end, no closing character.
+    let (down, found) = from_wiki("/.attachments/F1234-a-v1.svg", 1234, &p);
+    assert_eq!(down, "a.svg");
+    assert_eq!(found["a.svg"], ("F1234-a-v1.svg".to_string(), 1));
+}
+
+#[test]
+fn long_lines_stay_fast() {
+    let t = "/.attachments/F1234-".repeat(4000) + &"-v".repeat(20000);
+    let start = std::time::Instant::now();
+    let _ = from_wiki(&t, 1234, &BTreeMap::new());
+    let _ = to_wiki(&"](a".repeat(50000), &BTreeMap::new(), &BTreeMap::new(), &[]);
+    assert!(start.elapsed().as_secs() < 20);
+}
