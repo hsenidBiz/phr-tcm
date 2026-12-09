@@ -1,0 +1,35 @@
+{
+  "title": "User journeys",
+  "subtitle": "Requirement V.1.0 · Solution design V.0.3 · drawn 2026-12-02",
+  "lanes_from_col": 1,
+  "lanes": [
+    { "title": "Upload a file", "rows": [0, 1] },
+    { "title": "View past uploads", "rows": [2, 2] }
+  ],
+  "nodes": [
+    { "id": "open", "kind": "human", "col": 0, "row": 0, "label": "Open the Documents page", "uac": ["UAC 1.1"] },
+
+    { "id": "pick", "kind": "human", "col": 1, "row": 0, "label": "Choose a file", "uac": ["UAC 1.2"], "note": "drop or browse" },
+    { "id": "check", "kind": "decision", "col": 2, "row": 0, "label": "Type and size allowed?", "uac": ["UAC 1.2", "UAC 1.3"] },
+    { "id": "shown", "kind": "system", "col": 3, "row": 0, "label": "File name shown", "uac": ["UAC 1.4"] },
+    { "id": "remove", "kind": "human", "col": 4, "row": 0, "label": "Remove the file", "uac": ["UAC 1.6"] },
+    { "id": "rejected", "kind": "question", "col": 3, "row": 1, "q": [1] },
+    { "id": "kept", "kind": "outcome", "col": 4, "row": 1, "label": "File kept on later steps", "uac": ["UAC 1.5"], "q": [2] },
+
+    { "id": "history", "kind": "human", "col": 1, "row": 2, "label": "Open past uploads", "uac": ["UAC 1.7"] },
+    { "id": "year", "kind": "human", "col": 2, "row": 2, "label": "Choose the year", "existing": "Code Documents/Views/History.cshtml" },
+    { "id": "listed", "kind": "outcome", "col": 3, "row": 2, "label": "Past uploads listed", "uac": ["UAC 1.7"], "note": "newest first" }
+  ],
+  "edges": [
+    { "from": "open", "to": "pick" },
+    { "from": "open", "to": "history" },
+    { "from": "pick", "to": "check" },
+    { "from": "check", "to": "shown", "label": "Yes" },
+    { "from": "check", "to": "rejected", "label": "No" },
+    { "from": "shown", "to": "remove" },
+    { "from": "shown", "to": "kept" },
+    { "from": "remove", "to": "pick", "label": "choose another file" },
+    { "from": "history", "to": "year" },
+    { "from": "year", "to": "listed" }
+  ]
+}

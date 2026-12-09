@@ -1,0 +1,265 @@
+//! "Read and check the layout" from `flowkit.py`: the same checks, in the same
+//! order, with the same message text. Messages format values the way Python
+//! does (`{x}` is `str`, `{x!r}` is `repr`).
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Human,
+    System,
+    Decision,
+    Outcome,
+    Stop,
+    Question,
+}
+
+impl Kind {
+    fn parse(s: &str) -> Option<Kind> {
+        Some(match s {
+            "human" => Kind::Human,
+            "system" => Kind::System,
+            "decision" => Kind::Decision,
+            "outcome" => Kind::Outcome,
+            "stop" => Kind::Stop,
+            "question" => Kind::Question,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub id: String,
+    pub kind: Kind,
+    pub col: i64,
+    pub row: i64,
+    pub label: String,
+    pub uac: Vec<String>,
+    pub existing: Option<String>,
+    pub q: Vec<Value>,
+    pub note: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Edge {
+    pub from: String,
+    pub to: String,
+    pub label: Option<String>,
+    pub bend: Option<String>,
+    pub via: Option<Vec<(f64, f64)>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Layout {
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub lanes_from_col: i64,
+    /// (title, first row, last row)
+    pub lanes: Vec<(String, i64, i64)>,
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+}
+
+/// Python `str()` of a JSON value.
+fn py_str(v: &Value) -> String {
+    match v {
+        Value::Null => "None".into(),
+        Value::Bool(true) => "True".into(),
+        Value::Bool(false) => "False".into(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Python `repr()` of a JSON value (strings get Python's quoting rules).
+fn py_repr(v: &Value) -> String {
+    match v {
+        Value::String(s) => py_repr_str(s),
+        other => py_str(other),
+    }
+}
+
+fn py_repr_str(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::from(quote);
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\x{:02x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// Python truthiness of a JSON value.
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+        Some(Value::Number(n)) => n.as_f64().map(|f| f != 0.0).unwrap_or(true),
+        Some(Value::Bool(true)) => true,
+    }
+}
+
+fn as_int(v: &Value) -> i64 {
+    v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0)
+}
+
+fn strings(v: Option<&Value>) -> Vec<String> {
+    match v {
+        Some(Value::Array(a)) => a.iter().map(py_str).collect(),
+        Some(Value::Null) | None => Vec::new(),
+        Some(other) => vec![py_str(other)],
+    }
+}
+
+pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
+    let mut errors: Vec<String> = Vec::new();
+    let mut nodes: Vec<Node> = Vec::new();
+    // Keyed by the id's Python repr, so ids of different types stay apart.
+    let mut seen: HashMap<String, ()> = HashMap::new();
+    let mut cell: HashMap<(i64, i64), String> = HashMap::new();
+
+    let empty = Vec::new();
+    let raw_nodes = spec.get("nodes").and_then(Value::as_array).unwrap_or(&empty);
+    for n in raw_nodes {
+        let nid = n.get("id").unwrap_or(&Value::Null);
+        let missing: Vec<&str> = ["id", "kind", "col", "row"]
+            .into_iter()
+            .filter(|k| n.get(*k).is_none())
+            .collect();
+        if !missing.is_empty() {
+            errors.push(format!("node {}: missing {}", py_repr(nid), missing.join(", ")));
+            continue;
+        }
+        let key = py_repr(nid);
+        if seen.contains_key(&key) {
+            errors.push(format!("node id used twice: {}", py_str(nid)));
+            continue;
+        }
+        let kind_v = &n["kind"];
+        let kind = match kind_v.as_str().and_then(Kind::parse) {
+            Some(k) => k,
+            None => {
+                errors.push(format!("node {}: unknown kind {}", py_str(nid), py_repr(kind_v)));
+                continue;
+            }
+        };
+        let id = py_str(nid);
+        let mut label = n.get("label").map(py_str);
+        if kind == Kind::Question {
+            if !truthy(n.get("q")) {
+                errors.push(format!("node {id}: a question end needs its question number in q"));
+            }
+            label.get_or_insert_with(|| "Outcome not stated".to_string());
+        } else {
+            if truthy(n.get("existing")) {
+                if truthy(n.get("uac")) {
+                    errors.push(format!(
+                        "node {id}: has both uac and existing. A step a UAC states is not an existing step"
+                    ));
+                }
+                if !matches!(kind, Kind::Human | Kind::System) {
+                    errors.push(format!("node {id}: an existing step is a user action or a system response"));
+                }
+            } else if !truthy(n.get("uac")) {
+                errors.push(format!("node {id}: no UAC. Draw only steps a UAC states"));
+            }
+            if !truthy(n.get("label")) {
+                errors.push(format!("node {id}: no label"));
+            }
+        }
+        let (col, row) = (as_int(&n["col"]), as_int(&n["row"]));
+        if let Some(other) = cell.get(&(col, row)) {
+            errors.push(format!("nodes {other} and {id} share column {col}, row {row}"));
+        }
+        cell.insert((col, row), id.clone());
+        seen.insert(key, ());
+        nodes.push(Node {
+            id,
+            kind,
+            col,
+            row,
+            label: label.unwrap_or_default(),
+            uac: strings(n.get("uac")),
+            existing: n.get("existing").filter(|v| truthy(Some(v))).map(py_str),
+            q: match n.get("q") {
+                Some(Value::Array(a)) => a.clone(),
+                Some(Value::Null) | None => Vec::new(),
+                Some(other) => vec![other.clone()],
+            },
+            note: strings(n.get("note")),
+        });
+    }
+
+    let mut edges: Vec<Edge> = Vec::new();
+    for e in spec.get("edges").and_then(Value::as_array).unwrap_or(&empty) {
+        let from = e.get("from").unwrap_or(&Value::Null);
+        let to = e.get("to").unwrap_or(&Value::Null);
+        if !seen.contains_key(&py_repr(from)) || !seen.contains_key(&py_repr(to)) {
+            errors.push(format!("edge {} -> {}: unknown node id", py_str(from), py_str(to)));
+        } else {
+            edges.push(Edge {
+                from: py_str(from),
+                to: py_str(to),
+                label: e.get("label").filter(|v| truthy(Some(v))).map(py_str),
+                bend: e.get("bend").filter(|v| !v.is_null()).map(py_str),
+                via: e.get("via").and_then(Value::as_array).map(|pts| {
+                    pts.iter()
+                        .filter_map(|p| {
+                            let p = p.as_array()?;
+                            Some((p.first()?.as_f64()?, p.get(1)?.as_f64()?))
+                        })
+                        .collect()
+                }),
+            });
+        }
+    }
+
+    if nodes.is_empty() {
+        errors.push("no nodes".to_string());
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    let lanes = spec
+        .get("lanes")
+        .and_then(Value::as_array)
+        .unwrap_or(&empty)
+        .iter()
+        .map(|ln| {
+            let rows = ln.get("rows").and_then(Value::as_array).unwrap_or(&empty);
+            (
+                ln.get("title").map(py_str).unwrap_or_default(),
+                rows.first().map(as_int).unwrap_or(0),
+                rows.last().map(as_int).unwrap_or(0),
+            )
+        })
+        .collect();
+
+    Ok(Layout {
+        title: spec.get("title").map(py_str).unwrap_or_else(|| "User journeys".to_string()),
+        subtitle: spec.get("subtitle").filter(|v| truthy(Some(v))).map(py_str),
+        lanes_from_col: spec.get("lanes_from_col").map(as_int).unwrap_or(0),
+        lanes,
+        nodes,
+        edges,
+    })
+}
