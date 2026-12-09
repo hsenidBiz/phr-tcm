@@ -47,7 +47,7 @@ fn wiki_name_ok(wiki: &str) -> bool {
 /// One URL segment (organization, project or wiki) that cannot move the route:
 /// the URL parser drops a dot segment in any encoding, so `.` and `..` are
 /// refused along with anything holding a separator.
-fn segment_ok(s: &str) -> bool {
+pub(crate) fn segment_ok(s: &str) -> bool {
     !s.trim().is_empty() && s != "." && s != ".." && !s.contains('/') && !s.contains('\\')
 }
 

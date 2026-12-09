@@ -16,6 +16,8 @@ pub mod fanout;
 pub mod field_rules;
 pub mod rule_errors;
 pub mod wiki_read;
+/// The one audited home of HTTP PUT (wiki pages and attachments), plus one task comment.
+pub mod wiki_write;
 pub mod wit_batch;
 pub mod work_item_brief;
 pub use endpoints::{tags_write_ops, RelinkOutcome};
@@ -193,7 +195,7 @@ pub struct BugTypeInfo {
 // Clone so a failed operation can be REPORTED as well as returned -
 // DeleteOutcome carries the real error per item instead of a flattened
 // string, and that struct is Clone.
-#[derive(Debug, Clone, thiserror::Error, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, specta::Type)]
 #[serde(tag = "kind", content = "detail")]
 pub enum AdoError {
     #[error("unauthorized")]

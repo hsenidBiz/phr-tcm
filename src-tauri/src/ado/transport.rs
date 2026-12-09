@@ -1,8 +1,9 @@
 //! HTTP transport for `AdoClient`: the only place requests are built and
-//! status codes become `AdoError`s. Verbs stop at GET / POST / PATCH —
+//! status codes become `AdoError`s. Verbs stop at GET / POST / PATCH -
 //! no DELETE (tests/suite/ado.rs scans this file). The one place that does
-//! delete is `recycle.rs`, which carries its own send for exactly that
+//! delete is `deletion.rs`, which carries its own send for exactly that
 //! reason - so this funnel's verb allow-list stays as narrow as it was.
+//! PUT lives only in wiki_write.rs, with its own sender.
 //!
 //! Every request also goes through one function, `send`. That is what
 //! makes "what was the app doing when it broke" answerable: pacing,

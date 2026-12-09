@@ -295,6 +295,10 @@ are enforced in code and by tests.
   its run history for good, and the dialog says so before you proceed.
   The delete is permission-gated and fails closed. Plans, suites, runs,
   attachments, comments, board items and pull requests are never removed.
+- One PUT, and only one home for it. src/ado/wiki_write.rs writes the skill
+  runtime's own wiki pages (only under a feature's Test Analysis / Test Design)
+  and attachments, with If-Match from the version read, after your yes; every
+  other file fails the build if it issues a PUT.
 - The token never crosses the IPC boundary. Your Microsoft access token
   lives in Rust memory for the session. The app never returns a token to
   the web layer or logs one, and never writes the access token anywhere.
