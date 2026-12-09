@@ -34,6 +34,8 @@ export {
   // a down arrow, since it writes a file rather than opening one to read.
   FileDown as IconExportReport,
   AppWindow as IconOpenWindow,
+  // Putting generated cases into a PBI's upload queue.
+  ListPlus as IconSendToQueue,
 
   // Making and changing things
   Plus as IconAdd,
