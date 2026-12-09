@@ -44,6 +44,17 @@ fn wiki_name_ok(wiki: &str) -> bool {
     !wiki.is_empty() && !wiki.contains('/') && !wiki.contains('\\') && !wiki.contains("..")
 }
 
+/// One URL segment (organization, project or wiki) that cannot move the route:
+/// the URL parser drops a dot segment in any encoding, so `.` and `..` are
+/// refused along with anything holding a separator.
+fn segment_ok(s: &str) -> bool {
+    !s.trim().is_empty() && s != "." && s != ".." && !s.contains('/') && !s.contains('\\')
+}
+
+/// The largest attachment read: an assistant can name any `.attachments` file.
+pub(crate) const MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
+const ATTACHMENT_TOO_LARGE: &str = "That attachment is too large to read.";
+
 fn tree_from(v: &Value) -> TreeNode {
     TreeNode {
         path: v["path"].as_str().unwrap_or("/").to_string(),
@@ -54,7 +65,7 @@ fn tree_from(v: &Value) -> TreeNode {
 
 impl AdoClient {
     fn wiki_root(&self, w: &WikiRef) -> Result<String, AdoError> {
-        if !wiki_name_ok(&w.wiki) {
+        if !segment_ok(&w.org) || !segment_ok(&w.project) || !segment_ok(&w.wiki) || !wiki_name_ok(&w.wiki) {
             return Err(AdoError::NotFound);
         }
         Ok(format!(
@@ -137,7 +148,34 @@ impl AdoClient {
             percent_encode_segment(repo),
             percent_encode_path(&format!("/.attachments/{name}"))
         );
-        self.get_bytes(url).await
+        self.get_bytes_capped(url, MAX_ATTACHMENT_BYTES).await
+    }
+
+    /// `get_bytes` that refuses a body over `max` bytes: by `Content-Length`
+    /// when sent, and by counting the chunks as they arrive regardless.
+    async fn get_bytes_capped(&self, url: String, max: usize) -> Result<Vec<u8>, AdoError> {
+        let too_large = || AdoError::Http { status: 413, body: ATTACHMENT_TOO_LARGE.to_string() };
+        let mut resp = self
+            .send(reqwest::Method::GET, &url, |r| r.header("Accept", "application/octet-stream"))
+            .await?;
+        if !resp.status().is_success() {
+            // Maps the status to its error; a success cannot reach here.
+            return Self::handle_json(resp).await.and(Err(AdoError::NotFound));
+        }
+        if resp.content_length().is_some_and(|n| n > max as u64) {
+            return Err(too_large());
+        }
+        let mut out = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| {
+            crate::applog::warn(format!("reading {} body failed: {e}", super::tidy(&url)));
+            super::network_error(&e)
+        })? {
+            if out.len() + chunk.len() > max {
+                return Err(too_large());
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(out)
     }
 }
 
@@ -152,6 +190,13 @@ pub fn resolve_feature_page(
     wiki: Option<&str>,
 ) -> Result<(WikiRef, FeatureRef), String> {
     let raw = raw.trim();
+    let checked = |r: WikiRef, f: FeatureRef| {
+        if segment_ok(&r.org) && segment_ok(&r.project) && segment_ok(&r.wiki) && wiki_name_ok(&r.wiki) {
+            Ok((r, f))
+        } else {
+            Err("That link names an organization, project or wiki Test Case Manager cannot read.".to_string())
+        }
+    };
     if raw.starts_with("http://") || raw.starts_with("https://") {
         let (url_org, url_project) = wiki_url_org_project(raw)
             .ok_or_else(|| "That is not a link to a wiki page.".to_string())?;
@@ -166,17 +211,17 @@ pub fn resolve_feature_page(
             }
             WikiUrlTarget::Path { wiki, path } => (wiki, FeatureRef::Path(path)),
         };
-        return Ok((WikiRef { org: org.to_string(), project: url_project, wiki }, feature));
+        return checked(WikiRef { org: org.to_string(), project: url_project, wiki }, feature);
     }
     if raw.starts_with('/') {
         let wiki = wiki
             .map(str::trim)
             .filter(|w| !w.is_empty())
             .ok_or_else(|| "Say which wiki that page is in.".to_string())?;
-        return Ok((
+        return checked(
             WikiRef { org: org.to_string(), project: project.to_string(), wiki: wiki.to_string() },
             FeatureRef::Path(raw.to_string()),
-        ));
+        );
     }
     Err("Give the feature page as a link to it, or as a path that starts with \"/\" and the wiki it is in.".to_string())
 }

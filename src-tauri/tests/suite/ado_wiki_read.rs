@@ -167,3 +167,76 @@ async fn transport_error_names_no_url() {
     assert!([NET_TIMEOUT, NET_UNREACHABLE, NET_GENERIC].contains(&s.as_str()), "{s}");
     assert!(!s.contains("127.0.0.1"));
 }
+
+#[tokio::test]
+async fn dot_segments_are_refused_before_any_request() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&s).await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    for (org, project, wiki) in [("org", "HRM", "."), ("org", "..", "W"), ("..", "HRM", "W"), ("org", "HRM", "")] {
+        let w = WikiRef { org: org.into(), project: project.into(), wiki: wiki.into() };
+        assert!(c.wiki_page_versioned(&w, "/A", true).await.is_err(), "{org}/{project}/{wiki}");
+        assert!(c.wiki_tree(&w, "/A").await.is_err());
+        assert!(c.wiki_page_path_by_id(&w, 1).await.is_err());
+        assert!(c.wiki_attachment_bytes(&w, "a.png").await.is_err());
+    }
+}
+
+#[test]
+fn encoded_dot_segments_in_a_link_are_refused() {
+    for url in [
+        "https://dev.azure.com/org/%2E%2E/_wiki/wikis/W/1/X",
+        "https://dev.azure.com/org/HRM/_wiki/wikis/%2E/1/X",
+        "https://dev.azure.com/org/HRM/_wiki/wikis/%2E%2E?pagePath=%2FA",
+    ] {
+        assert!(resolve_feature_page(url, "org", "HRM", None).is_err(), "{url}");
+    }
+    assert!(resolve_feature_page("/A", "org", "..", Some("W")).is_err());
+}
+
+#[tokio::test]
+async fn attachment_over_the_cap_is_refused() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/wiki/wikis/HRM.wiki"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"repositoryId":"r-1"})))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/git/repositories/r-1/items"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0u8; 20 * 1024 * 1024 + 1]))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let err = c.wiki_attachment_bytes(&wref(), "big.mp4").await.unwrap_err();
+    assert!(err.user_text().contains("too large"), "{err:?}");
+    assert!(!err.user_text().contains("http"));
+}
+
+#[tokio::test]
+async fn awkward_characters_arrive_encoded() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/wiki/wikis/HRM.wiki/pages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id":1,"path":"/A?b#c&d%e","content":""})))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/wiki/wikis/HRM.wiki"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"repositoryId":"r-1"})))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/git/repositories/r-1/items"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![9u8]))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let p = c.wiki_page_versioned(&wref(), "/A?b#c&d%e", true).await.unwrap().unwrap();
+    assert_eq!(p.version, None, "no ETag header gives no version");
+    c.wiki_attachment_bytes(&wref(), "a?b#c&d%e.png").await.unwrap();
+    let reqs = s.received_requests().await.unwrap();
+    let raw: Vec<String> = reqs.iter().map(|r| r.url.query().unwrap_or_default().to_string()).collect();
+    assert!(raw.iter().any(|q| q.contains("path=/A%3Fb%23c%26d%25e&")), "{raw:?}");
+    assert!(raw.iter().any(|q| q.contains("path=/.attachments/a%3Fb%23c%26d%25e.png&")), "{raw:?}");
+}

@@ -24,7 +24,10 @@ impl AdoClient {
         let body = self.get_json(url).await?;
         let field = |name: &str| body["fields"][name].as_str().unwrap_or_default().to_string();
         Ok(WorkItemBrief {
-            id: body["id"].as_i64().map(|n| n as i32).unwrap_or(id),
+            id: match body["id"].as_i64() {
+                Some(n) => i32::try_from(n).map_err(|_| AdoError::NotFound)?,
+                None => id,
+            },
             title: field("System.Title"),
             work_item_type: field("System.WorkItemType"),
             project: field("System.TeamProject"),
