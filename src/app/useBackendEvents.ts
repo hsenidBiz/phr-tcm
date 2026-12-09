@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { commands, events } from "../bindings";
 import { toast } from "../lib/toast";
 import { fileName, loadWatches, saveWatches, upsertWatch } from "../lib/fileSync";
@@ -11,6 +12,7 @@ import { useWaitingItems } from "../lib/useWaitingItems";
 import { logUi } from "../lib/uiLog";
 import { isCaptureMode } from "../dev/capture";
 import { detach } from "../lib/detach";
+import { generatorKeys } from "../screens/TestCaseGenerator/queries";
 
 /**
  * Floor between two slowdown toasts. Azure DevOps can ask the app to slow
@@ -62,6 +64,53 @@ export function useGlobalBackendEvents() {
       un.then((f) => f()).catch(() => {});
     };
   }, []);
+}
+
+/**
+ * The assistant changed a skill workspace, or raised or settled a question:
+ * the Test Case Generator's reads go stale. A question arriving while another
+ * screen is open raises one toast that opens the screen.
+ */
+export function useSkillEvents(onGenerator: boolean, openGenerator: () => void): void {
+  const qc = useQueryClient();
+  const onGeneratorRef = useRef(onGenerator);
+  const openRef = useRef(openGenerator);
+  onGeneratorRef.current = onGenerator;
+  openRef.current = openGenerator;
+  const toasted = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const un = events.skillWorkspaceChanged.listen((e) => {
+      const feature = e.payload.feature;
+      void qc.invalidateQueries({ queryKey: ["skill-workspaces"] });
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "skill-status" && q.queryKey[2] === feature });
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "skill-file" && q.queryKey[2] === feature });
+    });
+    return () => {
+      un.then((f) => f()).catch(() => {});
+    };
+  }, [qc]);
+
+  useEffect(() => {
+    const un = events.skillAskChanged.listen((e) => {
+      void qc.invalidateQueries({ queryKey: generatorKeys.ask() });
+      if (!e.payload.pending || onGeneratorRef.current) return;
+      void commands
+        .skillAskPending()
+        .then((ask) => {
+          if (!ask || onGeneratorRef.current || toasted.current.has(ask.id)) return;
+          toasted.current.add(ask.id);
+          toast.info("The assistant is waiting for your answer", {
+            description: "Open Test Case Generator to answer it.",
+            action: { label: "Open", onClick: () => openRef.current() },
+          });
+        })
+        .catch(() => {});
+    });
+    return () => {
+      un.then((f) => f()).catch(() => {});
+    };
+  }, [qc]);
 }
 
 /**

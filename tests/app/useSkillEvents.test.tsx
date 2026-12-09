@@ -1,0 +1,96 @@
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { useSkillEvents } from "../../src/app/useBackendEvents";
+import { generatorKeys } from "../../src/screens/TestCaseGenerator/queries";
+
+vi.mock("../../src/lib/toast", () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }));
+import { toast } from "../../src/lib/toast";
+
+afterEach(() => {
+  clearMocks();
+  vi.clearAllMocks();
+});
+
+let n = 0;
+function Probe({ k, label }: { k: readonly unknown[]; label: string }) {
+  const q = useQuery({ queryKey: k, queryFn: async () => `${label}:${(n += 1)}` });
+  return <p data-testid={label}>{q.data ?? ""}</p>;
+}
+function Host({ onGenerator = true }: { onGenerator?: boolean }) {
+  useSkillEvents(onGenerator, () => {});
+  return (
+    <>
+      <Probe k={generatorKeys.status("acme", "a")} label="status-a" />
+      <Probe k={generatorKeys.status("acme", "b")} label="status-b" />
+      <Probe k={generatorKeys.file("acme", "a", "test-analysis/test-analysis.md")} label="file-a" />
+      <Probe k={generatorKeys.workspaces("acme")} label="list" />
+      <Probe k={generatorKeys.ask()} label="ask" />
+    </>
+  );
+}
+
+test("a workspace event re-reads only that feature", async () => {
+  mockIPC(() => null, { shouldMockEvents: true });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Host />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId("status-a").textContent).not.toBe(""));
+  const now = (id: string) => screen.getByTestId(id).textContent;
+  const [a, b, f, l, ask] = ["status-a", "status-b", "file-a", "list", "ask"].map(now);
+  await act(async () => {
+    await emit("skill-workspace-changed", { feature: "a" });
+  });
+  await waitFor(() => expect(now("status-a")).not.toBe(a));
+  await waitFor(() => expect(now("file-a")).not.toBe(f));
+  await waitFor(() => expect(now("list")).not.toBe(l));
+  expect(now("status-b")).toBe(b);
+  expect(now("ask")).toBe(ask);
+  await act(async () => {
+    await emit("skill-ask-changed", { pending: false });
+  });
+  await waitFor(() => expect(now("ask")).not.toBe(ask));
+});
+
+test("a question raises one toast while another screen is open", async () => {
+  mockIPC(
+    (cmd) =>
+      cmd === "skill_ask_pending"
+        ? { id: 3, feature: "a", kind: "review", title: "Review", text: "", files: [], payload: null }
+        : null,
+    { shouldMockEvents: true },
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Host onGenerator={false} />
+    </QueryClientProvider>,
+  );
+  await act(async () => {
+    await emit("skill-ask-changed", { pending: true });
+  });
+  await act(async () => {
+    await emit("skill-ask-changed", { pending: true });
+  });
+  await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(toast.info).mock.calls[0][0]).toBe("The assistant is waiting for your answer");
+});
+
+test("no toast while the generator is open", async () => {
+  mockIPC(() => ({ id: 4, feature: "a", kind: "review", title: "R", text: "", files: [], payload: null }), {
+    shouldMockEvents: true,
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Host onGenerator />
+    </QueryClientProvider>,
+  );
+  await act(async () => {
+    await emit("skill-ask-changed", { pending: true });
+  });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(toast.info).not.toHaveBeenCalled();
+});

@@ -61,11 +61,12 @@ import {
   useGlobalBackendEvents,
   useIntakeWatch,
   useInterruptedUploadCheck,
+  useSkillEvents,
   useWaitingNotices,
 } from "./app/useBackendEvents";
 import { useBridgeContextSync } from "./app/useBridgeContextSync";
 import { useAppSimpleMode, usePublishAppSimpleMode } from "./lib/appSimpleMode";
-import { usePublishExperimental } from "./lib/experimental";
+import { useExperimental, usePublishExperimental } from "./lib/experimental";
 import { useSimpleModeSwitches } from "./lib/simpleModeSwitches";
 import { useChangelog } from "./app/useChangelog";
 import { useHomeProject } from "./app/useHomeProject";
@@ -294,6 +295,12 @@ export default function App() {
     setProject,
     setPbi,
   });
+  // A question that arrives while another screen is open raises one toast.
+  // With Experimental off the generator is hidden, so no toast is ever raised.
+  const experimental = useExperimental();
+  useSkillEvents(!experimental || (!workMode && section === ("test-case-generator" as Section)), () =>
+    goToSection("test-case-generator" as Section),
+  );
   // Auto Test's Export to Playwright is a shortcut to the Playwright tab,
   // which holds the Export dialog (lib/playwrightExport).
   useOpenOnExportRequest(() => {
