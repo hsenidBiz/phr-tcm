@@ -2,7 +2,7 @@
 //! confirmed by running `python -I -X utf8 mindkit.py` on the same specs.
 
 use serde_json::{json, Value};
-use v2_lib::skills::draw::mindmap::{check, names_a_case};
+use v2_lib::skills::draw::mindmap::{check, draw_map, names_a_case};
 
 const EXAMPLE: &str = include_str!("../fixtures/skills/test-cases-example.json");
 
@@ -314,4 +314,140 @@ fn odd_shapes_give_messages_not_panics() {
     let huge = json!({"topics": [{"label": "L", "cases": [{"id": "A", "type": "edge", "title": "t",
         "priority": 1e308, "technique": "EP", "uac": ["U"]}]}], "techniques": [{"name": "EP"}]});
     assert_eq!(errs(&huge, false), vec!["A: priority must be 1, 2 or 3"]);
+}
+
+// ---- the drawing (Task 7): byte-equal to mindkit.py's SVG ----
+
+const GOLDEN_SVG: &str = include_str!("../fixtures/skills/test-cases-example.svg");
+const GOLDEN_OUT: &str = include_str!("../fixtures/skills/test-cases-example.out.txt");
+const WARN_JSON: &str = include_str!("../fixtures/skills/mindmap-warnings.json");
+const WARN_SVG: &str = include_str!("../fixtures/skills/mindmap-warnings.svg");
+const WARN_OUT: &str = include_str!("../fixtures/skills/mindmap-warnings.out.txt");
+const GOLDEN_DESIGN_PAGE: &str = include_str!("../fixtures/skills/test-design-example.md");
+const GOLDEN_CASES_PAGE: &str = include_str!("../fixtures/skills/test-cases-example.md");
+
+/// What the script printed: (total, with_ado, width, height, warnings).
+fn script_numbers(out: &str) -> (usize, usize, i64, i64, Vec<String>) {
+    let written = out
+        .lines()
+        .find(|l| l.starts_with("written ") && l.contains(".svg:"))
+        .expect("the script's summary line");
+    let total = written.split(": ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    let ado = written
+        .split(", ")
+        .find(|p| p.ends_with("with an ADO ID"))
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let size = written.rsplit(", ").next().unwrap();
+    let (w, h) = size.split_once('x').unwrap();
+    let warnings = out
+        .lines()
+        .skip_while(|l| !l.starts_with("WARNINGS"))
+        .skip(1)
+        .filter_map(|l| l.strip_prefix("  - "))
+        .map(str::to_string)
+        .collect();
+    (total, ado, w.parse().unwrap(), h.parse().unwrap(), warnings)
+}
+
+/// The warnings the script's page code adds (after the drawing's).
+fn is_page_warning(w: &str) -> bool {
+    w.starts_with("documents: ")
+        || w == "no documents list: the sources of the run and their versions are not on the design page"
+        || w.starts_with("no sources list: ")
+        || (w.starts_with("technique '") && w.ends_with("has no test case"))
+}
+
+#[test]
+fn goldens_have_no_carriage_returns() {
+    for g in [GOLDEN_SVG, GOLDEN_OUT, WARN_JSON, WARN_SVG, WARN_OUT, GOLDEN_DESIGN_PAGE, GOLDEN_CASES_PAGE] {
+        assert!(!g.contains('\r'));
+    }
+}
+
+#[test]
+fn svg_matches_golden() {
+    let ex = example();
+    let drawn = draw_map(&check(&ex, true).unwrap());
+    assert_eq!(drawn.svg, GOLDEN_SVG);
+    // pages mode only adds checks: the map is the same without it
+    assert_eq!(draw_map(&check(&ex, false).unwrap()).svg, GOLDEN_SVG);
+}
+
+#[test]
+fn counts_match_script_output() {
+    for (spec, out) in [(EXAMPLE, GOLDEN_OUT), (WARN_JSON, WARN_OUT)] {
+        let spec: Value = serde_json::from_str(spec).unwrap();
+        let checked = check(&spec, true).unwrap();
+        let drawn = draw_map(&checked);
+        let (total, ado, w, h, warnings) = script_numbers(out);
+        assert_eq!(drawn.total, total);
+        assert_eq!(drawn.with_ado, ado);
+        assert_eq!((drawn.width, drawn.height), (w, h));
+        let mut ours = checked.warnings.clone();
+        ours.extend(drawn.warnings.clone());
+        let theirs: Vec<String> = warnings.into_iter().filter(|w| !is_page_warning(w)).collect();
+        assert_eq!(ours, theirs);
+    }
+}
+
+#[test]
+fn warnings_fixture_matches_and_has_warnings() {
+    let spec: Value = serde_json::from_str(WARN_JSON).unwrap();
+    let checked = check(&spec, true).unwrap();
+    let drawn = draw_map(&checked);
+    assert_eq!(drawn.svg, WARN_SVG);
+    assert_eq!(drawn.warnings.len(), 4, "{:?}", drawn.warnings);
+    assert_eq!(drawn.with_ado, 3);
+    let (_, _, _, _, all) = script_numbers(WARN_OUT);
+    assert!(all.len() > drawn.warnings.len(), "check warnings come first");
+}
+
+#[test]
+fn drawing_never_panics_on_odd_checked_files() {
+    // A file that passes check but has odd values: numbers as labels and
+    // titles, a falsy ado, a priority given as a float-free int.
+    let spec = json!({
+        "root": 5,
+        "title": null,
+        "techniques": [{"name": "T", "gives": "g"}],
+        "feature_slug": "x",
+        "uacs": ["a"],
+        "topics": [{
+            "label": 7, "uac": ["a"],
+            "design": [{"technique": "T", "how": "h", "why": "w"}],
+            "cases": [{"id": "C1", "type": "edge", "priority": 3, "title": 42,
+                       "technique": "T", "ado": 0, "scenario": "s",
+                       "steps": [{"do": "a", "expect": "b"}]}]
+        }]
+    });
+    let checked = check(&spec, true).unwrap();
+    let drawn = draw_map(&checked);
+    assert!(drawn.svg.starts_with("<svg "));
+    assert!(drawn.svg.ends_with("</svg>"));
+    assert!(drawn.svg.contains(">None</text>"), "a null title prints as Python's str(None)");
+    assert_eq!(drawn.with_ado, 0);
+}
+
+#[test]
+fn deepest_allowed_nesting_draws() {
+    // 32 levels is what check allows; the canvas width is fixed by that.
+    let mut node = json!({
+        "label": "leaf", "uac": ["a"],
+        "design": [{"technique": "T", "how": "h", "why": "w"}],
+        "cases": [{"id": "C1", "type": "positive", "priority": 1, "title": "t", "technique": "T",
+                   "scenario": "s", "steps": [{"do": "a", "expect": "b"}]}]
+    });
+    for i in 0..31 {
+        node = json!({"label": format!("n{i}"), "children": [node]});
+    }
+    let spec = json!({"techniques": [{"name": "T", "gives": "g"}], "feature_slug": "x",
+                      "uacs": ["a"], "topics": [node]});
+    let drawn = draw_map(&check(&spec, true).unwrap());
+    assert_eq!(drawn.total, 1);
+    assert!(drawn.width > 1340 && drawn.width < 100_000, "{}", drawn.width);
 }
