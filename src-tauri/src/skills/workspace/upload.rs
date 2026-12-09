@@ -20,7 +20,8 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::registry::{blocked, case_id, known_ids, log, read_cases, refresh, save, sha, status, Registry};
+use super::registry::{blocked, case_id, known_ids, log, read_cases, refresh, save, sha, Registry};
+use super::setup::describe;
 use super::common::{ado_text, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
 use super::upload_map::{entry_for, import_json};
@@ -264,7 +265,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
             "done": true,
             "ado_ids": ids,
             "ado_ids_text": ado_ids_text(&cases, &ids),
-            "status": status(&dir, &mut reg),
+            "status": describe(&dir, &mut reg),
         }));
     }
 
