@@ -337,3 +337,14 @@ pub fn imported_captures() -> String {
 pub fn db_write_verdict(tag: &str) -> String {
     format!("db-write:{tag}")
 }
+
+/// How long the phr-foundry skill list is kept (session tier only): ten
+/// minutes, the same as the other listings a person refreshes by hand.
+pub const SKILLS_LISTING_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// The skills phr-foundry offers, as `skills::source::list_available` read
+/// them (session tier only). Not account data, but it goes with the rest
+/// when a different account signs in.
+pub fn skills_listing() -> String {
+    "skills-listing:phr-foundry".to_string()
+}

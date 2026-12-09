@@ -5,6 +5,7 @@
 pub mod index;
 pub mod manifest;
 pub mod skill_md;
+pub mod source;
 
 use std::path::{Path, PathBuf};
 
