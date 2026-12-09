@@ -233,6 +233,7 @@ mod extras;
 mod filewatch;
 mod fs_safe;
 mod skills_index;
+mod skills_commands;
 mod skills_install;
 mod skills_local;
 mod skills_manifest;

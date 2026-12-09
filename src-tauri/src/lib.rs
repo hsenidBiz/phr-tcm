@@ -93,7 +93,7 @@ pub use state::SubmitCancel;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         ai_bridge, ai_tools, api_templates, app_settings, auth, autorun, autorun_publish, autorun_record,
-        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder,
+        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skills,
         test_files, testplan, upload_journal, workspace, writing_style,
     };
     Builder::<tauri::Wry>::new()
@@ -430,6 +430,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             modules::modules_set,
             guide::guide_status,
             guide::guide_download,
+            skills::skills_list_installed,
+            skills::skills_list_available,
+            skills::skills_install,
+            skills::skills_update,
+            skills::skills_remove,
+            skills::skills_add_local,
             app_settings::get_app_settings,
             app_settings::set_close_to_tray,
             app_settings::set_experimental,

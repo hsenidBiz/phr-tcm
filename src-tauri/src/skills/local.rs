@@ -43,7 +43,7 @@ fn plain_path(p: PathBuf) -> PathBuf {
 }
 
 /// The file's text, or why it was not read. None when it does not exist.
-fn read_small(path: &Path) -> Result<Option<String>, String> {
+pub fn read_small(path: &Path) -> Result<Option<String>, String> {
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

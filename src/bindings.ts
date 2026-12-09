@@ -1774,6 +1774,12 @@ export const commands = {
 	 *  the guide's sentences; the raw reason is in the log.
 	 */
 	guideDownload: (open: boolean) => typedError<null, string>(__TAURI_INVOKE("guide_download", { open })),
+	skillsListInstalled: () => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_list_installed")),
+	skillsListAvailable: (refresh: boolean) => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_list_available", { refresh })),
+	skillsInstall: (kit: string, name: string) => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_install", { kit, name })),
+	skillsUpdate: (kit: string, name: string) => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_update", { kit, name })),
+	skillsRemove: (name: string) => typedError<SkillRow[], string>(__TAURI_INVOKE("skills_remove", { name })),
+	skillsAddLocal: (path: string) => typedError<LocalAddAnswer, string>(__TAURI_INVOKE("skills_add_local", { path })),
 	/**  The settings as the app is using them now. */
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
 	/**  Whether closing the main window keeps the app running in the tray. */
@@ -6025,6 +6031,11 @@ export type LoadingIndicator_Serialize = {
 	max_ms?: number | null,
 };
 
+export type LocalAddAnswer = {
+	added: string[],
+	skipped: SkippedSkill[],
+};
+
 export type LocalRun = LocalRun_Serialize | LocalRun_Deserialize;
 
 export type LocalRun_Deserialize = {
@@ -8843,9 +8854,31 @@ export type SimpleModeAnswer = {
 	not_switched_on: string[],
 };
 
+export type SkillRow = {
+	kit: string,
+	name: string,
+	source: SkillSource,
+	commit: string | null,
+	installed: boolean,
+	update_available: boolean,
+	mapped: boolean,
+	missing: boolean,
+	description: string | null,
+	screen: string | null,
+	tools: string[],
+	ui_blocks: string[],
+};
+
+export type SkillSource = "Foundry" | "LocalFolder";
+
 export type SkippedCase = {
 	case_id: number,
 	why: string,
+};
+
+export type SkippedSkill = {
+	name: string,
+	reason: string,
 };
 
 /**

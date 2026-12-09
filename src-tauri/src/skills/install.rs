@@ -23,7 +23,7 @@ pub const BUSY: &str = "Another skill is being installed. Try again when it fini
 pub const NOT_FOUND: &str = "That skill is no longer on phr-foundry. Refresh the list.";
 pub const SAVE_FAILED: &str =
     "The skill could not be saved on this computer, so nothing changed. Settings → Logs has the details.";
-const REMOVE_FAILED: &str = "The skill's folder could not be removed. Close anything using it, then try again. Settings → Logs has the details.";
+pub const REMOVE_FAILED: &str = "The skill's folder could not be removed. Close anything using it, then try again. Settings → Logs has the details.";
 
 pub fn name_taken(name: &str) -> String {
     format!("A skill called {name} is already in the library from a local folder. Remove it first.")
