@@ -28,11 +28,13 @@ export default function SkillsCard() {
     queryKey: INSTALLED,
     queryFn: async () => unwrap(await commands.skillsListInstalled()),
     enabled: !hidden,
+    retry: false,
   });
   const available = useQuery({
     queryKey: AVAILABLE,
     queryFn: async () => unwrap(await commands.skillsListAvailable(false)),
     enabled: !hidden,
+    retry: false,
   });
 
   const replaceInstalled = (rows: SkillRow[]) => {
@@ -70,17 +72,22 @@ export default function SkillsCard() {
     onSuccess: (answer) => {
       if (!answer) return;
       if (answer.added.length > 0) toast.success(`Added ${answer.added.join(", ")}.`);
-      for (const s of answer.skipped) toast.warning(`Not added: ${s.name} - ${s.reason}`);
+      for (const s of answer.skipped) toast.warning(s.reason);
+    },
+    onError,
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: INSTALLED });
       void qc.invalidateQueries({ queryKey: AVAILABLE });
     },
-    onError,
   });
 
   if (hidden) return null;
 
   const busy = install.isPending || update.isPending || remove.isPending || refresh.isPending || addLocal.isPending;
-  const installedRows = installed.data ?? [];
+  const updatable = new Set(
+    (available.data ?? []).filter((r) => r.installed && r.update_available).map((r) => `${r.kit}/${r.name}`),
+  );
+  const installedRows = (installed.data ?? []).map((r) => ({ ...r, update_available: updatable.has(`${r.kit}/${r.name}`) }));
   const offered = (available.data ?? []).filter((r) => !r.installed);
 
   return (
@@ -127,7 +134,7 @@ export default function SkillsCard() {
           </p>
         )}
         {!available.isError && offered.length === 0 && !available.isPending && (
-          <p className="py-2 text-xs text-muted">Nothing more to install.</p>
+          <p className="py-2 text-xs text-muted">No other skills on phr-foundry.</p>
         )}
         <ul className="divide-y divide-border">
           {offered.map((r) => (

@@ -17,7 +17,8 @@ export default function SkillItem({
   onUpdate(): void;
   onRemove(): void;
 }) {
-  const origin = row.source === "LocalFolder" ? "Local folder" : `${row.kit} · ${(row.commit ?? "").slice(0, 7)}`;
+  const origin =
+    row.source === "LocalFolder" ? "Local folder" : row.commit ? `${row.kit} · ${row.commit.slice(0, 7)}` : row.kit;
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
       <div className="min-w-[12rem] flex-1">

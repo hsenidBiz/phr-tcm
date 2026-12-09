@@ -65,11 +65,13 @@ function ipc(over: Handler = () => undefined, installed: unknown[] = [row()], av
   return calls;
 }
 
-test("hidden while Experimental is off", () => {
+test("hidden while Experimental is off", async () => {
   setExperimentalForTest(false);
-  ipc();
+  const calls = ipc();
   renderIt();
   expect(screen.queryByRole("heading", { name: "Skills" })).toBeNull();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(calls.filter((c) => c.cmd.startsWith("skills_"))).toEqual([]);
 });
 
 test("lists installed skills with the tools their tcm.json maps", async () => {
@@ -99,11 +101,27 @@ test("install calls Rust and shows the new installed list", async () => {
   expect(await screen.findByRole("button", { name: "Remove phx-b" })).toBeInTheDocument();
 });
 
-test("update shows only when one is available", async () => {
-  ipc(undefined, [row({ update_available: true }), row({ name: "phx-z" })]);
+test("update shows only when the listing says one is available", async () => {
+  const installed = [row({ update_available: false }), row({ name: "phx-z" })];
+  ipc(undefined, installed, [row({ installed: true, update_available: true })]);
   renderIt();
   expect(await screen.findByRole("button", { name: "Update phx-a" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Update phx-z" })).toBeNull();
+});
+
+test("no Update button when the listing has no newer copy", async () => {
+  ipc(undefined, [row({ update_available: false })], [row({ installed: true, update_available: false })]);
+  renderIt();
+  await screen.findByRole("button", { name: "Remove phx-a" });
+  await waitFor(() => expect(screen.queryByText("No other skills on phr-foundry.")).toBeInTheDocument());
+  expect(screen.queryByRole("button", { name: "Update phx-a" })).toBeNull();
+});
+
+test("an offered skill shows its kit without a dangling separator", async () => {
+  ipc(undefined, [], [row({ name: "phx-b", installed: false, commit: null })]);
+  renderIt();
+  const kit = await screen.findByText("qa-kit");
+  expect(kit.textContent).toBe("qa-kit");
 });
 
 test("a listing failure shows Rust's sentence and keeps the installed list", async () => {
@@ -125,15 +143,32 @@ test("Refresh asks again past the cache", async () => {
 });
 
 test("adding a local folder reports added and skipped", async () => {
-  openDialog.mockResolvedValue("C:\skills");
+  openDialog.mockResolvedValue("C:\\skills");
   const calls = ipc((cmd) =>
     cmd === "skills_add_local" ? { added: ["phx-c"], skipped: [{ name: "phx-d", reason: "R" }] } : undefined,
   );
   renderIt();
   fireEvent.click(await screen.findByRole("button", { name: "Add a local folder" }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Added phx-c."));
-  expect(calls.find((c) => c.cmd === "skills_add_local")?.args).toEqual({ path: "C:\skills" });
-  expect(toast.warning).toHaveBeenCalledWith("Not added: phx-d - R");
+  expect(calls.find((c) => c.cmd === "skills_add_local")?.args).toEqual({ path: "C:\\skills" });
+  expect(toast.warning).toHaveBeenCalledWith("R");
+});
+
+test("a local add that fails after part of it worked still refreshes the lists", async () => {
+  openDialog.mockResolvedValue("C:\\skills");
+  const calls = ipc((cmd) => {
+    if (cmd === "skills_add_local") throw "Could not finish.";
+  });
+  renderIt();
+  fireEvent.click(await screen.findByRole("button", { name: "Add a local folder" }));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not finish."));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "skills_list_installed").length).toBeGreaterThan(1));
+});
+
+test("the empty offer list names phr-foundry", async () => {
+  ipc();
+  renderIt();
+  expect(await screen.findByText("No other skills on phr-foundry.")).toBeInTheDocument();
 });
 
 test("no button label ends in dots", async () => {
