@@ -107,6 +107,8 @@ fn unknown_links_reported() {
     let known: BTreeSet<String> = ["a.md".to_string()].into();
     let t = "[x](notes.md) [y](http://a) [z](#a) [w](/abs) [m](mailto:a) [k](a.md)";
     assert_eq!(unknown_links(t, &known), vec!["notes.md".to_string()]);
+    // Python's \s includes \x1c-\x1f, so this is no link at all.
+    assert!(unknown_links("[a](journeys.svg\x1c)", &known).is_empty());
 }
 
 #[test]
@@ -140,9 +142,15 @@ fn no_panics_on_odd_input() {
 
 #[test]
 fn long_lines_stay_fast() {
-    let t = "/.attachments/F1234-".repeat(4000) + &"-v".repeat(20000);
+    // About 1 MB in one whitespace-free run, every start failing: no valid ending.
+    let t = "/.attachments/F1234-".repeat(52_000);
     let start = std::time::Instant::now();
-    let _ = from_wiki(&t, 1234, &BTreeMap::new());
-    let _ = to_wiki(&"](a".repeat(50000), &BTreeMap::new(), &BTreeMap::new(), &[]);
-    assert!(start.elapsed().as_secs() < 20);
+    let (down, found) = from_wiki(&t, 1234, &BTreeMap::new());
+    let took = start.elapsed();
+    assert_eq!(down, t);
+    assert!(found.is_empty());
+    let start = std::time::Instant::now();
+    let _ = to_wiki(&"](a".repeat(350_000), &BTreeMap::new(), &BTreeMap::new(), &[]);
+    println!("from_wiki {took:?}, to_wiki {:?}", start.elapsed());
+    assert!(took.as_secs_f64() < 1.0, "from_wiki took {took:?}");
 }

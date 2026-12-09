@@ -17,7 +17,7 @@ use crate::ado::endpoints::percent_encode_segment;
 pub const FOOTER: &str = "\n---\n\nData files: ";
 
 /// `](target)` where the target has no `)` and no whitespace.
-static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]\(([^)\s]+)\)").expect("link pattern"));
+static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]\(([^)\s\x1c-\x1f]+)\)").expect("link pattern"));
 
 /// `urllib.parse.quote`: UTF-8 bytes, `A-Za-z0-9_.-~` and `safe` kept.
 fn quote(s: &str, safe: &str) -> String {
@@ -117,7 +117,7 @@ pub fn attachment_name(feature_id: i64, local: &str, n: u32) -> String {
 
 /// `/.attachments/` and the percent-encoded name.
 pub fn attachment_link(name: &str) -> String {
-    format!("/.attachments/{}", quote(name, ""))
+    format!("/.attachments/{}", percent_encode_segment(name))
 }
 
 /// A local page as it is sent to the wiki. `page_links`: local file -> link of
@@ -195,8 +195,9 @@ fn attachment_hits(text: &str, feature_id: i64) -> Vec<AttachmentHit> {
                 from = run_end;
             }
             None => {
-                // Python tries the next start position.
-                from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+                // Python tries the next start, but every later start in this run
+                // shares its end and its `-v` candidates are a subset: all fail too.
+                from = run_end;
             }
         }
     }
@@ -227,7 +228,8 @@ fn split_run(run: &str) -> Option<(&str, u32, &str)> {
 }
 
 /// A wiki page turned back into the local page. Returns the text and
-/// `{local file: (attachment name, n)}`.
+/// `{local file: (attachment name, n)}`. The local names come from wiki text
+/// and are untrusted: callers must check each (`fs_safe`) before using it as a path.
 pub fn from_wiki(
     text: &str,
     feature_id: i64,
