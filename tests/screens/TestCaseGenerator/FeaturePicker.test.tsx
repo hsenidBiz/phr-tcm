@@ -1,0 +1,39 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+import FeaturePicker from "../../../src/screens/TestCaseGenerator/FeaturePicker";
+
+afterEach(() => clearMocks());
+
+function mount(workspaces: { feature: string; title: string; feature_path: string }[]) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <FeaturePicker org="acme" project="HR" workspaces={workspaces} feature={null} onFeature={() => {}} />
+    </QueryClientProvider>,
+  );
+}
+
+test("a wiki hit becomes the setup line to paste, with its wiki", async () => {
+  const asked: unknown[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "search_wiki_pages") {
+      asked.push(args);
+      return [{ file_name: "Leave.md", path: "/HR/Leave", wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" }];
+    }
+    return null;
+  });
+  mount([]);
+  expect(screen.queryByRole("combobox", { name: "Feature" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Find the feature's wiki page"), { target: { value: "leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  expect(asked).toEqual([{ organization: "acme", project: "HR", query: "leave" }]);
+  expect(screen.getByText('/tcm:generate-test-cases setup "/HR/Leave" --wiki "HR.wiki"')).toBeInTheDocument();
+});
+
+test("workspaces show a Feature combobox", () => {
+  mockIPC(() => null);
+  mount([{ feature: "leave", title: "Leave", feature_path: "/x" }]);
+  expect(screen.getByRole("combobox", { name: "Feature" })).toBeInTheDocument();
+});

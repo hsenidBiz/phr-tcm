@@ -1,0 +1,101 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { commands, type SkillWorkspaceSummary } from "../../bindings";
+import Combobox from "../../components/ui/combobox";
+import { SearchInput } from "../../components/ui/search-input";
+import { unwrap } from "../../lib/ipc";
+import CommandLine from "./CommandLine";
+import { commandLine } from "./model";
+
+const stripMd = (name: string) => name.replace(/\.md$/i, "");
+
+/** Pick a feature that already has a workspace, or find its wiki page to set a new one up. */
+export default function FeaturePicker({
+  org,
+  project,
+  workspaces,
+  feature,
+  onFeature,
+}: {
+  org: string;
+  /** The bridge's project (R14), as the screen receives it. */
+  project: string;
+  workspaces: SkillWorkspaceSummary[];
+  feature: string | null;
+  onFeature: (feature: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<{ path: string; wiki: string } | null>(null);
+
+  useEffect(() => {
+    const t = text.trim();
+    if (!t) {
+      setQuery("");
+      return;
+    }
+    const h = setTimeout(() => setQuery(t), 250);
+    return () => clearTimeout(h);
+  }, [text]);
+
+  const hits = useQuery({
+    queryKey: ["wiki-pages", org, project, query],
+    queryFn: () => unwrap(commands.searchWikiPages(org, project, query)),
+    enabled: !!query && !!org && !!project,
+  });
+
+  const line = picked ? commandLine("setup", { featurePath: picked.path, wiki: picked.wiki }) : null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {workspaces.length > 0 && (
+        <Combobox
+          ariaLabel="Feature"
+          value={feature ?? ""}
+          items={workspaces.map((w) => ({ value: w.feature, label: w.title }))}
+          onChange={(v) => v && onFeature(v)}
+          clearable={false}
+        />
+      )}
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-muted">Set up another feature</p>
+        <SearchInput
+          aria-label="Find the feature's wiki page"
+          placeholder="Find the feature's wiki page"
+          value={text}
+          onChange={(v) => {
+            setText(v);
+            setPicked(null);
+          }}
+        />
+        {query && hits.isError && <p className="text-sm text-danger">{hits.error?.message}</p>}
+        {query && hits.data && hits.data.length === 0 && (
+          <p className="text-sm text-muted">No wiki pages match "{query}".</p>
+        )}
+        {query && hits.data && hits.data.length > 0 && (
+          <ul className="max-h-60 overflow-y-auto">
+            {hits.data.map((hit) => (
+              <li key={`${hit.wiki_name}${hit.path}`}>
+                <button
+                  className="flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-sm text-text hover:bg-accent-soft"
+                  onClick={() => setPicked({ path: hit.path, wiki: hit.wiki_name })}
+                >
+                  <span>{stripMd(hit.file_name)}</span>
+                  <span className="min-w-0 truncate text-xs text-faint">{hit.path}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {line && (
+          <div className="flex flex-col gap-1">
+            <p className="text-sm text-muted">
+              Paste this into the assistant. It downloads the feature's requirement and solution pages into a new workspace.
+            </p>
+            <CommandLine line={line} label="setup" />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
