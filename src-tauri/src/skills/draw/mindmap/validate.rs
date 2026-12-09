@@ -17,6 +17,8 @@ use crate::skills::draw::pyfmt::{py_repr, py_str, truthy};
 
 /// Deepest nesting of topics (a top-level topic is level 1).
 const MAX_DEPTH: usize = 32;
+/// Most UAC entries all the cases of one map may hold between them.
+const MAX_UAC_REFS: usize = 100_000;
 const PRIORITIES: [i64; 3] = [1, 2, 3];
 const TAGS: [&str; 2] = ["regression", "To Be Automated"];
 
@@ -60,6 +62,11 @@ struct Ctx {
     design: Vec<Vec<(String, String, String)>>,
     max_depth: usize,
     too_deep: bool,
+    /// The UACs of the topics on the way down to the node being checked.
+    stack: Vec<String>,
+    /// UAC entries given to cases so far, and whether the cap was hit.
+    uac_total: usize,
+    uac_over: bool,
 }
 
 /// A list field: a missing or null one is empty; any other non-list is an
@@ -89,7 +96,7 @@ fn texts(items: &[Value]) -> Vec<String> {
     items.iter().map(py_str).collect()
 }
 
-fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, inherited: &[String], path: &str) {
+fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, path: &str) {
     if depth > MAX_DEPTH {
         if !ctx.too_deep {
             ctx.too_deep = true;
@@ -112,8 +119,9 @@ fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, inherited: &[String], p
     ctx.max_depth = ctx.max_depth.max(depth);
     let idx = ctx.design.len();
     ctx.design.push(Vec::new());
-    let mut uacs = inherited.to_vec();
-    uacs.extend(texts(list(ctx, obj.get("uac"), &here, "uac")));
+    let mark = ctx.stack.len();
+    let own_uacs = texts(list(ctx, obj.get("uac"), &here, "uac"));
+    ctx.stack.extend(own_uacs);
     let kids = list(ctx, obj.get("children"), &here, "children");
     let case_values = list(ctx, obj.get("cases"), &here, "cases");
     if !kids.is_empty() && !case_values.is_empty() {
@@ -123,7 +131,7 @@ fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, inherited: &[String], p
         ctx.errors.push(format!("{here}: no test cases"));
     }
     for k in kids {
-        check_node(ctx, k, depth + 1, &uacs, &here);
+        check_node(ctx, k, depth + 1, &here);
     }
     // design: {technique: entry}, first position, last entry
     let mut order: Vec<(Value, &serde_json::Map<String, Value>)> = Vec::new();
@@ -188,8 +196,9 @@ fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, inherited: &[String], p
             .collect();
     }
     for c in cases {
-        check_case(ctx, c, idx, &name, &here, &uacs);
+        check_case(ctx, c, idx, &name, &here);
     }
+    ctx.stack.truncate(mark);
 }
 
 fn check_case(
@@ -198,7 +207,6 @@ fn check_case(
     idx: usize,
     name: &str,
     here: &str,
-    uacs: &[String],
 ) {
     let cid_v = c.get("id");
     let cid = py_str(cid_v.unwrap_or(&Value::Null));
@@ -250,12 +258,26 @@ fn check_case(
             }
         }
     }
-    let mut all_uacs = uacs.to_vec();
-    all_uacs.extend(texts(list(ctx, c.get("uac"), &cid, "uac")));
-    if all_uacs.is_empty() {
+    let own_uacs = texts(list(ctx, c.get("uac"), &cid, "uac"));
+    let n_uacs = ctx.stack.len() + own_uacs.len();
+    if n_uacs == 0 {
         ctx.errors.push(format!("{cid}: no UAC on any branch that leads to it"));
     }
-    ctx.covered.extend(all_uacs.iter().cloned());
+    // Every case holds its inherited UACs again, so the total is capped.
+    let mut all_uacs = Vec::new();
+    if ctx.uac_over || ctx.uac_total.saturating_add(n_uacs) > MAX_UAC_REFS {
+        if !ctx.uac_over {
+            ctx.uac_over = true;
+            ctx.errors.push(format!(
+                "the map gives more than {MAX_UAC_REFS} UAC references in all; split it into smaller maps"
+            ));
+        }
+    } else {
+        ctx.uac_total += n_uacs;
+        all_uacs.extend(ctx.stack.iter().cloned());
+        all_uacs.extend(own_uacs);
+        ctx.covered.extend(all_uacs.iter().cloned());
+    }
     let tech = c.get("technique");
     if !truthy(tech) {
         ctx.errors.push(format!("{cid}: no technique"));
@@ -264,6 +286,9 @@ fn check_case(
             "{cid}: technique {} is not in the techniques list",
             py_repr(tech.unwrap_or(&Value::Null))
         ));
+    }
+    if truthy(c.get("preconditions")) {
+        list(ctx, c.get("preconditions"), &cid, "preconditions");
     }
     ctx.derived
         .push((py_str(tech.unwrap_or(&Value::Null)), idx, name.to_string(), cid.clone()));
@@ -334,6 +359,9 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
         design: Vec::new(),
         max_depth: 0,
         too_deep: false,
+        stack: Vec::new(),
+        uac_total: 0,
+        uac_over: false,
     };
     // techniques: only the names matter to the checks that run per case
     let mut shape = Vec::new();
@@ -381,7 +409,7 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
         }
     };
     for t in topics {
-        check_node(&mut ctx, t, 1, &[], &root_name);
+        check_node(&mut ctx, t, 1, &root_name);
     }
     ctx.errors.append(&mut shape);
     if !truthy(root_obj.get("topics")) {

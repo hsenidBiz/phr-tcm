@@ -39,7 +39,7 @@ fn example_is_valid_in_both_modes() {
         assert_eq!(c.case_uacs.len(), 9);
         assert_eq!(c.derived.len(), 9);
         assert!(c.warnings.is_empty(), "{:?}", c.warnings);
-        assert!(c.max_depth >= 2);
+        assert_eq!(c.max_depth, 2, "the example nests two levels");
     }
     assert_eq!(a.spec, ex, "the parsed file is untouched");
 }
@@ -66,6 +66,9 @@ fn names_a_case_finds_ids_and_ado_forms() {
     assert_eq!(names_a_case("TC12x then TC1", &i), Some("TC1".into()));
     // multi-byte text around a match
     assert_eq!(names_a_case("é TC1 é", &i), Some("TC1".into()));
+    // a combining mark is not a word char (Python \w), a letter is
+    assert_eq!(names_a_case("TC1\u{93e}", &ids(&["TC1"])), Some("TC1".into()));
+    assert_eq!(names_a_case("TC1é", &ids(&["TC1"])), None);
 }
 
 #[test]
@@ -228,10 +231,43 @@ fn uac_not_in_list_warning_is_sorted() {
 #[test]
 fn design_and_derived_follow_the_nodes() {
     let c = check(&example(), true).unwrap();
-    let (tech, idx, _scenario, id) = &c.derived[0];
-    assert!(!tech.is_empty() && !id.is_empty());
-    let d = c.design.get(*idx).expect("design exists for every scenario index");
-    assert!(d.iter().any(|(t, how, why)| t == tech && !how.is_empty() && !why.is_empty()));
+    assert!(!c.derived.is_empty());
+    for (tech, idx, _scenario, id) in &c.derived {
+        let d = c.design.get(*idx).unwrap_or_else(|| panic!("{id}: no design for scenario {idx}"));
+        assert!(
+            d.iter().any(|(t, how, why)| t == tech && !how.is_empty() && !why.is_empty()),
+            "{id}: no design entry for {tech}"
+        );
+    }
+}
+
+#[test]
+fn uac_references_are_capped() {
+    // 400 UACs on one topic x 400 cases = 160,000 references: refused, once.
+    let uacs: Vec<String> = (0..400).map(|i| format!("U{i}")).collect();
+    let cases: Vec<Value> = (0..400)
+        .map(|i| json!({"id": format!("TC{i}"), "type": "positive", "title": "t", "priority": 1, "technique": "EP"}))
+        .collect();
+    let spec = json!({"root": "R", "techniques": [{"name": "EP"}],
+        "topics": [{"label": "L", "uac": uacs, "cases": cases}]});
+    assert_eq!(
+        errs(&spec, false),
+        vec!["the map gives more than 100000 UAC references in all; split it into smaller maps"]
+    );
+    // 250 cases x 400 = 100,000 exactly is allowed
+    let mut ok = spec.clone();
+    if let Some(a) = ok["topics"][0]["cases"].as_array_mut() {
+        a.truncate(250);
+    }
+    assert!(check(&ok, false).is_ok());
+}
+
+#[test]
+fn non_list_preconditions_are_an_error() {
+    let spec = small(json!(["UAC 1"]), json!([]), json!("one string"), json!([]));
+    assert_eq!(errs(&spec, false), vec!["TC1: preconditions must be a list"]);
+    let spec = small(json!(["UAC 1"]), json!([]), json!(0), json!([]));
+    assert!(check(&spec, false).is_ok(), "falsy counts as none, as in Python");
 }
 
 fn nest(depth: usize) -> Value {
@@ -246,7 +282,9 @@ fn nest(depth: usize) -> Value {
 #[test]
 fn deep_nesting_is_refused_without_overflow() {
     let base = |t: Value| json!({"root": "R", "techniques": [{"name": "EP"}], "topics": [t]});
-    assert!(check(&base(nest(30)), false).is_ok(), "32 levels in all are allowed");
+    // nest(n) is n wrappers around the leaf: n + 1 levels
+    assert!(check(&base(nest(31)), false).is_ok(), "32 levels are allowed");
+    assert_eq!(check(&base(nest(31)), false).unwrap().max_depth, 32);
     for depth in [32, 40, 200] {
         let e = errs(&base(nest(depth)), false);
         assert_eq!(e, vec!["topics nest deeper than 32 levels"], "depth {depth}");

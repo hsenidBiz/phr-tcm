@@ -14,9 +14,16 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-/// Python `\w` for text: alphanumeric or `_`.
+/// Python `\w` for text: a letter, a number or `_`. Combining marks are not
+/// word chars, which is why `char::is_alphanumeric` is not used.
 fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric() || c == '_';
+    }
+    static W: OnceLock<Regex> = OnceLock::new();
+    let re = W.get_or_init(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("static pattern"));
+    let mut buf = [0u8; 4];
+    re.is_match(c.encode_utf8(&mut buf))
 }
 
 /// Python `\d` for text: a decimal digit of any script (category Nd).
@@ -72,19 +79,22 @@ pub fn names_a_case(text: &str, ids: &[String]) -> Option<String> {
         if i > 0 && chars.get(i - 1).is_some_and(|c| is_word(*c) || *c == '-') {
             continue;
         }
-        let mut ends = Vec::new();
-        for id in &by_len {
-            ends.push(lit_at(&chars, i, id));
+        let blocked = |end: usize| chars.get(end).is_some_and(|c| is_word(*c) || *c == '-');
+        let found = |end: usize| -> Option<String> {
+            (!blocked(end)).then(|| chars.get(i..end).map(|s| s.iter().collect()))?
+        };
+        // the alternatives in the pattern's order: first one that fits wins
+        if let Some(m) = by_len.iter().filter_map(|id| lit_at(&chars, i, id)).find_map(found) {
+            return Some(m);
         }
-        ends.push(match chars.get(i) {
-            Some('#') => digits_at(&chars, i + 1, 3),
-            _ => None,
-        });
-        ends.push(lit_at(&chars, i, &ado).and_then(|e| digits_at(&chars, e, 1)));
-        ends.push(lit_at(&chars, i, &tc).and_then(|e| digits_at(&chars, e, 1)));
-        for end in ends.into_iter().flatten() {
-            if !chars.get(end).is_some_and(|c| is_word(*c) || *c == '-') {
-                return Some(chars.get(i..end)?.iter().collect());
+        if chars.get(i) == Some(&'#') {
+            if let Some(m) = digits_at(&chars, i + 1, 3).and_then(found) {
+                return Some(m);
+            }
+        }
+        for lit in [&ado, &tc] {
+            if let Some(m) = lit_at(&chars, i, lit).and_then(|e| digits_at(&chars, e, 1)).and_then(found) {
+                return Some(m);
             }
         }
     }
