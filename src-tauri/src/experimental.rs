@@ -22,3 +22,14 @@ pub fn require_on(on: bool) -> Result<(), String> {
 pub fn require() -> Result<(), String> {
     require_on(on())
 }
+
+/// Whether the skill tools and routes are offered: Experimental on, and Basic
+/// mode off (no screen to answer a question there).
+pub fn offered(on: bool, simple: bool) -> bool {
+    on && !simple
+}
+
+/// `offered` with the saved switches.
+pub fn tools_offered() -> bool {
+    offered(on(), crate::simple_view::is_on())
+}

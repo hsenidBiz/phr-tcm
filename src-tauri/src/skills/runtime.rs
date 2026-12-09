@@ -1,0 +1,26 @@
+//! The two folders the skill tools work in, for code that has no `AppHandle`
+//! (the AI bridge): the skill library and the skill workspaces. Set once,
+//! when the app starts.
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// Answered by the roots until `set_roots` ran.
+pub const NOT_READY: &str = "Test Case Manager is still starting: try again in a moment.";
+
+static ROOTS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+
+/// Set the library and workspace folders. Once, at startup; later calls are ignored.
+pub fn set_roots(library: PathBuf, work: PathBuf) {
+    let _ = ROOTS.set((library, work));
+}
+
+/// The folder skills are installed under.
+pub fn library_root() -> Result<PathBuf, String> {
+    ROOTS.get().map(|r| r.0.clone()).ok_or_else(|| NOT_READY.to_string())
+}
+
+/// The folder holding every feature's workspace.
+pub fn work_root() -> Result<PathBuf, String> {
+    ROOTS.get().map(|r| r.1.clone()).ok_or_else(|| NOT_READY.to_string())
+}

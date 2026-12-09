@@ -380,6 +380,21 @@ pub struct AutorunScriptsChanged {
     pub case_ids: Vec<i32>,
 }
 
+/// Emitted when a skill's workspace changed (a file written, a stage marked),
+/// so a screen showing that feature reads it again. `feature` is the
+/// workspace folder name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]
+pub struct SkillWorkspaceChanged {
+    pub feature: String,
+}
+
+/// Emitted when the question an assistant asked the person appears, is
+/// answered, times out or is dropped. `pending` is whether one is waiting.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]
+pub struct SkillAskChanged {
+    pub pending: bool,
+}
+
 /// One line of a Playwright tab repo command's output (`pw_repo::process`),
 /// ANSI escapes stripped.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]

@@ -125,6 +125,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::ApiTemplatesChanged,
             events::CrystalReportChanged,
             events::AutorunScriptsChanged,
+            events::SkillWorkspaceChanged,
+            events::SkillAskChanged,
             events::AutorunDataChanged,
             events::AutorunEnvironmentChanged,
             events::AutorunCleanupProgress,
@@ -688,6 +690,19 @@ pub fn run() {
                         return;
                     }
                     let _ = events::AutorunScriptsChanged { case_ids: ids.to_vec() }.emit(&app);
+                });
+            }
+            // The skill folders, for the AI bridge, which holds no AppHandle.
+            match (skills::try_root(app.handle()), app.path().app_local_data_dir()) {
+                (Some(library), Ok(data)) => skills::runtime::set_roots(library, data.join("skill-work")),
+                _ => applog::warn("skills: the library and workspace folders could not be resolved; the skill tools stay unavailable"),
+            }
+            // A skill's workspace changed, whoever did it: say so to the window.
+            {
+                let app = app.handle().clone();
+                skills::events::on_workspace_changed(move |feature| {
+                    use tauri_specta::Event as _;
+                    let _ = events::SkillWorkspaceChanged { feature: feature.to_string() }.emit(&app);
                 });
             }
             // The same for the data an assistant adds beside the scripts

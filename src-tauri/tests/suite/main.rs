@@ -237,6 +237,7 @@ mod skills_commands;
 mod skills_install;
 mod skills_local;
 mod skills_manifest;
+mod skill_runtime;
 mod guide;
 mod har;
 mod help;

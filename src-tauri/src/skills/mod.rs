@@ -3,9 +3,11 @@
 //! Skill files are data; they are never executed or loaded as HTML or script.
 
 pub mod index;
+pub mod events;
 pub mod install;
 pub mod listing;
 pub mod local;
+pub mod runtime;
 pub mod manifest;
 pub mod skill_md;
 pub mod source;

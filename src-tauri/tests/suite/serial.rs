@@ -269,3 +269,10 @@ pub fn skills() -> MutexGuard<'static, ()> {
     static L: Mutex<()> = Mutex::new(());
     hold(&L)
 }
+
+/// The skill event sinks (`skills::events`): process-wide lists, so a sink a
+/// test adds hears every later fire. Taken by tests that add one. Held alone.
+pub fn skill_events() -> MutexGuard<'static, ()> {
+    static L: Mutex<()> = Mutex::new(());
+    hold(&L)
+}

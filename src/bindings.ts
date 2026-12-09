@@ -2111,6 +2111,8 @@ export const events = {
 	recordingEvent: makeEvent<RecordingEvent_Deserialize>("recording-event"),
 	replayProgress: makeEvent<ReplayProgress>("replay-progress"),
 	runOrderNotSaved: makeEvent<RunOrderNotSaved>("run-order-not-saved"),
+	skillAskChanged: makeEvent<SkillAskChanged>("skill-ask-changed"),
+	skillWorkspaceChanged: makeEvent<SkillWorkspaceChanged>("skill-workspace-changed"),
 	slowdownRequested: makeEvent<SlowdownRequested>("slowdown-requested"),
 	submitProgress: makeEvent<SubmitProgress>("submit-progress"),
 	suiteNotCreated: makeEvent<SuiteNotCreated>("suite-not-created"),
@@ -8854,6 +8856,14 @@ export type SimpleModeAnswer = {
 	not_switched_on: string[],
 };
 
+/**
+ *  Emitted when the question an assistant asked the person appears, is
+ *  answered, times out or is dropped. `pending` is whether one is waiting.
+ */
+export type SkillAskChanged = {
+	pending: boolean,
+};
+
 export type SkillRow = {
 	kit: string,
 	name: string,
@@ -8870,6 +8880,15 @@ export type SkillRow = {
 };
 
 export type SkillSource = "Foundry" | "LocalFolder";
+
+/**
+ *  Emitted when a skill's workspace changed (a file written, a stage marked),
+ *  so a screen showing that feature reads it again. `feature` is the
+ *  workspace folder name.
+ */
+export type SkillWorkspaceChanged = {
+	feature: string,
+};
 
 export type SkippedCase = {
 	case_id: number,
