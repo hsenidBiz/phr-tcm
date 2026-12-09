@@ -9,7 +9,8 @@ import CaseText from "../../components/CaseText";
 
 /** The expanded (read-only) detail: preconditions, steps, and the personal
  * local comment - a scratchpad saved on this machine only, never written
- * to Azure DevOps. */
+ * to Azure DevOps. The comment is optional: without `onSaveNote` it is not
+ * drawn at all. */
 export default function CaseDetail({
   c,
   note,
@@ -99,7 +100,7 @@ export default function CaseDetail({
                   disabled={draft === note}
                   title={draft === note ? "Nothing changed yet" : undefined}
                   onClick={() => {
-                    onSaveNote?.(draft);
+                    onSaveNote(draft);
                     setEditing(false);
                   }}
                 >

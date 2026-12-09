@@ -70,7 +70,7 @@ export const ViewRow = memo(function ViewRow({
         </button>
         <span className="id-mono text-faint">{idLabel ?? `#${c.id}`}</span>
         <span className="text-text">{c.title}</span>
-        {note && (
+        {note && onComment && (
           <button
             aria-label="Has a local comment"
             title={note}
@@ -79,7 +79,7 @@ export const ViewRow = memo(function ViewRow({
               // A focused dialog for the comment - no need to
               // expand the whole case.
               e.stopPropagation();
-              onComment?.(c);
+              onComment(c);
             }}
           >
             <MessageSquare size={11} />

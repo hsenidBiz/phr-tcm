@@ -40,3 +40,13 @@ test("without the new props the row reads as it always has", () => {
   fireEvent.click(screen.getByRole("button", { name: "Expand #77" }));
   expect(toggled).toEqual([77]);
 });
+
+test("a note with no way to edit it draws no comment button and no text box", () => {
+  render(
+    <ul>
+      <ViewRow c={c} selected={false} open note="x" onCardClick={noop} onToggleOpen={noop} />
+    </ul>,
+  );
+  expect(screen.queryByRole("button", { name: /comment/i })).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
