@@ -4,6 +4,7 @@ import MarkdownView from "../../components/MarkdownView";
 import { cn } from "../../lib/cn";
 import CommandLine from "./CommandLine";
 import { commandLine, stripLocalImages } from "./model";
+import { useWorkspacePictures } from "./pictures";
 import { useWorkspaceFile } from "./queries";
 
 const GROUPS: { kind: string; label: string }[] = [
@@ -21,6 +22,7 @@ export default function DocumentsPanel({ org, feature, inputs }: { org: string; 
   const [pickedFile, setPickedFile] = useState<string | null>(null);
   const picked = inputs.find((i) => i.file === pickedFile) ?? inputs[0] ?? null;
   const read = useWorkspaceFile(org, feature, picked?.file ?? null);
+  const pictures = useWorkspacePictures(org, feature, picked?.kind ?? "requirement");
 
   if (!picked) {
     return <p className="text-sm text-muted">No documents yet. Run setup to download the requirement and solution pages.</p>;
@@ -66,7 +68,7 @@ export default function DocumentsPanel({ org, feature, inputs }: { org: string; 
         {read.isError ? (
           <p className="text-sm text-danger">{read.error.message}</p>
         ) : read.data !== undefined ? (
-          <MarkdownView text={stripLocalImages(read.data)} />
+          <MarkdownView text={stripLocalImages(read.data, true)} pictures={pictures} />
         ) : null}
       </div>
     </div>

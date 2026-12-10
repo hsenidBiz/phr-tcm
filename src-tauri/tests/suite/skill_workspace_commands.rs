@@ -34,7 +34,7 @@ impl Drop for SwitchOff {
 #[test]
 fn every_workspace_command_starts_with_the_experimental_check() {
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/skill_workspace.rs")).unwrap();
-    assert_eq!(src.matches("#[tauri::command]").count(), 4);
+    assert_eq!(src.matches("#[tauri::command]").count(), 6);
     let mut seen = 0;
     for (i, _) in src.match_indices("pub async fn ") {
         let rest = &src[i..];
@@ -43,7 +43,7 @@ fn every_workspace_command_starts_with_the_experimental_check() {
         assert!(body.starts_with("crate::experimental::require()?;"), "a command does not start with require(): {}", &rest[..open]);
         seen += 1;
     }
-    assert_eq!(seen, 4);
+    assert_eq!(seen, 6);
 }
 
 #[tokio::test]
@@ -53,10 +53,17 @@ async fn the_commands_refuse_while_experimental_is_off() {
     let _off = SwitchOff;
     v2_lib::app_settings::init(d.path().to_path_buf());
     v2_lib::app_settings::update(|s| s.experimental = false).unwrap();
-    use v2_lib::commands::skill_workspace::{skill_workspace_file, skill_workspace_status, skill_workspaces};
+    use v2_lib::commands::skill_workspace::{
+        skill_design_cases, skill_workspace_file, skill_workspace_picture, skill_workspace_status, skill_workspaces,
+    };
     assert_eq!(skill_workspaces("org".into()).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_workspace_status("org".into(), "feature".into()).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_workspace_file("org".into(), "feature".into(), "x".into()).await, Err(NOT_ON.to_string()));
+    assert_eq!(skill_design_cases("org".into(), "feature".into(), None).await, Err(NOT_ON.to_string()));
+    assert_eq!(
+        skill_workspace_picture("org".into(), "feature".into(), "requirement/attachments/a.png".into()).await.map(|_| ()),
+        Err(NOT_ON.to_string())
+    );
 }
 
 #[tokio::test]

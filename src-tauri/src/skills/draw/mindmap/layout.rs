@@ -8,7 +8,8 @@
 
 use serde_json::{Map, Value};
 
-use crate::skills::draw::pyfmt::py_str;
+use super::spec::own_tags;
+use crate::skills::draw::pyfmt::{clen, py_round, py_str};
 
 pub const X0: i64 = 30;
 pub const TOP: i64 = 168;
@@ -18,7 +19,7 @@ pub const LAYER_W: i64 = 170;
 pub const LAYER_H: i64 = 44;
 pub const SCEN_W: i64 = 190;
 pub const SCEN_H: i64 = 40;
-pub const LEAF_W: i64 = 470;
+pub const LEAF_W: i64 = 560;
 pub const LEAF_H: i64 = 22;
 pub const PITCH: i64 = 28;
 pub const MID_GAP: i64 = 130;
@@ -27,6 +28,9 @@ pub const STUB: i64 = 16;
 pub const ID_W: i64 = 46;
 pub const ADO_W: i64 = 78;
 pub const PRIO_W: i64 = 26;
+/// The gap between a test case's box and its first tag, and between two tags.
+pub const TAG_GAP: i64 = 12;
+pub const TAG_SEP: i64 = 5;
 
 /// Nodes deeper than this are not built (`check` refuses them anyway).
 const MAX_BUILD_DEPTH: usize = 64;
@@ -49,7 +53,31 @@ impl Columns {
     }
 }
 
-pub fn columns(max_depth: usize) -> Columns {
+/// `tag_w`: the width of the pill of one tag.
+pub fn tag_w(label: &str) -> f64 {
+    clen(label) as f64 * 5.5 + 14.0
+}
+
+/// The width the tags of the widest row need: each tag and its separator.
+/// The tags follow a test case's box, so the map is as wide as this row.
+pub fn tags_width(root: &Mid) -> f64 {
+    fn walk(node: &Mid, best: &mut f64) {
+        for k in &node.kids {
+            walk(k, best);
+        }
+        for c in &node.cases {
+            let w: f64 = own_tags(c.obj).iter().map(|t| tag_w(t) + TAG_SEP as f64).sum();
+            if w > *best {
+                *best = w;
+            }
+        }
+    }
+    let mut best = 0.0;
+    walk(root, &mut best);
+    best
+}
+
+pub fn columns(max_depth: usize, tags_w: f64) -> Columns {
     let mut x = vec![X0];
     let mut w = vec![ROOT_W];
     for d in 1..=max_depth.min(MAX_BUILD_DEPTH) {
@@ -58,7 +86,8 @@ pub fn columns(max_depth: usize) -> Columns {
         w.push(if d == 1 { LAYER_W } else { SCEN_W });
     }
     let leaf_x = x.last().copied().unwrap_or(X0) + w.last().copied().unwrap_or(ROOT_W) + LEAF_GAP;
-    let width = (leaf_x + LEAF_W + 30).max(1340);
+    let room = if tags_w > 0.0 { TAG_GAP as f64 + tags_w - TAG_SEP as f64 } else { 0.0 };
+    let width = py_round((leaf_x + LEAF_W) as f64 + room + 30.0).max(1340);
     Columns { x, w, leaf_x, width }
 }
 

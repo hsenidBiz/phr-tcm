@@ -2,7 +2,8 @@
 //! Each wraps the functions the AI bridge routes use (`skills::workspace::view`);
 //! every one refuses while Experimental features are off.
 
-use crate::skills::workspace::view::{self, SkillUploadView, SkillWorkspaceSummary, SkillWorkspaceView};
+use crate::skills::workspace::screen_reads;
+use crate::skills::workspace::view::{self, SkillDesignCaseView, SkillPicture, SkillUploadView, SkillWorkspaceSummary, SkillWorkspaceView};
 
 const FAILED: &str = "That could not be done. Settings → Logs has the details.";
 
@@ -38,6 +39,24 @@ pub async fn skill_workspace_file(organization: String, feature: String, path: S
     crate::experimental::require()?;
     let root = crate::skills::runtime::work_root()?;
     blocking(move || view::file_in(&root, &organization, &feature, &path)).await?
+}
+
+/// The design's test cases with the title and tags the upload sends. `pbi` None leaves the PBI tag out.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_design_cases(organization: String, feature: String, pbi: Option<i32>) -> Result<Vec<SkillDesignCaseView>, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    blocking(move || screen_reads::design_cases_in(&root, &organization, &feature, pbi)).await?
+}
+
+/// A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_workspace_picture(organization: String, feature: String, path: String) -> Result<SkillPicture, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    blocking(move || screen_reads::picture_in(&root, &organization, &feature, &path)).await?
 }
 
 /// Queue the feature's test cases for the PBI selected in the app, or read their ids back.

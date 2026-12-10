@@ -14,12 +14,21 @@ const JSON_TEXT = JSON.stringify({ title: "Test design: Leave", common_precondit
   { id: "TC03", type: "negative", priority: 3, title: "Half day", preconditions: [], steps: [] },
 ] }] });
 
-function renderPanel(json = JSON_TEXT) {
+function renderPanel(json = JSON_TEXT, moduleSaved?: boolean) {
   const files: Record<string, string> = { "test-design/test-cases.svg": "<svg/>", "test-design/test-cases.json": json };
-  mockIPC((cmd, args) => (cmd === "skill_workspace_file" ? files[(args as { path: string }).path] : null));
+  mockIPC((cmd, args) => {
+    if (cmd === "skill_workspace_file") return files[(args as { path: string }).path];
+    if (cmd === "skill_design_cases") {
+      return [
+        { id: "TC01", title: "Document upload | My Documents | Verify a PDF is accepted", tags: ["Module: My Documents", "RTM/UAC 1.1"] },
+        { id: "TC02", title: "Document upload | My Documents | No balance", tags: [] },
+      ];
+    }
+    return null;
+  });
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <DesignPanel org="acme" feature="leave" files={Object.keys(files)} />
+      <DesignPanel org="acme" feature="leave" files={Object.keys(files)} moduleSaved={moduleSaved} />
     </QueryClientProvider>,
   );
 }
@@ -45,4 +54,27 @@ test("two cases with no Azure DevOps ID open one at a time", async () => {
 test("a broken test-cases.json says so instead of crashing", async () => {
   renderPanel("{ nope");
   expect(await screen.findByText(/^test-cases\.json could not be read: /)).toBeInTheDocument();
+});
+
+test("a case shows the full title and tags Rust computed, RTM tag included", async () => {
+  renderPanel();
+  expect(await screen.findByText("Document upload | My Documents | Verify a PDF is accepted")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Expand TC01 · #1234" }));
+  expect(await screen.findByText("RTM/UAC 1.1")).toBeInTheDocument();
+  expect(screen.getByText("Module: My Documents")).toBeInTheDocument();
+});
+
+test("before a Module is saved the screen says the Module tag is still to come", async () => {
+  renderPanel(JSON_TEXT, false);
+  expect(await screen.findByText(/^The Module tag is added once a Module is saved/)).toBeInTheDocument();
+});
+
+test("no such line when a Module is saved or the design names its own", async () => {
+  const { unmount } = renderPanel(JSON_TEXT, true);
+  await screen.findByText("3 test cases, 1 with an Azure DevOps ID.");
+  expect(screen.queryByText(/The Module tag is added/)).toBeNull();
+  unmount();
+  renderPanel(JSON.stringify({ ...JSON.parse(JSON_TEXT), module: "Leave" }), false);
+  await screen.findByText("3 test cases, 1 with an Azure DevOps ID.");
+  expect(screen.queryByText(/The Module tag is added/)).toBeNull();
 });

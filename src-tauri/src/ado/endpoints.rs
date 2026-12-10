@@ -1795,7 +1795,7 @@ impl AdoClient {
 /// hyphen. `unfile_wiki_path` does that reading, and `get_wiki_page` only
 /// reaches for it after this spelling has 404ed - so a path that resolves
 /// is never silently swapped for a different page.
-fn wiki_page_path(raw: &str) -> String {
+pub(crate) fn wiki_page_path(raw: &str) -> String {
     let trimmed = raw.trim();
     let without_ext = trimmed.strip_suffix(".md").unwrap_or(trimmed);
     if without_ext.is_empty() {
@@ -1884,13 +1884,13 @@ pub fn wiki_url_org_project(raw: &str) -> Option<(String, String)> {
 ///
 /// None when nothing would change: a retry identical to the first request
 /// would just ask the same question twice.
-fn unfile_wiki_path(raw: &str) -> Option<String> {
+pub(crate) fn unfile_wiki_path(raw: &str) -> Option<String> {
     let base = wiki_page_path(raw);
     let bytes = base.as_bytes();
     let mut out = String::with_capacity(base.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 3 <= bytes.len() && base[i + 1..i + 3].eq_ignore_ascii_case("2d") {
+        if bytes[i] == b'%' && i + 3 <= bytes.len() && bytes[i + 1..i + 3].eq_ignore_ascii_case(b"2d") {
             out.push('-');
             i += 3;
         } else if bytes[i] == b'-' {
@@ -1914,7 +1914,14 @@ pub(crate) fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 3 <= bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            // Bytes, not str slices: `%` before a multi-byte character must not split it.
+            let pair = &bytes[i + 1..i + 3];
+            let hex = if pair.iter().all(u8::is_ascii_hexdigit) {
+                std::str::from_utf8(pair).ok().and_then(|h| u8::from_str_radix(h, 16).ok())
+            } else {
+                None
+            };
+            if let Some(byte) = hex {
                 out.push(byte);
                 i += 3;
                 continue;

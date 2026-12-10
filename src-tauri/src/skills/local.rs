@@ -62,8 +62,8 @@ pub fn read_small(path: &Path) -> Result<Option<String>, String> {
     })
 }
 
-/// `read_small` with the cap given: a file over `max` bytes is refused.
-pub fn read_capped(path: &Path, max: u64) -> Result<Option<String>, ReadError> {
+/// The bytes of a file, none when it does not exist; a file over `max` bytes is refused.
+pub fn read_bytes_capped(path: &Path, max: u64) -> Result<Option<Vec<u8>>, ReadError> {
     let file = match std::fs::File::open(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -80,7 +80,15 @@ pub fn read_capped(path: &Path, max: u64) -> Result<Option<String>, ReadError> {
     if bytes.len() as u64 > max {
         return Err(ReadError::TooLarge);
     }
-    String::from_utf8(bytes).map(Some).map_err(|_| ReadError::NotText)
+    Ok(Some(bytes))
+}
+
+/// `read_small` with the cap given: a file over `max` bytes is refused.
+pub fn read_capped(path: &Path, max: u64) -> Result<Option<String>, ReadError> {
+    match read_bytes_capped(path, max)? {
+        Some(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| ReadError::NotText),
+        None => Ok(None),
+    }
 }
 
 fn is_dir(p: &Path) -> bool {

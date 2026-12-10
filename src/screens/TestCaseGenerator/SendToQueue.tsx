@@ -6,7 +6,7 @@ import { IconSendToQueue } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import CommandLine from "./CommandLine";
-import { commandLine } from "./model";
+import { commandLine, LOCAL_ONLY_SENTENCE } from "./model";
 
 /** Puts the test design's cases on the chosen PBI's upload queue. Pressing the button is the person's yes (R12). */
 export default function SendToQueue({
@@ -79,6 +79,14 @@ export default function SendToQueue({
   };
 
   const line = commandLine("upload", { feature: status.feature, pbiId: pbi?.id });
+
+  if (status.local_only) {
+    return (
+      <section aria-label="Send to queue" className="space-y-3">
+        <p className="text-sm text-muted">{LOCAL_ONLY_SENTENCE}</p>
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Send to queue" className="space-y-3">

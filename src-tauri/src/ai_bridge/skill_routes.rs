@@ -226,6 +226,27 @@ pub async fn skills_sources_in(work_root: &Path, body: &str) -> (u16, String) {
     crate::skills::workspace::sources::skill_sources_in(work_root, body).await
 }
 
+/// `POST /skills/names`.
+pub async fn skills_names(body: &str) -> (u16, String) {
+    match work_root() {
+        Ok(root) => skills_names_in(&root, body).await,
+        Err(refused) => refused,
+    }
+}
+
+pub async fn skills_names_in(work_root: &Path, body: &str) -> (u16, String) {
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(body) else {
+        return crate::skills::workspace::common::reply(400, crate::skills::workspace::names::BAD_REQUEST);
+    };
+    let root = work_root.to_path_buf();
+    // The names change takes the registry lock with a blocking wait, so it runs off the async threads.
+    off_thread(move || match crate::skills::workspace::names::skill_names_in(&root, &parsed) {
+        Ok(v) => (200, v.to_string()),
+        Err((code, msg)) => crate::skills::workspace::common::reply(code, &msg),
+    })
+    .await
+}
+
 /// `POST /skills/pairwise`: CPU-bound, so off the async threads.
 pub async fn skills_pairwise(body: &str) -> (u16, String) {
     let body = body.to_string();

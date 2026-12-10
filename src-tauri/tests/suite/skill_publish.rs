@@ -11,7 +11,7 @@ use v2_lib::skills::workspace::publish_plan::{
     dry_run_json, paths_to_read, plan_publish, Current, PublishPlan, DIFF_OMITTED,
 };
 use v2_lib::skills::workspace::{
-    file_sha, new_registry, AttRec, PageRec, Registry, WikiBlock, ANALYSIS, DESIGN,
+    file_sha, new_registry, AttRec, Input, PageRec, Registry, WikiBlock, ANALYSIS, DESIGN,
 };
 
 const A_PAGE: &str = "/Feature/Test Analysis/Test analysis";
@@ -25,6 +25,19 @@ fn block() -> WikiBlock {
         feature_path: "/Feature".into(),
         feature_id: 1234,
     }
+}
+
+/// A registry that has its requirement document: without one the analysis is blocked.
+fn registry() -> Registry {
+    let mut reg = new_registry(block());
+    reg.inputs.push(Input {
+        kind: "requirement".into(),
+        page: "/Feature/Requirement".into(),
+        file: "requirement/requirement.md".into(),
+        version: None,
+        attachments: Vec::new(),
+    });
+    reg
 }
 
 /// A temp folder holding a workspace folder named as setup names this feature's.
@@ -110,7 +123,7 @@ fn published_current(p: &PublishPlan) -> Current {
 fn first_publish_plans_creates() {
     let dir = ws();
     analysis(dir.path());
-    let reg = new_registry(block());
+    let reg = registry();
     let p = plan(dir.path(), &reg, &fresh()).unwrap();
     assert_eq!(p.stage, "analysis");
     assert_eq!(p.names["journeys.svg"], "F1234-journeys-v1.svg");
@@ -143,7 +156,7 @@ fn first_publish_plans_creates() {
 fn unchanged_svg_keeps_name() {
     let dir = ws();
     analysis(dir.path());
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     let sha = file_sha(&dir.path().join("test-analysis/journeys.svg")).unwrap();
     reg.stages.analysis.attachments.insert(
         "journeys.svg".into(),
@@ -159,7 +172,7 @@ fn unchanged_svg_keeps_name() {
 fn changed_svg_bumps_n() {
     let dir = ws();
     analysis(dir.path());
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     reg.stages.analysis.attachments.insert(
         "journeys.svg".into(),
         AttRec { name: Some("F1234-journeys-v2.svg".into()), n: 2, sha: Some("old".into()) },
@@ -173,7 +186,7 @@ fn changed_svg_bumps_n() {
 fn moved_version_refused() {
     let dir = ws();
     analysis(dir.path());
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     reg.stages.analysis.pages.insert(
         "test-analysis.md".into(),
         PageRec { path: A_PAGE.into(), version: Some("v1".into()), sha: None },
@@ -184,7 +197,7 @@ fn moved_version_refused() {
     assert!(err.contains("changed on the wiki since it was read"), "{err}");
     assert!(err.contains(A_PAGE));
     // A page the record never saw is just as refused.
-    let err = plan(dir.path(), &new_registry(block()), &cur).unwrap_err();
+    let err = plan(dir.path(), &registry(), &cur).unwrap_err();
     assert!(err.contains("changed on the wiki since it was read"), "{err}");
 }
 
@@ -192,7 +205,7 @@ fn moved_version_refused() {
 fn nothing_changed() {
     let dir = ws();
     analysis(dir.path());
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     let first = plan(dir.path(), &reg, &fresh()).unwrap();
     record_published(dir.path(), &mut reg, &first);
     let p = plan(dir.path(), &reg, &published_current(&first)).unwrap();
@@ -212,7 +225,7 @@ fn nothing_changed() {
 fn an_edited_page_is_an_update_with_the_old_text() {
     let dir = ws();
     analysis(dir.path());
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     let first = plan(dir.path(), &reg, &fresh()).unwrap();
     record_published(dir.path(), &mut reg, &first);
     let mut cur = published_current(&first);
@@ -237,7 +250,7 @@ fn an_edited_page_is_an_update_with_the_old_text() {
 fn an_oversized_page_gets_diff_omitted() {
     let dir = ws();
     analysis(dir.path());
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     let first = plan(dir.path(), &reg, &fresh()).unwrap();
     record_published(dir.path(), &mut reg, &first);
     // The wiki's text is over the cap.
@@ -256,7 +269,7 @@ fn an_oversized_new_page_gets_diff_omitted() {
     let dir = ws();
     analysis(dir.path());
     put(dir.path(), "test-analysis/questions-and-answers.md", &"y\n".repeat(200 * 1024));
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     reg.stages.analysis.pages.insert(
         "questions-and-answers.md".into(),
         PageRec { path: A_QA.into(), version: Some("e1".into()), sha: None },
@@ -275,7 +288,7 @@ fn design_blocked_until_analysis_published() {
     let dir = ws();
     analysis(dir.path());
     put(dir.path(), "test-design/test-design.md", "# Design\n");
-    let reg = new_registry(block());
+    let reg = registry();
     let err = plan_publish(dir.path(), &reg, &DESIGN, &fresh()).unwrap_err();
     assert_eq!(err, "Cannot publish the test design: the test analysis is drafted: publish it first");
     assert_eq!(
@@ -289,7 +302,7 @@ fn design_plans_once_analysis_is_published() {
     let dir = ws();
     analysis(dir.path());
     put(dir.path(), "test-design/test-design.md", "# Design\n");
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     let first = plan(dir.path(), &reg, &fresh()).unwrap();
     record_published(dir.path(), &mut reg, &first);
     let paths = paths_to_read(dir.path(), &reg, &DESIGN).unwrap();
@@ -305,7 +318,7 @@ fn design_plans_once_analysis_is_published() {
 #[test]
 fn nothing_to_publish_without_a_page() {
     let dir = ws();
-    let reg = new_registry(block());
+    let reg = registry();
     let err = plan(dir.path(), &reg, &fresh()).unwrap_err();
     assert_eq!(err, "Nothing to publish: test-analysis holds no page");
 }
@@ -314,7 +327,7 @@ fn nothing_to_publish_without_a_page() {
 fn page_paths_come_from_the_registry() {
     let dir = ws_named("other-feature");
     analysis(dir.path());
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     reg.wiki.feature_path = "/Other Feature".into();
     let paths = paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap();
     assert_eq!(
@@ -343,7 +356,7 @@ fn an_unusable_registry_wiki_is_refused() {
         ("HRM", "HRM.wiki", "Feature"),
         ("", "HRM.wiki", "/Feature"),
     ] {
-        let mut reg = new_registry(block());
+        let mut reg = registry();
         reg.wiki.project = project.into();
         reg.wiki.wiki = wiki.into();
         reg.wiki.feature_path = path.into();
@@ -356,7 +369,7 @@ fn an_unusable_registry_wiki_is_refused() {
 fn a_missing_wiki_plans_no_creates() {
     let dir = ws();
     analysis(dir.path());
-    let reg = new_registry(block());
+    let reg = registry();
     let mut cur = fresh();
     cur.wiki_exists = false;
     assert_eq!(plan(dir.path(), &reg, &cur).unwrap_err(), "The wiki for this feature was not found.");
@@ -378,7 +391,7 @@ fn a_linked_stage_folder_is_refused() {
     let outside = ws();
     put(outside.path(), "test-analysis.md", "# Secret\n");
     make_link(&dir.path().join("test-analysis"), outside.path());
-    let reg = new_registry(block());
+    let reg = registry();
     let err = plan(dir.path(), &reg, &fresh()).unwrap_err();
     assert!(err.contains("link"), "{err}");
     assert!(paths_to_read(dir.path(), &reg, &ANALYSIS).is_err());
@@ -392,7 +405,7 @@ fn another_stages_linked_folder_is_refused_too() {
     let outside = ws();
     put(outside.path(), "test-design.md", "# Elsewhere\n");
     make_link(&dir.path().join("test-design"), outside.path());
-    let err = plan(dir.path(), &new_registry(block()), &fresh()).unwrap_err();
+    let err = plan(dir.path(), &registry(), &fresh()).unwrap_err();
     assert!(err.contains("link"), "{err}");
 }
 
@@ -404,7 +417,7 @@ fn task() -> WorkItemBrief {
 fn plan_carries_the_comment_and_the_task() {
     let dir = ws();
     analysis(dir.path());
-    let reg = new_registry(block());
+    let reg = registry();
     let mut cur = fresh();
     cur.task = Some(task());
     let p = plan(dir.path(), &reg, &cur).unwrap();
@@ -492,7 +505,7 @@ fn an_invalid_cases_file_stops_either_stage() {
     put(dir.path(), "test-design/test-design.md", "# Design
 ");
     put(dir.path(), "test-design/test-cases.json", "{");
-    let reg = new_registry(block());
+    let reg = registry();
     let want = "test-design/test-cases.json is not valid JSON.";
     assert_eq!(plan(dir.path(), &reg, &fresh()).unwrap_err(), want);
     assert_eq!(plan_publish(dir.path(), &reg, &DESIGN, &fresh()).unwrap_err(), want);
@@ -505,7 +518,7 @@ fn the_registry_is_bound_to_its_folder() {
     analysis(dir.path());
     let mismatch = "This workspace does not match its feature page: run skill_setup again.";
     for path in ["/Other", "/F/Requirements", "/Feature/Sub"] {
-        let mut reg = new_registry(block());
+        let mut reg = registry();
         reg.wiki.feature_path = path.into();
         assert_eq!(paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err(), mismatch, "{path}");
         assert_eq!(plan(dir.path(), &reg, &fresh()).unwrap_err(), mismatch);
@@ -513,10 +526,10 @@ fn the_registry_is_bound_to_its_folder() {
     // The slug with the page id is the other name setup may have picked.
     let dir = ws_named("feature-1234");
     analysis(dir.path());
-    assert!(paths_to_read(dir.path(), &new_registry(block()), &ANALYSIS).is_ok());
+    assert!(paths_to_read(dir.path(), &registry(), &ANALYSIS).is_ok());
     let dir = ws_named("feature-9999");
     analysis(dir.path());
-    assert_eq!(paths_to_read(dir.path(), &new_registry(block()), &ANALYSIS).unwrap_err(), mismatch);
+    assert_eq!(paths_to_read(dir.path(), &registry(), &ANALYSIS).unwrap_err(), mismatch);
 }
 
 #[test]
@@ -524,7 +537,7 @@ fn odd_feature_paths_and_organizations_are_refused() {
     let dir = ws_named("x");
     analysis(dir.path());
     for path in ["/", "//x", "/F/", "/F//x", "/F/./x", "/F/../x", ""] {
-        let mut reg = new_registry(block());
+        let mut reg = registry();
         reg.wiki.feature_path = path.into();
         let err = paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err();
         assert!(err.contains("cannot use"), "{path}: {err}");
@@ -532,12 +545,12 @@ fn odd_feature_paths_and_organizations_are_refused() {
     let dir = ws();
     analysis(dir.path());
     for org in ["http://dev.azure.com/org", "javascript://x/org", "ftp://h/o"] {
-        let mut reg = new_registry(block());
+        let mut reg = registry();
         reg.wiki.organization = org.into();
         let err = paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err();
         assert!(err.contains("cannot use"), "{org}: {err}");
     }
-    let mut reg = new_registry(block());
+    let mut reg = registry();
     reg.wiki.organization = "org".into();
     assert!(paths_to_read(dir.path(), &reg, &ANALYSIS).is_ok());
 }
@@ -548,7 +561,7 @@ fn a_withheld_create_page_says_so() {
     analysis(dir.path());
     put(dir.path(), "test-analysis/questions-and-answers.md", &"y
 ".repeat(200 * 1024));
-    let p = plan(dir.path(), &new_registry(block()), &fresh()).unwrap();
+    let p = plan(dir.path(), &registry(), &fresh()).unwrap();
     assert_eq!(p.pages[1].action, "create");
     let j = dry_run_json(&p);
     assert!(j["pages"][1]["new_text"].is_null());
@@ -599,13 +612,9 @@ mod publish_run {
             .await;
     }
 
-    /// The feature page's id resolves to its path.
+    /// The feature page is there, found by its path (publish no longer asks for it by id).
     async fn feature_id(s: &MockServer) {
-        Mock::given(method("GET"))
-            .and(path(format!("{PAGES}/1234")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 1234, "path": "/Feature"})))
-            .mount(s)
-            .await;
+        get_page(s, "/Feature", None, "\"f\"").await;
     }
 
     /// A wiki that has the root page only, takes every write, and knows task 5.
@@ -656,7 +665,7 @@ mod publish_run {
         let dir = t.path().join("feature");
         std::fs::create_dir_all(&dir).unwrap();
         analysis(&dir);
-        save(&dir, &mut new_registry(block())).unwrap();
+        save(&dir, &mut registry()).unwrap();
         (t, dir)
     }
 
@@ -699,6 +708,27 @@ mod publish_run {
     async fn run(s: &MockServer, root: &Path, body: &str, wait: Duration) -> (u16, Value) {
         let (code, text) = skill_publish_with(&client(s), root, "org", "HRM", body, wait).await;
         (code, serde_json::from_str(&text).unwrap_or_else(|_| panic!("not JSON: {text}")))
+    }
+
+    #[tokio::test]
+    async fn publish_checks_the_feature_page_by_path() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        // The feature number came from the page's path: it is not a page id, and nothing may ask for it as one.
+        Mock::given(method("GET"))
+            .and(path(format!("{PAGES}/135592")))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(0)
+            .mount(&s)
+            .await;
+        let (t, dir) = root();
+        let mut reg = load(&dir).unwrap().unwrap();
+        reg.wiki.feature_id = 135592;
+        save(&dir, &mut reg).unwrap();
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_millis(50)).await;
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["dry_run"], true);
+        assert_eq!(out["answer"], "timed_out");
     }
 
     #[tokio::test]
@@ -809,7 +839,7 @@ mod publish_run {
             assert!(reads.contains(&(p.to_string(), c.to_string())), "{p} {c}: {reads:?}");
         }
         // Creates carry no If-Match; the bodies are the planned text, LF only.
-        let planned = plan(&dir, &new_registry(block()), &fresh()).unwrap();
+        let planned = plan(&dir, &registry(), &fresh()).unwrap();
         for (r, pg) in reqs.iter().filter(|r| label(r) == format!("PUT page {A_PAGE}") || label(r) == format!("PUT page {A_QA}")).zip(&planned.pages) {
             assert!(!r.headers.contains_key("if-match"));
             let sent: Value = serde_json::from_slice(&r.body).unwrap();

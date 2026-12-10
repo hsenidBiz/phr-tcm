@@ -213,6 +213,7 @@ fn no_skill_route_smells_like_a_write() {
         "/skills/upload",
         "/skills/ask",
         "/skills/sources",
+        "/skills/names",
         "/skills/pairwise",
     ] {
         assert!(!smells_like_a_write("POST", p), "{p}");

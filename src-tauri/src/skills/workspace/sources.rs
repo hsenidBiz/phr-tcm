@@ -26,7 +26,7 @@ struct Body {
 
 /// A value to record: at most 1000 characters and no control characters.
 /// Empty text clears the entry, as `workspace.py` does.
-fn clean(what: &str, value: &str) -> Result<Option<String>, String> {
+pub(super) fn clean(what: &str, value: &str) -> Result<Option<String>, String> {
     let v = value.trim();
     if v.chars().count() > MAX_CHARS {
         return Err(format!("The {what} is too long (the limit is {MAX_CHARS} characters)."));

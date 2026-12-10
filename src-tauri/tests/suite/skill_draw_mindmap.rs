@@ -107,7 +107,8 @@ fn errors_match_mindkit() {
             "None: type must be positive, negative or edge",
             "None: no title",
             "None: priority must be 1, 2 or 3",
-            "None: tag 'smoke' is not known. tags holds only 'regression' and 'To Be Automated', spelled exactly so",
+            "None: the tag 'smoke' goes only on a positive test case",
+            "None: a test case with the tag 'smoke' has the tag 'functional' too",
             "None: technique 'Nope' is not in the techniques list",
             "test case id used twice: A1",
             "A1: priority must be 1, 2 or 3",
@@ -121,6 +122,7 @@ fn errors_match_mindkit() {
         vec![
             "R > L1: give children or cases, not both",
             "R > L1 > S1: design needs how and why for the technique 'EP'",
+            "A1: give it the tag 'To Be Automated', or end its note with 'Not automated.' and the reason",
             "A1: no test scenario",
             "A1: no steps",
             "R > L1: design needs how and why for the technique 'Nope'",
@@ -129,17 +131,23 @@ fn errors_match_mindkit() {
             "None: type must be positive, negative or edge",
             "None: no title",
             "None: priority must be 1, 2 or 3",
-            "None: tag 'smoke' is not known. tags holds only 'regression' and 'To Be Automated', spelled exactly so",
+            "None: the tag 'smoke' goes only on a positive test case",
+            "None: a test case with the tag 'smoke' has the tag 'functional' too",
+            "None: give it the tag 'To Be Automated', or end its note with 'Not automated.' and the reason",
             "None: technique 'Nope' is not in the techniques list",
             "None: no test scenario",
             "None: step 1 needs an action and an expected result",
             "test case id used twice: A1",
             "A1: priority must be 1, 2 or 3",
+            "A1: give it the tag 'To Be Automated', or end its note with 'Not automated.' and the reason",
             "R > Empty: no test cases",
             "a middle node under R has no label",
+            "B1: give it the tag 'To Be Automated', or end its note with 'Not automated.' and the reason",
             "B1: no test scenario",
             "B1: no steps",
             "technique 'EP' has no explanation in gives",
+            "module is missing: the Module these test cases belong to",
+            "feature is missing: the Feature these test cases belong to",
             "feature_slug is missing, or is not lower case words joined with hyphens, such as document-upload",
         ]
     );
@@ -174,12 +182,13 @@ fn small(uacs: Value, common: Value, pre: Value, design: Value) -> Value {
     json!({
         "root": "R", "uacs": uacs, "common_preconditions": common,
         "techniques": [{"name": "EP", "gives": "g"}, {"name": "BVA", "gives": "g"}],
-        "feature_slug": "f",
+        "module": "M", "feature": "F", "feature_slug": "f",
         "topics": [{"label": "L", "uac": ["UAC 1"], "children": [{"label": "S",
             "design": design,
-            "cases": [{"id": "TC1", "type": "positive", "title": "t", "priority": 1,
+            "cases": [{"id": "TC1", "type": "positive", "title": "Verify t", "priority": 1,
+                       "tags": ["functional", "smoke", "regression", "To Be Automated"],
                        "technique": "EP", "scenario": "s", "preconditions": pre,
-                       "steps": [{"do": "a", "expect": "b"}]}]}]}]
+                       "steps": [{"do": "a", "expect": "It should b"}]}]}]}]
     })
 }
 
@@ -417,9 +426,13 @@ fn warnings_fixture_matches_and_has_warnings() {
     assert_eq!(drawn.warnings.len(), 4, "{:?}", drawn.warnings);
     assert_eq!(drawn.with_ado, 3);
     let (_, _, _, _, all) = script_numbers(WARN_OUT);
-    // 8 from the check, 4 from the drawing, none from the pages: 12 bullets
-    assert_eq!(checked.warnings.len(), 8, "{:?}", checked.warnings);
-    assert_eq!(all.len(), 12);
+    // 31 from the check (23 are v2's: each case's title and 'should', and no smoke),
+    // 4 from the drawing, none from the pages: 35 bullets
+    assert_eq!(checked.warnings.len(), 31, "{:?}", checked.warnings);
+    assert_eq!(all.len(), 35);
+    assert!(checked.warnings.iter().any(|w| w == "TC01: the title does not start with 'Verify'"));
+    assert!(checked.warnings.iter().any(|w| w == "TC01: no 'should' in the expected result of steps 1, 2"));
+    assert!(checked.warnings.iter().any(|w| w.starts_with("no test case has the tag 'smoke'")));
     assert_eq!(all.len(), checked.warnings.len() + drawn.warnings.len());
     assert!(pages(&checked).warnings.is_empty());
     assert_warning_lists(&checked, &drawn.warnings, &all);
@@ -432,13 +445,14 @@ fn drawing_never_panics_on_odd_checked_files() {
     let spec = json!({
         "root": 5,
         "title": null,
+        "module": "M", "feature": "F",
         "techniques": [{"name": "T", "gives": "g"}],
         "feature_slug": "x",
         "uacs": ["a"],
         "topics": [{
             "label": 7, "uac": ["a"],
             "design": [{"technique": "T", "how": "h", "why": "w"}],
-            "cases": [{"id": "C1", "type": "edge", "priority": 3, "title": 42,
+            "cases": [{"id": "C1", "type": "edge", "priority": 3, "title": 42, "tags": ["To Be Automated"],
                        "technique": "T", "ado": 0, "scenario": "s",
                        "steps": [{"do": "a", "expect": "b"}]}]
         }]
@@ -458,16 +472,27 @@ fn deepest_allowed_nesting_draws() {
         "label": "leaf", "uac": ["a"],
         "design": [{"technique": "T", "how": "h", "why": "w"}],
         "cases": [{"id": "C1", "type": "positive", "priority": 1, "title": "t", "technique": "T",
+                   "note": "Not automated. Nothing to drive.",
                    "scenario": "s", "steps": [{"do": "a", "expect": "b"}]}]
     });
     for i in 0..31 {
         node = json!({"label": format!("n{i}"), "children": [node]});
     }
-    let spec = json!({"techniques": [{"name": "T", "gives": "g"}], "feature_slug": "x",
-                      "uacs": ["a"], "topics": [node]});
+    let spec = json!({"module": "M", "feature": "F", "techniques": [{"name": "T", "gives": "g"}],
+                      "feature_slug": "x", "uacs": ["a"], "topics": [node]});
     let drawn = draw_map(&check(&spec, true).unwrap());
     assert_eq!(drawn.total, 1);
-    assert_eq!(drawn.width, 11090);
+    // mindkit.py: no tags to the right of the box, so only LEAF_W (560) counts
+    assert_eq!(drawn.width, 11180);
+    // one tag, "To Be Automated": 12 + (15 * 5.5 + 14) + 5 - 5 = 108.5 wider, and 11288.5 rounds to even
+    let mut tagged = spec.clone();
+    let mut at = &mut tagged["topics"][0];
+    while at.get("children").is_some() {
+        at = &mut at["children"][0];
+    }
+    at["cases"][0].as_object_mut().unwrap().remove("note");
+    at["cases"][0]["tags"] = json!(["To Be Automated"]);
+    assert_eq!(draw_map(&check(&tagged, true).unwrap()).width, 11288);
 }
 
 // ---- the two pages (Task 8): byte-equal to mindkit.py's markdown ----
@@ -622,7 +647,7 @@ fn empty_priority_and_tag_rows_say_none() {
                     c["priority"] = json!(2);
                 }
                 if let Some(tags) = c.get_mut("tags") {
-                    *tags = json!(["To Be Automated"]);
+                    tags.as_array_mut().unwrap().retain(|t| t == "To Be Automated");
                 }
             }
         }
@@ -631,4 +656,233 @@ fn empty_priority_and_tag_rows_say_none() {
     let md = pages(&check(&spec, true).unwrap()).design_md;
     assert!(md.contains("| Priority 1 | None | 0 |\n"), "{md}");
     assert!(md.contains("| `regression` | None | 0 |\n"), "{md}");
+    assert!(md.contains("| `smoke` | None | 0 |\n"), "{md}");
+    assert!(md.contains("| `functional` | None | 0 |\n"), "{md}");
+}
+
+// ---- mindkit v2: tags, not automated, names, traceability ----
+
+fn v2_case(i: u32, patch: Value) -> Value {
+    let mut c = json!({"id": format!("TC{i}"), "type": "positive", "title": "Verify t", "priority": 1,
+        "technique": "EP", "scenario": "s", "tags": ["To Be Automated"],
+        "steps": [{"do": "a", "expect": "It should b"}]});
+    for (k, v) in patch.as_object().unwrap() {
+        c[k] = v.clone();
+    }
+    c
+}
+
+/// A small file that passes in both modes, with `cases` in its one scenario.
+fn v2_spec(cases: Vec<Value>, top: Value) -> Value {
+    let mut s = json!({"root": "R", "module": "M", "feature": "F", "feature_slug": "f",
+        "techniques": [{"name": "EP", "gives": "g"}],
+        "topics": [{"label": "L", "uac": ["UAC 1"], "children": [{"label": "S",
+            "design": [{"technique": "EP", "how": "h", "why": "w"}], "cases": cases}]}]});
+    for (k, v) in top.as_object().unwrap() {
+        s[k] = v.clone();
+    }
+    s
+}
+
+#[test]
+fn v2_errors_match_mindkit() {
+    // `python -I -X utf8 mindkit.py errA.json o.svg o.md o.cases.md`, with the module left out
+    let cases = vec![
+        v2_case(1, json!({"tags": ["x"]})),
+        v2_case(2, json!({"type": "negative", "tags": ["smoke", "To Be Automated"]})),
+        v2_case(3, json!({"note": "Not automated. r"})),
+        v2_case(4, json!({"tags": []})),
+        v2_case(5, json!({"tags": [], "note": "Not automated.   "})),
+        v2_case(6, json!({"tags": ["smoke", "functional", "To Be Automated"]})),
+    ];
+    let mut spec = v2_spec(cases, json!({"area": "A"}));
+    spec.as_object_mut().unwrap().remove("module");
+    assert_eq!(
+        errs(&spec, true),
+        vec![
+            "TC1: tag 'x' is not known. tags holds only 'functional', 'smoke', 'regression', 'To Be Automated', spelled exactly so",
+            "TC1: give it the tag 'To Be Automated', or end its note with 'Not automated.' and the reason",
+            "TC2: the tag 'smoke' goes only on a positive test case",
+            "TC2: a test case with the tag 'smoke' has the tag 'functional' too",
+            "TC2: a test case with the tag 'smoke' has the tag 'regression' too",
+            "TC3: it has the tag 'To Be Automated' and a note that says 'Not automated.'. Keep one",
+            "TC4: give it the tag 'To Be Automated', or end its note with 'Not automated.' and the reason",
+            "TC5: the note gives no reason after 'Not automated.'",
+            "TC6: a test case with the tag 'smoke' has the tag 'regression' too",
+            "module is missing: the Module these test cases belong to",
+            "area and area_slug go together: give both, or neither",
+        ]
+    );
+    // the map alone has no page rules: the tag, the note, the names and the area stay unchecked
+    assert_eq!(
+        errs(&spec, false),
+        vec![
+            "TC1: tag 'x' is not known. tags holds only 'functional', 'smoke', 'regression', 'To Be Automated', spelled exactly so",
+            "TC2: the tag 'smoke' goes only on a positive test case",
+            "TC2: a test case with the tag 'smoke' has the tag 'functional' too",
+            "TC2: a test case with the tag 'smoke' has the tag 'regression' too",
+            "TC6: a test case with the tag 'smoke' has the tag 'regression' too",
+        ]
+    );
+}
+
+#[test]
+fn v2_names_and_slugs() {
+    let one = || vec![v2_case(1, json!({}))];
+    let e = errs(&v2_spec(one(), json!({"area": "A", "area_slug": "Bad Slug"})), true);
+    assert_eq!(e, vec!["area_slug is not lower case words joined with hyphens, such as my-documents"]);
+    let e = errs(&v2_spec(one(), json!({"area_slug": "a"})), true);
+    assert_eq!(e, vec!["area and area_slug go together: give both, or neither"]);
+    let e = errs(&v2_spec(one(), json!({"module": "  ", "feature": ""})), true);
+    assert_eq!(
+        e,
+        vec![
+            "module is missing: the Module these test cases belong to",
+            "feature is missing: the Feature these test cases belong to",
+        ]
+    );
+    assert!(check(&v2_spec(one(), json!({"area": "A", "area_slug": "my-documents"})), true).is_ok());
+    // the map alone asks for none of it
+    assert!(check(&v2_spec(one(), json!({"module": "", "area_slug": "a"})), false).is_ok());
+}
+
+#[test]
+fn v2_warnings_match_mindkit() {
+    // `python -I -X utf8 mindkit.py warnB.json o.svg o.md o.cases.md`
+    let steps = json!([{"do": "a", "expect": "b"}, {"do": "a", "expect": "Shoulder"},
+        {"do": "a", "expect": "so SHOULD it"}, {"do": "a", "expect": "c"}]);
+    let spec = v2_spec(
+        vec![v2_case(1, json!({"title": "x".repeat(250)})), v2_case(2, json!({"steps": steps}))],
+        json!({"area": "AA", "area_slug": "aa"}),
+    );
+    let c = check(&spec, true).unwrap();
+    assert_eq!(
+        c.warnings,
+        vec![
+            "TC1: the title does not start with 'Verify'",
+            "TC1: the whole title, with the Feature and the Area, is longer than 255 characters",
+            "TC2: no 'should' in the expected result of steps 1, 2, 4",
+            "no test case has the tag 'smoke': the main path of each journey needs one",
+        ]
+    );
+    // the map alone: no 'should' rule and no smoke rule
+    let c = check(&spec, false).unwrap();
+    assert_eq!(
+        c.warnings,
+        vec![
+            "TC1: the title does not start with 'Verify'",
+            "TC1: the whole title, with the Feature and the Area, is longer than 255 characters",
+        ]
+    );
+    // one step with no 'should' is the singular
+    let one = v2_spec(vec![v2_case(1, json!({"steps": [{"do": "a", "expect": "b"}]}))], json!({}));
+    assert_eq!(check(&one, true).unwrap().warnings[0], "TC1: no 'should' in the expected result of step 1");
+}
+
+#[test]
+fn the_title_a_case_goes_by_joins_feature_area_and_title() {
+    use v2_lib::skills::draw::mindmap::full_title;
+    let spec = json!({"feature": "F", "area": "A"});
+    let case = |t: Value| t.as_object().unwrap().clone();
+    assert_eq!(full_title(&spec, &case(json!({"title": "Verify x"}))), "F | A | Verify x");
+    assert_eq!(full_title(&json!({"feature": "F"}), &case(json!({"title": "Verify x"}))), "F | Verify x");
+    assert_eq!(full_title(&json!({}), &case(json!({"title": "Verify x"}))), "Verify x");
+    assert_eq!(full_title(&json!({"feature": "F", "area": ""}), &case(json!({"title": 5}))), "F | 5");
+}
+
+#[test]
+fn the_pages_carry_the_names_tags_and_traceability() {
+    let cases = vec![
+        v2_case(1, json!({"tags": ["functional", "smoke", "regression", "To Be Automated"], "uac": ["UAC 2"]})),
+        v2_case(2, json!({"tags": [], "note": "Conflict. The solution says 5 MB. Not automated. Needs a person | at the desk."})),
+    ];
+    let spec = v2_spec(cases, json!({"area": "A", "area_slug": "a-b", "uacs": ["UAC 1", "UAC 2", "UAC 3"]}));
+    let p = pages(&check(&spec, true).unwrap());
+    let d = &p.design_md;
+    assert!(d.contains("\nModule: M. Feature: F. Area: A.\n"), "{d}");
+    assert!(d.contains("Every test case also has these tags: `M`, `f`, `a-b`. They are not drawn on the map.\n"), "{d}");
+    for row in [
+        "| `functional` | TC1 | 1 |\n",
+        "| `smoke` | TC1 | 1 |\n",
+        "| `regression` | TC1 | 1 |\n",
+        "| `To Be Automated` | TC1 | 1 |\n",
+    ] {
+        assert!(d.contains(row), "{row}");
+    }
+    assert!(d.contains(
+        "\n1 of 2 test cases are to be automated.\n\n| Not to be automated | Reason |\n|---|---|\n\
+         | TC2 Verify t | Needs a person \\| at the desk. |\n"
+    ), "{d}");
+    assert!(d.contains(
+        "\n## Requirement traceability\n\nEach UAC with the test cases that cover it. A test case has one tag \
+         for each of its UACs, such as `RTM/UAC 1`. RTM stands for Requirement Traceability Matrix.\n\n\
+         | UAC | Test cases | Total |\n|---|---|---|\n| UAC 1 | TC1, TC2 | 2 |\n| UAC 2 | TC1 | 1 |\n| UAC 3 | None | 0 |\n"
+    ), "{d}");
+    let c = &p.cases_md;
+    assert!(c.contains("\n#### TC1. F | A | Verify t\n"), "{c}");
+    assert!(c.contains(
+        "- Tags: functional, smoke, regression, To Be Automated, RTM/UAC 1, RTM/UAC 2, M, f, a-b.\n"
+    ), "{c}");
+    // a case with no tags of its own: the UAC and common tags only
+    assert!(c.contains("- Tags: RTM/UAC 1, M, f, a-b.\n"), "{c}");
+    // the conflict stops where the note says the case is not automated
+    assert!(c.contains("| TC2 | The solution says 5 MB. |\n"), "{c}");
+    // every case automated: the sentence says so and no table follows
+    let all = v2_spec(vec![v2_case(1, json!({}))], json!({}));
+    let d = pages(&check(&all, true).unwrap()).design_md;
+    assert!(d.contains("\nEvery test case is to be automated.\n"), "{d}");
+    assert!(!d.contains("Not to be automated"));
+}
+
+#[test]
+fn the_map_draws_a_grey_pill_for_each_tag_and_a_legend_entry() {
+    let tagged = v2_case(1, json!({"tags": ["functional", "smoke", "regression", "To Be Automated"]}));
+    let svg = draw_map(&check(&v2_spec(vec![tagged], json!({})), true).unwrap()).svg;
+    // mindkit.py on the same file: the pills follow the box (x 990 + 560 + 12), 5 apart, each
+    // len * 5.5 + 14 wide, and the legend's smoke pill sits at x 1097
+    for (x, y, w, label) in [
+        (1562.0, 186.0, 69.0, "functional"),
+        (1636.0, 186.0, 41.5, "smoke"),
+        (1682.5, 186.0, 69.0, "regression"),
+        (1756.5, 186.0, 96.5, "To Be Automated"),
+        (1097.0, 128.0, 41.5, "smoke"),
+    ] {
+        let rect = format!(
+            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"16\" rx=\"8\" fill=\"#FFFFFF\" stroke=\"#5B6570\" stroke-width=\"1\"/>"
+        );
+        assert!(svg.contains(&rect), "{label}: {rect}");
+        assert!(svg.contains(&format!(">{label}</text>")), "{label}");
+    }
+    assert!(svg.contains(">Tag of the test case, to its right</text>"));
+    // 4 pills on the case and the legend's smoke pill
+    assert_eq!(svg.matches("rx=\"8\" fill=\"#FFFFFF\" stroke=\"#5B6570\"").count(), 5);
+}
+
+#[test]
+fn an_old_design_file_without_a_module_still_loads() {
+    // R5: a file from before the update has no module, feature or area
+    let mut old = example();
+    for k in ["module", "feature", "area", "area_slug"] {
+        old.as_object_mut().unwrap().remove(k);
+    }
+    let c = check(&old, false).unwrap();
+    assert_eq!(c.counts, [4, 2, 3]);
+    assert!(c.common_tags.contains(&"document-upload".to_string()));
+    assert!(draw_map(&c).svg.starts_with("<svg "));
+    assert_eq!(
+        errs(&old, true),
+        vec![
+            "module is missing: the Module these test cases belong to",
+            "feature is missing: the Feature these test cases belong to",
+        ]
+    );
+}
+
+#[test]
+fn the_example_counts_what_is_not_automated() {
+    let c = check(&example(), true).unwrap();
+    assert_eq!(c.left_out.len(), 2);
+    assert_eq!(c.by_tag.iter().map(Vec::len).collect::<Vec<_>>(), vec![9, 2, 5, 7]);
+    assert_eq!(c.common_tags, vec!["Employee Documents", "document-upload", "my-documents"]);
+    assert_eq!(c.by_uac.first().map(|u| u.0.as_str()), Some("UAC 1.1"));
 }

@@ -21,6 +21,11 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
                 "wiki": { "type": "string", "description": "The wiki's id or name, when the page is a path." },
                 "feature": { "type": "string", "description": "The feature's name, when there is no wiki page." },
                 "prefer": { "type": "string", "enum": ["wiki", "local"], "description": "Which copy wins when both exist." },
+                "requirement": { "type": "array", "items": { "type": "string" }, "description": "Pages to take as requirement documents, with the pages under them. A path under the feature page, or a full page path. Saved for later setups." },
+                "solution": { "type": "array", "items": { "type": "string" }, "description": "Pages to take as solution documents, with the pages under them. Saved for later setups." },
+                "leave_out": { "type": "array", "items": { "type": "string" }, "description": "Pages to leave out, with the pages under them. Saved for later setups." },
+                "no_upload": { "type": "boolean", "description": "true: turn uploads off, so the workspace is local only (nothing is published or sent to the queue). Not with upload." },
+                "upload": { "type": "boolean", "description": "true: turn uploads back on in a local-only workspace. Not with no_upload." },
             }), &[]),
         },
         {
@@ -84,6 +89,16 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
                 "feature": { "type": "string", "description": "The feature's name." },
                 "code": { "type": "string", "description": "The code folder the run read." },
                 "knowledge": { "type": "string", "description": "The knowledge source the run read." },
+            }), &["feature"]),
+        },
+        {
+            "name": "skill_names",
+            "description": "Read or set the Module, Feature and Area names the workspace keeps. An empty value clears one. Give none to read them.",
+            "inputSchema": schema(serde_json::json!({
+                "feature": { "type": "string", "description": "The workspace's folder name." },
+                "module": { "type": "string", "description": "The Module the test cases belong to." },
+                "feature_name": { "type": "string", "description": "The Feature these test cases belong to." },
+                "area": { "type": "string", "description": "The Area the test cases belong to." },
             }), &["feature"]),
         },
         {

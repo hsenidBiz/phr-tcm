@@ -81,7 +81,8 @@ fn test_design_without_pages_writes_only_the_map() {
     assert_eq!((v["positive"].as_u64(), v["negative"].as_u64(), v["edge"].as_u64()), (Some(4), Some(2), Some(3)));
     assert_eq!(v["by_priority"], json!({"1": 1, "2": 4, "3": 4}));
     assert_eq!(v["with_ado"], 1);
-    assert_eq!((v["width"].as_i64(), v["height"].as_i64()), (Some(1490), Some(542)));
+    assert_eq!(v["not_automated"], 0, "the map alone does not read the tags and notes for it");
+    assert_eq!((v["width"].as_i64(), v["height"].as_i64()), (Some(1883), Some(542)));
     assert_eq!(read(&d, "test-design/test-cases.svg"), T_SVG);
     assert!(!d.path().join("test-design/test-design.md").exists());
     assert!(!d.path().join("test-design/test-cases.md").exists());
@@ -96,9 +97,32 @@ fn test_design_with_pages_writes_all_three() {
         v["written"],
         json!(["test-design/test-cases.svg", "test-design/test-design.md", "test-design/test-cases.md"])
     );
+    assert_eq!(v["not_automated"], 2);
     assert_eq!(read(&d, "test-design/test-cases.svg"), T_SVG);
     assert_eq!(read(&d, "test-design/test-design.md"), T_DESIGN);
     assert_eq!(read(&d, "test-design/test-cases.md"), T_CASES);
+}
+
+#[test]
+fn an_old_design_file_without_a_module_draws_the_map_but_not_the_pages() {
+    // R5: a file from before the update has no module and no feature
+    let mut old: serde_json::Value = serde_json::from_str(T_JSON).unwrap();
+    for k in ["module", "feature", "area", "area_slug"] {
+        old.as_object_mut().unwrap().remove(k);
+    }
+    let old = old.to_string();
+    let d = ws();
+    let (s, v) = draw_test_design_in(d.path(), Some(&old), false);
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["test_cases"], 9);
+    let d = ws();
+    let (s, v) = draw_test_design_in(d.path(), Some(&old), true);
+    assert_eq!(s, 400, "{v}");
+    assert_eq!(v["errors"][0], "module is missing: the Module these test cases belong to");
+    assert_eq!(v["errors"][1], "feature is missing: the Feature these test cases belong to");
+    assert_eq!(v["fix"], FIX_EVERY);
+    // nothing is written for a file the pages refuse
+    assert!(!d.path().join("test-design").exists());
 }
 
 #[test]

@@ -18,7 +18,7 @@ fn tools_and_blocks_known() {
     for (name, version) in map.formats {
         assert!(KNOWN_FORMATS.iter().any(|(n, v)| n == name && version <= v));
     }
-    assert!(KNOWN_TOOLS.contains(&"pairwise") && KNOWN_TOOLS.contains(&"skill_sources"));
+    assert!(KNOWN_TOOLS.contains(&"pairwise") && KNOWN_TOOLS.contains(&"skill_sources") && KNOWN_TOOLS.contains(&"skill_names"));
 }
 
 #[test]
@@ -29,9 +29,11 @@ fn the_map_is_the_agreed_one() {
         keys,
         [
             "scripts/ado.py whoami",
+            "scripts/ado.py wiki-page",
             "scripts/flowkit.py",
             "scripts/mindkit.py",
             "scripts/pairwise.py",
+            "scripts/workspace.py names",
             "scripts/workspace.py publish",
             "scripts/workspace.py setup",
             "scripts/workspace.py sources",
@@ -49,6 +51,7 @@ fn tool_for_matches_by_command() {
     let map = map_for(HOST).unwrap();
     assert_eq!(tool_for(map, "scripts/workspace.py", Some("setup")), Some("skill_setup"));
     assert_eq!(tool_for(map, "scripts/workspace.py", Some("sources")), Some("skill_sources"));
+    assert_eq!(tool_for(map, "scripts/workspace.py", Some("names")), Some("skill_names"));
     assert_eq!(tool_for(map, "scripts/workspace.py", Some("rebuild")), None);
     assert_eq!(tool_for(map, "scripts/workspace.py", None), None);
     assert_eq!(tool_for(map, "scripts/flowkit.py", None), Some("draw_journeys"));

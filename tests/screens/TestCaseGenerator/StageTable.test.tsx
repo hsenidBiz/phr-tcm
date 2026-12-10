@@ -10,7 +10,7 @@ const status = (over: Partial<SkillWorkspaceView> = {}): SkillWorkspaceView => (
   feature: "leave", title: "Leave", feature_path: "/HR/Leave", wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "published", because: null }, design: { state: "drafted", because: null }, upload: { state: "pending", because: null },
   upload_pbi: null, next: "design", blocked: [{ step: "upload", reason: "the test design is drafted: publish it first" }],
-  inputs: [], files: [], module: null, note: null, ...over,
+  inputs: [], files: [], module: null, local_only: false, names: { module: null, feature: null, area: null }, note: null, ...over,
 });
 
 test("a blocked step shows its reason and offers no command", () => {
@@ -51,4 +51,17 @@ test("requirement-only and an unreadable cases file are said above the table", (
   render(<StageTable pbiId={42} status={status({ requirement_only: true, note: "The cases file could not be read." })} />);
   expect(screen.getByText("Requirement only: this feature has no solution pages.")).toBeInTheDocument();
   expect(screen.getByText("The cases file could not be read.")).toBeInTheDocument();
+});
+
+test("the names line shows the three names, and not set for a missing one", () => {
+  render(<StageTable pbiId={42} status={status({ names: { module: "My Documents", feature: "Document upload", area: null } })} />);
+  expect(screen.getByText("Module: My Documents · Feature: Document upload · Area: not set")).toBeInTheDocument();
+  expect(screen.queryByText("Local only")).toBeNull();
+});
+
+test("a local-only workspace shows the badge and its done text", () => {
+  render(<StageTable pbiId={42} status={status({ local_only: true, next: null, blocked: [{ step: "upload", reason: "the workspace is local only. Run setup --upload to turn uploads on" }] })} />);
+  expect(screen.getByText("Local only")).toBeInTheDocument();
+  expect(screen.getByText("nothing: the workspace is local only. Run setup --upload to turn uploads on")).toBeInTheDocument();
+  expect(screen.queryByText("Every stage is done.")).toBeNull();
 });

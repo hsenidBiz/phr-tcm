@@ -41,7 +41,7 @@ fn catalogue_has_the_skill_tools() {
     for t in EXPERIMENTAL_TOOLS {
         assert!(names.iter().any(|n| n == t), "{t} missing from the catalogue");
     }
-    assert_eq!(EXPERIMENTAL_TOOLS.len(), 10);
+    assert_eq!(EXPERIMENTAL_TOOLS.len(), 11);
     let listed = {
         let body = ON.to_string();
         let call = move |_: &str, _: &str, _: &str| Ok::<(u16, String), String>((200, body.clone()));
@@ -62,10 +62,12 @@ fn catalogue_has_the_skill_tools() {
     assert_eq!(required("skill_upload"), ["feature", "pbi"]);
     assert_eq!(required("ask_user"), ["kind", "title"]);
     assert_eq!(required("skill_sources"), ["feature"]);
+    assert_eq!(required("skill_names"), ["feature"]);
     assert_eq!(required("pairwise"), ["parameters"]);
     let desc = |name: &str| listed.iter().find(|t| t["name"] == name).unwrap()["description"].as_str().unwrap().to_string();
     assert!(desc("skill_publish").contains("Never ask for that yes in the chat."));
     assert!(desc("ask_user").contains("Waits up to 4 minutes"));
+    assert_eq!(desc("skill_names"), "Read or set the Module, Feature and Area names the workspace keeps. An empty value clears one. Give none to read them.");
     assert!(desc("skill_upload").contains("Call again after they uploaded to get the ADO ids."));
 }
 
@@ -86,6 +88,7 @@ fn dispatch_routes() {
         ("skill_upload", "/skills/upload", json!({"feature": "f", "pbi": 12, "module": "m"})),
         ("ask_user", "/skills/ask", json!({"kind": "confirm", "title": "t"})),
         ("skill_sources", "/skills/sources", json!({"feature": "f", "code": "c", "knowledge": "k"})),
+        ("skill_names", "/skills/names", json!({"feature": "f", "module": "m", "feature_name": "n", "area": "a"})),
         ("pairwise", "/skills/pairwise", json!({"parameters": ["A=1,2", "B=x,y"]})),
     ] {
         let (m, t, b) = get(tool, args.clone());

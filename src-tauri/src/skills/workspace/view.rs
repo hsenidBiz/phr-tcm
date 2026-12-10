@@ -50,6 +50,13 @@ pub struct SkillInputView {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct SkillNamesView {
+    pub module: Option<String>,
+    pub feature: Option<String>,
+    pub area: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SkillWorkspaceView {
     pub feature: String,
     pub title: String,
@@ -65,7 +72,24 @@ pub struct SkillWorkspaceView {
     pub inputs: Vec<SkillInputView>,
     pub files: Vec<String>,
     pub module: Option<String>,
+    pub local_only: bool,
+    pub names: SkillNamesView,
     pub note: Option<String>,
+}
+
+/// One design case as the upload sends it: the full title and the tags (`upload_map` computes both).
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct SkillDesignCaseView {
+    pub id: String,
+    pub title: String,
+    pub tags: Vec<String>,
+}
+
+/// A picture of a workspace: its mime type and its bytes, base64.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct SkillPicture {
+    pub mime: String,
+    pub data: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
@@ -142,6 +166,8 @@ pub fn status_in(work_root: &Path, org: &str, feature: &str) -> Result<SkillWork
             .collect(),
         files,
         module: reg.module.clone(),
+        local_only: reg.local_only,
+        names: SkillNamesView { module: reg.module.clone(), feature: reg.feature.clone(), area: reg.area.clone() },
         note: out.get("note").and_then(Value::as_str).map(str::to_string),
     })
 }
@@ -182,9 +208,11 @@ pub async fn upload_in(
         return Err(v.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| FAILED.to_string()));
     }
     let count = |k: &str| v.get(k).and_then(Value::as_u64).map(|n| n as u32).unwrap_or(0);
+    let module_notes = v.get("notes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string);
     let notes = ["removed_note", "changed_note", "same_title_note", "unlinked_note"]
         .iter()
         .filter_map(|k| v.get(*k).and_then(Value::as_str).map(str::to_string))
+        .chain(module_notes)
         .collect();
     Ok(UploadOutcome {
         view: SkillUploadView {

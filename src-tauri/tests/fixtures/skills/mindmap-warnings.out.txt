@@ -1,7 +1,30 @@
 written w-design.md
 written w-cases.md
-written w.svg: 11 test cases (4 positive, 3 negative, 4 edge), 2 of priority 1, 5 of priority 2, 4 of priority 3, 3 with an ADO ID, 1490x624
+written w.svg: 11 test cases (4 positive, 3 negative, 4 edge), 2 of priority 1, 5 of priority 2, 4 of priority 3, 1 not to be automated, 3 with an ADO ID, 1762x624
 WARNINGS, fix before using the map:
+  - TC01: the title does not start with 'Verify'
+  - TC01: no 'should' in the expected result of steps 1, 2
+  - TC02: the title does not start with 'Verify'
+  - TC02: no 'should' in the expected result of steps 1, 2, 3, 4
+  - TC03: the title does not start with 'Verify'
+  - TC03: no 'should' in the expected result of steps 1, 2
+  - TC04: the title does not start with 'Verify'
+  - TC04: no 'should' in the expected result of steps 1, 2, 3, 4
+  - TC05: the title does not start with 'Verify'
+  - TC05: no 'should' in the expected result of steps 1, 2
+  - TC06: the title does not start with 'Verify'
+  - TC06: no 'should' in the expected result of steps 1, 2, 3
+  - TC07: the title does not start with 'Verify'
+  - TC07: no 'should' in the expected result of steps 1, 2, 3, 4
+  - TC08: the title does not start with 'Verify'
+  - TC08: no 'should' in the expected result of steps 1, 2
+  - TC09: the title does not start with 'Verify'
+  - TC09: no 'should' in the expected result of steps 1, 2
+  - TC90: the title does not start with 'Verify'
+  - TC90: no 'should' in the expected result of step 1
+  - TC91: the title does not start with 'Verify'
+  - TC91: no 'should' in the expected result of step 1
+  - no test case has the tag 'smoke': the main path of each journey needs one
   - UAC 8.8 has no test case
   - Other is on the map and is not in the uacs list
   - Req 1 is on the map and is not in the uacs list

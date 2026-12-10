@@ -1286,6 +1286,7 @@ pub async fn route_as(
         ("POST", "/skills/upload") => skills_upload(ctx, client, body).await,
         ("POST", "/skills/ask") => skills_ask(body).await,
         ("POST", "/skills/sources") => skills_sources(body).await,
+        ("POST", "/skills/names") => skills_names(body).await,
         ("POST", "/skills/pairwise") => skills_pairwise(body).await,
         _ if smells_like_a_write(method, target) => (403, WRITE_REFUSAL.into()),
         _ => (404, String::new()),

@@ -428,6 +428,11 @@ export const MCP_TOOLS: McpToolInfo[] = [
     summary: "Record the code folder and knowledge source a run used, as text in the workspace record.",
   },
   {
+    name: "skill_names",
+    label: "Set skill names",
+    summary: "Read or set the Module, Feature and Area names the workspace keeps.",
+  },
+  {
     name: "pairwise",
     label: "Pairwise combinations",
     summary: "Work out a pairwise set of value combinations. Computes only, writes nothing.",
@@ -556,6 +561,7 @@ export const EXPERIMENTAL_TOOLS = [
   "skill_upload",
   "ask_user",
   "skill_sources",
+  "skill_names",
   "pairwise",
 ] as const;
 

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { StrictMode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import MarkdownView from "../../src/components/MarkdownView";
 
@@ -67,4 +68,28 @@ test("only http(s), mailto and tel links reach the system browser", () => {
 test("a table scrolls inside its own wrapper", () => {
   const { container } = render(<MarkdownView text={"| a | b |\n|---|---|\n| 1 | 2 |"} />);
   expect(container.querySelector(".md-table-scroll > table")).not.toBeNull();
+});
+
+test("with pictures, an attachments image is swapped for the data URL and other relative images go", async () => {
+  const load = vi.fn((src: string) => Promise.resolve(src === "attachments/a.png" ? "data:image/png;base64,AAAA" : null));
+  const { container } = render(<MarkdownView text={"![a](attachments/a.png) ![b](attachments/b.png) ![c](https://e.com/c.png)"} pictures={load} />);
+  await waitFor(() => expect(container.querySelector('img[src^="data:image/png"]')).not.toBeNull());
+  await waitFor(() => expect(container.querySelectorAll("img")).toHaveLength(2));
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('img[src="https://e.com/c.png"]')).not.toBeNull();
+});
+
+test("a loader that answers something other than an image data URL gets no picture", async () => {
+  const { container } = render(<MarkdownView text={"![a](attachments/a.png)"} pictures={() => Promise.resolve("javascript:alert(1)")} />);
+  await waitFor(() => expect(container.querySelectorAll("img")).toHaveLength(0));
+});
+
+test("under StrictMode the attachments picture still shows", async () => {
+  const load = vi.fn(() => Promise.resolve("data:image/png;base64,AAAA"));
+  const { container } = render(
+    <StrictMode>
+      <MarkdownView text={"![a](attachments/a.png)"} pictures={load} />
+    </StrictMode>,
+  );
+  await waitFor(() => expect(container.querySelector('img[src^="data:image/png"]')).not.toBeNull());
 });

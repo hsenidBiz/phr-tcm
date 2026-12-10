@@ -11,10 +11,13 @@ It answers two questions: where does each stage stand, and what is the next step
   "version": 1,
   "wiki": { "organization": "https://dev.azure.com/...", "project": "...", "wiki": "...",
             "feature_path": "/.../Feature page", "feature_id": 1234 },
+  "local_only": false,
+  "sorting": { "FRD": "requirement", "Meeting notes": "none" },
   "sources": { "code": null, "knowledge": null },
-  "module": null,
+  "module": null, "feature": null, "area": null,
   "inputs": [ { "kind": "requirement", "page": "/.../Requirement/Doc A",
-                "file": "requirement/Doc A.md", "version": "<wiki version>" } ],
+                "file": "requirement/Doc A.md", "version": "<wiki version>",
+                "attachments": [ "requirement/attachments/screen.png" ] } ],
   "stages": {
     "analysis": { "state": "pending", "stale": null, "task": null, "pages": {}, "attachments": {} },
     "design":   { "state": "pending", "stale": null, "task": null, "pages": {}, "attachments": {} },
@@ -26,10 +29,12 @@ It answers two questions: where does each stage stand, and what is the next step
 
 | Field | Holds |
 |---|---|
-| `wiki` | where the feature page is. `feature_id` is the page's ID, used in attachment names. |
+| `wiki` | where the feature page is. `feature_id` is the page's ID, used in attachment names. When Azure DevOps returns no ID for the page, it is the number of the nearest `Feature <number>` page in the path. It is set by the first setup and never changes after it. |
+| `local_only` | true when the workspace uploads nothing. Set by `setup --no-upload`, cleared by `setup --upload`. A registry without the field counts as false. |
 | `sources` | the code folder and the knowledge source the skills were run with |
-| `module` | the Module of the test cases, asked once |
-| `inputs` | each requirement and solution document: its wiki page, its local file, its wiki version at the last setup |
+| `module`, `feature`, `area` | the Module, the Feature and the Area the user gave at setup, asked once and saved by `workspace.py names`. They are passed to both skills. `area` is a part of the feature, not the Area Path of Azure DevOps, and stays empty when there is none. |
+| `sorting` | the place of each page that was sorted by choice: its path under the feature page, with `requirement`, `solution` or `none` for left out. `.` is the feature page itself. Set by `setup --requirement`, `--solution` and `--leave-out`. A registry without the field counts as empty. |
+| `inputs` | each requirement and solution document: its wiki page, its local file, its wiki version at the last setup, and the pictures and files downloaded with it |
 | `stages.*.pages` | per markdown file: its wiki path, the wiki version, and a hash of the local file, all as of the last upload or download |
 | `stages.*.attachments` | per SVG or JSON file: its attachment name, its number, and a hash of the local file |
 | `stages.*.stale` | the reason the stage is stale, or nothing |
@@ -75,6 +80,16 @@ A stale stage leaves that state when it is run and published again. Publishing i
 The first stage that is not `published`, in the order analysis, design, upload. For upload, the first state that is not `done`.
 
 A step is blocked when the stage before it is not `published`: design waits for analysis, upload waits for design.
+
+## A local-only workspace
+
+Nothing is uploaded, so no stage becomes `published` here. The states are still worked out the same way: a stage with files is `drafted`.
+
+- The next step is the first stage with no files yet, analysis then design. When both have files, there is no next step until `setup --upload` is run.
+- Design is blocked only while the test analysis has no files.
+- `publish` and `upload` are refused.
+
+After `setup --upload` the rules above apply again. The stages are `drafted`, so the next step is analysis, and its files are uploaded as they are.
 
 ## A later setup
 

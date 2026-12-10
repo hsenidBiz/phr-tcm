@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value};
 
+use crate::skills::draw::mindmap::spec::{full_title, is_py_space, own_tags, NOT_AUTOMATED, RTM, TAGS};
 use crate::skills::draw::mindmap::validate::Checked;
 use crate::skills::draw::pyfmt::{py_repr, py_str, truthy};
 
@@ -19,7 +20,6 @@ pub const MAP_FILE: &str = "test-cases.svg";
 pub const DESIGN_PAGE: &str = "test-design.md";
 pub const CASES_PAGE: &str = "test-cases.md";
 
-const TAGS: [&str; 2] = ["regression", "To Be Automated"];
 const PRIORITIES: [i64; 3] = [1, 2, 3];
 /// Nodes deeper than this are not written (`check` refuses them anyway).
 const MAX_WRITE_DEPTH: usize = 64;
@@ -29,11 +29,6 @@ pub struct Pages {
     pub cases_md: String,
     /// The warnings the page code adds, in the script's order.
     pub warnings: Vec<String>,
-}
-
-/// Python `str.strip()` / `rstrip()` whitespace.
-fn is_py_space(c: char) -> bool {
-    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
 /// `id_list`: `["TC23","TC24","TC25","TC27","TC28"]` -> `TC23 to TC25, TC27, TC28`.
@@ -112,6 +107,13 @@ fn design_page(c: &Checked, warnings: &mut Vec<String>) -> String {
         page.push(get("subtitle").map(py_str).unwrap_or_default());
         page.push(String::new());
     }
+    let names: Vec<String> = [("Module", get("module")), ("Feature", get("feature")), ("Area", get("area"))]
+        .into_iter()
+        .filter(|(_, v)| truthy(*v))
+        .map(|(k, v)| format!("{k}: {}.", py_str(v.unwrap_or(&Value::Null))))
+        .collect();
+    page.push(names.join(" "));
+    page.push(String::new());
     let documents = rows(get("documents"));
     let deviations = get("deviations").filter(|v| truthy(Some(v)));
     if !documents.is_empty() {
@@ -204,11 +206,13 @@ fn design_page(c: &Checked, warnings: &mut Vec<String>) -> String {
             warnings.push(format!("technique {} has no test case", py_repr(&name_v)));
         }
     }
-    let slug = get("feature_slug").map(py_str).unwrap_or_default();
     page.push(String::new());
     page.push("## Priority and tags".into());
     page.push(String::new());
-    page.push(format!("The feature slug is `{slug}`. It is a tag of every test case."));
+    page.push(format!(
+        "Every test case also has these tags: {}. They are not drawn on the map.",
+        c.common_tags.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ")
+    ));
     page.push(String::new());
     page.push("| Priority or tag | Test cases | Total |".into());
     page.push("|---|---|---|".into());
@@ -226,6 +230,33 @@ fn design_page(c: &Checked, warnings: &mut Vec<String>) -> String {
     for (tag, ids) in TAGS.iter().zip(c.by_tag.iter()) {
         page.push(format!("| `{tag}` | {} | {} |", none_if_empty(ids), ids.len()));
     }
+    if c.left_out.is_empty() {
+        page.push(String::new());
+        page.push("Every test case is to be automated.".into());
+    } else {
+        let n: usize = c.counts.iter().sum();
+        page.push(String::new());
+        page.push(format!("{} of {n} test cases are to be automated.", n - c.left_out.len()));
+        page.push(String::new());
+        page.push("| Not to be automated | Reason |".into());
+        page.push("|---|---|".into());
+        for (id, title, reason) in &c.left_out {
+            page.push(format!("| {id} {} | {} |", cell(title), cell(reason)));
+        }
+    }
+    let first_uac = c.by_uac.first().map(|u| u.0.as_str()).unwrap_or("UAC 1.1");
+    page.push(String::new());
+    page.push("## Requirement traceability".into());
+    page.push(String::new());
+    page.push(format!(
+        "Each UAC with the test cases that cover it. A test case has one tag for each of its UACs, such as `{RTM}{first_uac}`. RTM stands for Requirement Traceability Matrix."
+    ));
+    page.push(String::new());
+    page.push("| UAC | Test cases | Total |".into());
+    page.push("|---|---|---|".into());
+    for (u, ids) in &c.by_uac {
+        page.push(format!("| {} | {} | {} |", cell(u), none_if_empty(ids), ids.len()));
+    }
     let changes: Vec<&Map<String, Value>> = rows(get("changes")).into_iter().filter_map(Value::as_object).collect();
     if !changes.is_empty() {
         page.push(String::new());
@@ -242,10 +273,11 @@ fn design_page(c: &Checked, warnings: &mut Vec<String>) -> String {
 
 /// `write_cases`: one heading per node, one block per test case.
 fn write_cases(
+    spec: &Value,
     node: &Map<String, Value>,
     depth: usize,
     uacs: &HashMap<&str, &Vec<String>>,
-    slug: &str,
+    common: &[String],
     page: &mut Vec<String>,
     conflicts: &mut Vec<(String, String)>,
 ) {
@@ -255,28 +287,24 @@ fn write_cases(
     }
     if depth < MAX_WRITE_DEPTH {
         for k in rows(node.get("children")).into_iter().filter_map(Value::as_object) {
-            write_cases(k, depth + 1, uacs, slug, page, conflicts);
+            write_cases(spec, k, depth + 1, uacs, common, page, conflicts);
         }
     }
     for c in rows(node.get("cases")).into_iter().filter_map(Value::as_object) {
         let id = field(c, "id");
-        page.push(format!("{} {id}. {}", "#".repeat(depth + 2), field(c, "title")));
+        page.push(format!("{} {id}. {}", "#".repeat(depth + 2), full_title(spec, c)));
         page.push(String::new());
         page.push(format!("- Test scenario: {}", field(c, "scenario")));
-        let case_uacs = uacs.get(id.as_str()).map(|u| u.join(", ")).unwrap_or_default();
+        let own_uacs: &[String] = uacs.get(id.as_str()).map(|u| u.as_slice()).unwrap_or(&[]);
+        let case_uacs = own_uacs.join(", ");
         page.push(format!(
             "- Kind: {}. Priority: {}. UACs: {case_uacs}.",
             field(c, "type"),
             field(c, "priority")
         ));
-        let own_tags = match c.get("tags") {
-            Some(Value::Array(a)) => a.as_slice(),
-            _ => &[],
-        };
-        let mut tags: Vec<&str> =
-            TAGS.iter().copied().filter(|t| own_tags.iter().any(|o| o.as_str() == Some(t))).collect();
-        tags.push(slug);
-        let tags: Vec<&str> = tags.into_iter().filter(|t| !t.is_empty()).collect();
+        let mut tags: Vec<String> = own_tags(c).into_iter().map(String::from).collect();
+        tags.extend(own_uacs.iter().map(|u| format!("{RTM}{u}")));
+        tags.extend(common.iter().cloned());
         page.push(format!("- Tags: {}.", tags.join(", ")));
         let pre = rows(c.get("preconditions"));
         if pre.is_empty() {
@@ -301,7 +329,8 @@ fn write_cases(
             page.push(String::new());
             if let Some(Value::String(n)) = c.get("note") {
                 if let Some(rest) = n.strip_prefix("Conflict.") {
-                    conflicts.push((id.clone(), rest.trim_matches(is_py_space).to_string()));
+                    let cut = rest.split_once(NOT_AUTOMATED).map_or(rest, |(before, _)| before);
+                    conflicts.push((id.clone(), cut.trim_matches(is_py_space).to_string()));
                 }
             }
         }
@@ -313,15 +342,11 @@ fn cases_page(c: &Checked, warnings: &mut Vec<String>) -> String {
     let spec = &c.spec;
     let get = |k: &str| spec.get(k);
     let uacs: HashMap<&str, &Vec<String>> = c.case_uacs.iter().map(|(id, u)| (id.as_str(), u)).collect();
-    let slug = match get("feature_slug") {
-        Some(v) if truthy(Some(v)) => py_str(v),
-        _ => String::new(),
-    };
     let mut body = Vec::new();
     let mut conflicts = Vec::new();
     // the root has no cases of its own: only its topics
     for k in rows(get("topics")).into_iter().filter_map(Value::as_object) {
-        write_cases(k, 1, &uacs, &slug, &mut body, &mut conflicts);
+        write_cases(spec, k, 1, &uacs, &c.common_tags, &mut body, &mut conflicts);
     }
     let root_name = get("root").map(py_str).unwrap_or_default();
     let heading = format!("# Test cases: {root_name}");

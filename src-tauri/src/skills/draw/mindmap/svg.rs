@@ -7,11 +7,12 @@
 use serde_json::Value;
 
 use super::layout::{
-    build_root, columns, height, place, Columns, Mid, ADO_W, ID_W, LAYER_H, LEAF_H, LEAF_W, PRIO_W,
-    ROOT_H, SCEN_H, STUB, TOP, X0,
+    build_root, columns, height, place, tag_w, tags_width, Columns, Mid, ADO_W, ID_W, LAYER_H, LEAF_H,
+    LEAF_W, PRIO_W, ROOT_H, SCEN_H, STUB, TAG_GAP, TAG_SEP, TOP, X0,
 };
+use super::spec::own_tags;
 use super::validate::Checked;
-use crate::skills::draw::palette::{FONT, INK, LAYER, LINE, MONO, PURPLE, SCENARIO, TYPES};
+use crate::skills::draw::palette::{FONT, GREY, INK, LAYER, LINE, MONO, PURPLE, SCENARIO, TYPES};
 use crate::skills::draw::pyfmt::{chip_w, clen, f1, py_round, py_str, text, truthy, uac_text};
 
 pub struct DrawnMap {
@@ -36,6 +37,20 @@ fn chip(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
         f1(w)
     ));
     text(layer, x + w / 2.0, yc + 3.5, label, "10", "middle", "700", WHITE, FONT, false);
+    w
+}
+
+/// `tag_mark`: a tag of the test case, an outlined pill in grey, so it stays
+/// behind the kind and the UAC colours. Returns the pill's width.
+fn tag_mark(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
+    let w = tag_w(label);
+    layer.push(format!(
+        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"16\" rx=\"8\" fill=\"#FFFFFF\" stroke=\"{GREY}\" stroke-width=\"1\"/>",
+        f1(x),
+        f1(yc - 8.0),
+        f1(w)
+    ));
+    text(layer, x + w / 2.0, yc + 3.5, label, "10", "middle", "600", GREY, FONT, false);
     w
 }
 
@@ -236,6 +251,10 @@ impl Drawer {
                 priority_tag(&mut self.shapes, lx + (LEAF_W - ADO_W - PRIO_W - 8) as f64, y, &prio);
                 let ado = c.obj.get("ado").filter(|v| truthy(Some(v))).map(py_str);
                 ado_tag(&mut self.shapes, lx + (LEAF_W - ADO_W - 4) as f64, y, ado.as_deref());
+                let mut tx = lx + (LEAF_W + TAG_GAP) as f64;
+                for t in own_tags(c.obj) {
+                    tx += tag_mark(&mut self.shapes, tx, y, t) + TAG_SEP as f64;
+                }
                 if clen(&title) as f64 * 6.3 > (LEAF_W - ID_W - ADO_W - PRIO_W - 28) as f64 {
                     self.warnings
                         .push(format!("{id}: title is too long ({} characters)", clen(&title)));
@@ -315,14 +334,16 @@ fn legend(head: &mut Vec<String>) {
     ado_tag(head, lx, ly, None);
     lx = legend_text(head, lx + ADO_W as f64 + 8.0, ly, "Not in ADO yet");
     ado_tag(head, lx, ly, Some("12345"));
-    legend_text(head, lx + ADO_W as f64 + 8.0, ly, "Test case ID in ADO");
+    lx = legend_text(head, lx + ADO_W as f64 + 8.0, ly, "Test case ID in ADO");
+    lx = py_round(lx + tag_mark(head, lx, ly, "smoke") + 8.0) as f64;
+    legend_text(head, lx, ly, "Tag of the test case, to its right");
 }
 
 /// Draw the map of a checked test case file, as `mindkit.py` does.
 pub fn draw_map(c: &Checked) -> DrawnMap {
-    let cols = columns(c.max_depth);
-    let width = cols.width;
     let mut root = build_root(&c.spec);
+    let cols = columns(c.max_depth, tags_width(&root));
+    let width = cols.width;
     height(&mut root, 0);
     place(&mut root, 0, TOP as f64);
     let h = (TOP as f64 + root.h + 40.0) as i64;

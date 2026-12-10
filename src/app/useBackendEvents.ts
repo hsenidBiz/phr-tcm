@@ -12,7 +12,7 @@ import { useWaitingItems } from "../lib/useWaitingItems";
 import { logUi } from "../lib/uiLog";
 import { isCaptureMode } from "../dev/capture";
 import { detach } from "../lib/detach";
-import { generatorKeys } from "../screens/TestCaseGenerator/queries";
+import { generatorKeys, WORKSPACE_READS } from "../screens/TestCaseGenerator/queries";
 
 /**
  * Floor between two slowdown toasts. Azure DevOps can ask the app to slow
@@ -83,8 +83,7 @@ export function useSkillEvents(onGenerator: boolean, openGenerator: () => void):
     const un = events.skillWorkspaceChanged.listen((e) => {
       const feature = e.payload.feature;
       void qc.invalidateQueries({ queryKey: ["skill-workspaces"] });
-      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "skill-status" && q.queryKey[2] === feature });
-      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "skill-file" && q.queryKey[2] === feature });
+      void qc.invalidateQueries({ predicate: (q) => WORKSPACE_READS.has(q.queryKey[0] as string) && q.queryKey[2] === feature });
     });
     return () => {
       un.then((f) => f()).catch(() => {});
@@ -96,7 +95,7 @@ export function useSkillEvents(onGenerator: boolean, openGenerator: () => void):
       void qc.invalidateQueries({ queryKey: generatorKeys.ask() });
       // The assistant writes the analysis files itself, so what is on screen may be stale.
       void qc.invalidateQueries({ queryKey: ["skill-workspaces"] });
-      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "skill-status" || q.queryKey[0] === "skill-file" });
+      void qc.invalidateQueries({ predicate: (q) => WORKSPACE_READS.has(q.queryKey[0] as string) });
       if (!e.payload.pending || onGeneratorRef.current) return;
       void commands
         .skillAskPending()

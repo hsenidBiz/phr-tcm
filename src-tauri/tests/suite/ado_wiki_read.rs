@@ -251,3 +251,99 @@ async fn awkward_characters_arrive_encoded() {
     assert!(raw.iter().any(|q| q.contains("path=/A%3Fb%23c%26d%25e&")), "{raw:?}");
     assert!(raw.iter().any(|q| q.contains("path=/.attachments/a%3Fb%23c%26d%25e.png&")), "{raw:?}");
 }
+
+async fn mount_repo(s: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/wiki/wikis/HRM.wiki"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"repositoryId":"r-1"})))
+        .mount(s)
+        .await;
+}
+
+#[tokio::test]
+async fn a_repository_file_is_read_by_its_path_with_a_get() {
+    let s = MockServer::start().await;
+    mount_repo(&s).await;
+    let body = vec![0xffu8, 0xfe, 0x00, 0x25, 0x50];
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/git/repositories/r-1/items"))
+        .and(query_param("path", "/Docs/rules.pdf"))
+        .and(query_param("download", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body.clone()))
+        .expect(1)
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/git/repositories/r-1/items"))
+        .and(query_param("path", "/.attachments/F1-a-v1.svg"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![9u8]))
+        .expect(1)
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    assert_eq!(c.wiki_file_bytes(&wref(), "/Docs/rules.pdf").await.unwrap(), body);
+    assert_eq!(c.wiki_attachment_bytes(&wref(), "F1-a-v1.svg").await.unwrap(), vec![9]);
+    for r in s.received_requests().await.unwrap() {
+        assert_eq!(r.method.as_str(), "GET");
+    }
+}
+
+#[tokio::test]
+async fn a_missing_repository_file_is_not_found() {
+    let s = MockServer::start().await;
+    mount_repo(&s).await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/git/repositories/r-1/items"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    assert!(matches!(c.wiki_file_bytes(&wref(), "/Docs/gone.pdf").await, Err(AdoError::NotFound)));
+}
+
+#[tokio::test]
+async fn a_repository_path_with_dot_dot_is_refused_before_any_request() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&s).await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    for bad in ["../x", "/a/../b", r"/a\b", "a.png", "/a/./b", "/a/\u{7}b", "", "/.."] {
+        let err = c.wiki_file_bytes(&wref(), bad).await.unwrap_err();
+        assert_eq!(err.user_text(), "That file path is not one Test Case Manager reads.", "{bad:?}");
+        assert!(!err.user_text().contains("http"));
+    }
+}
+
+#[tokio::test]
+async fn a_repository_file_over_the_cap_is_refused() {
+    let s = MockServer::start().await;
+    mount_repo(&s).await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/git/repositories/r-1/items"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![0u8; 20 * 1024 * 1024 + 1]))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let err = c.wiki_file_bytes(&wref(), "/big.mp4").await.unwrap_err();
+    assert!(err.user_text().contains("too large"), "{err:?}");
+}
+
+#[tokio::test]
+async fn the_tree_keeps_each_pages_git_item_path() {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/org/HRM/_apis/wiki/wikis/HRM.wiki/pages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "path": "/Feature-1", "id": 1, "gitItemPath": "/Feature-1.md",
+            "subPages": [
+                {"path": "/Feature-1/Doc-Upload", "id": 2, "gitItemPath": "/Feature-1/Doc%2DUpload.md"},
+                {"path": "/Feature-1/Plain", "id": 3}
+            ]
+        })))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let t = c.wiki_tree(&wref(), "/Feature-1").await.unwrap();
+    assert_eq!(t.git_item_path.as_deref(), Some("/Feature-1.md"));
+    assert_eq!(t.sub_pages[0].git_item_path.as_deref(), Some("/Feature-1/Doc%2DUpload.md"));
+    assert_eq!(t.sub_pages[1].git_item_path, None);
+}

@@ -11,7 +11,7 @@ import AskPanels from "./AskPanels";
 import DesignPanel from "./DesignPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import FeaturePicker from "./FeaturePicker";
-import { generatorKeys, useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus } from "./queries";
+import { generatorKeys, useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus, WORKSPACE_READS } from "./queries";
 import SendToQueue from "./SendToQueue";
 import StageTable from "./StageTable";
 
@@ -95,9 +95,8 @@ export default function TestCaseGenerator({
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: generatorKeys.workspaces(org) });
     if (feature) {
-      void qc.invalidateQueries({ queryKey: generatorKeys.status(org, feature) });
       void qc.invalidateQueries({
-        predicate: (q) => q.queryKey[0] === "skill-file" && q.queryKey[1] === org && q.queryKey[2] === feature,
+        predicate: (q) => WORKSPACE_READS.has(q.queryKey[0] as string) && q.queryKey[1] === org && q.queryKey[2] === feature,
       });
     }
   };
@@ -150,7 +149,7 @@ export default function TestCaseGenerator({
           </div>
           {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} />}
           {tab === "analysis" && <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} />}
-          {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} />}
+          {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}
           {tab === "queue" && (
             <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />
           )}

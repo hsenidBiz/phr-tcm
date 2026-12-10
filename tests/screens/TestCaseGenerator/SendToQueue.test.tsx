@@ -17,7 +17,7 @@ const pbi = { id: 42, title: "Leave", work_item_type: "Product Backlog Item", pr
 const status = (over: Partial<SkillWorkspaceView> = {}): SkillWorkspaceView => ({
   feature: "leave", title: "Leave", feature_path: "/HR/Leave", wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "published", because: null }, design: { state: "published", because: null }, upload: { state: "pending", because: null },
-  upload_pbi: null, next: "upload", blocked: [], inputs: [], files: [], module: "Leave Management", note: null, ...over,
+  upload_pbi: null, next: "upload", blocked: [], inputs: [], files: [], module: "Leave Management", local_only: false, names: { module: "Leave Management", feature: null, area: null }, note: null, ...over,
 });
 
 test("send to queue queues the design for the PBI, then opens Import Test Cases", async () => {
@@ -82,4 +82,19 @@ test("switching feature mid-send drops the result", async () => {
   await waitFor(() => expect(screen.getByRole("button", { name: "Send to queue" })).toBeEnabled());
   expect(open).not.toHaveBeenCalled();
   expect(screen.queryByText("A note for the old feature.")).toBeNull();
+});
+
+test("the Module mismatch note from the command is shown as it came", async () => {
+  const note = "The test design names the Module Documents and the workspace Leave Management. The Module field gets the workspace's, the tag gets the test design's";
+  mockIPC((cmd) => (cmd === "skill_upload" ? { done: false, queued: 1, waiting: 0, ado_ids_text: "", notes: [note] } : null));
+  render(<SendToQueue org="acme" project="HR" status={status()} pbi={pbi} onOpenImport={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to queue" }));
+  expect(await screen.findByText(note)).toBeInTheDocument();
+});
+
+test("a local-only workspace shows the sentence in place of the button", () => {
+  mockIPC(() => null);
+  render(<SendToQueue org="acme" project="HR" status={status({ local_only: true })} pbi={pbi} onOpenImport={() => {}} />);
+  expect(screen.getByText("The workspace is local only. Run setup --upload to turn uploads on")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Send to queue" })).toBeNull();
 });

@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { commands, type PendingAsk, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
+import { commands, type PendingAsk, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { SKILL_NAME } from "./model";
 
@@ -8,9 +8,14 @@ export const generatorKeys = {
   workspaces: (org: string) => ["skill-workspaces", org] as const,
   status: (org: string, feature: string) => ["skill-status", org, feature] as const,
   file: (org: string, feature: string, path: string) => ["skill-file", org, feature, path] as const,
+  designCases: (org: string, feature: string, pbi: number | null) => ["skill-design-cases", org, feature, pbi] as const,
+  picture: (org: string, feature: string, path: string) => ["skill-picture", org, feature, path] as const,
   ask: () => ["skill-ask"] as const,
   installed: () => ["skills-installed"] as const,
 };
+
+/** The first key part of every read of one workspace's files: what a change to the workspace makes stale. */
+export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture"]);
 
 export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary[], Error> {
   return useQuery({
@@ -54,6 +59,24 @@ export function useGeneratorInstalled(): UseQueryResult<boolean, Error> {
       const rows = await unwrapStr(commands.skillsListInstalled());
       return rows.some((r) => r.name === SKILL_NAME && r.installed);
     },
+    staleTime: 0,
+  });
+}
+
+/** The design's cases with the full titles and tags the upload sends, computed in Rust (never rebuilt here). */
+export function useDesignCases(
+  org: string,
+  feature: string | null,
+  pbi: number | null,
+  enabled: boolean,
+): UseQueryResult<SkillDesignCaseView[], Error> {
+  return useQuery({
+    queryKey: generatorKeys.designCases(org, feature ?? "", pbi),
+    queryFn: async () => {
+      const rows = await unwrapStr(commands.skillDesignCases(org, feature as string, pbi));
+      return Array.isArray(rows) ? rows : [];
+    },
+    enabled: enabled && !!org && !!feature,
     staleTime: 0,
   });
 }

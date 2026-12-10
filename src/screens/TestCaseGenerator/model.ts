@@ -27,13 +27,14 @@ const COMMAND = "/tcm:generate-test-cases";
 /** The line the person pastes into the assistant. Null when what the line needs is missing. */
 export function commandLine(
   step: Step,
-  ctx: { feature?: string; featurePath?: string; wiki?: string; pbiId?: number | null },
+  ctx: { feature?: string; featurePath?: string; wiki?: string; pbiId?: number | null; localOnly?: boolean },
 ): string | null {
   const { feature, featurePath, wiki, pbiId } = ctx;
+  const local = ctx.localOnly ? " --no-upload" : "";
   switch (step) {
     case "setup":
-      if (featurePath && wiki) return `${COMMAND} setup "${featurePath}" --wiki "${wiki}"`;
-      if (feature) return `${COMMAND} setup --dir ${feature}`;
+      if (featurePath && wiki) return `${COMMAND} setup "${featurePath}" --wiki "${wiki}"${local}`;
+      if (feature) return `${COMMAND} setup --dir ${feature}${local}`;
       return null;
     case "analysis":
     case "design":
@@ -127,11 +128,41 @@ export function questionRows(md: string): QuestionRow[] {
   }));
 }
 
-/** Removes markdown images whose target is a bare local file name (no scheme, no leading "/"). */
-export function stripLocalImages(md: string): string {
-  return md.replace(/!\[[^[\]\n]*\]\(\s*([^()\s]+)(?:\s+"[^"\n]*")?\s*\)/g, (whole, target: string) =>
-    /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") ? whole : "",
-  );
+/** The sentence the workspace gives for "no upload" (`LOCAL_ONLY` in the Rust registry), copied word for word. */
+export const LOCAL_ONLY = "the workspace is local only. Run setup --upload to turn uploads on";
+export const LOCAL_ONLY_SENTENCE = LOCAL_ONLY.charAt(0).toUpperCase() + LOCAL_ONLY.slice(1);
+
+/** `Module: m · Feature: f · Area: a`, an unset name shown as "not set". */
+export function namesLine(names: { module: string | null; feature: string | null; area: string | null }): string {
+  const v = (x: string | null) => (x && x.trim() !== "" ? x : "not set");
+  return `Module: ${v(names.module)} · Feature: ${v(names.feature)} · Area: ${v(names.area)}`;
+}
+
+/** Azure DevOps writes a picture's size inside the link: `![a](x.png =400x)`. Marked would read it all as the address. */
+const SIZE_SUFFIX = /(!\[[^[\]\n]*\]\(\s*[^()\s]+)\s+=\d*x\d*(\s*\))/g;
+
+/** The picture file a link under `attachments/` names, decoded; null for any other target. */
+export function attachmentName(target: string): string | null {
+  const t = target.trim();
+  if (!/^attachments\//i.test(t)) return null;
+  try {
+    const name = decodeURIComponent(t.slice("attachments/".length));
+    return name !== "" && !/[\\/]/.test(name) ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Removes markdown images whose target is a local file other than one in `attachments/` (no scheme, no leading "/"),
+ * and the ` =400x` size suffix from the ones that stay. With `keepAttachments`, an `attachments/` picture stays for MarkdownView's `pictures` to show.
+ */
+export function stripLocalImages(md: string, keepAttachments = false): string {
+  return md
+    .replace(SIZE_SUFFIX, "$1$2")
+    .replace(/!\[[^[\]\n]*\]\(\s*([^()\s]+)(?:\s+"[^"\n]*")?\s*\)/g, (whole, target: string) =>
+      /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") || (keepAttachments && attachmentName(target) !== null) ? whole : "",
+    );
 }
 
 export type DesignCase = {
@@ -146,7 +177,7 @@ export type DesignCase = {
   ado: number | null;
 };
 export type DesignRead =
-  | { ok: true; title: string; commonPreconditions: string[]; cases: DesignCase[] }
+  | { ok: true; title: string; module: string; commonPreconditions: string[]; cases: DesignCase[] }
   | { ok: false; error: string };
 
 type Obj = Record<string, unknown>;
@@ -159,7 +190,7 @@ function readCase(v: unknown, topic: string): DesignCase | null {
   if (!isObj(v)) return null;
   const steps = (Array.isArray(v.steps) ? v.steps : []).filter(isObj).map((s) => ({ do: str(s.do), expect: str(s.expect) }));
   return {
-    id: str(v.id),
+    id: typeof v.id === "number" ? String(v.id) : str(v.id),
     title: str(v.title),
     type: str(v.type),
     priority: num(v.priority),
@@ -212,7 +243,7 @@ export function readDesign(json: string): DesignRead {
   try {
     const cases: DesignCase[] = [];
     walkTopics(data.topics, cases);
-    return { ok: true, title: str(data.title), commonPreconditions: strings(data.common_preconditions), cases };
+    return { ok: true, title: str(data.title), module: str(data.module).trim(), commonPreconditions: strings(data.common_preconditions), cases };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { ok: false, error: `test-cases.json could not be read: ${msg}` };
@@ -220,11 +251,16 @@ export function readDesign(json: string): DesignRead {
 }
 
 /** A design case in the shape View Test Cases' row draws, plus what the row shows in place of "#id". */
-export function toCaseRow(c: DesignCase, common: string[]): { full: TestCaseFull; idLabel: string; meta: string } {
+export function toCaseRow(
+  c: DesignCase,
+  common: string[],
+  upload?: { title: string; tags: string[] },
+): { full: TestCaseFull; idLabel: string; meta: string } {
   const full: TestCaseFull = {
     id: c.ado ?? 0,
-    title: c.title,
-    tags: "",
+    // The full title and the tags are what the upload sends: Rust computes them (`skill_design_cases`), never this file.
+    title: upload?.title ?? c.title,
+    tags: upload ? upload.tags.join("; ") : "",
     automation_status: "",
     steps: c.steps.map((s) => ({ action: s.do, expected: s.expect })),
     steps_legacy: null,

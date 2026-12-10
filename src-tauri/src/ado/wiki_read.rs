@@ -31,6 +31,8 @@ pub struct TreeNode {
     pub path: String,
     pub id: Option<i64>,
     pub sub_pages: Vec<TreeNode>,
+    /// The page's file path in the wiki's repository (`gitItemPath`), when sent.
+    pub git_item_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,10 +57,21 @@ pub(crate) fn segment_ok(s: &str) -> bool {
 pub(crate) const MAX_ATTACHMENT_BYTES: usize = 20 * 1024 * 1024;
 const ATTACHMENT_TOO_LARGE: &str = "That attachment is too large to read.";
 
+const BAD_REPOSITORY_PATH: &str = "That file path is not one Test Case Manager reads.";
+
+/// A rooted path with no backslash, control character or `.`/`..` segment.
+fn repository_path_ok(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.contains('\\')
+        && !path.chars().any(char::is_control)
+        && !path.split('/').skip(1).any(|seg| seg == ".." || seg == ".")
+}
+
 fn tree_from(v: &Value) -> TreeNode {
     TreeNode {
         path: v["path"].as_str().unwrap_or("/").to_string(),
         id: v["id"].as_i64(),
+        git_item_path: v["gitItemPath"].as_str().map(str::to_string),
         sub_pages: v["subPages"].as_array().map(|a| a.iter().map(tree_from).collect()).unwrap_or_default(),
     }
 }
@@ -133,22 +146,44 @@ impl AdoClient {
         body["path"].as_str().map(str::to_string).ok_or(AdoError::NotFound)
     }
 
-    /// One file from the wiki's `.attachments` folder. `name` is a plain file name.
-    pub async fn wiki_attachment_bytes(&self, w: &WikiRef, name: &str) -> Result<Vec<u8>, AdoError> {
-        if name.is_empty() || name == "." || !wiki_name_ok(name) {
-            return Err(AdoError::NotFound);
-        }
+    /// The wiki's repository id.
+    async fn wiki_repository_id(&self, w: &WikiRef) -> Result<String, AdoError> {
         let wiki = self.get_json(format!("{}?api-version=7.1", self.wiki_root(w)?)).await?;
-        let repo = wiki["repositoryId"].as_str().filter(|r| !r.is_empty()).ok_or(AdoError::NotFound)?;
+        wiki["repositoryId"].as_str().filter(|r| !r.is_empty()).map(str::to_string).ok_or(AdoError::NotFound)
+    }
+
+    /// One repository file's bytes by its rooted path (GET only, capped).
+    async fn repository_item_bytes(&self, w: &WikiRef, repo: &str, path: &str) -> Result<Vec<u8>, AdoError> {
         let url = format!(
             "{}/{}/{}/_apis/git/repositories/{}/items?path={}&download=true&api-version=7.1",
             self.base_url,
             percent_encode_segment(&w.org),
             percent_encode_segment(&w.project),
             percent_encode_segment(repo),
-            percent_encode_path(&format!("/.attachments/{name}"))
+            percent_encode_path(path)
         );
         self.get_bytes_capped(url, MAX_ATTACHMENT_BYTES).await
+    }
+
+    /// One file from the wiki's `.attachments` folder. `name` is a plain file name.
+    pub async fn wiki_attachment_bytes(&self, w: &WikiRef, name: &str) -> Result<Vec<u8>, AdoError> {
+        if name.is_empty() || name == "." || !wiki_name_ok(name) {
+            return Err(AdoError::NotFound);
+        }
+        let repo = self.wiki_repository_id(w).await?;
+        self.repository_item_bytes(w, &repo, &format!("/.attachments/{name}")).await
+    }
+
+    /// One file of the wiki's repository by its rooted path (a linked file).
+    /// A 404 is `NotFound`: the wiki does not hold it. A path that is not
+    /// rooted, climbs (`.` or `..` segments), holds a backslash or a control
+    /// character is refused before any request.
+    pub async fn wiki_file_bytes(&self, w: &WikiRef, path: &str) -> Result<Vec<u8>, AdoError> {
+        if !repository_path_ok(path) {
+            return Err(AdoError::Http { status: 400, body: BAD_REPOSITORY_PATH.to_string() });
+        }
+        let repo = self.wiki_repository_id(w).await?;
+        self.repository_item_bytes(w, &repo, path).await
     }
 
     /// `get_bytes` that refuses a body over `max` bytes: by `Content-Length`
@@ -209,7 +244,8 @@ pub fn resolve_feature_page(
                 let id: i64 = id.parse().map_err(|_| "That link's page number is not a number.".to_string())?;
                 (wiki, FeatureRef::Id(id))
             }
-            WikiUrlTarget::Path { wiki, path } => (wiki, FeatureRef::Path(path)),
+            // The browser shows a dash in a page name as `%252D`; one decode leaves `%2D`, which is the dash.
+            WikiUrlTarget::Path { wiki, path } => (wiki, FeatureRef::Path(dash_from_escape(&path))),
         };
         return checked(WikiRef { org: org.to_string(), project: url_project, wiki }, feature);
     }
@@ -224,4 +260,23 @@ pub fn resolve_feature_page(
         );
     }
     Err("Give the feature page as a link to it, or as a path that starts with \"/\" and the wiki it is in.".to_string())
+}
+
+/// `%2D` (any case) read as the hyphen it stands for.
+fn dash_from_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if tail.len() >= 3 && tail.is_char_boundary(3) && tail[1..3].eq_ignore_ascii_case("2d") {
+            out.push('-');
+            rest = &tail[3..];
+        } else {
+            out.push('%');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
 }

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { commands, type SkillWorkspaceSummary } from "../../bindings";
+import { Checkbox } from "../../components/ui/checkbox";
 import Combobox from "../../components/ui/combobox";
 import { SearchInput } from "../../components/ui/search-input";
 import { unwrap } from "../../lib/ipc";
@@ -26,6 +27,7 @@ export default function FeaturePicker({
 }) {
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
+  const [localOnly, setLocalOnly] = useState(false);
   const [picked, setPicked] = useState<{ path: string; wiki: string } | null>(null);
 
   useEffect(() => {
@@ -44,7 +46,7 @@ export default function FeaturePicker({
     enabled: !!query && !!org && !!project,
   });
 
-  const line = picked ? commandLine("setup", { featurePath: picked.path, wiki: picked.wiki }) : null;
+  const line = picked ? commandLine("setup", { featurePath: picked.path, wiki: picked.wiki, localOnly }) : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -86,6 +88,12 @@ export default function FeaturePicker({
               </li>
             ))}
           </ul>
+        )}
+        {picked && (
+          <label className="flex items-center gap-2 text-sm text-text">
+            <Checkbox ariaLabel="Local only (no publish or upload)" checked={localOnly} onCheckedChange={setLocalOnly} />
+            <span className="label-trim">Local only (no publish or upload)</span>
+          </label>
         )}
         {line && (
           <div className="flex flex-col gap-1">

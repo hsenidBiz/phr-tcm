@@ -68,6 +68,7 @@ async fn wiki() -> MockServer {
         .await;
     get_page(&s, "/", 1, None, "\"r\"").await;
     get_page(&s, "/Feature", 1234, None, "\"f1\"").await;
+    get_page(&s, "/Feature/Requirement", 2, Some(""), "\"r1\"").await;
     get_page(&s, "/Feature/Requirement/DocA", 3, Some("alpha"), "\"a1\"").await;
     get_page(&s, "/Feature/Requirement/DocA", 3, None, "\"a1\"").await;
     Mock::given(method("GET"))

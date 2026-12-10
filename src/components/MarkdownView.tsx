@@ -48,7 +48,20 @@ function CopyBar({ language, code }: { language: string; code: HTMLElement }) {
  * renders the bar into it through a portal. Nothing from the markdown ever
  * reaches the bar except the language text, which is set as text.
  */
-export default function MarkdownView({ text, className }: { text: string; className?: string }) {
+export default function MarkdownView({
+  text,
+  className,
+  pictures,
+}: {
+  text: string;
+  className?: string;
+  /**
+   * Gives a local picture its bytes: called with each relative image `src` (as written in the markdown) and answers a
+   * `data:image/...` URL, or null. With this prop, every relative image is taken out of the page before the browser can
+   * request it, and only the ones this answers for come back, through `src`, after the sanitiser has run.
+   */
+  pictures?: (src: string) => Promise<string | null>;
+}) {
   const html = useMemo(() => renderMarkdown(text, { breaks: false }), [text]);
   const root = useRef<HTMLDivElement>(null);
   const [bars, setBars] = useState<CodeBar[]>([]);
@@ -88,6 +101,40 @@ export default function MarkdownView({ text, className }: { text: string; classN
       for (const h of hosts) h.remove();
     };
   }, [html]);
+
+  const picturesRef = useRef(pictures);
+  picturesRef.current = pictures;
+  const wantsPictures = pictures !== undefined;
+  // Each picture's own src, kept when it is emptied, so a second run of the effect (StrictMode) still knows it.
+  const originals = useRef(new WeakMap<HTMLImageElement, string>());
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || !wantsPictures) return;
+    let live = true;
+    el.querySelectorAll("img").forEach((img) => {
+      const src = (originals.current.get(img) ?? img.getAttribute("src") ?? "").trim();
+      if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("/") || src.startsWith("//")) return;
+      originals.current.set(img, src);
+      img.removeAttribute("src");
+      const load = picturesRef.current;
+      if (!load || src === "") {
+        img.remove();
+        return;
+      }
+      load(src)
+        .then((url) => {
+          if (!live) return;
+          if (url && /^data:image\//i.test(url)) img.setAttribute("src", url);
+          else img.remove();
+        })
+        .catch(() => {
+          if (live) img.remove();
+        });
+    });
+    return () => {
+      live = false;
+    };
+  }, [html, wantsPictures]);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const anchor = (e.target as Element).closest("a");

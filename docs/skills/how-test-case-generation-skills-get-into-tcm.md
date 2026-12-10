@@ -88,6 +88,8 @@ The map lives in TCM's code, not in phr-foundry. Each script these skills run ne
 | `scripts/workspace.py publish` | `skill_publish` |
 | `scripts/workspace.py upload` | `skill_upload` |
 | `scripts/ado.py whoami` | `get_current_pbi` |
+| `scripts/ado.py wiki-page` | `get_wiki_page` |
+| `scripts/workspace.py names` | `skill_names` |
 | `scripts/flowkit.py` | `draw_journeys` |
 | `scripts/mindkit.py` | `draw_test_design` |
 
@@ -99,7 +101,7 @@ What TCM does with it:
 - **At install and at every update,** TCM checks the skill has not moved away from what TCM supports:
   - It reads the `scripts/… <command>` calls in `SKILL.md` and its reference files. A call TCM has no ability for means the skill changed in a way TCM doesn't cover yet.
   - It runs its own checks on the `example.json` files the skills ship with their drawing scripts. If TCM refuses a skill's own example, the diagram data format has changed and TCM's drawing needs updating.
-- **In Settings,** the Skills card shows **Ready for TCM**, or **Not ready for TCM** with the reason from those checks. A skill TCM has no map for shows that it has no TCM tools. An assistant can still read it, with a general note that lists what TCM offers.
+- **In Settings,** the Skills card shows **Ready for TCM** (all three skills read it against the current v2 copies), or **Not ready for TCM** with the reason from those checks. A skill TCM has no map for shows that it has no TCM tools. An assistant can still read it, with a general note that lists what TCM offers.
 
 The trade-off: connecting a new skill to TCM needs a TCM release, even when it only reuses abilities TCM already has. In return, phr-foundry carries nothing TCM-specific and nobody keeps a second file in step with TCM.
 
@@ -123,6 +125,7 @@ Slash commands are not in `~/.claude.json`. Claude Code turns each file in a `co
 
 - **It follows the Experimental switch.** Turning Experimental features on writes `generate-test-cases.md`. Turning it off removes it, through the same resync.
 - **Its body is short.** It tells the assistant to call `get_skill("phx-test-case-generation")`, then follow what comes back, for the step named after the command (setup, analysis, design or upload).
+- **Setup takes the sorting and local-only options.** The setup step accepts `[--no-upload|--upload]` (local only on or off; both together are refused) and the sort arguments `requirement`, `solution` and `leave_out`, which name the pages that belong to each group. The setup line on the screen carries only `--no-upload` (when the workspace is local only); the sort arguments are given to the assistant in the chat.
 - **The allow rules follow the switch too.** The read-only skill tools can be allowed automatically. `skill_publish` and `skill_upload` never are.
 
 Two limits carry over from today:
@@ -136,13 +139,25 @@ Two limits carry over from today:
 |---|---|
 | Reading the requirement, journeys, edge cases, questions, test design techniques, writing `test-cases.json` | The assistant, following `phx-test-analysis` and `phx-test-design` as written. It writes into a workspace folder TCM gives it: `skill-work/<feature>/` in the app's data folder. |
 | `ado.py whoami` and the `az login` token | TCM's own sign-in. No Azure CLI, no token on disk, and nothing reaches the assistant. |
-| `workspace.py setup`: download the Requirement and Solution pages, keep each page's version | `skill_setup`, using TCM's existing wiki reading |
+| `workspace.py setup`: download the Requirement and Solution pages, keep each page's version | `skill_setup`, using TCM's existing wiki reading. See below for what setup now does. |
 | `workspace.py status`: the registry and the state of each stage | `skill_status` |
 | `flowkit.py`: draw `journeys.svg` | `draw_journeys`, rewritten in Rust |
 | `mindkit.py`: draw `test-cases.svg` and write `test-design.md` and `test-cases.md` | `draw_test_design`, rewritten in Rust |
 | `workspace.py publish`: wiki pages, attachments and the task comment | `skill_publish`: a dry run first, then the person's Yes in TCM, then one audited wiki-write module |
 | `workspace.py upload`: the plan, the suite, the test cases and their links | `skill_upload` turns the test cases into TCM's import JSON and puts them in the PBI's queue. TCM's existing upload creates them under the PBI's requirement suite, and the new IDs go back to the design skill. |
 | The skill's chat questions, such as "Upload these? (yes / no)" | `ask_user`, which shows the question in TCM and waits for the answer there |
+
+What setup now does:
+
+- **Pages are sorted.** The feature's pages are sorted into requirement, solution and leave out, through the `requirement`, `solution` and `leave_out` arguments. A page the person has not sorted is listed back, and setup waits for the person to sort it. Only a top-level page whose name starts with Requirement or Solution is placed by its name; any other page waits for the person's choice, and a saved choice always wins.
+- **A feature page with no content of its own works.** If the page is empty and its sub-pages are, for example, `FRD-<number>`, `SDD-<number>` and `Intake-Summary-<number>`, setup succeeds and lists the three for sorting. The rule for the `FRD-` and `SDD-` names is unchanged.
+- **Nested pages at any depth** are taken in and flattened, with " - " between the names.
+- **Page paths are forgiven.** A path written with dashes for spaces, with `%2D`, or ending in `.md` finds the page. A page that Azure DevOps gives no id is found by its `Feature <number>` page in the path, and the feature id from the first setup is kept.
+- **Linked files are downloaded.** Attachments and repository files that a page links to are saved under `<kind>/attachments/`, and the links in the page are rewritten to point at them. See section 5.
+- **Names are kept.** The person's names for the feature and its areas stay across setups, and `skill_names` (map above) gives them back.
+- **Local only.** `--no-upload` marks the workspace local only: it refuses publish and upload before anything is sent to Azure DevOps, and the Test Case Generator shows a **Local only** badge. `--upload` turns it back off. Giving both is refused.
+
+Test design follows the v2 skill: the tags `functional`, `smoke`, `regression` and `To Be Automated`, "Not automated." where a case is not automated, a requirement trace on each case, and full titles in the form "Feature | Area | Verify …". `skill_upload` and **Send to queue** use that full title, the case's own tags, `RTM/<uac>` and the common tags. The answer names the common tags and lists notes, including a Module mismatch note.
 
 The result:
 
@@ -156,6 +171,8 @@ The result:
 - **Wiki writes.** Updating a wiki page or adding an attachment needs an HTTP PUT. TCM has only sent GET, POST and PATCH until now. The PUTs live in one audited file, `src-tauri/src/ado/wiki_write.rs`, and a suite test fails the build if PUT appears anywhere else. This is the same pattern as the single DELETE in `ado/deletion.rs`.
 - **Nothing is overwritten unseen.** A wiki page that changed since it was read is never overwritten ("changed on the wiki since it was read"). The feature page and the Requirement and Solution pages are never written.
 - **Dry run first.** Every publish and every upload is shown before anything is sent, and the Yes is given in TCM, not typed in the chat.
+- **Linked files are downloaded with GET only.** The files a page links to (attachments and repository files) go only under `<kind>/attachments/` in the workspace, are read with GET, and are never run. A link that climbs out of that folder, has a backslash or has control characters is not downloaded; setup leaves a note instead.
+- **Local only is checked first.** A local-only workspace refuses publish and upload before any request is made to Azure DevOps.
 - **Skill files are data.** TCM never runs a script from a skill and never loads HTML or script from GitHub.
 
 ## 6. Compared with Playwright
@@ -179,3 +196,5 @@ The cost of TCM drawing the diagrams is two copies of the drawing logic:
 ## 7. What has to happen outside TCM
 
 The three skills have to be published to phr-foundry as a kit, for example `qa-kit`, exactly as they are: nothing TCM-specific is added to them. That is a change in the phr-foundry repository, for its maintainer. Until then, TCM can use them from a local folder.
+
+One thing to fix in the copy that gets published: the zip of the v2 skills holds `scripts/__pycache__/workspace.cpython-314.pyc`. A compiled cache file does not belong in the kit, so it should not be published to phr-foundry. TCM's own test copies leave it out.
