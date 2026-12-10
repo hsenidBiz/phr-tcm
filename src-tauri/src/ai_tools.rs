@@ -755,6 +755,18 @@ pub fn local_carries(claude_json: &std::path::Path, root: &str, name: &str) -> b
         .is_some_and(|all| all.iter().any(|(_, e)| e.get(name).is_some()))
 }
 
+/// Whether `root`'s local scope carries `name` pointing at `command` (the
+/// installed exe), so a registration is needed only when it is missing or
+/// stale.
+pub fn local_carries_command(claude_json: &std::path::Path, root: &str, name: &str, command: &str) -> bool {
+    read_json_file(claude_json)
+        .map(|c| local_entries_all(&c, root))
+        .is_some_and(|all| {
+            all.iter()
+                .any(|(_, e)| e.get(name).and_then(|s| s.get("command")).and_then(|c| c.as_str()) == Some(command))
+        })
+}
+
 /// Takes `names` out of every LEGACY backslash key of `root`.
 fn drop_from_legacy_keys(config: &mut serde_json::Value, root: &str, names: &[&str]) -> bool {
     let (_, legacy) = claude_project_keys(config, root);

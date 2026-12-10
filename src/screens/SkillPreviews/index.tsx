@@ -41,7 +41,7 @@ export default function SkillPreviews() {
   if (list.isSuccess && pages.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-sm text-muted">
-        <p>No preview pages yet. Ask an assistant: /tcm:convert-skill &lt;skill name&gt;</p>
+        <p>No preview pages yet. In a skill folder, ask an assistant: /tcm:convert-skill &lt;skill name&gt;</p>
         <div className="w-full max-w-md">
           <CommandLine line="/tcm:convert-skill " label="convert-skill" />
         </div>

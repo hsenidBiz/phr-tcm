@@ -19,11 +19,11 @@ use crate::ai_tools::{
     LEGACY_DB_SERVER, MANAGED_SERVERS, TCM_SERVER, TOOL_SPECS,
 };
 use crate::ai_tools::{
-    clear_mcpjson_approvals, local_carries, merge_local_entry, remove_local_entry,
+    clear_mcpjson_approvals, local_carries, local_carries_command, merge_local_entry, remove_local_entry,
 };
 pub use super::command_files::{
     remove_agents_in, sync_agents, sync_commands, write_agents_in, write_agents_on, write_commands_in,
-    write_commands_with, remove_commands_for, remove_skill_commands_in, write_commands_for, write_skill_commands_with,
+    write_commands_with, remove_commands_for, remove_skill_commands_in, sweep_old_global_skill_commands, write_commands_for, write_skill_commands_with,
 };
 use super::command_files::{clone_now, remove_commands_in};
 use crate::allow_record::{scope_key, AllowRecord};
@@ -1264,6 +1264,9 @@ fn unregister_server(
                 if server_name == TCM_SERVER {
                     let _ = remove_commands_in(&project_command_dir(r));
                     let _ = remove_agents_in(&project_agent_dir(r));
+                    if keeps_skill_folder_registration(&crate::skill_folders::current(), r, server_name) {
+                        return Ok(());
+                    }
                 }
                 unregister_claude_code_in(r, server_name)
             }
@@ -1535,7 +1538,19 @@ pub fn register_tools_in_skill_folder(root: &str) -> Result<bool, String> {
         .map_err(|e| format!("failed to resolve current exe: {e}"))?
         .to_string_lossy()
         .to_string();
+    // Already there and pointing at this install: no `claude mcp add` to spawn.
+    if local_carries_command(&claude_json_path(), root, TCM_SERVER, &exe) {
+        return Ok(true);
+    }
     register_claude_code_in(root, &tcm_server(&exe)).map(|()| true)
+}
+
+/// Whether removing TCM from `root` must leave the local registration alone:
+/// `root` is a switched-on skill folder, and the Skill folders list owns that
+/// folder's setup (its skill commands need the tools). Only the ordinary
+/// commands and agents go; Settings → Skills is how the folder is taken off.
+pub fn keeps_skill_folder_registration(list: &[crate::skill_folders::SkillFolder], root: &str, server_name: &str) -> bool {
+    server_name == TCM_SERVER && crate::skill_folders::command_dir_is_on(list, &project_command_dir(root))
 }
 
 /// The argument order for `claude mcp add`, exactly as the CLI's docs

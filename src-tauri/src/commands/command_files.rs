@@ -24,8 +24,15 @@ pub fn sync_commands(disabled: &[String], working_dir: Option<&str>) {
     if not_in_dev().is_err() {
         return;
     }
-    if let Err(e) = super::skill_folder_sync::sync_all(&crate::skill_folders::current(), &crate::ai_tools::effective_disabled(disabled), &super::ai_tools::register_tools_in_skill_folder) {
-        crate::applog::warn(format!("could not sync the skill folders' commands: {e}"));
+    sweep_old_global_skill_commands(&home_dir());
+    if let Err(e) = super::skill_folder_sync::sync_skill_folders(
+        &crate::skill_folders::current(),
+        &crate::ai_tools::effective_disabled(disabled),
+        &super::ai_tools::register_tools_in_skill_folder,
+        crate::experimental::tools_offered(),
+    ) {
+        // `e` names no folder: the skill-folder sync reports the kind of failure only.
+        crate::applog::warn(format!("could not sync the skill folders: {e}"));
     }
     let (dir, _) = sync_folders(working_dir);
     if !dir.is_dir() {
@@ -35,6 +42,16 @@ pub fn sync_commands(disabled: &[String], working_dir: Option<&str>) {
         crate::applog::warn(format!("could not sync the Claude Code commands: {e}"));
     }
     sync_agents(disabled, working_dir);
+}
+
+/// An earlier version wrote the skill commands into the machine-wide command
+/// folder. They only work in a skill folder now, so TCM's own copies go from
+/// there on every sync, whatever the working repository is. Files only: the
+/// folder stays (its being there says TCM is registered machine-wide), and a
+/// file without TCM's marker is never touched. The home folder can never be a
+/// skill folder, so nothing wanted is lost.
+pub fn sweep_old_global_skill_commands(home: &str) {
+    remove_skill_command_files(&command_dir(home));
 }
 
 /// The command folder and the agents folder beside it that a sync picks:
@@ -238,23 +255,21 @@ pub fn write_commands_for(dir: &std::path::Path, effective: &[String], keep_skil
 /// marker-stamped skill file that is no longer wanted goes; a file without
 /// the marker is never overwritten or removed.
 pub fn write_skill_commands_with(dir: &std::path::Path, effective: &[String]) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
     let wanted = skill_command_files_in(dir, effective);
-    for stem in SKILL_COMMANDS {
-        let path = dir.join(format!("{stem}.md"));
-        if !wanted.iter().any(|(p, _)| *p == path) && is_our_skill_command(&path) {
-            let _ = std::fs::remove_file(&path);
-        }
+    remove_skill_command_files_except(dir, &wanted);
+    if wanted.is_empty() {
+        // Nothing to write: do not create the folder just to leave it empty.
+        return Ok(());
     }
+    std::fs::create_dir_all(dir).map_err(|e| format!("could not create the skill command folder ({:?})", e.kind()))?;
     let mut first_error: Option<String> = None;
     for (path, contents) in wanted {
         if matches!(std::fs::read_to_string(&path), Ok(t) if !t.contains(COMMAND_MARKER)) {
-            let msg = format!("{} already exists and was not written by this app - left alone", path.display());
-            first_error.get_or_insert(msg);
+            first_error.get_or_insert("a skill command file already exists and was not written by this app - left alone".to_string());
             continue;
         }
-        if let Err(e) = atomic_write(&path, &contents) {
-            first_error.get_or_insert(e);
+        if atomic_write(&path, &contents).is_err() {
+            first_error.get_or_insert("a skill command file could not be written".to_string());
         }
     }
     match first_error {
@@ -263,15 +278,27 @@ pub fn write_skill_commands_with(dir: &std::path::Path, effective: &[String]) ->
     }
 }
 
-/// Take a skill folder's skill commands away: ours only, then the folder if
-/// that leaves it empty.
-pub fn remove_skill_commands_in(dir: &std::path::Path) -> Result<(), String> {
+/// Remove TCM's marker-stamped skill command files from `dir` that are not
+/// in `wanted`. Files only.
+fn remove_skill_command_files_except(dir: &std::path::Path, wanted: &[(PathBuf, String)]) {
     for stem in SKILL_COMMANDS {
         let path = dir.join(format!("{stem}.md"));
-        if is_our_skill_command(&path) {
+        if !wanted.iter().any(|(p, _)| *p == path) && is_our_skill_command(&path) {
             let _ = std::fs::remove_file(&path);
         }
     }
+}
+
+/// Remove every marker-stamped skill command file of ours from `dir`. Files
+/// only, never the folder.
+pub fn remove_skill_command_files(dir: &std::path::Path) {
+    remove_skill_command_files_except(dir, &[]);
+}
+
+/// Take a skill folder's skill commands away: ours only, then the folder if
+/// that leaves it empty.
+pub fn remove_skill_commands_in(dir: &std::path::Path) -> Result<(), String> {
+    remove_skill_command_files(dir);
     let _ = std::fs::remove_dir(dir);
     Ok(())
 }

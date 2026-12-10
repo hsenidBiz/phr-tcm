@@ -744,7 +744,18 @@ pub fn command_files_in(dir: &std::path::Path, disabled: &[String]) -> Vec<(Path
         .filter(|c| !command_off(c, disabled))
         .map(|c| (dir.join(format!("{}.md", c.stem)), command_markdown(c)))
         .collect();
-    for (old, new) in RENAMED_COMMANDS {
+    files.extend(renamed_files_in(dir, disabled, RENAMED_COMMANDS));
+    files
+}
+
+/// The stand-in files for `renamed` (old stem, new stem) pairs. A command
+/// that belongs to a skill folder never gets one in the ordinary set.
+pub fn renamed_files_in(dir: &std::path::Path, disabled: &[String], renamed: &[(&str, &str)]) -> Vec<(PathBuf, String)> {
+    let mut files = Vec::new();
+    for (old, new) in renamed {
+        if SKILL_COMMANDS.contains(new) {
+            continue;
+        }
         let Some(spec) = COMMANDS.iter().find(|c| c.stem == *new) else { continue };
         if command_off(spec, disabled) {
             continue;

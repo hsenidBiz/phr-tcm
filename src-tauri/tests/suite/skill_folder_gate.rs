@@ -107,6 +107,7 @@ async fn route_in_folder_follows_the_saved_list() {
     assert_eq!(outside, (404, NOT_A_SKILL_FOLDER.to_string()));
     let inside = route_in_folder(true, &Caller::Default, &ctx, None, "GET", "/skills/status?feature=x", "", "1").await;
     assert_ne!(inside.1, NOT_A_SKILL_FOLDER);
+    assert_ne!(inside.1, v2_lib::ai_bridge::EXPERIMENTAL_OFF, "let through, not stopped by Experimental being off");
     let (_, tools) = route_in_folder(false, &Caller::Default, &ctx, None, "GET", "/tools", "", "1").await;
     assert_eq!(serde_json::from_str::<serde_json::Value>(&tools).unwrap()["skill_folder_only"], true);
 }
@@ -158,6 +159,36 @@ fn the_listener_reads_the_folder_header() {
     })
     .unwrap();
     assert_ne!(body, NOT_A_SKILL_FOLDER);
+    assert_ne!(body, v2_lib::ai_bridge::EXPERIMENTAL_OFF, "let through, not stopped by Experimental being off");
+}
+
+/// No log line in the skill-folder code carries a folder path, not even through an error text.
+#[test]
+fn no_skill_folder_log_line_carries_a_path() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for f in ["src/skill_folders.rs", "src/commands/skill_folders.rs", "src/commands/skill_folder_sync.rs"] {
+        let text = std::fs::read_to_string(root.join(f)).unwrap();
+        for line in text.lines().filter(|l| l.contains("applog::")) {
+            for bad in ["{path", "{dir", "{root", "{folder", "display()", "{p}", "{p:"] {
+                assert!(!line.contains(bad), "{f}: {line}");
+            }
+        }
+    }
+    // The skill-folder lines of the shared files: the sync, the CLI-free registration and the sentences.
+    let ai = std::fs::read_to_string(root.join("src/commands/ai_tools.rs")).unwrap();
+    let at = ai.find("pub fn register_tools_in_skill_folder(").unwrap();
+    let body = &ai[at..at + 1200];
+    assert!(!body.lines().any(|l| l.contains("applog::") && l.contains('{')), "{body}");
+    let cf = std::fs::read_to_string(root.join("src/commands/command_files.rs")).unwrap();
+    for line in cf.lines().filter(|l| l.contains("applog::") && l.to_lowercase().contains("skill")) {
+        assert!(!line.contains("display()") && !line.contains("{dir") && !line.contains("{path"), "{line}");
+    }
+    // The errors those lines print are path-free by construction: the writer and the sync map them.
+    let sync = std::fs::read_to_string(root.join("src/commands/skill_folder_sync.rs")).unwrap();
+    assert!(sync.contains("registering TCM's tools in a skill folder failed"));
+    let w = &cf[cf.find("pub fn write_skill_commands_with(").unwrap()..];
+    let w = &w[..w.find("\n}").unwrap()];
+    assert!(!w.contains("display()") && !w.contains("{}: {e}"), "{w}");
 }
 
 /// The connector's folder is never logged.

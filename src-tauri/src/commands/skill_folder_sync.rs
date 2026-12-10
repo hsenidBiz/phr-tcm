@@ -23,13 +23,15 @@ fn settle(path: &str, effective: Option<&[String]>, register: Register) -> Resul
     let dir = project_command_dir(path);
     match register(path) {
         Ok(true) => match effective {
+            // The error names no folder: it is logged as it stands.
             Some(eff) => write_skill_commands_with(&dir, eff),
             None => Ok(()),
         },
         Ok(false) => remove_skill_commands_in(&dir),
-        Err(e) => {
+        Err(_) => {
+            // The CLI's own text can echo the folder, so only the kind of failure is kept.
             let _ = remove_skill_commands_in(&dir);
-            Err(e)
+            Err("registering TCM's tools in a skill folder failed".to_string())
         }
     }
 }
@@ -76,4 +78,18 @@ pub fn sync_all(list: &[SkillFolder], effective: &[String], register: Register) 
         }
     }
     first.map_or(Ok(()), Err)
+}
+
+/// The skill folders' part of a sync. With the Experimental tools offered it
+/// is `sync_all`. Otherwise (Experimental off, or Basic mode on) the tools are
+/// not offered, so nothing is registered and no folder is made: TCM's skill
+/// commands are only taken away from every listed folder.
+pub fn sync_skill_folders(list: &[SkillFolder], effective: &[String], register: Register, offered: bool) -> Result<(), String> {
+    if offered {
+        return sync_all(list, effective, register);
+    }
+    for e in list.iter().filter(|e| Path::new(&e.path).is_dir()) {
+        let _ = remove_skill_commands_in(&project_command_dir(&e.path));
+    }
+    Ok(())
 }

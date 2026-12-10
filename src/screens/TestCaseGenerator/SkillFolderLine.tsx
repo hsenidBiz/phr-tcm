@@ -9,9 +9,10 @@ export default function SkillFolderLine({ onOpenSettings }: { onOpenSettings: ()
   if (!loaded) return null;
   const names = folders.filter((f) => f.enabled).map((f) => folderName(f.path));
   if (names.length > 0) return <p className="text-sm text-muted">Set up for: {names.join(", ")}</p>;
+  const message = folders.length > 0 ? "Skill folders are switched off" : "No skill folder yet";
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <p className="text-sm text-muted">No skill folder yet</p>
+      <p className="text-sm text-muted">{message}</p>
       <Button
         variant="outline"
         size="sm"

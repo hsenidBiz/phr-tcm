@@ -79,9 +79,8 @@ fn every_skill_folder_command_checks_experimental_and_the_build() {
     for f in ["pub async fn skill_folders_add(", "pub async fn skill_folders_remove(", "pub async fn skill_folders_set_enabled("] {
         let at = src.find(f).unwrap_or_else(|| panic!("{f}"));
         let rest = &src[at..];
-        // The function ends at the first `}` in column 0 (LF or CRLF alike).
-        let end = rest.find("
-}").expect("the function's closing brace");
+        // The function ends at the first `}` in column 0 (`\n}` also matches under CRLF, where the CR just ends the line before it).
+        let end = rest.find("\n}").expect("the function's closing brace");
         let body = &rest[..end];
         assert!(body.contains("experimental::require()") && body.contains("not_in_dev()"), "{f}");
     }
@@ -121,4 +120,34 @@ fn without_claude_code_no_folder_gets_commands() {
     assert!(dir_has_ours(d.path()));
     sync_all(&[sf(d.path(), true)], &eff(), &missing).unwrap();
     assert!(!dir_has_ours(d.path()));
+}
+
+#[test]
+fn with_the_tools_not_offered_a_sync_registers_nothing_and_makes_no_folder() {
+    use v2_lib::commands::skill_folder_sync::sync_skill_folders;
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let ok = |_: &str| Ok(true);
+    sync_skill_folders(&[sf(a.path(), true)], &eff(), &ok, true).unwrap();
+    assert!(dir_has_ours(a.path()));
+    let dir = project_command_dir(&a.path().to_string_lossy());
+    std::fs::write(dir.join("mine.md"), "mine").unwrap();
+    let calls = RefCell::new(0);
+    let reg = |_: &str| { *calls.borrow_mut() += 1; Ok(true) };
+    sync_skill_folders(&[sf(a.path(), true), sf(b.path(), true)], &eff(), &reg, false).unwrap();
+    assert_eq!(*calls.borrow(), 0, "no registration call");
+    assert!(!dir_has_ours(a.path()), "the old skill files go");
+    assert!(dir.join("mine.md").exists(), "a stranger's file stays");
+    assert!(!project_command_dir(&b.path().to_string_lossy()).exists(), "no empty .claude/commands/tcm");
+}
+
+#[test]
+fn a_registration_failure_names_no_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().to_string_lossy().to_string();
+    let leak = p.clone();
+    let reg = move |_: &str| Err(format!("`claude mcp add` failed: cannot open {leak}"));
+    let e = sync_all(&[sf(d.path(), true)], &eff(), &reg).unwrap_err();
+    assert!(!e.contains(&p), "{e}");
+    let e = apply_change(&[], &[sf(d.path(), true)], Some(&eff()), &reg).unwrap_err();
+    assert!(!e.contains(&p), "{e}");
 }

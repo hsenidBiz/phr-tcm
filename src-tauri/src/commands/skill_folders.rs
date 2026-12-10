@@ -39,8 +39,8 @@ async fn change_folders(app: tauri::AppHandle, change: FolderChange) -> Result<A
     use tauri::Manager;
     let before = current();
     let after = changed(&before, &change, &super::ai_tools::home_dir())?;
-    let saved = app_settings::update(|s| s.skill_folders = after.clone()).map_err(|e| {
-        crate::applog::warn(format!("saving the skill folders failed: {e}"));
+    let saved = app_settings::update(|s| s.skill_folders = after.clone()).map_err(|_| {
+        crate::applog::warn("saving the skill folders failed".to_string());
         SAVE_FAILED.to_string()
     })?;
 
@@ -57,11 +57,12 @@ async fn change_folders(app: tauri::AppHandle, change: FolderChange) -> Result<A
     match job.await {
         Ok(Ok(())) => Ok(saved),
         Ok(Err(e)) => {
+            // `e` names no folder (see `skill_folder_sync`).
             crate::applog::warn(format!("updating a skill folder's commands failed: {e}"));
             Err(FILES_FAILED.to_string())
         }
-        Err(e) => {
-            crate::applog::warn(format!("updating a skill folder's commands stopped early: {e}"));
+        Err(_) => {
+            crate::applog::warn("updating a skill folder's commands stopped early".to_string());
             Err(FILES_FAILED.to_string())
         }
     }
