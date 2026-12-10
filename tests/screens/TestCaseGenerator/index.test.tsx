@@ -188,6 +188,34 @@ test("a saved feature that is not listed, with two workspaces, chooses nothing",
   await waitFor(() => expect(screen.queryByRole("table", { name: "Stages" })).toBeNull());
 });
 
+test("Show it on another feature's step clears a picked page and shows that workspace", async () => {
+  setGeneratorFeature("leave");
+  const ask = { id: 12, feature: "payroll", kind: "confirm", title: "Use it?", text: "t", files: [], payload: null };
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return TWO;
+    if (cmd === "skill_workspace_status") return STATUS;
+    if (cmd === "skill_ask_pending") return ask;
+    if (cmd === "search_wiki_pages") return [HIT];
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("table", { name: "Stages" });
+  fireEvent.click(screen.getByRole("button", { name: "Set up another feature" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Find the feature's wiki page" }), { target: { value: "Leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  fireEvent.click(screen.getByRole("button", { name: "Answer its questions" }));
+  expect(await screen.findByRole("region", { name: "Questions for Leave" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show it" }));
+  expect(await screen.findByRole("table", { name: "Stages" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Questions for Leave" })).toBeNull();
+});
+
 test("a waiting question shows even with no workspace", async () => {
   const ask = { id: 10, feature: null, kind: "confirm", title: "Use the newer page?", text: "The wiki has a newer page.", files: [], payload: null };
   renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: [], skill_ask_pending: ask });

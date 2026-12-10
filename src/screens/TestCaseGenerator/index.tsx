@@ -51,6 +51,12 @@ export default function TestCaseGenerator({
   const page = picked && picked.org === org ? picked.page : null;
   const setPage = (p: AnswerPage | null) => setPicked(p ? { org, page: p } : null);
 
+  // Switching feature always leaves a picked page, whichever control switched it.
+  const showFeature = (f: string | null) => {
+    setPage(null);
+    setGeneratorFeature(f);
+  };
+
   const list = workspaces.data ?? [];
   const feature = saved && list.some((w) => w.feature === saved) ? saved : list.length === 1 ? list[0].feature : null;
   const status = useWorkspaceStatus(org, feature);
@@ -83,7 +89,7 @@ export default function TestCaseGenerator({
     );
   };
 
-  const asks = <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={setGeneratorFeature} />;
+  const asks = <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={showFeature} />;
 
   if (installed.isLoading) {
     return (
@@ -105,7 +111,7 @@ export default function TestCaseGenerator({
     return (
       <div className="space-y-4">
         {asks}
-        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={[]} feature={null} onFeature={setGeneratorFeature} canSetUp={false} onAnswer={setPage} />
+        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={[]} feature={null} onFeature={showFeature} canSetUp={false} onAnswer={setPage} />
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm text-muted">The test case generation skill is not installed.</p>
           <Button variant="outline" size="sm" onClick={onOpenSettings}>
@@ -131,7 +137,7 @@ export default function TestCaseGenerator({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={list} feature={feature} onFeature={(f) => { setPage(null); setGeneratorFeature(f); }} onAnswer={setPage} />
+        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={list} feature={feature} onFeature={showFeature} onAnswer={setPage} />
         <div className="flex flex-wrap items-center gap-2">
           {feature && (
             <Button variant="outline" size="sm" onClick={refresh}>

@@ -21,6 +21,7 @@ import { readQuestions, visibleCards, type StateFilter, type WhoFilter } from ".
 
 const EMPTY: AnswerDraft = { answer: "", doc: "" };
 const CHANGED = "The page changed on the wiki since it was opened. It has been read again, and your answers are kept.";
+const SHOWN_MOVED = "The answers changed since they were shown. Look at the changes again, then save.";
 const NO_NAME =
   "Your Azure DevOps account has no display name to sign the answers with, so answers cannot be saved.";
 
@@ -51,7 +52,10 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
       answer: draftOf(i.q).answer.trim(),
       document_updated: draftOf(i.q).doc.trim() || null,
     }));
-  const docWithoutAnswer = Object.values(drafts).some((d) => d.doc.trim() !== "" && d.answer.trim() === "");
+  const noAnswer = items.filter((i) => draftOf(i.q).doc.trim() !== "" && draftOf(i.q).answer.trim() === "");
+  const docWithoutAnswer = noAnswer.length > 0;
+  const shown = visibleCards(items, who, state);
+  const hiddenNoAnswer = noAnswer.filter((i) => !shown.some((c) => c.q === i.q));
   const canSave = !!read && !!read.answering_as && !!role && answers.length > 0 && !docWithoutAnswer && !busy;
 
   const reread = () => q.refetch();
@@ -97,7 +101,13 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
         void reread();
       }
     } catch (e) {
-      setSaveError(messageOf(e));
+      const text = messageOf(e);
+      if (text === SHOWN_MOVED) {
+        setPending(null);
+        setProblem(text);
+      } else {
+        setSaveError(text);
+      }
     } finally {
       setBusy(false);
     }
@@ -155,7 +165,7 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
                   <option value="answered">Answered</option>
                 </Select>
               </div>
-              {visibleCards(items, who, state).length === 0 ? (
+              {shown.length === 0 ? (
                 <p className="text-sm text-muted">
                   {state === "open" && who === "all" && !items.some((i) => !i.answered)
                     ? "No questions are waiting on an answer."
@@ -163,7 +173,7 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
                 </p>
               ) : (
                 <div className="flex flex-col gap-2">
-                  {visibleCards(items, who, state).map((item) => (
+                  {shown.map((item) => (
                     <QuestionCard
                       key={item.q}
                       item={item}
@@ -194,6 +204,11 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
                   <IconConfirm aria-hidden />
                   Save answers
                 </Button>
+                {hiddenNoAnswer.length > 0 && (
+                  <span className="text-sm text-warning">
+                    {`${hiddenNoAnswer.map((i) => `Q${i.q}`).join(", ")} ${hiddenNoAnswer.length === 1 ? "has" : "have"} Document updated but no answer.`}
+                  </span>
+                )}
               </div>
               {problem && <p className="text-sm text-danger">{problem}</p>}
             </>

@@ -67,7 +67,7 @@ pub fn question_blocks(lines: &[&str]) -> Vec<QuestionBlock> {
     let mut out: Vec<QuestionBlock> = Vec::new();
     let mut section = Section::Other;
     let mut open: Option<(u32, Section, usize)> = None;
-    let mut close = |open: &mut Option<(u32, Section, usize)>, end: usize, out: &mut Vec<QuestionBlock>| {
+    let close = |open: &mut Option<(u32, Section, usize)>, end: usize, out: &mut Vec<QuestionBlock>| {
         if let Some((q, section, start)) = open.take() {
             out.push(QuestionBlock { q, section, start, end, lines: answer_lines(lines, start, end) });
         }

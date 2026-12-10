@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AnswerTarget } from "../../../src/bindings";
 import { setAnswerRole } from "../../../src/lib/answerRole";
 import AnswersPanel from "../../../src/screens/TestCaseGenerator/AnswersPanel";
-import { answerTargetKey } from "../../../src/screens/TestCaseGenerator/queries";
+import { answerTargetKey, generatorKeys } from "../../../src/screens/TestCaseGenerator/queries";
 
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: toastSuccess, error: vi.fn(), info: vi.fn() } }));
@@ -36,11 +36,13 @@ function setup(answers: Record<string, unknown>, target: AnswerTarget = TARGET) 
     if (a instanceof Error) throw a;
     return a ?? null;
   });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <AnswersPanel key={answerTargetKey(target)} org="acme" target={target} />
     </QueryClientProvider>,
   );
+  return client;
 }
 const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
 
@@ -140,6 +142,41 @@ test("save waits for an answer and a role, and for Document updated to have its 
   expect(save).toBeEnabled();
   fireEvent.change(screen.getByRole("textbox", { name: "Document updated for Q4" }), { target: { value: "SDD 2" } });
   expect(save).toBeDisabled();
+});
+
+test("a hidden card's missing answer is named beside Save", async () => {
+  setup({ skill_questions_read: PAGE_READ });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Document updated for Q4" }), { target: { value: "SDD 2" } });
+  await typeAnswer(1, "Yes");
+  await pick("For", "BA");
+  expect(screen.queryByRole("article", { name: /^Q4\./ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Save answers" })).toBeDisabled();
+  expect(screen.getByText("Q4 has Document updated but no answer.")).toBeInTheDocument();
+});
+
+test("a draft for a question no longer on the page does not disable Save", async () => {
+  const gone = PAGE.replace(/### Q4\.[\s\S]*?(?=## Closed)/, "");
+  expect(gone).not.toContain("### Q4.");
+  const client = setup({
+    skill_questions_read: (n: number) => (n === 1 ? PAGE_READ : { ...PAGE_READ, text: gone }),
+  });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Document updated for Q4" }), { target: { value: "SDD 2" } });
+  await typeAnswer(1, "Yes");
+  expect(screen.getByRole("button", { name: "Save answers" })).toBeDisabled();
+  await client.invalidateQueries({ queryKey: generatorKeys.questions("acme", answerTargetKey(TARGET)) });
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Document updated for Q4" })).toBeNull());
+  expect(screen.getByRole("button", { name: "Save answers" })).toBeEnabled();
+});
+
+test("a save that finds the shown changes moved closes the dialog and says so under Save", async () => {
+  const moved = "The answers changed since they were shown. Look at the changes again, then save.";
+  setup({ skill_questions_read: PAGE_READ, skill_answers_preview: READY, skill_answers_save: new Error(moved) });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, save to the wiki" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText(moved)).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes");
 });
 
 test("with_no_name_save_is_unavailable", async () => {
