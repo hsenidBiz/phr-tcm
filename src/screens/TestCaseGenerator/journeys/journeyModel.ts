@@ -99,10 +99,10 @@ function sharesFirstWord(labels: string[]): boolean {
   return split.every((w) => w !== null && w[0] === first);
 }
 
-/** UAC chips (a shared first word shown once), then question badges. An existing step has no UAC chips. */
+/** UAC chips (a shared first word shown once), then question badges. An existing step and a question step have no UAC chips. */
 export function badgesOf(node: JourneyNode): Badge[] {
   const out: Badge[] = [];
-  if (node.existing === null) {
+  if (node.existing === null && node.kind !== "question") {
     const shorten = sharesFirstWord(node.uac);
     node.uac.forEach((label, i) => {
       out.push({ kind: "uac", label, text: shorten && i > 0 ? label.slice(label.indexOf(" ") + 1) : label });

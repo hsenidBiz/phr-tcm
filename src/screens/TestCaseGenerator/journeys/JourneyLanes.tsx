@@ -12,11 +12,22 @@ type Props = {
   bands: readonly Band[];
   folded: ReadonlySet<number>;
   onToggleLane: (index: number) => void;
+  /** Keyboard focus reached a fold button: bring its lane's title row into view. */
+  onReveal: (index: number) => void;
 };
+
+/** True when focus came from the keyboard (a mouse press never counts). */
+function keyboardFocus(el: EventTarget): boolean {
+  try {
+    return (el as Element).matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
 
 const size = (n: number | null): n is number => n !== null && Number.isFinite(n);
 
-function JourneyLanesView({ geometry, bands, folded, onToggleLane }: Props) {
+function JourneyLanesView({ geometry, bands, folded, onToggleLane, onReveal }: Props) {
   return (
     <>
       {geometry.lanes.map((lane, index) => {
@@ -40,6 +51,7 @@ function JourneyLanesView({ geometry, bands, folded, onToggleLane }: Props) {
                 aria-label={name}
                 title={name}
                 className="inline-flex size-5 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-text"
+                onFocus={(e) => { if (keyboardFocus(e.currentTarget)) onReveal(index); }}
                 onClick={() => onToggleLane(index)}
               >
                 <Glyph aria-hidden className="size-3.5" />

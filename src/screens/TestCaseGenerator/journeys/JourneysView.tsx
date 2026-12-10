@@ -1,7 +1,7 @@
 // The journeys diagram on the Analysis tab: drawn natively from the layout
 // Rust returns, or, when the layout fails its checks, the picture as before
 // with the reason and the checks' own sentences.
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JourneyGeometry } from "../../../bindings";
 import { Button } from "../../../components/ui/button";
 import { Select } from "../../../components/ui/select";
@@ -37,6 +37,9 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
   );
   const openQuestions = useMemo(() => openQuestionNumbers(questions.data), [questions.data]);
   const uacs = useMemo(() => (geometry ? uacOptions(geometry.nodes) : []), [geometry]);
+  // A read that goes bad ends full screen for good: a later valid layout must not reopen it.
+  const usable = geometry !== null && !journeys.isError;
+  useEffect(() => { if (!usable) setFull(false); }, [usable]);
   const picture = svgPath ? <Chart org={org} feature={feature} path={svgPath} label={label} /> : null;
 
   if (journeys.isError) {
@@ -89,7 +92,7 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
         onBadge={onBadge}
         header={header}
       />
-      {full && (
+      {full && usable && (
         <JourneysFullScreen
           geometry={geometry}
           label={label}

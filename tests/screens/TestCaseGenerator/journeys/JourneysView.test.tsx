@@ -124,6 +124,21 @@ test("the same refresh with full screen open leaves it open and usable", async (
   expect(dialog.querySelector('[data-step="pick"]')).not.toBeNull();
 });
 
+test("full screen does not reopen by itself when a bad read is followed by a good one", async () => {
+  const { client } = setup(ok(GEOMETRY));
+  await screen.findByRole("list", { name: "Legend" });
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+  await screen.findByRole("dialog", { name: "User journeys" });
+  mockIPC((cmd) => (cmd === "skill_journeys_layout" ? { geometry: null, reason: "Bad.", problems: [] } : cmd === "skill_questions_read" ? PAGE_READ : null));
+  await client.invalidateQueries();
+  await screen.findByText("Bad.");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  mockIPC((cmd) => (cmd === "skill_journeys_layout" ? ok(GEOMETRY) : cmd === "skill_questions_read" ? PAGE_READ : null));
+  await client.invalidateQueries();
+  await screen.findByRole("list", { name: "Legend" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("a layout with a reason shows the picture, the reason and the checks", async () => {
   setup({ geometry: null, reason: "The journeys file did not pass its checks.", problems: ["no nodes"] }, PAGE_READ, "test-analysis/journeys.svg");
   expect(await screen.findByText("The journeys file did not pass its checks.")).toBeInTheDocument();

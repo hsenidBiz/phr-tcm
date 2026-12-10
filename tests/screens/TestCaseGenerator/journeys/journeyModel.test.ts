@@ -107,6 +107,7 @@ test("badgesOf: UAC chips share their first word, then Q badges", () => {
     { kind: "uac", label: "UAC 1.3", text: "1.3" },
     { kind: "question", q: "2", num: 2 },
   ]);
+  expect(badgesOf(node("n", { kind: "question", uac: ["UAC 1.2"], q: ["2"] }))).toEqual([{ kind: "question", q: "2", num: 2 }]);
   expect(badgesOf(node("n", { kind: "question", q: ["1a"] }))).toEqual([{ kind: "question", q: "1a", num: null }]);
   expect(badgesOf(node("n"))).toEqual([]);
 });

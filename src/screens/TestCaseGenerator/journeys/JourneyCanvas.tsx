@@ -48,8 +48,8 @@ export default function JourneyCanvas({ geometry, label, folded, onToggleLane, u
   }, [geometry, bands]);
 
   // Stable handlers: the cards are memoised, and these are what they hold.
-  const latest = useRef({ onBadge, reveal: pz.reveal, geometry, tops });
-  latest.current = { onBadge, reveal: pz.reveal, geometry, tops };
+  const latest = useRef({ onBadge, reveal: pz.reveal, geometry, tops, bands });
+  latest.current = { onBadge, reveal: pz.reveal, geometry, tops, bands };
   const handleBadge = useCallback((b: Badge) => latest.current.onBadge(b), []);
   const handleActive = useCallback((id: string, on: boolean) => setHover((h) => (on ? id : h === id ? null : h)), []);
   const handleReveal = useCallback((id: string) => {
@@ -59,14 +59,22 @@ export default function JourneyCanvas({ geometry, label, folded, onToggleLane, u
     reveal({ x: num(n.x), y: t.get(id) ?? num(n.y), w: num(n.w), h: num(n.h) });
   }, []);
 
+  const handleRevealLane = useCallback((index: number) => {
+    const { geometry: g, bands: b, reveal } = latest.current;
+    const lane = g.lanes[index];
+    if (!lane) return;
+    const top = shiftY(num(lane.y), b);
+    reveal({ x: num(lane.x), y: top, w: num(lane.w), h: Math.max(shiftY(num(lane.y) + num(lane.h), b) - top, 0) });
+  }, []);
+
   return (
     <div className={fill ? "flex min-h-0 flex-1 flex-col gap-2" : "flex flex-col gap-2"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">{header}</div>
         <PanZoomControls pz={pz} />
       </div>
-      <PanZoomViewport pz={pz} label={label} fill={fill}>
-        <JourneyLanes geometry={geometry} bands={bands} folded={folded} onToggleLane={onToggleLane} />
+      <PanZoomViewport pz={pz} label={label} fill={fill} lockScroll>
+        <JourneyLanes geometry={geometry} bands={bands} folded={folded} onToggleLane={onToggleLane} onReveal={handleRevealLane} />
         <JourneyEdges
           geometry={geometry}
           bands={bands}

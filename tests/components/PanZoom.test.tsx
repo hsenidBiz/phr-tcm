@@ -135,11 +135,13 @@ const VIEWPORT = { w: 600, h: 300 };
 const CONTENT = { w: 1136, h: 200 };
 
 function Harness({
+  lockScroll,
   onBox = () => {},
   onButton = () => {},
   content = CONTENT,
   minScale,
 }: {
+  lockScroll?: boolean;
   onBox?: () => void;
   onButton?: () => void;
   content?: Size;
@@ -149,7 +151,7 @@ function Harness({
   return (
     <div>
       <PanZoomControls pz={pz} />
-      <PanZoomViewport pz={pz} label="Cycle map" testId="viewport">
+      <PanZoomViewport pz={pz} label="Cycle map" testId="viewport" lockScroll={lockScroll}>
         <div data-testid="box" style={{ position: "absolute", left: 0, top: 0, width: 200, height: 100 }} onClick={onBox}>
           <button onClick={onButton}>Open a template</button>
         </div>
@@ -475,8 +477,18 @@ describe("PanZoom", () => {
     expect(readView()).toEqual({ s: 0.5, tx: 16, ty: 100 });
   });
 
-  test("a native scroll of the viewport is put back to 0", () => {
+  test("a native scroll of the viewport is left alone by default", () => {
     render(<Harness />);
+    const viewport = screen.getByTestId("viewport");
+    viewport.scrollTop = 50;
+    viewport.scrollLeft = 30;
+    fireEvent.scroll(viewport);
+    expect(viewport.scrollTop).toBe(50);
+    expect(viewport.scrollLeft).toBe(30);
+  });
+
+  test("with lockScroll a native scroll of the viewport is put back to 0", () => {
+    render(<Harness lockScroll />);
     const viewport = screen.getByTestId("viewport");
     viewport.scrollTop = 50;
     viewport.scrollLeft = 30;

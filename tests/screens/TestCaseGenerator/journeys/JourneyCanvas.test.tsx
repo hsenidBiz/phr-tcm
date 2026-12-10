@@ -97,6 +97,34 @@ describe("JourneyCanvas", () => {
     expect(tx(container)).not.toBe(before);
   });
 
+  test("keyboard focus on a lane's fold button reveals it", () => {
+    vi.spyOn(Element.prototype, "matches").mockImplementation((sel: string) => sel === ":focus-visible");
+    const geometry: JourneyGeometry = {
+      ...GEOMETRY,
+      height: 20000,
+      lanes: GEOMETRY.lanes.map((l, i) => (i === 1 ? { ...l, y: 19000 } : l)),
+      nodes: GEOMETRY.nodes.filter((n) => n.lane !== 1),
+    };
+    const { container } = draw({ geometry });
+    const before = tx(container);
+    fireEvent.focus(container.querySelector("[data-lane=\"1\"] button")!);
+    expect(tx(container)).not.toBe(before);
+  });
+
+  test("a mouse focus on a fold button does not move the map", () => {
+    vi.spyOn(Element.prototype, "matches").mockImplementation(() => false);
+    const geometry: JourneyGeometry = {
+      ...GEOMETRY,
+      height: 20000,
+      lanes: GEOMETRY.lanes.map((l, i) => (i === 1 ? { ...l, y: 19000 } : l)),
+      nodes: GEOMETRY.nodes.filter((n) => n.lane !== 1),
+    };
+    const { container } = draw({ geometry });
+    const before = tx(container);
+    fireEvent.focus(container.querySelector("[data-lane=\"1\"] button")!);
+    expect(tx(container)).toBe(before);
+  });
+
   test("a folded lane hides its steps, keeps its title row and pulls the lanes below up", () => {
     const { container, rerender, props } = draw();
     const before = Number.parseFloat(card(container, "done").style.top);

@@ -445,6 +445,7 @@ export function PanZoomViewport({
   label,
   testId,
   fill,
+  lockScroll,
   children,
 }: {
   pz: PanZoomController;
@@ -453,6 +454,9 @@ export function PanZoomViewport({
   testId?: string;
   /** Fill the space the parent gives it instead of sizing to the content. */
   fill?: boolean;
+  /** Put a native scroll of the box back to 0, so only the transform moves the
+   *  map. Only for a caller whose focusable content reveals itself on focus. */
+  lockScroll?: boolean;
   children: ReactNode;
 }) {
   const { view, content } = pz;
@@ -480,11 +484,15 @@ export function PanZoomViewport({
       onBlur={pz.onBlur}
       onClickCapture={pz.onClickCapture}
       onKeyDown={pz.onKeyDown}
-      // Focus can scroll an overflow-hidden box natively; only the transform moves the map.
-      onScroll={(e) => {
-        e.currentTarget.scrollLeft = 0;
-        e.currentTarget.scrollTop = 0;
-      }}
+      // Focus can scroll an overflow-hidden box natively; with lockScroll only the transform moves the map.
+      onScroll={
+        lockScroll
+          ? (e) => {
+              e.currentTarget.scrollLeft = 0;
+              e.currentTarget.scrollTop = 0;
+            }
+          : undefined
+      }
     >
       <div
         className={cn(
