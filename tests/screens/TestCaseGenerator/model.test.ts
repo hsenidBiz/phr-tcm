@@ -209,6 +209,17 @@ test("sentence capitalises the first character only", () => {
   expect(sentence("")).toBe("");
 });
 
+test("wikiMarkdown gives a bold or italic heading its missing space", () => {
+  expect(wikiMarkdown("#**Employee Attributes**")).toBe("# **Employee Attributes**");
+  expect(wikiMarkdown("###**UAC 1.1 – Access Employee Attributes**")).toBe("### **UAC 1.1 – Access Employee Attributes**");
+  expect(wikiMarkdown("##_Note_")).toBe("## _Note_");
+  expect(wikiMarkdown("###***Both***")).toBe("### ***Both***");
+  // Still not a heading: a work item, a bare marker run, or a number in bold.
+  expect(wikiMarkdown("#138110")).toBe("#138110");
+  expect(wikiMarkdown("#**")).toBe("#**");
+  expect(wikiMarkdown("#**42**")).toBe("#**42**");
+});
+
 test("wikiMarkdown gives a heading its missing space", () => {
   expect(wikiMarkdown("#Employee Attributes")).toBe("# Employee Attributes");
   expect(wikiMarkdown("###Description")).toBe("### Description");

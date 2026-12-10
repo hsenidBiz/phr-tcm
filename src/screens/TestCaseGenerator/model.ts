@@ -139,7 +139,7 @@ export const LOCAL_ONLY_SENTENCE = sentence(LOCAL_ONLY);
 
 /**
  * Azure DevOps shows `###Description` (no space) as a heading; CommonMark needs the space. Insert one after 1-6
- * hashes that run straight into a letter. Digits stay (`#138110` is a work item), fenced code is left alone,
+ * hashes that run straight into a letter, or into bold or italic markers before one (`###**Description**`). Digits stay (`#138110` is a work item), fenced code is left alone,
  * and every line ending is kept.
  */
 export function wikiMarkdown(md: string): string {
@@ -159,7 +159,9 @@ export function wikiMarkdown(md: string): string {
         if (f && f[1][0] === fence[0] && f[1].length >= fence.length && part.trim() === f[1]) fence = null;
         return part;
       }
-      return part.replace(/^( {0,3}#{1,6})(?=\p{L})/u, "$1 ");
+      // "###**Description**": the wiki also reads hashes before bold or italic text as a heading, when the
+      // emphasis closes on the line ("#_x" stays text).
+      return part.replace(/^( {0,3}#{1,6})(?=\p{L}|(\*{1,3}|_{1,3})\p{L}.*\2)/u, "$1 ");
     })
     .join("");
 }
