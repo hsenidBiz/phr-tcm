@@ -345,6 +345,7 @@ pub const EXPERIMENTAL_TOOLS: &[&str] = &[
     "skill_upload",
     "ask_user",
     "skill_sources",
+    "skill_names",
     "pairwise",
 ];
 
@@ -1952,6 +1953,7 @@ pub const CLAUDE_SKILL_RULES: &[&str] = &[
     "mcp__tcm__ask_user",
     "mcp__tcm__pairwise",
     "mcp__tcm__skill_sources",
+    "mcp__tcm__skill_names",
 ];
 
 /// `CLAUDE_SKILL_RULES` as Cursor's allowlist entries.
@@ -1964,6 +1966,7 @@ pub const CURSOR_SKILL_ENTRIES: &[&str] = &[
     "tcm:ask_user",
     "tcm:pairwise",
     "tcm:skill_sources",
+    "tcm:skill_names",
 ];
 
 /// The tool an allow entry is for: `mcp__tcm__<tool>` (Claude Code) or

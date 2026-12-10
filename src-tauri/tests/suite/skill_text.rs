@@ -37,6 +37,7 @@ fn preamble_lists_replaces_in_order() {
     assert!(p.contains("- `scripts/flowkit.py` -> `draw_journeys`"), "{p}");
     assert!(p.contains("- `scripts/pairwise.py` -> `pairwise`"), "{p}");
     assert!(p.contains("- `scripts/workspace.py sources` -> `skill_sources`"), "{p}");
+    assert!(p.contains("- `scripts/workspace.py names` -> `skill_names`"), "{p}");
     let mut last = 0;
     for (script, tool) in map.replaces {
         let at = p.find(&format!("- `{script}` -> `{tool}`")).unwrap();
@@ -134,6 +135,7 @@ fn known_tools_cover_phase2() {
         "skill_publish",
         "skill_upload",
         "skill_sources",
+        "skill_names",
         "pairwise",
         "draw_journeys",
         "draw_test_design",

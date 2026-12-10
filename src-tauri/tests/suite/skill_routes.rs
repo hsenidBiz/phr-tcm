@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use v2_lib::ai_bridge::{
-    skills_ask_in, skills_draw_journeys_in, skills_draw_test_design_in, skills_get_in, skills_pairwise, skills_publish_in,
+    skills_ask_in, skills_draw_journeys_in, skills_draw_test_design_in, skills_get_in, skills_names_in, skills_pairwise, skills_publish_in,
     skills_setup_in, skills_sources_in, skills_status_in, skills_upload_in, BridgeContext,
 };
 use v2_lib::skills::ask::{self, AskAnswer, BUSY, TIMED_OUT};
@@ -147,6 +147,17 @@ async fn sources_and_pairwise_reach_their_handlers() {
     let got = skills_sources_in(d.path(), r#"{"feature":"demo","code":"c"}"#).await;
     assert_eq!(got.0, 404, "no workspace yet: {got:?}");
 
+    let got = skills_names_in(d.path(), r#"{"feature":"../x"}"#).await;
+    assert_eq!(got.0, 400, "{got:?}");
+    let got = skills_names_in(d.path(), r#"{"feature":"demo","area":"a"}"#).await;
+    assert_eq!(got.0, 404, "no workspace yet: {got:?}");
+    let got = skills_names_in(d.path(), "nope").await;
+    assert_eq!(got.0, 400, "{got:?}");
+    set_up(d.path(), "demo");
+    let got = skills_names_in(d.path(), r#"{"feature":"demo","area":"a"}"#).await;
+    assert_eq!(got.0, 200, "{got:?}");
+    assert_eq!(serde_json::from_str::<Value>(&got.1).unwrap(), json!({"module":null,"feature":null,"area":"a"}));
+
     let got = skills_pairwise(&json!({ "parameters": ["A=1,2", "B=x,y"] }).to_string()).await;
     assert_eq!(got.0, 200, "{got:?}");
     assert!(!parse(&got)["rows"].as_array().expect("rows").is_empty(), "{got:?}");
@@ -270,6 +281,7 @@ async fn every_dispatched_pair_is_routed() {
         ("POST", "/skills/upload"),
         ("POST", "/skills/ask"),
         ("POST", "/skills/sources"),
+        ("POST", "/skills/names"),
         ("POST", "/skills/pairwise"),
     ] {
         // the answer is whatever the handler says, never the router's empty 404.

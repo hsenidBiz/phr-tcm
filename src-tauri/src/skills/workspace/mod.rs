@@ -6,6 +6,7 @@
 pub mod comment;
 pub mod common;
 pub mod links;
+pub mod names;
 pub mod publish;
 pub mod publish_plan;
 pub mod registry;

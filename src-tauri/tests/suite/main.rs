@@ -344,6 +344,7 @@ mod skill_upload;
 mod skill_workspace_commands;
 mod skill_tcm_map;
 mod skill_drift;
+mod skill_names;
 mod skill_sources;
 mod skill_pairwise;
 mod skill_text;

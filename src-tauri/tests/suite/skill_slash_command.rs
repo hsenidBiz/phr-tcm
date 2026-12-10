@@ -58,10 +58,10 @@ fn command_body_never_names_a_script_to_run() {
 #[test]
 fn skill_rules_follow_experimental() {
     let off = plan_allow_asking(&skill_state(false), &[], &[], &[], CLAUDE_SKILL_RULES, true);
-    assert_eq!(off.take.len(), 8, "{off:?}");
+    assert_eq!(off.take.len(), 9, "{off:?}");
     assert!(off.put.is_empty(), "{off:?}");
     let on = plan_allow_asking(&skill_state(true), &[], &[], &[], CLAUDE_SKILL_RULES, true);
-    assert_eq!(on.put.len(), 8, "{on:?}");
+    assert_eq!(on.put.len(), 9, "{on:?}");
     assert!(on.take.is_empty(), "{on:?}");
 }
 
@@ -70,7 +70,7 @@ fn ask_user_is_never_auto_allowed_while_no_screen_can_answer() {
     let state = skill_state(true);
     let plan = plan_allow_asking(&state, &[], &[], &[], CLAUDE_SKILL_RULES, false);
     assert_eq!(plan.take, vec!["mcp__tcm__ask_user"]);
-    assert_eq!(plan.put.len(), 7);
+    assert_eq!(plan.put.len(), 8);
     assert!(!plan.put.iter().any(|e| e.contains("ask_user")));
     // The production plan: the screen can answer, so ask_user is allowed.
     let prod = v2_lib::ai_tools::plan_allow_with(&state, &[], &[], &[], CLAUDE_SKILL_RULES);
@@ -83,7 +83,7 @@ fn a_tool_the_person_switched_off_stays_out_even_with_experimental_on() {
     s.disabled = Some(vec!["ask_user".to_string()]);
     let plan = plan_allow_asking(&s, &[], &[], &[], CLAUDE_SKILL_RULES, true);
     assert_eq!(plan.take, vec!["mcp__tcm__ask_user"]);
-    assert_eq!(plan.put.len(), 7);
+    assert_eq!(plan.put.len(), 8);
 }
 
 #[test]
@@ -101,5 +101,5 @@ fn entries_name_offered_tools() {
     let claude: Vec<&str> = CLAUDE_SKILL_RULES.iter().map(|e| entry_tool(e)).collect();
     let cursor: Vec<&str> = CURSOR_SKILL_ENTRIES.iter().map(|e| entry_tool(e)).collect();
     assert_eq!(claude, cursor);
-    assert_eq!(claude.len(), 8);
+    assert_eq!(claude.len(), 9);
 }
