@@ -127,6 +127,11 @@ fn missed_note(what: &str, page: &str) -> String {
     format!("{what} is linked in {page}, but the wiki does not hold it. It was not downloaded")
 }
 
+/// The sentence for a linked file over the size cap: it stays a link, and the rest of setup goes on.
+fn too_big_note(what: &str, page: &str) -> String {
+    format!("{what} is linked in {page}, but it is too large to download. It was not downloaded")
+}
+
 /// The documents setup keeps, with their local names, and the notes about those it leaves out.
 fn plan_inputs(snap: &Snapshot) -> (Vec<NewInput<'_>>, Vec<String>) {
     let mut out = Vec::new();
@@ -189,10 +194,10 @@ fn input_files<'a>(files: impl Iterator<Item = (&'a str, &'a [String])>) -> BTre
 /// a page renamed only in case keeps its file.
 fn dropped_files(reg: &Registry, new: &[Input]) -> Vec<String> {
     let kept: BTreeSet<String> =
-        input_files(new.iter().map(|i| (i.file.as_str(), i.attachments.as_slice()))).iter().map(|f| f.to_ascii_lowercase()).collect();
+        input_files(new.iter().map(|i| (i.file.as_str(), i.attachments.as_slice()))).iter().map(|f| f.to_lowercase()).collect();
     input_files(reg.inputs.iter().map(|i| (i.file.as_str(), i.attachments.as_slice())))
         .into_iter()
-        .filter(|f| !kept.contains(&f.to_ascii_lowercase()))
+        .filter(|f| !kept.contains(&f.to_lowercase()))
         .collect()
 }
 
@@ -302,7 +307,7 @@ fn stage_action(dir: &Path, reg: &Registry, spec: &StageSpec, view: &StageView, 
 
 /// A wiki attachment already saved here is never replaced under the same name, so one on disk is current.
 fn already_here(dir: &Path, kind: &str, name: &str, source: &str) -> bool {
-    source.starts_with("/.attachments/") && join_no_links(dir, &[kind, INPUT_FILES, name]).is_ok_and(|p| is_regular_file(&p))
+    matches!(LinkSource::of(source), LinkSource::Attachment(_)) && join_no_links(dir, &[kind, INPUT_FILES, name]).is_ok_and(|p| is_regular_file(&p))
 }
 
 /// What the documents' links need from the wiki: every linked file not already here, once.
@@ -410,6 +415,7 @@ pub fn apply_setup(
     snap: &Snapshot,
     plan: &SetupPlan,
     fetched: &BTreeMap<String, Vec<u8>>,
+    too_big: &BTreeSet<String>,
     today: &str,
 ) -> Result<Value, String> {
     let new_path = normalize_path(&snap.feature.path);
@@ -453,6 +459,8 @@ pub fn apply_setup(
             if have {
                 swaps.insert(link.target.clone(), local_link(name));
                 attached.insert(key);
+            } else if too_big.contains(&key) {
+                notes.push(too_big_note(&unquote(&link.target), &i.page.path));
             } else {
                 notes.push(missed_note(&unquote(&link.target), &i.page.path));
             }

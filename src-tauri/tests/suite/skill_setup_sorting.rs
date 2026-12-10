@@ -123,7 +123,7 @@ async fn test_no_requirement_page_stops_and_no_solution_page_is_requirement_only
     mount(&s, FEATURE, Some(9), "The feature page", &[]).await;
     let (code, out) = setup(&s, root.path(), json!({ "feature": "feature-9-upload" })).await;
     assert_eq!(code, 200, "{out}");
-    assert_eq!(out["unsorted"], json!([{ "page": ".", "read_from": ".", "starts_with": "The feature page" }]));
+    assert_eq!(out["unsorted"], json!([{ "page": ".", "pages": [], "read_from": ".", "starts_with": "The feature page" }]));
     assert_eq!(out["next"], "setup");
     assert_eq!(out["blocked"]["analysis"], "no requirement document yet: run setup");
     assert_eq!(out["documents"], json!([]));

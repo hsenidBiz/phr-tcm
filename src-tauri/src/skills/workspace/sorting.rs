@@ -116,9 +116,8 @@ pub fn placed(roots: &[Root<'_>]) -> Vec<Placed> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Waiting {
     pub page: String,
-    /// The pages under it; none for the feature page itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pages: Option<Vec<String>>,
+    /// The pages under it; empty for the feature page itself.
+    pub pages: Vec<String>,
     pub read_from: Option<String>,
     pub starts_with: String,
 }

@@ -76,7 +76,7 @@ fn with_analysis(mut s: Snapshot, text: &str, version: &str) -> Snapshot {
 fn step(dir: &Path, reg: &mut Registry, s: &Snapshot, prefer: Option<Prefer>) -> (SetupPlan, Value) {
     let plan = plan_setup(dir, reg, s, prefer).unwrap();
     let fetched: BTreeMap<String, Vec<u8>> = plan.fetch.iter().map(|(k, _)| (k.clone(), b"<svg/>".to_vec())).collect();
-    let out = apply_setup(dir, reg, s, &plan, &fetched, TODAY).unwrap();
+    let out = apply_setup(dir, reg, s, &plan, &fetched, &Default::default(), TODAY).unwrap();
     (plan, out)
 }
 
@@ -371,7 +371,7 @@ fn a_stage_or_input_folder_that_is_a_junction_is_refused() {
         let mut reg = new_registry(block());
         let s = if with_stage { with_analysis(two_docs(), "text", "t1") } else { two_docs() };
         let plan = plan_setup(&dir, &reg, &s, None);
-        let result = plan.and_then(|p| apply_setup(&dir, &mut reg, &s, &p, &BTreeMap::new(), TODAY));
+        let result = plan.and_then(|p| apply_setup(&dir, &mut reg, &s, &p, &BTreeMap::new(), &Default::default(), TODAY));
         let err = result.expect_err("a link is not followed");
         assert!(err.contains("link"), "{err}");
         assert!(!err.contains(root.path().to_str().unwrap()));

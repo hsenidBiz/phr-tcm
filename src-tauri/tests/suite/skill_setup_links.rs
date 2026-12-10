@@ -280,6 +280,45 @@ async fn a_linked_file_the_wiki_does_not_hold_is_a_note_and_the_link_stays() {
 }
 
 #[tokio::test]
+async fn a_linked_file_over_the_cap_is_a_note_and_setup_continues() {
+    let s = MockServer::start().await;
+    mount(&s, &[("Doc", "![big](/.attachments/big.png)
+![ok](/.attachments/ok.png)", Some("/Doc.md"))]).await;
+    // One byte over the cap: refused by its length, before any body is read.
+    item(&s, "/.attachments/big.png", &vec![0u8; 20 * 1024 * 1024 + 1]).await;
+    item(&s, "/.attachments/ok.png", b"OK").await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&s, root.path(), first()).await;
+    assert_eq!(code, 200, "{out}");
+    let ws = workspace(root.path());
+    assert_eq!(
+        std::fs::read_to_string(ws.join("requirement/Doc.md")).unwrap(),
+        "![big](/.attachments/big.png)
+![ok](attachments/ok.png)",
+        "the big link is left unchanged and the other is saved"
+    );
+    assert!(!ws.join("requirement/attachments/big.png").exists());
+    assert_eq!(std::fs::read(ws.join("requirement/attachments/ok.png")).unwrap(), b"OK");
+    assert_eq!(strings(&out["attachments"]), ["requirement/attachments/ok.png"]);
+    let notes = strings(&out["notes"]);
+    assert!(
+        notes.contains(&format!("/.attachments/big.png is linked in {FEATURE}/Requirement/Doc, but it is too large to download. It was not downloaded")),
+        "{notes:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_wiki_attachment_with_two_dots_in_its_name_is_downloaded() {
+    let s = MockServer::start().await;
+    mount(&s, &[("Doc", "![r](/.attachments/report..v2.png)", Some("/Doc.md"))]).await;
+    item(&s, "/.attachments/report..v2.png", b"R").await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&s, root.path(), first()).await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(std::fs::read(workspace(root.path()).join("requirement/attachments/report..v2.png")).unwrap(), b"R");
+}
+
+#[tokio::test]
 async fn a_linked_file_that_comes_back_different_mid_setup_is_changed_while_running() {
     let s = MockServer::start().await;
     mount(&s, &[("Doc", "![a](/.attachments/a.png) ![b](/.attachments/b.png)", Some("/Doc.md"))]).await;

@@ -129,7 +129,8 @@ async fn read_snapshot(
             }
         }
         let start = opening(&reg.wiki.feature_path, &candidates, &texts);
-        let pages = (!is_tree).then(|| pages_under(node).iter().map(|k| rel_path(&reg.wiki.feature_path, &k.path)).collect());
+        let pages: Vec<String> =
+            if is_tree { Vec::new() } else { pages_under(node).iter().map(|k| rel_path(&reg.wiki.feature_path, &k.path)).collect() };
         unsorted.push(Waiting {
             page: rel_path(&reg.wiki.feature_path, &node.path),
             pages,
@@ -293,9 +294,11 @@ async fn setup_inner(
         })?;
         fetched.insert(key.clone(), bytes);
     }
+    let mut too_big = BTreeSet::new();
     for (key, from) in &plan.linked {
+        // A wiki attachment is a repository file under `/.attachments/`: read by the one path check, so a name with `..` in it still works.
         let got = match from {
-            LinkSource::Attachment(name) => c.wiki_attachment_bytes(&w, name).await,
+            LinkSource::Attachment(name) => c.wiki_file_bytes(&w, &format!("/.attachments/{name}")).await,
             LinkSource::Repo(path) => c.wiki_file_bytes(&w, path).await,
         };
         match got {
@@ -304,6 +307,10 @@ async fn setup_inner(
             }
             // A file a document links that the wiki does not hold is a note, not a stop: it is left out of `fetched`.
             Err(AdoError::NotFound) => {}
+            // One over the size cap is a note too: the rest of the setup goes on.
+            Err(AdoError::Http { status: 413, .. }) => {
+                too_big.insert(key.clone());
+            }
             Err(other) => return Err(ado_text(&other)),
         }
     }
@@ -327,7 +334,7 @@ async fn setup_inner(
     // Hashing and writing files: off the async threads.
     let job_dir = dir.clone();
     let (_, applied) = blocking(move || {
-        let applied = apply_setup(&job_dir, &mut reg, &snap, &again, &fetched, &today());
+        let applied = apply_setup(&job_dir, &mut reg, &snap, &again, &fetched, &too_big, &today());
         (reg, applied)
     })
     .await?;
