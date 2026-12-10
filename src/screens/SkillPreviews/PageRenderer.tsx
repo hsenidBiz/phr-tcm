@@ -39,7 +39,7 @@ export default function PageRenderer({ page }: { page: SkillPageView }) {
         {page.summary && <MarkdownView text={page.summary} />}
       </header>
       {page.sections.map((section, i) => (
-        <SectionFrame key={i} section={section} index={i}>
+        <SectionFrame key={`${i}:${section.block}`} section={section} index={i}>
           {section.data ? (
             <Block data={section.data} label={sectionTitle(section)} />
           ) : (

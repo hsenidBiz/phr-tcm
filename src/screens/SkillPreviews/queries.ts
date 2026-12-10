@@ -31,6 +31,10 @@ export function useRemoveSkillPreview(): UseMutationResult<void, Error, string> 
     mutationFn: async (id: string) => {
       await unwrapStr(commands.removeSkillPreview(id));
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: skillPreviewKeys.list }),
+    // The list first, so the selection has moved off the removed page; then its read query is dropped, never refetched.
+    onSuccess: async (_, id) => {
+      await qc.invalidateQueries({ queryKey: skillPreviewKeys.list, exact: true });
+      qc.removeQueries({ queryKey: skillPreviewKeys.page(id), exact: true });
+    },
   });
 }

@@ -24,7 +24,7 @@ export default function PageList({
               p.id === selected ? "border-accent bg-surface-2" : "border-border hover:bg-surface-2",
             )}
           >
-            <span className="font-medium text-text">{p.title}</span>
+            <span className="font-medium text-text">{p.title || p.id}</span>
             <span className="text-muted">
               {p.skill} · {p.sections} {p.sections === 1 ? "section" : "sections"}
             </span>

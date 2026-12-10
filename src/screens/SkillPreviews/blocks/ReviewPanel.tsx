@@ -6,7 +6,7 @@ import { IconConfirm, IconEdit, IconUndo } from "../../../lib/actionIcons";
 
 const STAYS = "In a preview this answer stays on this screen.";
 
-export default function ReviewPanel({ data, label }: { data: Extract<BlockData, { block: "review_panel" }>; label: string }) {
+function ReviewCard({ data, label }: { data: Extract<BlockData, { block: "review_panel" }>; label: string }) {
   const [answer, setAnswer] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
@@ -43,7 +43,7 @@ export default function ReviewPanel({ data, label }: { data: Extract<BlockData, 
               <Textarea aria-label="What needs changing" value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
               <Button size="sm" onClick={() => setAnswer(note.trim() ? `Needs changes (${note.trim()})` : "Needs changes")}>
                 <IconConfirm aria-hidden />
-                Send note
+                Save answer
               </Button>
             </div>
           )}
@@ -51,4 +51,9 @@ export default function ReviewPanel({ data, label }: { data: Extract<BlockData, 
       )}
     </div>
   );
+}
+
+/** Keyed on the prompt and items, so changed content starts unanswered. */
+export default function ReviewPanel(props: { data: Extract<BlockData, { block: "review_panel" }>; label: string }) {
+  return <ReviewCard key={JSON.stringify([props.data.prompt, props.data.items])} {...props} />;
 }

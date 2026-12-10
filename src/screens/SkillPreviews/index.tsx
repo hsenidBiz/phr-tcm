@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useSkillPreviewsSync } from "../../hooks/useSkillPreviewsSync";
 import { IconRemove } from "../../lib/actionIcons";
@@ -14,14 +14,26 @@ export default function SkillPreviews() {
   useSkillPreviewsSync();
   const list = useSkillPreviewList();
   const [picked, setPicked] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  // The page the Remove dialog was opened for: what Remove removes, whatever the list does meanwhile.
+  const [confirming, setConfirming] = useState<{ id: string; title: string } | null>(null);
   const remove = useRemoveSkillPreview();
 
   const pages = list.data ?? [];
-  // The pick holds while the list refreshes if the page is still there; otherwise the first page.
+  // The pick is pinned to a page that is in the list (the first one until the person chooses),
+  // so a page defined meanwhile that sorts first does not take the view.
   const selected = pages.find((p) => p.id === picked)?.id ?? pages[0]?.id ?? null;
   const page = useSkillPreview(selected);
   const summary = pages.find((p) => p.id === selected);
+  const firstId = pages[0]?.id ?? null;
+  const pickedGone = picked !== null && !pages.some((p) => p.id === picked);
+  useEffect(() => {
+    if (list.isSuccess && (picked === null || pickedGone)) setPicked(firstId);
+  }, [list.isSuccess, picked, pickedGone, firstId]);
+  // The dialog goes with its page: gone from the list, it must not come back for another one.
+  const confirmGone = confirming !== null && list.isSuccess && !pages.some((p) => p.id === confirming.id);
+  useEffect(() => {
+    if (confirmGone) setConfirming(null);
+  }, [confirmGone]);
 
   if (list.isError) {
     return <p className="p-4 text-sm text-danger">{list.error.message}</p>;
@@ -38,9 +50,11 @@ export default function SkillPreviews() {
   }
 
   const doRemove = () => {
-    if (!selected) return;
-    remove.mutate(selected, { onError: (e) => toast.error(e.message) });
-    setConfirming(false);
+    if (!confirming) return;
+    remove.mutate(confirming.id, {
+      onError: (e) => toast.error(e.message),
+      onSettled: () => setConfirming(null),
+    });
   };
 
   return (
@@ -54,16 +68,18 @@ export default function SkillPreviews() {
             <div className="min-w-0 flex-1">
               <CommandLine line={`/tcm:convert-skill ${summary.skill}`} label="convert-skill" />
             </div>
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming({ id: summary.id, title: summary.title || summary.id })}>
               <IconRemove aria-hidden />
               Remove preview
             </Button>
           </div>
         )}
         {page.isError && <p className="text-sm text-danger">{page.error.message}</p>}
-        {page.data && <PageRenderer page={page.data} />}
+        {page.data && <PageRenderer key={page.data.id} page={page.data} />}
       </section>
-      {confirming && summary && <RemovePreviewConfirm title={summary.title} onConfirm={doRemove} onClose={() => setConfirming(false)} />}
+      {confirming && !confirmGone && (
+        <RemovePreviewConfirm title={confirming.title} busy={remove.isPending} onConfirm={doRemove} onClose={() => setConfirming(null)} />
+      )}
     </div>
   );
 }

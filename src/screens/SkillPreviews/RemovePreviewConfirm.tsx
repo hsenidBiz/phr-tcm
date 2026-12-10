@@ -4,7 +4,7 @@ import { Modal } from "../../components/ui/modal";
 import { IconCancel, IconRemove } from "../../lib/actionIcons";
 
 /** Asks before a preview page goes. It is a local page, not the skill or its files, so the wording is not "permanent". */
-export default function RemovePreviewConfirm({ title, onConfirm, onClose }: { title: string; onConfirm: () => void; onClose: () => void }) {
+export default function RemovePreviewConfirm({ title, busy, onConfirm, onClose }: { title: string; busy: boolean; onConfirm: () => void; onClose: () => void }) {
   const titleId = useId();
   return (
     <Modal onClose={onClose} labelledBy={titleId} className="flex w-full max-w-md flex-col gap-4 p-5">
@@ -19,7 +19,7 @@ export default function RemovePreviewConfirm({ title, onConfirm, onClose }: { ti
           <IconCancel aria-hidden />
           Cancel
         </Button>
-        <Button size="sm" variant="danger" onClick={onConfirm}>
+        <Button size="sm" variant="danger" disabled={busy} onClick={onConfirm}>
           <IconRemove aria-hidden />
           Remove
         </Button>

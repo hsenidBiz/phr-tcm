@@ -19,8 +19,8 @@ function CaseRow({ c }: { c: PageCase }) {
             <span className="label-trim">{`P${c.priority}`}</span>
           </span>
         )}
-        {c.tags.map((t) => (
-          <span key={t} className="text-xs text-muted">{t}</span>
+        {c.tags.map((t, ti) => (
+          <span key={ti} className="text-xs text-muted">{t}</span>
         ))}
       </div>
       {open && (

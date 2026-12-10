@@ -14,15 +14,15 @@ function iconFor(name: string) {
 }
 
 export default function FilePicker({ data, label }: { data: Extract<BlockData, { block: "file_picker" }>; label: string }) {
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
   return (
     <div role="group" aria-label={label} className="space-y-2">
       <ul className="space-y-1">
-        {data.files.map((f) => {
+        {data.files.map((f, i) => {
           const Icon = iconFor(f);
           return (
-            <li key={f}>
-              <Button size="sm" variant={picked === f ? "outline" : "ghost"} aria-pressed={picked === f} onClick={() => setPicked(f)}>
+            <li key={i}>
+              <Button size="sm" variant={picked === i ? "outline" : "ghost"} aria-pressed={picked === i} onClick={() => setPicked(i)}>
                 <Icon aria-hidden />
                 {f}
               </Button>

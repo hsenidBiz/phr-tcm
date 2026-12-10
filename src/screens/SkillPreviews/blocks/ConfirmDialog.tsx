@@ -4,7 +4,7 @@ import { Button } from "../../../components/ui/button";
 import { IconCancel, IconConfirm, IconUndo } from "../../../lib/actionIcons";
 
 /** An inline card, not a modal: a preview must not trap focus or cover the screen. */
-export default function ConfirmDialog({ data, label }: { data: Extract<BlockData, { block: "confirm_dialog" }>; label: string }) {
+function ConfirmCard({ data, label }: { data: Extract<BlockData, { block: "confirm_dialog" }>; label: string }) {
   const [answer, setAnswer] = useState<string | null>(null);
   return (
     <div role="group" aria-label={label} className="space-y-2 rounded-md border border-border bg-surface p-3 text-sm">
@@ -32,4 +32,9 @@ export default function ConfirmDialog({ data, label }: { data: Extract<BlockData
       )}
     </div>
   );
+}
+
+/** Keyed on the question, so a changed question starts unanswered. */
+export default function ConfirmDialog(props: { data: Extract<BlockData, { block: "confirm_dialog" }>; label: string }) {
+  return <ConfirmCard key={JSON.stringify([props.data.question, props.data.detail])} {...props} />;
 }

@@ -94,11 +94,37 @@ test("ReviewPanel needs-changes with a note calls no command", () => {
   render(<ReviewPanel label="Review" data={{ block: "review_panel", prompt: "Check these", items: ["one", "two"] }} />);
   fireEvent.click(screen.getByRole("button", { name: "Needs changes" }));
   fireEvent.change(screen.getByRole("textbox", { name: "What needs changing" }), { target: { value: "fix it" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send note" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save answer" }));
   expect(screen.getByText(/You answered: Needs changes \(fix it\)\. In a preview this answer stays on this screen\./)).toBeTruthy();
   expect(spy).not.toHaveBeenCalled();
 });
 
 test("every block kind has a component", () => {
   expect(Object.keys(BLOCK_COMPONENTS).sort()).toEqual([...PREVIEW_BLOCKS].sort());
+});
+
+test("FilePicker with repeated names marks only the one clicked", () => {
+  render(<FilePicker label="Files" data={{ block: "file_picker", files: ["a.md", "a.md", "b.json"] }} />);
+  const same = screen.getAllByRole("button", { name: "a.md" });
+  fireEvent.click(same[1]);
+  expect(screen.getAllByRole("button", { name: "a.md" }).map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+});
+
+test("ConfirmDialog and ReviewPanel start unanswered when their question changes", () => {
+  const { rerender } = render(<ConfirmDialog label="C" data={{ block: "confirm_dialog", question: "One?", detail: null }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  rerender(<ConfirmDialog label="C" data={{ block: "confirm_dialog", question: "Two?", detail: null }} />);
+  expect(screen.queryByText(/You answered/)).toBeNull();
+  const r = render(<ReviewPanel label="R" data={{ block: "review_panel", prompt: "Check one", items: [] }} />);
+  fireEvent.click(r.getAllByRole("button", { name: "Looks right" })[0]);
+  r.rerender(<ReviewPanel label="R" data={{ block: "review_panel", prompt: "Check two", items: [] }} />);
+  expect(r.queryByText(/You answered/)).toBeNull();
+});
+
+test("DiagramArea sizes a viewBox-only drawing from its viewBox", () => {
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:tcm/y"), revokeObjectURL: vi.fn() }));
+  render(<DiagramArea label="Boxed" data={{ block: "diagram_area", svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect/></svg>` }} />);
+  const img = screen.getByRole("img", { name: "Boxed" });
+  expect(img.getAttribute("width")).toBe("320");
+  expect(img.getAttribute("height")).toBe("200");
 });

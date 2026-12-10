@@ -18,7 +18,7 @@ function Probe() {
 test("skill-page-changed invalidates the list and that page only", async () => {
   mockIPC(() => null, { shouldMockEvents: true });
   const qc = new QueryClient();
-  qc.setQueryData(skillPreviewKeys.list, []);
+  qc.setQueryData(skillPreviewKeys.list, [{ id: "a" }, { id: "b" }]);
   qc.setQueryData(skillPreviewKeys.page("a"), {});
   qc.setQueryData(skillPreviewKeys.page("b"), {});
   render(
@@ -33,4 +33,21 @@ test("skill-page-changed invalidates the list and that page only", async () => {
     expect(qc.getQueryState(["skill-previews", "a"])?.isInvalidated).toBe(true);
   });
   expect(qc.getQueryState(["skill-previews", "b"])?.isInvalidated).toBe(false);
+});
+
+test("a page that is gone from the list has its read query dropped, not refetched", async () => {
+  mockIPC(() => null, { shouldMockEvents: true });
+  const qc = new QueryClient();
+  qc.setQueryData(skillPreviewKeys.list, [{ id: "b" }]);
+  qc.setQueryData(skillPreviewKeys.page("a"), {});
+  qc.setQueryData(skillPreviewKeys.page("b"), {});
+  render(
+    <QueryClientProvider client={qc}>
+      <Probe />
+    </QueryClientProvider>,
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  await emit("skill-page-changed", { id: "a" });
+  await waitFor(() => expect(qc.getQueryState(["skill-previews", "a"])).toBeUndefined());
+  expect(qc.getQueryState(["skill-previews", "b"])).toBeDefined();
 });
