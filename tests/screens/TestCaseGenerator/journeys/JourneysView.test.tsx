@@ -86,15 +86,42 @@ test("a questions read that is not a page shows no dots", async () => {
   expect(screen.queryByRole("button", { name: /\(open\)/ })).toBeNull();
 });
 
-test("a refresh with fewer lanes keeps a fold that no longer fits harmless", async () => {
-  const { client, rerender, tree } = setup(ok(GEOMETRY));
-  await screen.findByRole("list", { name: "Legend" });
-  fireEvent.click(screen.getByRole("button", { name: /Review/ }));
-  const oneLane: JourneyGeometry = { ...GEOMETRY, lanes: GEOMETRY.lanes.slice(0, 1), nodes: GEOMETRY.nodes.filter((n) => n.lane !== 1) };
-  mockIPC((cmd) => (cmd === "skill_journeys_layout" ? ok(oneLane) : cmd === "skill_questions_read" ? PAGE_READ : null));
+const ONE_LANE: JourneyGeometry = { ...GEOMETRY, lanes: GEOMETRY.lanes.slice(0, 1), nodes: GEOMETRY.nodes.filter((n) => n.lane !== 1) };
+
+/** Lane 2 is folded, then the layout is re-read with one lane only. */
+async function refreshToOneLane(client: QueryClient) {
+  fireEvent.click(await screen.findByRole("button", { name: "Fold lane 2: Review" }));
+  mockIPC((cmd) => (cmd === "skill_journeys_layout" ? ok(ONE_LANE) : cmd === "skill_questions_read" ? PAGE_READ : null));
   await client.invalidateQueries();
-  rerender(tree);
-  await waitFor(() => expect(document.querySelectorAll("[data-step]")).toHaveLength(oneLane.nodes.length));
+}
+
+test("a refresh with fewer lanes keeps a fold that no longer fits harmless", async () => {
+  const { client } = setup(ok(GEOMETRY));
+  await refreshToOneLane(client);
+  // The new layout is on screen once lane 2's button is gone.
+  await waitFor(() => expect(screen.queryByRole("button", { name: /lane 2/ })).toBeNull());
+  expect(document.querySelectorAll("[data-step]")).toHaveLength(ONE_LANE.nodes.length);
+  fireEvent.click(screen.getByRole("button", { name: "Fold lane 1: Choose" }));
+  expect(screen.getByRole("button", { name: "Unfold lane 1: Choose" })).toHaveAttribute("aria-expanded", "false");
+  expect(document.querySelector('[data-step="pick"]')).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Unfold lane 1: Choose" }));
+  expect(document.querySelector('[data-step="pick"]')).not.toBeNull();
+});
+
+test("the same refresh with full screen open leaves it open and usable", async () => {
+  const { client } = setup(ok(GEOMETRY));
+  await screen.findByRole("list", { name: "Legend" });
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+  const dialog = await screen.findByRole("dialog", { name: "User journeys" });
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Fold lane 2: Review" }));
+  mockIPC((cmd) => (cmd === "skill_journeys_layout" ? ok(ONE_LANE) : cmd === "skill_questions_read" ? PAGE_READ : null));
+  await client.invalidateQueries();
+  await waitFor(() => expect(within(dialog).queryByRole("button", { name: /lane 2/ })).toBeNull());
+  expect(dialog.querySelectorAll("[data-step]")).toHaveLength(ONE_LANE.nodes.length);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Fold lane 1: Choose" }));
+  expect(dialog.querySelector('[data-step="pick"]')).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Unfold lane 1: Choose" }));
+  expect(dialog.querySelector('[data-step="pick"]')).not.toBeNull();
 });
 
 test("a layout with a reason shows the picture, the reason and the checks", async () => {
