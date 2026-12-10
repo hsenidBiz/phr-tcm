@@ -16,7 +16,7 @@ const status = (over: Partial<SkillWorkspaceView> = {}): SkillWorkspaceView => (
 test("a blocked step shows its reason and offers no command", () => {
   render(<StageTable status={status()} pbiId={42} />);
   const upload = screen.getByRole("row", { name: /Test cases/ });
-  expect(within(upload).getByText("the test design is drafted: publish it first")).toBeInTheDocument();
+  expect(within(upload).getByText("The test design is drafted: publish it first")).toBeInTheDocument();
   expect(within(upload).queryByRole("button", { name: /Copy/ })).toBeNull();
   const design = screen.getByRole("row", { name: /Test design/ });
   expect(design).toHaveAttribute("aria-current", "step");
@@ -62,6 +62,11 @@ test("the names line shows the three names, and not set for a missing one", () =
 test("a local-only workspace shows the badge and its done text", () => {
   render(<StageTable pbiId={42} status={status({ local_only: true, next: null, blocked: [{ step: "upload", reason: "the workspace is local only. Run setup --upload to turn uploads on" }] })} />);
   expect(screen.getByText("Local only")).toBeInTheDocument();
-  expect(screen.getByText("nothing: the workspace is local only. Run setup --upload to turn uploads on")).toBeInTheDocument();
+  expect(screen.getByText("Nothing left to run here. The workspace is local only. Run setup --upload to turn uploads on")).toBeInTheDocument();
   expect(screen.queryByText("Every stage is done.")).toBeNull();
+});
+
+test("a stage's reason is shown as a sentence", () => {
+  render(<StageTable pbiId={42} status={status({ analysis: { state: "published", because: "the test analysis was published again" } })} />);
+  expect(screen.getByText("The test analysis was published again")).toBeInTheDocument();
 });

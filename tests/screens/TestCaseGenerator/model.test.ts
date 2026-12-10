@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import {
-  commandLine, edgeCases, LOCAL_ONLY, LOCAL_ONLY_SENTENCE, namesLine, journeyCharts, questionRows, readDesign, readPublishPlan, stageLabel, stripLocalImages, toCaseRow,
+  commandLine, edgeCases, LOCAL_ONLY, LOCAL_ONLY_SENTENCE, namesLine, sentence, svgSize, wikiMarkdown, journeyCharts, questionRows, readDesign, readPublishPlan, stageLabel, stripLocalImages, toCaseRow,
 } from "../../../src/screens/TestCaseGenerator/model";
 
 test("each state reads as a plain word with its tone", () => {
@@ -202,3 +202,65 @@ test("LOCAL_ONLY is the sentence the Rust registry gives", () => {
   const rs = readFileSync(resolve(process.cwd(), "src-tauri/src/skills/workspace/registry.rs"), "utf8");
   expect(rs).toContain(`pub const LOCAL_ONLY: &str = ${JSON.stringify(LOCAL_ONLY)};`);
 });
+
+test("sentence capitalises the first character only", () => {
+  expect(sentence("the test analysis is not written yet: run analysis first")).toBe("The test analysis is not written yet: run analysis first");
+  expect(sentence("Already")).toBe("Already");
+  expect(sentence("")).toBe("");
+});
+
+test("wikiMarkdown gives a heading its missing space", () => {
+  expect(wikiMarkdown("#Employee Attributes")).toBe("# Employee Attributes");
+  expect(wikiMarkdown("###Description")).toBe("### Description");
+  expect(wikiMarkdown("######Six")).toBe("###### Six");
+  expect(wikiMarkdown("###UAC 1.1 – Save")).toBe("### UAC 1.1 – Save");
+  expect(wikiMarkdown("#École")).toBe("# École");
+  expect(wikiMarkdown("   ##Indented")).toBe("   ## Indented");
+});
+
+test("wikiMarkdown leaves everything that is not a missing-space heading", () => {
+  for (const line of ["#138110", "# Already", "#", "####### seven", "#######seven", "    #Code", "text #Tag", "#_x", "#-x"]) {
+    expect(wikiMarkdown(line)).toBe(line);
+  }
+});
+
+test("wikiMarkdown leaves fenced code alone and keeps line endings", () => {
+  expect(wikiMarkdown("#One\n```\n#Two\n```\n#Three")).toBe("# One\n```\n#Two\n```\n# Three");
+  expect(wikiMarkdown("~~~\n#Two\n~~~\n#Three")).toBe("~~~\n#Two\n~~~\n# Three");
+  expect(wikiMarkdown("#A\r\n###B\r\nline\r\n")).toBe("# A\r\n### B\r\nline\r\n");
+});
+
+test("svgSize reads width and height, else the viewBox", () => {
+  expect(svgSize('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20" width="1200" height="640"><g/></svg>')).toEqual({ w: 1200, h: 640 });
+  expect(svgSize('<svg width="300px" height="150.5">')).toEqual({ w: 300, h: 150.5 });
+  expect(svgSize('<svg viewBox="0 0 800 400"><g/></svg>')).toEqual({ w: 800, h: 400 });
+  expect(svgSize('<svg viewBox="0,0,800,400">')).toEqual({ w: 800, h: 400 });
+  expect(svgSize('<svg width="abc" viewBox="0 0 50 60">')).toEqual({ w: 50, h: 60 });
+});
+
+test("svgSize is null for garbage, zero or negative sizes", () => {
+  expect(svgSize("not an svg")).toBeNull();
+  expect(svgSize("<svg/>")).toBeNull();
+  expect(svgSize('<svg width="0" height="10">')).toBeNull();
+  expect(svgSize('<svg width="-5" height="10">')).toBeNull();
+  expect(svgSize('<svg viewBox="0 0 0 10">')).toBeNull();
+  expect(svgSize('<svg viewBox="0 0 x y">')).toBeNull();
+  expect(svgSize('<svg viewBox="1 2 3">')).toBeNull();
+});
+
+test("svgSize is bounded and finds the root after a comment or prolog", () => {
+  expect(svgSize('<svg width="1e21" height="10">')).toBeNull();
+  expect(svgSize('<svg width="40000" height="10">')).toBeNull();
+  expect(svgSize('<svg width="32767" height="10">')).toEqual({ w: 32767, h: 10 });
+  expect(svgSize('<svg viewBox="0 0 0x10 20">')).toBeNull();
+  expect(svgSize('<!-- <svg width="9" height="9"> --><svg width="100" height="50">')).toEqual({ w: 100, h: 50 });
+  expect(svgSize('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "<svg width=7 height=7>">]><svg width="100" height="50">')).toEqual({ w: 100, h: 50 });
+});
+
+test("wikiMarkdown: an inline triple-backtick is not a fence, an unclosed fence runs on, a longer closer closes", () => {
+  expect(wikiMarkdown("```inline```\n#After")).toBe("```inline```\n# After");
+  expect(wikiMarkdown("```\n#Code\n#More")).toBe("```\n#Code\n#More");
+  expect(wikiMarkdown("```\n#Code\n````\n#After")).toBe("```\n#Code\n````\n# After");
+  expect(wikiMarkdown("````\n#Code\n```\n#Still\n````\n#After")).toBe("````\n#Code\n```\n#Still\n````\n# After");
+  expect(wikiMarkdown("~~~js`x\n#Code\n~~~")).toBe("~~~js`x\n#Code\n~~~");
+}); 

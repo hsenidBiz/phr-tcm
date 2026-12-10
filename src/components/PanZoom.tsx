@@ -68,23 +68,23 @@ const INTERACTIVE = [
   "[data-no-pan]",
 ].join(",");
 
-const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
+const clampScale = (s: number, min = MIN_SCALE) => Math.min(MAX_SCALE, Math.max(min, s));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** The whole content in view, centred, never enlarged past 100%. Before the
  *  viewport has a size, 100% at the top-left. */
-export function fitView(content: Size, viewport: Size, pad = 0): View {
+export function fitView(content: Size, viewport: Size, pad = 0, minScale = MIN_SCALE): View {
   const roomW = viewport.w - 2 * pad;
   const roomH = viewport.h - 2 * pad;
   if (roomW <= 0 || roomH <= 0 || content.w <= 0 || content.h <= 0) return { s: 1, tx: 0, ty: 0 };
-  const s = clampScale(Math.min(1, roomW / content.w, roomH / content.h));
+  const s = clampScale(Math.min(1, roomW / content.w, roomH / content.h), minScale);
   return { s, tx: (viewport.w - content.w * s) / 2, ty: (viewport.h - content.h * s) / 2 };
 }
 
 /** Zoom to `next` (clamped to 20%-400%) keeping the screen point (px, py)
  *  over the same spot of the content. */
-export function zoomAbout(v: View, next: number, px: number, py: number): View {
-  const s = clampScale(next);
+export function zoomAbout(v: View, next: number, px: number, py: number, minScale = MIN_SCALE): View {
+  const s = clampScale(next, minScale);
   return { s, tx: px - (px - v.tx) * (s / v.s), ty: py - (py - v.ty) * (s / v.s) };
 }
 
@@ -133,7 +133,8 @@ export type PanZoomController = {
   onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
 };
 
-export function usePanZoom(content: Size): PanZoomController {
+/** `minScale`: how far out the fit and Zoom out may go (default 20%); a caller with very large content may ask for less. */
+export function usePanZoom(content: Size, { minScale = MIN_SCALE }: { minScale?: number } = {}): PanZoomController {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size>({ w: 0, h: 0 });
   const sizeRef = useRef(size);
@@ -157,7 +158,7 @@ export function usePanZoom(content: Size): PanZoomController {
     },
     [commit],
   );
-  const fit = useCallback(() => fitView(contentRef.current, sizeRef.current, PAD), []);
+  const fit = useCallback(() => fitView(contentRef.current, sizeRef.current, PAD, minScale), [minScale]);
 
   // The viewport's size: now, and whenever it changes.
   useLayoutEffect(() => {
@@ -191,10 +192,10 @@ export function usePanZoom(content: Size): PanZoomController {
   const zoomTo = useCallback(
     (s: number, px: number | null, py: number | null, animate: boolean) => {
       const vp = sizeRef.current;
-      const z = zoomAbout(viewRef.current, s, px ?? vp.w / 2, py ?? vp.h / 2);
+      const z = zoomAbout(viewRef.current, s, px ?? vp.w / 2, py ?? vp.h / 2, minScale);
       move(clampPan(z, contentRef.current, vp), animate);
     },
-    [move],
+    [move, minScale],
   );
   const zoomIn = useCallback(() => zoomTo(viewRef.current.s * BUTTON_STEP, null, null, true), [zoomTo]);
   const zoomOut = useCallback(() => zoomTo(viewRef.current.s / BUTTON_STEP, null, null, true), [zoomTo]);

@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.5",
+    date: "2026-12-10",
+    items: [
+      "Test Case Generator: document names in the Documents list are readable again, and wiki headings written without a space after # (like #Description) show as headings",
+      "The user journeys and the test case mind map can be zoomed and panned, and open zoomed out to show the whole diagram",
+      "Set up another feature now folds away behind a button once a feature is set up, and the stage table's notes read as sentences",
+    ],
+  },
+  {
     version: "2.5.3-beta.4",
     date: "2026-12-10",
     items: [

@@ -130,7 +130,39 @@ export function questionRows(md: string): QuestionRow[] {
 
 /** The sentence the workspace gives for "no upload" (`LOCAL_ONLY` in the Rust registry), copied word for word. */
 export const LOCAL_ONLY = "the workspace is local only. Run setup --upload to turn uploads on";
-export const LOCAL_ONLY_SENTENCE = LOCAL_ONLY.charAt(0).toUpperCase() + LOCAL_ONLY.slice(1);
+
+/** A reason from the workspace shown as a sentence: the first character in capitals, nothing else touched. */
+export function sentence(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+export const LOCAL_ONLY_SENTENCE = sentence(LOCAL_ONLY);
+
+/**
+ * Azure DevOps shows `###Description` (no space) as a heading; CommonMark needs the space. Insert one after 1-6
+ * hashes that run straight into a letter. Digits stay (`#138110` is a work item), fenced code is left alone,
+ * and every line ending is kept.
+ */
+export function wikiMarkdown(md: string): string {
+  let fence: string | null = null;
+  return md
+    .split(/(\r\n|\n|\r)/)
+    .map((part, i) => {
+      if (i % 2 === 1) return part;
+      const f = /^ {0,3}(`{3,}|~{3,})/.exec(part);
+      if (fence === null) {
+        // A backtick fence's info string may not hold a backtick: "```x```" is a paragraph.
+        if (f && !(f[1][0] === "`" && part.slice(f[0].length).includes("`"))) {
+          fence = f[1];
+          return part;
+        }
+      } else {
+        if (f && f[1][0] === fence[0] && f[1].length >= fence.length && part.trim() === f[1]) fence = null;
+        return part;
+      }
+      return part.replace(/^( {0,3}#{1,6})(?=\p{L})/u, "$1 ");
+    })
+    .join("");
+}
 
 /** `Module: m · Feature: f · Area: a`, an unset name shown as "not set". */
 export function namesLine(names: { module: string | null; feature: string | null; area: string | null }): string {
@@ -357,4 +389,32 @@ export function readPublishPlan(payload: unknown): PublishView | null {
     loose: strings(payload.links_left_as_they_are),
     comment,
   };
+}
+
+/** The largest side a diagram may ask for; browsers stop laying out near here, and an attribute past 1e21 is misread. */
+const MAX_SVG_SIDE = 32767;
+
+/**
+ * The size a drawn diagram asks for: the width and height on its root `<svg` tag (after any comments, prolog and
+ * doctype), else the last two numbers of its viewBox. Finite positive numbers up to 32767 only; null otherwise.
+ */
+export function svgSize(svg: string): { w: number; h: number } | null {
+  const body = svg
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<\?[\s\S]*?\?>/g, "")
+    .replace(/<!DOCTYPE[^[>]*(?:\[[\s\S]*?\])?\s*>/gi, "");
+  const tag = /<svg\b[^>]*>/i.exec(body)?.[0];
+  if (!tag) return null;
+  const attr = (name: string) => new RegExp(String.raw`\s${name}\s*=\s*["']([^"']*)["']`, "i").exec(tag)?.[1];
+  const num = (v: string | undefined) => {
+    const m = v === undefined ? null : /^\s*([0-9]*\.?[0-9]+(?:e[+-]?[0-9]+)?)\s*(?:px)?\s*$/i.exec(v);
+    return m ? Number(m[1]) : NaN;
+  };
+  const ok = (w: number, h: number) => w > 0 && h > 0 && w <= MAX_SVG_SIDE && h <= MAX_SVG_SIDE;
+  const w = num(attr("width"));
+  const h = num(attr("height"));
+  if (ok(w, h)) return { w, h };
+  const vb = attr("viewBox")?.trim().split(/[\s,]+/).map(num);
+  if (vb && vb.length === 4 && ok(vb[2], vb[3])) return { w: vb[2], h: vb[3] };
+  return null;
 }
