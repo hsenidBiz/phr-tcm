@@ -125,6 +125,7 @@ Slash commands are not in `~/.claude.json`. Claude Code turns each file in a `co
 
 - **It follows the Experimental switch.** Turning Experimental features on writes `generate-test-cases.md`. Turning it off removes it, through the same resync.
 - **Its body is short.** It tells the assistant to call `get_skill("phx-test-case-generation")`, then follow what comes back, for the step named after the command (setup, analysis, design or upload).
+- **Setup takes the sorting and local-only options.** The setup step accepts `[--no-upload|--upload]` (local only on or off; both together are refused) and the sort arguments `requirement`, `solution` and `leave_out`, which name the pages that belong to each group. The setup line on the screen carries them, so it can be pasted as is.
 - **The allow rules follow the switch too.** The read-only skill tools can be allowed automatically. `skill_publish` and `skill_upload` never are.
 
 Two limits carry over from today:
