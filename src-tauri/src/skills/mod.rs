@@ -12,6 +12,7 @@ pub mod install;
 pub mod listing;
 pub mod local;
 pub mod page_data;
+pub mod page_spec;
 pub mod pairwise;
 pub mod runtime;
 pub mod skill_md;

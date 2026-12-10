@@ -349,6 +349,7 @@ mod skill_workspace_commands;
 mod skill_screen_reads;
 mod skill_tcm_map;
 mod skill_drift;
+mod skill_page_spec;
 mod skill_names;
 mod skill_sources;
 mod skill_pairwise;
