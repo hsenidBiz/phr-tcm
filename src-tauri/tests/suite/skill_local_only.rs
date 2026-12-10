@@ -47,7 +47,9 @@ async fn a_local_only_workspace_uploads_nothing_until_uploads_are_turned_on() {
     let seen = s.received_requests().await.unwrap().len();
     for stage in ["analysis", "design"] {
         let (code, out) = publish(&s, root.path(), &name, stage).await;
-        assert_eq!((code, out["error"].as_str()), (409, Some(LOCAL_ONLY)), "{stage}: {out}");
+        let what = if stage == "analysis" { "test analysis" } else { "test design" };
+        let want = format!("Cannot publish the {what}: {LOCAL_ONLY}");
+        assert_eq!((code, out["error"].as_str()), (409, Some(want.as_str())), "{stage}: {out}");
     }
     let all = s.received_requests().await.unwrap();
     assert_eq!(all.len(), seen, "publish made a request");
@@ -58,7 +60,7 @@ async fn a_local_only_workspace_uploads_nothing_until_uploads_are_turned_on() {
     let ub = json!({ "feature": name, "pbi": PBI, "module": "Documents" }).to_string();
     let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &ub).await;
     let out: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!((code, out["error"].as_str()), (409, Some(LOCAL_ONLY)), "{text}");
+    assert_eq!((code, out["error"].as_str()), (409, Some(format!("Cannot upload the test cases: {LOCAL_ONLY}").as_str())), "{text}");
     assert!(p.received_requests().await.unwrap().is_empty());
 
     // A refresh with neither switch keeps it local only, and adds no ledger line.
@@ -75,7 +77,12 @@ async fn a_local_only_workspace_uploads_nothing_until_uploads_are_turned_on() {
     let reg = load(&dir).unwrap().unwrap();
     assert!(!reg.local_only);
     assert!(reg.ledger.iter().any(|l| l.contains("setup: uploads turned on")), "{:?}", reg.ledger);
+    std::fs::create_dir_all(dir.join("test-analysis")).unwrap();
+    std::fs::write(dir.join("test-analysis/test-analysis.md"), "# Analysis
+").unwrap();
+    let before = s.received_requests().await.unwrap().len();
     let (_, out) = publish(&s, root.path(), &name, "analysis").await;
+    assert!(s.received_requests().await.unwrap().len() > before, "publish did not reach the wiki");
     assert_ne!(out["error"].as_str(), Some(LOCAL_ONLY), "{out}");
 }
 

@@ -129,7 +129,7 @@ fn check_wiki(dir: &Path, reg: &Registry) -> Result<(), String> {
 /// the order of the stages and that there is a page to publish.
 fn prepare(dir: &Path, reg: &Registry, spec: &StageSpec) -> Result<Prep, String> {
     if reg.local_only {
-        return Err(LOCAL_ONLY.to_string());
+        return Err(format!("Cannot publish the {}: {LOCAL_ONLY}", spec.what.to_lowercase()));
     }
     // Every stage folder first: the states below hash the files in them.
     let mut mine = None;

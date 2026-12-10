@@ -188,7 +188,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     })
     .await?;
     if reg.local_only {
-        return Err(fail(409, LOCAL_ONLY));
+        return Err(fail(409, format!("Cannot upload the test cases: {LOCAL_ONLY}")));
     }
     if let Some(why) = blocked(&reg).get("upload") {
         return Err(fail(409, format!("Cannot upload the test cases: {why}")));

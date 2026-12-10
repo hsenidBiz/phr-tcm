@@ -231,7 +231,7 @@ async fn publish_inner(
     let (dir, reg) = open_in(work_root, feature, Some(org))?;
     // A local-only workspace publishes nothing, whatever the stage's state: refused before any wiki call.
     if reg.local_only {
-        return Err(fail(409, LOCAL_ONLY));
+        return Err(fail(409, format!("Cannot publish the {}: {LOCAL_ONLY}", spec.what.to_lowercase())));
     }
     // Every request below goes to the signed-in organization, to the registry's project and wiki.
     let w = WikiRef { org: org.trim().to_string(), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() };
