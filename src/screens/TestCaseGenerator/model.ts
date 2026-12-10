@@ -155,13 +155,13 @@ export function attachmentName(target: string): string | null {
 
 /**
  * Removes markdown images whose target is a local file other than one in `attachments/` (no scheme, no leading "/"),
- * and the ` =400x` size suffix from the ones that stay. An `attachments/` picture is shown by MarkdownView's `pictures`.
+ * and the ` =400x` size suffix from the ones that stay. With `keepAttachments`, an `attachments/` picture stays for MarkdownView's `pictures` to show.
  */
-export function stripLocalImages(md: string): string {
+export function stripLocalImages(md: string, keepAttachments = false): string {
   return md
     .replace(SIZE_SUFFIX, "$1$2")
     .replace(/!\[[^[\]\n]*\]\(\s*([^()\s]+)(?:\s+"[^"\n]*")?\s*\)/g, (whole, target: string) =>
-      /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") || attachmentName(target) !== null ? whole : "",
+      /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/") || (keepAttachments && attachmentName(target) !== null) ? whole : "",
     );
 }
 

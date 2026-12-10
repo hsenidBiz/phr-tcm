@@ -105,13 +105,16 @@ export default function MarkdownView({
   const picturesRef = useRef(pictures);
   picturesRef.current = pictures;
   const wantsPictures = pictures !== undefined;
+  // Each picture's own src, kept when it is emptied, so a second run of the effect (StrictMode) still knows it.
+  const originals = useRef(new WeakMap<HTMLImageElement, string>());
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || !wantsPictures) return;
     let live = true;
     el.querySelectorAll("img").forEach((img) => {
-      const src = (img.getAttribute("src") ?? "").trim();
+      const src = (originals.current.get(img) ?? img.getAttribute("src") ?? "").trim();
       if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("/") || src.startsWith("//")) return;
+      originals.current.set(img, src);
       img.removeAttribute("src");
       const load = picturesRef.current;
       if (!load || src === "") {

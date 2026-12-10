@@ -68,7 +68,7 @@ export default function DocumentsPanel({ org, feature, inputs }: { org: string; 
         {read.isError ? (
           <p className="text-sm text-danger">{read.error.message}</p>
         ) : read.data !== undefined ? (
-          <MarkdownView text={stripLocalImages(read.data)} pictures={pictures} />
+          <MarkdownView text={stripLocalImages(read.data, true)} pictures={pictures} />
         ) : null}
       </div>
     </div>

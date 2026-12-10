@@ -182,7 +182,11 @@ test("the names line shows not set for a missing name", () => {
 });
 
 test("a picture under attachments stays, any other local picture goes, and the size suffix is removed", () => {
-  expect(stripLocalImages("![a](attachments/screen%201.png =400x)")).toBe("![a](attachments/screen%201.png)");
-  expect(stripLocalImages("![a](attachments/x.png =x200) ![b](other/x.png) ![c](attachments/../x.png)")).toBe("![a](attachments/x.png)  ");
+  expect(stripLocalImages("![a](attachments/screen%201.png =400x)", true)).toBe("![a](attachments/screen%201.png)");
+  expect(stripLocalImages("![a](attachments/x.png =x200) ![b](other/x.png) ![c](attachments/../x.png)", true)).toBe("![a](attachments/x.png)  ");
   expect(stripLocalImages("![w](https://e.com/a.png =10x10)")).toBe("![w](https://e.com/a.png)");
+});
+
+test("without a picture loader an attachments image is stripped too", () => {
+  expect(stripLocalImages("a ![p](attachments/x.png) b")).toBe("a  b");
 });
