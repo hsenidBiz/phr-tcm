@@ -3,15 +3,17 @@ import { useState } from "react";
 import type { PbiHit } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
-import { IconRefresh, IconSettings } from "../../lib/actionIcons";
+import { IconCancel, IconRefresh, IconSettings } from "../../lib/actionIcons";
 import { cn } from "../../lib/cn";
 import { setGeneratorFeature, useGeneratorFeature } from "../../lib/generatorFeature";
 import AnalysisPanel from "./AnalysisPanel";
+import AnswersPanel from "./AnswersPanel";
 import AskPanels from "./AskPanels";
 import DesignPanel from "./DesignPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import FeaturePicker from "./FeaturePicker";
-import { generatorKeys, useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus, WORKSPACE_READS } from "./queries";
+import { answerTargetKey, generatorKeys, useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus, WORKSPACE_READS } from "./queries";
+import { wikiTarget, type AnswerPage } from "./questions";
 import SendToQueue from "./SendToQueue";
 import SkillFolderLine from "./SkillFolderLine";
 import StageTable from "./StageTable";
@@ -44,6 +46,7 @@ export default function TestCaseGenerator({
   const ask = usePendingAsk();
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>("documents");
+  const [page, setPage] = useState<AnswerPage | null>(null);
 
   const list = workspaces.data ?? [];
   const feature = saved && list.some((w) => w.feature === saved) ? saved : list.length === 1 ? list[0].feature : null;
@@ -58,6 +61,24 @@ export default function TestCaseGenerator({
       </Button>
     </div>
   );
+
+  const questions = (p: AnswerPage, onClose: (() => void) | null) => {
+    const target = wikiTarget(p);
+    return (
+      <section aria-label={`Questions for ${p.title}`} className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-text">{`Questions for ${p.title}`}</h2>
+          {onClose && (
+            <Button variant="outline" size="sm" onClick={onClose}>
+              <IconCancel aria-hidden />
+              Close
+            </Button>
+          )}
+        </div>
+        <AnswersPanel key={answerTargetKey(target)} org={org} target={target} />
+      </section>
+    );
+  };
 
   const asks = <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={setGeneratorFeature} />;
 
@@ -81,14 +102,15 @@ export default function TestCaseGenerator({
     return (
       <div className="space-y-4">
         {asks}
-        <div className="space-y-3 rounded-md border border-border bg-surface p-4">
-          <p className="text-sm font-medium text-text">The test case generation skill is not installed.</p>
-          <p className="text-sm text-muted">Install it from Settings, in the Skills card under Experimental features.</p>
+        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={[]} feature={null} onFeature={setGeneratorFeature} canSetUp={false} onAnswer={setPage} />
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-muted">The test case generation skill is not installed.</p>
           <Button variant="outline" size="sm" onClick={onOpenSettings}>
             <IconSettings aria-hidden />
             Open Settings
           </Button>
         </div>
+        {page && questions(page, null)}
       </div>
     );
   }
@@ -106,7 +128,7 @@ export default function TestCaseGenerator({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={list} feature={feature} onFeature={setGeneratorFeature} />
+        <FeaturePicker key={`${org}|${project}`} org={org} project={project} workspaces={list} feature={feature} onFeature={(f) => { setPage(null); setGeneratorFeature(f); }} onAnswer={setPage} />
         <div className="flex flex-wrap items-center gap-2">
           {feature && (
             <Button variant="outline" size="sm" onClick={refresh}>
@@ -128,9 +150,10 @@ export default function TestCaseGenerator({
           No workspace yet. Find the feature's wiki page above and paste the setup line into the assistant.
         </p>
       )}
-      {feature && status.isLoading && <Skeleton className="h-24 w-full" />}
-      {feature && status.error && retry(status)}
-      {feature && view && (
+      {!page && feature && status.isLoading && <Skeleton className="h-24 w-full" />}
+      {!page && feature && status.error && retry(status)}
+      {page && questions(page, () => setPage(null))}
+      {!page && feature && view && (
         <>
           <StageTable status={view} pbiId={pbi?.id ?? null} />
           <div role="tablist" aria-label="Workspace" className="flex gap-1 border-b border-border">
@@ -150,7 +173,12 @@ export default function TestCaseGenerator({
             ))}
           </div>
           {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} />}
-          {tab === "analysis" && <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} />}
+          {tab === "analysis" && (
+            <div className="space-y-5">
+              <AnswersPanel key={answerTargetKey({ kind: "workspace", feature })} org={org} target={{ kind: "workspace", feature }} />
+              <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} />
+            </div>
+          )}
           {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}
           {tab === "queue" && (
             <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />

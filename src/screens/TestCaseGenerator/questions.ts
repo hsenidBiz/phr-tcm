@@ -2,6 +2,8 @@
 // Rust reader (skills/answers/blocks.rs) so the two cannot disagree; both read
 // the fixtures under src-tauri/tests/fixtures/answers/. Never throws.
 
+import type { AnswerTarget } from "../../bindings";
+
 export type QuestionTable = { header: string[]; rows: string[][] };
 
 export type QuestionItem = {
@@ -178,4 +180,11 @@ export function visibleCards(items: QuestionItem[], who: WhoFilter, state: State
   return items.filter(
     (x) => (who === "all" || x.section === who) && (state === "answered" ? x.answered : !x.answered),
   );
+}
+
+/** A wiki page picked to answer, with no workspace behind it. */
+export type AnswerPage = { project: string; wiki: string; path: string; title: string };
+
+export function wikiTarget(p: AnswerPage): AnswerTarget {
+  return { kind: "wiki", project: p.project, wiki: p.wiki, path: p.path };
 }
