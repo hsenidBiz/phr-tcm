@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.8",
+    date: "2026-12-10",
+    items: [
+      "Test Case Generator (Experimental): answer the open questions on a feature's Questions and answers wiki page right in TCM, look at the change, then save it to the wiki with your name and today's date filled in",
+      "No skill installed? Find the feature's wiki page and choose Answer its questions, with no workspace needed",
+      "Publishing a skill's pages now warns when it would remove or change answers already given on the wiki",
+    ],
+  },
+  {
     version: "2.5.3-beta.7",
     date: "2026-12-10",
     items: [
