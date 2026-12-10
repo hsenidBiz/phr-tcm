@@ -34,7 +34,7 @@ fn block() -> WikiBlock {
 fn snap(inputs: &[(&str, &str, &str, &str)]) -> Snapshot {
     Snapshot {
         feature: vp("/Feature", 1234, "", "f1"),
-        tree: TreeNode { path: "/Feature".into(), id: Some(1234), sub_pages: vec![] },
+        tree: TreeNode { path: "/Feature".into(), id: Some(1234), sub_pages: vec![], git_item_path: None },
         inputs: inputs.iter().map(|(k, p, c, v)| (k.to_string(), vp(p, 9, c, v), 0)).collect(),
         stage_pages: BTreeMap::new(),
     }

@@ -2221,7 +2221,13 @@ pub fn set_cursor_allow(permissions: &str, entry: &str, on: bool) -> Result<Opti
 /// violation on Windows) is retried with backoff first - see
 /// `atomic_write_with`.
 pub fn atomic_write(path: &std::path::Path, contents: &str) -> Result<(), String> {
-    atomic_write_with(path, contents, |p, s| std::fs::write(p, s), |a, b| std::fs::rename(a, b), std::thread::sleep)
+    atomic_write_with(path, contents, |p, s: &str| std::fs::write(p, s), |a, b| std::fs::rename(a, b), std::thread::sleep)
+}
+
+/// `atomic_write` for bytes (a downloaded file): the same temp file and
+/// rename, so a crash never leaves half a file.
+pub fn atomic_write_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write_with(path, bytes, |p, b: &[u8]| std::fs::write(p, b), |a, b| std::fs::rename(a, b), std::thread::sleep)
 }
 
 /// The most times `update_file_safely` re-reads a file that changed under it.
@@ -2321,10 +2327,10 @@ pub fn rename_retrying_waits(
 /// process holds the file is retried after each of `RENAME_RETRY_WAITS_MS`;
 /// any other failure, or the last retry's, removes the temp file and
 /// returns the error. So does a temp write that fails part-way.
-pub fn atomic_write_with(
+pub fn atomic_write_with<C: ?Sized>(
     path: &std::path::Path,
-    contents: &str,
-    write: impl FnOnce(&std::path::Path, &str) -> std::io::Result<()>,
+    contents: &C,
+    write: impl FnOnce(&std::path::Path, &C) -> std::io::Result<()>,
     mut rename: impl FnMut(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
     mut sleep: impl FnMut(std::time::Duration),
 ) -> Result<(), String> {
