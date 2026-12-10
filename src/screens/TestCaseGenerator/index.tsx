@@ -66,6 +66,13 @@ export default function TestCaseGenerator({
   const list = workspaces.data ?? [];
   const feature = saved && list.some((w) => w.feature === saved) ? saved : list.length === 1 ? list[0].feature : null;
   const status = useWorkspaceStatus(org, feature);
+  // A switch of org or feature ends the seek for good: adjust state while rendering, so nothing replays on the way back.
+  const scope = `${org}|${feature ?? ""}`;
+  const [scopeSeen, setScopeSeen] = useState(scope);
+  if (scopeSeen !== scope) {
+    setScopeSeen(scope);
+    setMade(null);
+  }
   const seek = made && made.org === org && made.feature === feature ? made.seek : null;
   const setSeek = (sk: Seek | null) => setMade({ seek: sk, org, feature });
   const onBadge = useCallback(

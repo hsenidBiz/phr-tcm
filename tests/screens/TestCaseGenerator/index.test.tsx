@@ -370,3 +370,34 @@ test("a badge seek does not follow a switch to another feature", async () => {
   expect(document.activeElement).not.toBe(other);
   expect(screen.queryByText(/is not on the questions page/)).toBeNull();
 });
+
+test("a badge seek is gone for good after a switch, so coming back does not replay it", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:tcm/x"), revokeObjectURL: vi.fn() }));
+  setGeneratorFeature("leave");
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return [...ONE, { feature: "pay", title: "Pay", feature_path: "/HR/Pay" }];
+    if (cmd === "skill_workspace_status") return { ...STATUS, files: ["test-analysis/journeys.json"] };
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    if (cmd === "skill_journeys_layout") return { geometry: GEOMETRY, reason: null, problems: [] };
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show Q1 in the answers (open)" }));
+  const box = await screen.findByRole("textbox", { name: "Answer to Q1" });
+  await waitFor(() => expect(document.activeElement).toBe(box));
+  act(() => setGeneratorFeature("pay"));
+  await screen.findByRole("textbox", { name: "Answer to Q1" });
+  act(() => setGeneratorFeature("leave"));
+  const back = await screen.findByRole("textbox", { name: "Answer to Q1" });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(document.activeElement).not.toBe(back);
+  expect(screen.getByRole("combobox", { name: "Show" })).toHaveTextContent("Open");
+});
