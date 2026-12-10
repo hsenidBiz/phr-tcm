@@ -1,0 +1,120 @@
+// One journey step: a positioned card. Memoised, so a hover elsewhere on a
+// 300-step map redraws only the cards whose lit state changed. The label is
+// React text; notes and the "existing" reference are the card's title only.
+import { memo } from "react";
+import type { KeyboardEvent } from "react";
+import type { JourneyNode } from "../../../bindings";
+import { cn } from "../../../lib/cn";
+import { JOURNEY_KINDS } from "./journeyKinds";
+import { badgesOf, notesTitle, type Badge } from "./journeyModel";
+
+type Props = {
+  node: JourneyNode;
+  /** Top after the folded rows are taken out. */
+  top: number;
+  lit: boolean;
+  dim: boolean;
+  openQuestions: ReadonlySet<number>;
+  onBadge: (b: Badge) => void;
+  /** Hover or focus began (`true`) or ended (`false`) on this step. */
+  onActive: (id: string, on: boolean) => void;
+  /** Focus: bring the card into view. */
+  onReveal: (id: string) => void;
+};
+
+function JourneyCardView({ node, top, lit, dim, openQuestions, onBadge, onActive, onReveal }: Props) {
+  const kind = JOURNEY_KINDS[node.kind];
+  const Glyph = kind.Icon;
+  const badges = badgesOf(node);
+  const diamond = node.kind === "decision";
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Enter" || e.target !== e.currentTarget || badges.length === 0) return;
+    e.preventDefault();
+    onBadge(badges[0]);
+  };
+  return (
+    <div
+      role="group"
+      tabIndex={0}
+      data-step={node.id}
+      data-kind={node.kind}
+      data-shape={diamond ? "diamond" : undefined}
+      data-lit={lit ? "" : undefined}
+      data-dim={dim ? "" : undefined}
+      aria-label={`${kind.word}: ${node.label}`}
+      title={notesTitle(node)}
+      style={{ left: node.x ?? 0, top, width: node.w ?? undefined, height: node.h ?? undefined }}
+      className={cn(
+        "absolute flex flex-col justify-center gap-1 overflow-hidden rounded-md border px-3 py-1.5 text-xs text-text outline-none focus-visible:ring-2 focus-visible:ring-accent",
+        kind.tone,
+        node.existing !== null && "border-dashed",
+        diamond && "rounded-none [clip-path:polygon(14px_0,calc(100%-14px)_0,100%_50%,calc(100%-14px)_100%,14px_100%,0_50%)] px-5",
+        lit && "ring-2 ring-accent",
+        "data-[dim]:opacity-40",
+      )}
+      onMouseEnter={() => onActive(node.id, true)}
+      onMouseLeave={() => onActive(node.id, false)}
+      onFocus={() => {
+        onActive(node.id, true);
+        onReveal(node.id);
+      }}
+      onBlur={() => onActive(node.id, false)}
+      onKeyDown={onKeyDown}
+    >
+      <span className="flex items-start gap-1.5">
+        <Glyph aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+        <span className="line-clamp-2 min-w-0 font-medium">{node.label}</span>
+      </span>
+      {(badges.length > 0 || node.existing !== null) && (
+        <span className="flex flex-wrap items-center gap-1">
+          {node.existing !== null && (
+            <span className="rounded-full border border-border px-1.5 text-[10px] text-faint">
+              <span className="label-trim">Existing</span>
+            </span>
+          )}
+          {badges.map((b) => (
+            <BadgeChip key={b.kind === "uac" ? `u:${b.label}` : `q:${b.q}`} badge={b} openQuestions={openQuestions} onBadge={onBadge} />
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function BadgeChip({
+  badge,
+  openQuestions,
+  onBadge,
+}: {
+  badge: Badge;
+  openQuestions: ReadonlySet<number>;
+  onBadge: (b: Badge) => void;
+}) {
+  if (badge.kind === "uac") {
+    return (
+      <button
+        type="button"
+        aria-label={`Open ${badge.label} in the documents`}
+        className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent"
+        onClick={() => onBadge(badge)}
+      >
+        <span className="label-trim">{badge.text}</span>
+      </button>
+    );
+  }
+  const open = badge.num !== null && openQuestions.has(badge.num);
+  return (
+    <button
+      type="button"
+      aria-label={`Show Q${badge.q} in the answers${open ? " (open)" : ""}`}
+      className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-1.5 text-[10px] text-warning"
+      onClick={() => onBadge(badge)}
+    >
+      {open && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
+      <span className="label-trim">{`Q${badge.q}`}</span>
+    </button>
+  );
+}
+
+const JourneyCard = memo(JourneyCardView);
+export default JourneyCard;
