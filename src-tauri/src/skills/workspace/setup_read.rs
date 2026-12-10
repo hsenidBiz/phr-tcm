@@ -9,6 +9,8 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::linked::LinkSource;
+use super::links::page_link;
 use super::registry::{load, new_registry, Registry, WikiBlock};
 use super::setup::{
     apply_setup, check_same_feature, describe, feature_number, leaf, normalize_path, pick_folder, plan_setup, Document, Prefer,
@@ -108,7 +110,8 @@ async fn read_snapshot(
         let of_kind: Vec<_> = roots.iter().filter(|r| r.kind == kind).collect();
         for (node, name) in documents(reg, &of_kind, &mut taken).map_err(|m| fail(400, m))? {
             let page = read_content(c, w, &node.path).await?;
-            inputs.push(Document { kind: kind.to_string(), page, file: format!("{kind}/{name}.md"), has_kids: !kids(node).is_empty() });
+            let page_file = node.git_item_path.clone().unwrap_or_else(|| format!("{}.md", page_link(&node.path)));
+            inputs.push(Document { kind: kind.to_string(), page, file: format!("{kind}/{name}.md"), has_kids: !kids(node).is_empty(), page_file });
         }
     }
     let mut unsorted = Vec::new();
@@ -282,12 +285,26 @@ async fn setup_inner(
         })?;
         fetched.insert(key.clone(), bytes);
     }
+    for (key, from) in &plan.linked {
+        let got = match from {
+            LinkSource::Attachment(name) => c.wiki_attachment_bytes(&w, name).await,
+            LinkSource::Repo(path) => c.wiki_file_bytes(&w, path).await,
+        };
+        match got {
+            Ok(bytes) => {
+                fetched.insert(key.clone(), bytes);
+            }
+            // A file a document links that the wiki does not hold is a note, not a stop: it is left out of `fetched`.
+            Err(AdoError::NotFound) => {}
+            Err(other) => return Err(ado_text(&other)),
+        }
+    }
 
     // The path is made again here, right before the writes: a folder could have become a link while we waited.
     let dir = feature_dir_in(work_root, &folder).map_err(|e| fail(400, e))?;
     let mut reg = load(&dir).map_err(|e| fail(500, e))?.unwrap_or_else(|| new_registry(block.clone()));
     let again = plan_setup(&dir, &reg, &snap, prefer).map_err(|m| fail(400, m))?;
-    if again.fetch != plan.fetch {
+    if again.fetch != plan.fetch || again.linked != plan.linked {
         return Err(fail(409, CHANGED_WHILE_RUNNING));
     }
     // A workspace that exists keeps the feature number it was set up with, even if the wiki gives the page an id later.

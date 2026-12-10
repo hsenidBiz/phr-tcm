@@ -11,7 +11,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{json, Value};
 
-use super::links::{from_wiki, stage_page_links};
+use super::linked::{local_link, outside_pictures, resolve, rewrite, Link, LinkSource, Outcome, INPUT_FILES};
+use super::links::{from_wiki, stage_page_links, unquote};
 use super::registry::{
     file_sha, load, local_changed, log, read_cases, save, stage_files, stage_of, stage_of_mut, status, text_sha,
     AttRec, Input, PageRec, Registry,
@@ -25,22 +26,21 @@ use crate::fs_safe::{plain_folder_name, safe_entry};
 pub const NO_REQUIREMENT: &str = "No page under the feature page was taken as a requirement";
 pub const STALE_REASON: &str = "a requirement or solution page changed on the wiki";
 const INPUT_FOLDERS: [&str; 2] = ["requirement", "solution"];
-const ATTACHMENTS_FOLDER: &str = "attachments";
+const ATTACHMENTS_FOLDER: &str = INPUT_FILES;
 const MAX_ATTACHMENT_NAME_BYTES: usize = 200;
 const MAX_FOLDER_CHARS: usize = 60;
 const WRITE_FAILED: &str = "A workspace file could not be written.";
 
-/// A picture of a wiki image link in a document: `![alt](/.attachments/...`.
-static PICTURE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\(/\.attachments/").expect("picture pattern"));
-
 /// One document page setup read: its kind (`requirement` or `solution`), the page with its text,
-/// the workspace file it goes to (`<kind>/<name>.md`), and whether pages lie under it on the wiki.
+/// the workspace file it goes to (`<kind>/<name>.md`), whether pages lie under it on the wiki, and
+/// its own path in the wiki's repository (what its relative links are read against).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
     pub kind: String,
     pub page: VersionedPage,
     pub file: String,
     pub has_kids: bool,
+    pub page_file: String,
 }
 
 /// What setup read from the wiki.
@@ -71,6 +71,8 @@ pub struct SetupPlan {
     pub actions: BTreeMap<&'static str, String>,
     /// (`<stage folder>/<file>`, attachment name on the wiki) to read before applying.
     pub fetch: Vec<(String, String)>,
+    /// (`<kind>/attachments/<file>`, where it is read from): the files the documents link.
+    pub linked: Vec<(String, LinkSource)>,
     pub notes: Vec<String>,
     pub inputs_changed: bool,
 }
@@ -111,12 +113,26 @@ struct NewInput<'a> {
     kind: &'a str,
     page: &'a VersionedPage,
     rel: String,
+    links: Vec<Link>,
+    /// The linked files this document holds, `<kind>/attachments/<name>`, sorted.
+    attached: Vec<String>,
+}
+
+fn linked_key(kind: &str, name: &str) -> String {
+    format!("{kind}/{INPUT_FILES}/{name}")
+}
+
+/// The sentence for a link no file could be saved for.
+fn missed_note(what: &str, page: &str) -> String {
+    format!("{what} is linked in {page}, but the wiki does not hold it. It was not downloaded")
 }
 
 /// The documents setup keeps, with their local names, and the notes about those it leaves out.
 fn plan_inputs(snap: &Snapshot) -> (Vec<NewInput<'_>>, Vec<String>) {
     let mut out = Vec::new();
     let mut notes = Vec::new();
+    // The names taken in each kind's attachments folder, across its documents.
+    let mut taken: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
     for doc in &snap.inputs {
         let Some(folder) = INPUT_FOLDERS.iter().find(|f| **f == doc.kind) else { continue };
         let page = &doc.page;
@@ -127,11 +143,31 @@ fn plan_inputs(snap: &Snapshot) -> (Vec<NewInput<'_>>, Vec<String>) {
             }
             continue;
         }
-        let pictures = PICTURE.find_iter(&page.content).count();
-        if pictures > 0 {
-            notes.push(format!("{pictures} picture(s) in {} were not downloaded", page.path));
+        let links = resolve(&page.content, &doc.page_file, taken.entry(folder).or_default());
+        for link in &links {
+            match &link.outcome {
+                Outcome::Missed(x) => notes.push(missed_note(x, &page.path)),
+                Outcome::BadName(x) => notes.push(format!(
+                    "{x} is linked in {}, but its name is not one Test Case Manager saves. It was not downloaded",
+                    page.path
+                )),
+                Outcome::Skip | Outcome::File { .. } => {}
+            }
         }
-        out.push(NewInput { kind: folder, page, rel: doc.file.clone() });
+        let outside = outside_pictures(&page.content);
+        if outside > 0 {
+            notes.push(format!("{outside} picture(s) in {} are kept outside the wiki and were not downloaded", page.path));
+        }
+        let mut attached: Vec<String> = links
+            .iter()
+            .filter_map(|l| match &l.outcome {
+                Outcome::File { name, .. } => Some(linked_key(folder, name)),
+                _ => None,
+            })
+            .collect();
+        attached.sort();
+        attached.dedup();
+        out.push(NewInput { kind: folder, page, rel: doc.file.clone(), links, attached });
     }
     (out, notes)
 }
@@ -168,7 +204,7 @@ fn new_records(inputs: &[NewInput<'_>]) -> Vec<Input> {
             page: i.page.path.clone(),
             file: i.rel.clone(),
             version: i.page.version.clone(),
-            attachments: Vec::new(),
+            attachments: i.attached.clone(),
         })
         .collect()
 }
@@ -264,6 +300,27 @@ fn stage_action(dir: &Path, reg: &Registry, spec: &StageSpec, view: &StageView, 
     .to_string()
 }
 
+/// A wiki attachment already saved here is never replaced under the same name, so one on disk is current.
+fn already_here(dir: &Path, kind: &str, name: &str, source: &str) -> bool {
+    source.starts_with("/.attachments/") && join_no_links(dir, &[kind, INPUT_FILES, name]).is_ok_and(|p| is_regular_file(&p))
+}
+
+/// What the documents' links need from the wiki: every linked file not already here, once.
+fn linked_fetch(dir: &Path, inputs: &[NewInput<'_>]) -> Vec<(String, LinkSource)> {
+    let mut queued = BTreeSet::new();
+    let mut fetch = Vec::new();
+    for i in inputs {
+        for link in &i.links {
+            let Outcome::File { name, source } = &link.outcome else { continue };
+            let key = linked_key(i.kind, name);
+            if !already_here(dir, i.kind, name, source) && queued.insert(key.clone()) {
+                fetch.push((key, LinkSource::of(source)));
+            }
+        }
+    }
+    fetch
+}
+
 /// Work out what setup would do; write nothing.
 pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Prefer>) -> Result<SetupPlan, String> {
     let new_path = normalize_path(&snap.feature.path);
@@ -289,6 +346,7 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
     let feature_id = reg.wiki.feature_id;
     let mut actions = BTreeMap::new();
     let mut fetch = Vec::new();
+    let linked = linked_fetch(dir, &inputs);
     for spec in STAGES.iter() {
         let view = stage_view(&new_path, feature_id, spec, snap);
         notes.extend(view.notes.iter().cloned());
@@ -305,12 +363,21 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
     if inputs_changed {
         notes.push("A requirement or solution page changed on the wiki since the last setup".to_string());
     }
-    Ok(SetupPlan { actions, fetch, notes, inputs_changed })
+    Ok(SetupPlan { actions, fetch, linked, notes, inputs_changed })
 }
 
 /// One file in the workspace, written atomically: no part of the way is a
 /// link, and a folder on the way is made when missing.
 fn write_inside(dir: &Path, parts: &[&str], text: &str) -> Result<(), String> {
+    write_with(dir, parts, |t| crate::ai_tools::atomic_write(t, text))
+}
+
+/// `write_inside` for bytes: a downloaded file is written as it came.
+fn write_inside_bytes(dir: &Path, parts: &[&str], bytes: &[u8]) -> Result<(), String> {
+    write_with(dir, parts, |t| crate::ai_tools::atomic_write_bytes(t, bytes))
+}
+
+fn write_with(dir: &Path, parts: &[&str], write: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     let target = join_no_links(dir, parts)?;
     let folder = target.parent().ok_or_else(|| WRITE_FAILED.to_string())?;
     std::fs::create_dir_all(folder).map_err(|e| {
@@ -322,7 +389,7 @@ fn write_inside(dir: &Path, parts: &[&str], text: &str) -> Result<(), String> {
     if std::fs::symlink_metadata(&target).is_ok_and(|m| m.is_dir()) {
         return Err("A workspace file is a folder.".to_string());
     }
-    crate::ai_tools::atomic_write(&target, text).map_err(|e| {
+    write(&target).map_err(|e| {
         crate::applog::warn(format!("skills: could not write the workspace file: {e}"));
         WRITE_FAILED.to_string()
     })
@@ -367,10 +434,31 @@ pub fn apply_setup(
     }
 
     // Documents: the wiki always wins.
-    let (inputs, _) = plan_inputs(snap);
-    for i in &inputs {
+    let (mut inputs, _) = plan_inputs(snap);
+    for i in inputs.iter_mut() {
         let parts = input_parts(&i.rel).ok_or_else(|| WRITE_FAILED.to_string())?;
-        write_inside(dir, &parts, &i.page.content)?;
+        // The linked files first: a link is pointed at a file only once that file is here.
+        let mut swaps = BTreeMap::new();
+        let mut attached = BTreeSet::new();
+        for link in &i.links {
+            let Outcome::File { name, source } = &link.outcome else { continue };
+            let key = linked_key(i.kind, name);
+            let have = match fetched.get(&key) {
+                Some(bytes) => {
+                    write_inside_bytes(dir, &[i.kind, INPUT_FILES, name.as_str()], bytes)?;
+                    true
+                }
+                None => already_here(dir, i.kind, name, source),
+            };
+            if have {
+                swaps.insert(link.target.clone(), local_link(name));
+                attached.insert(key);
+            } else {
+                notes.push(missed_note(&unquote(&link.target), &i.page.path));
+            }
+        }
+        i.attached = attached.into_iter().collect();
+        write_inside(dir, &parts, &rewrite(&i.page.content, &swaps))?;
     }
     let new_inputs = new_records(&inputs);
     for old in dropped_files(reg, &new_inputs) {
@@ -418,6 +506,8 @@ pub fn apply_setup(
     let mut out = describe(dir, reg);
     let documents: Vec<&str> = reg.inputs.iter().map(|i| i.file.as_str()).collect();
     out["documents"] = json!(documents);
+    let linked: Vec<&str> = reg.inputs.iter().flat_map(|i| i.attachments.iter().map(String::as_str)).collect();
+    out["attachments"] = json!(linked);
     out["sorted"] = json!(snap.sorted);
     out["unsorted"] = json!(snap.unsorted);
     out["wiki_sync"] = json!(plan.actions);

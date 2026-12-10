@@ -20,7 +20,7 @@ pub const FOOTER: &str = "\n---\n\nData files: ";
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\]\(([^)\s\x1c-\x1f]+)\)").expect("link pattern"));
 
 /// `urllib.parse.quote`: UTF-8 bytes, `A-Za-z0-9_.-~` and `safe` kept.
-fn quote(s: &str, safe: &str) -> String {
+pub(super) fn quote(s: &str, safe: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'~') || (b.is_ascii() && safe.as_bytes().contains(&b)) {
@@ -42,7 +42,7 @@ fn hex(b: u8) -> Option<u8> {
 }
 
 /// `urllib.parse.unquote`: `%XX` bytes read as UTF-8, bad bytes replaced.
-fn unquote(s: &str) -> String {
+pub(super) fn unquote(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;

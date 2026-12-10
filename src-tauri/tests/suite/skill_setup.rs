@@ -51,7 +51,7 @@ fn snap(inputs: &[(&str, &str, &str, &str)]) -> Snapshot {
                 file = format!("{k}/{name} ({n}).md");
                 n += 1;
             }
-            Document { kind: k.to_string(), page: vp(p, 9, c, v), file, has_kids: false }
+            Document { kind: k.to_string(), page: vp(p, 9, c, v), file, has_kids: false, page_file: format!("{p}.md") }
         })
         .collect();
     Snapshot {
@@ -151,14 +151,14 @@ fn empty_documents_and_pictures_get_notes() {
     let mut s = snap(&[
         ("requirement", "/Feature/Requirement/Empty", "  \n", "e1"),
         ("requirement", "/Feature/Requirement/Heading", "", "h1"),
-        ("requirement", "/Feature/Requirement/Pic", "![a](/.attachments/x.png) ![b](/.attachments/y.png)", "p1"),
+        ("requirement", "/Feature/Requirement/Pic", "![a](https://example.com/x.png) ![b](http://example.com/y.png)", "p1"),
     ]);
     s.inputs[1].has_kids = true;
     let (_, out) = step(dir.path(), &mut reg, &s, None);
     let notes: Vec<String> = out["notes"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
     assert!(notes.contains(&"/Feature/Requirement/Empty has no text and was left out".to_string()));
     assert!(!notes.iter().any(|n| n.contains("Heading")), "a heading page with pages under it is left out without a word: {notes:?}");
-    assert!(notes.contains(&"2 picture(s) in /Feature/Requirement/Pic were not downloaded".to_string()));
+    assert!(notes.contains(&"2 picture(s) in /Feature/Requirement/Pic are kept outside the wiki and were not downloaded".to_string()));
     assert!(!dir.path().join("requirement/Empty.md").exists());
 }
 
