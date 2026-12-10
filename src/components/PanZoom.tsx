@@ -412,12 +412,15 @@ export function PanZoomViewport({
   pz,
   label,
   testId,
+  fill,
   children,
 }: {
   pz: PanZoomController;
   /** The viewport's accessible name, e.g. "<flow> map". */
   label: string;
   testId?: string;
+  /** Fill the space the parent gives it instead of sizing to the content. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const { view, content } = pz;
@@ -435,7 +438,7 @@ export function PanZoomViewport({
       )}
       // min(content + padding, 60vh), and never under MIN_HEIGHT: CSS lets
       // min-height win over max-height.
-      style={{ height: content.h + 2 * PAD, maxHeight: "60vh", minHeight: MIN_HEIGHT }}
+      style={fill ? { flex: "1 1 0%", minHeight: 0 } : { height: content.h + 2 * PAD, maxHeight: "60vh", minHeight: MIN_HEIGHT }}
       onPointerDown={pz.onPointerDown}
       onPointerMove={pz.onPointerMove}
       onPointerUp={pz.onPointerEnd}

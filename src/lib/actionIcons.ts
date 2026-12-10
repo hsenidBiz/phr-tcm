@@ -80,6 +80,9 @@ export {
   ZoomIn as IconZoomIn,
   ZoomOut as IconZoomOut,
   Maximize as IconResetView,
+  // A diagram opened to cover the whole window, and back out of it.
+  Maximize2 as IconFullScreen,
+  Minimize as IconExitFullScreen,
   // Sizing a report's pages to the width of their view (Crystal Reports):
   // an arrow to each side, since what it fits is the width.
   MoveHorizontal as IconFitWidth,

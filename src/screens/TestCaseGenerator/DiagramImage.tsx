@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PanZoomControls, PanZoomViewport, usePanZoom } from "../../components/PanZoom";
+import { Button } from "../../components/ui/button";
+import { IconFullScreen } from "../../lib/actionIcons";
+import DiagramFullScreen from "./DiagramFullScreen";
 import { svgSize } from "./model";
 
 /**
@@ -20,19 +23,47 @@ export default function DiagramImage({ svg, label }: { svg: string; label: strin
     return () => URL.revokeObjectURL(u);
   }, [svg]);
   const size = useMemo(() => svgSize(svg), [svg]);
-  if (size && url) return <ZoomableDiagram url={url} label={label} w={size.w} h={size.h} />;
+  const [full, setFull] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const fullButton = (
+    <Button ref={opener} size="sm" variant="ghost" onClick={() => setFull(true)}>
+      <IconFullScreen aria-hidden />
+      Full screen
+    </Button>
+  );
+  const fullView = full && url && (
+    <DiagramFullScreen url={url} label={label} size={size} onClose={() => { setFull(false); opener.current?.focus(); }} />
+  );
+  // The full-screen view sits at the same place (and key) in both layouts, so a
+  // regenerated drawing whose size becomes readable or unreadable does not remount it.
+  const full_ = fullView && <Fragment key="full-screen">{fullView}</Fragment>;
+  if (size && url) {
+    return (
+      <>
+        <ZoomableDiagram url={url} label={label} w={size.w} h={size.h} extra={fullButton} />
+        {full_}
+      </>
+    );
+  }
   return (
-    <figure className="overflow-auto rounded-md border border-border bg-surface-2 p-2">
-      {url && <img src={url} alt={label} className="max-w-none" />}
-    </figure>
+    <>
+      <div>
+        {url && <div className="flex justify-end pb-1.5">{fullButton}</div>}
+        <figure className="overflow-auto rounded-md border border-border bg-surface-2 p-2">
+          {url && <img src={url} alt={label} className="max-w-none" />}
+        </figure>
+      </div>
+      {full_}
+    </>
   );
 }
 
-function ZoomableDiagram({ url, label, w, h }: { url: string; label: string; w: number; h: number }) {
+function ZoomableDiagram({ url, label, w, h, extra }: { url: string; label: string; w: number; h: number; extra: ReactNode }) {
   const pz = usePanZoom({ w, h }, { minScale: 0.05 });
   return (
     <div className="space-y-1.5">
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-1">
+        {extra}
         <PanZoomControls pz={pz} />
       </div>
       <PanZoomViewport pz={pz} label={`${label} view`}>
