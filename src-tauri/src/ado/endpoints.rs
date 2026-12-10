@@ -1914,7 +1914,14 @@ pub(crate) fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 3 <= bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            // Bytes, not str slices: `%` before a multi-byte character must not split it.
+            let pair = &bytes[i + 1..i + 3];
+            let hex = if pair.iter().all(u8::is_ascii_hexdigit) {
+                std::str::from_utf8(pair).ok().and_then(|h| u8::from_str_radix(h, 16).ok())
+            } else {
+                None
+            };
+            if let Some(byte) = hex {
                 out.push(byte);
                 i += 3;
                 continue;

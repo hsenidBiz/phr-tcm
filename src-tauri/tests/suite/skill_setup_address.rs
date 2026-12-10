@@ -251,3 +251,15 @@ async fn a_refresh_uses_the_stored_id_when_the_wiki_gives_none() {
     assert_eq!(code, 200, "{out}");
     assert_eq!(load(&only_workspace(root.path())).unwrap().unwrap().wiki.feature_id, 55);
 }
+
+#[tokio::test]
+async fn a_percent_before_a_multibyte_character_in_a_url_query_never_panics() {
+    let s = MockServer::start().await;
+    page(&s, "/", Some(1), None).await;
+    let root = tempfile::tempdir().unwrap();
+    for query in ["%€", "%a€", "a%", "%€€", "%+f"] {
+        let given = format!("https://dev.azure.com/o/p/_wiki/wikis/HRM.wiki?pagePath={query}");
+        let (code, out) = setup(&s, root.path(), json!({ "wiki_page": given, "wiki": "HRM.wiki" })).await;
+        assert!((400..500).contains(&code), "{query}: {code} {out}");
+    }
+}
