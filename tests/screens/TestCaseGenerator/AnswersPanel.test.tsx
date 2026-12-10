@@ -1,0 +1,187 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { AnswerTarget } from "../../../src/bindings";
+import { setAnswerRole } from "../../../src/lib/answerRole";
+import AnswersPanel from "../../../src/screens/TestCaseGenerator/AnswersPanel";
+import { answerTargetKey } from "../../../src/screens/TestCaseGenerator/queries";
+
+const toastSuccess = vi.hoisted(() => vi.fn());
+vi.mock("../../../src/lib/toast", () => ({ toast: { success: toastSuccess, error: vi.fn(), info: vi.fn() } }));
+
+const FIX = resolve(__dirname, "../../../src-tauri/tests/fixtures/answers");
+const PAGE = readFileSync(resolve(FIX, "questions-page.md"), "utf8");
+const FILLED = readFileSync(resolve(FIX, "questions-page.filled.md"), "utf8");
+const PAGE_PATH = "/HR/Leave/Test Analysis/Questions and answers";
+const PAGE_READ = {
+  state: "page", title: "Leave", page_path: PAGE_PATH, text: PAGE, version: '"v1"',
+  answering_as: "Avin Alwis", newer_on_wiki: false,
+};
+const TARGET: AnswerTarget = { kind: "workspace", feature: "leave" };
+const REQUEST = { version: '"v1"', answers: [{ q: 1, answer: "Yes", document_updated: null }], role: "ba" };
+const READY = { state: "ready", page_path: PAGE_PATH, old_text: PAGE, new_text: FILLED, shown: "abc" };
+
+type Call = { cmd: string; args: Record<string, unknown> };
+let calls: Call[];
+
+function setup(answers: Record<string, unknown>, target: AnswerTarget = TARGET) {
+  calls = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    const a = answers[cmd];
+    if (typeof a === "function") return (a as (n: number) => unknown)(calls.filter((c) => c.cmd === cmd).length);
+    if (a instanceof Error) throw a;
+    return a ?? null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AnswersPanel key={answerTargetKey(target)} org="acme" target={target} />
+    </QueryClientProvider>,
+  );
+}
+const count = (cmd: string) => calls.filter((c) => c.cmd === cmd).length;
+
+async function pick(label: string, option: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: label }));
+  fireEvent.click(await screen.findByRole("option", { name: option }));
+}
+async function typeAnswer(q: number, text: string) {
+  fireEvent.change(await screen.findByRole("textbox", { name: `Answer to Q${q}` }), { target: { value: text } });
+}
+
+beforeEach(() => { setAnswerRole("ba"); toastSuccess.mockClear(); });
+afterEach(() => { clearMocks(); localStorage.clear(); });
+
+test("open cards show by default, and the filters switch them", async () => {
+  setup({ skill_questions_read: PAGE_READ });
+  expect(await screen.findByRole("heading", { level: 3, name: "Waiting on an answer" })).toBeInTheDocument();
+  expect(await screen.findByRole("article", { name: /^Q1\./ })).toBeInTheDocument();
+  expect(screen.getByRole("article", { name: /^Q4\./ })).toBeInTheDocument();
+  expect(screen.queryByRole("article", { name: /^Q2\./ })).toBeNull();
+  await pick("Show", "Answered");
+  expect(screen.getByRole("article", { name: /^Q2\./ })).toBeInTheDocument();
+  expect(screen.queryByRole("article", { name: /^Q1\./ })).toBeNull();
+  await pick("Show", "Open");
+  await pick("For", "Solution Engineer");
+  expect(screen.getByRole("article", { name: /^Q4\./ })).toBeInTheDocument();
+  expect(screen.queryByRole("article", { name: /^Q1\./ })).toBeNull();
+  await pick("Show", "Answered");
+  expect(screen.getByText("No questions match these filters.")).toBeInTheDocument();
+});
+
+test("save previews, asks with the page named, then writes with what was shown", async () => {
+  setup({ skill_questions_read: PAGE_READ, skill_answers_preview: READY, skill_answers_save: { state: "saved" } });
+  await typeAnswer(1, "Yes");
+  expect(screen.getByText("Answering as Avin Alwis")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  const dialog = await screen.findByRole("dialog", { name: "Save these answers to the wiki?" });
+  expect(within(dialog).getByText(PAGE_PATH)).toBeInTheDocument();
+  expect(within(dialog).getByText(/lines? (added|changed)/)).toBeInTheDocument();
+  expect(calls.find((c) => c.cmd === "skill_answers_preview")!.args).toEqual({
+    organization: "acme", target: TARGET, request: REQUEST,
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Yes, save to the wiki" }));
+  await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Answers saved to the wiki."));
+  expect(calls.find((c) => c.cmd === "skill_answers_save")!.args).toEqual({
+    organization: "acme", target: TARGET, request: REQUEST, shown: "abc",
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(count("skill_questions_read")).toBe(2));
+  expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue("");
+});
+
+test("a page that changed keeps the typed answers and reads again", async () => {
+  setup({ skill_questions_read: PAGE_READ, skill_answers_preview: { state: "changed" } });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  const notice = "The page changed on the wiki since it was opened. It has been read again, and your answers are kept.";
+  expect(await screen.findByText(notice)).toBeInTheDocument();
+  await waitFor(() => expect(count("skill_questions_read")).toBe(2));
+  expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes");
+});
+
+test("a save that finds the page changed closes the dialog and keeps the answer", async () => {
+  setup({ skill_questions_read: PAGE_READ, skill_answers_preview: READY, skill_answers_save: { state: "changed" } });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, save to the wiki" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText(/The page changed on the wiki since it was opened/)).toBeInTheDocument();
+  await waitFor(() => expect(count("skill_questions_read")).toBe(2));
+  expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes");
+});
+
+test("a failed save keeps the typed answers and says why", async () => {
+  const sentence = "The answers could not be saved. Settings → Logs has the details.";
+  setup({ skill_questions_read: PAGE_READ, skill_answers_preview: READY, skill_answers_save: new Error(sentence) });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, save to the wiki" }));
+  const dialog = screen.getByRole("dialog");
+  expect(await within(dialog).findByText(sentence)).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Yes, save to the wiki" })).toBeEnabled();
+  expect(within(dialog).getByRole("button", { name: "No" })).toBeEnabled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "No" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes");
+});
+
+test("save waits for an answer and a role, and for Document updated to have its answer", async () => {
+  setAnswerRole(null);
+  setup({ skill_questions_read: PAGE_READ });
+  const save = await screen.findByRole("button", { name: "Save answers" });
+  await typeAnswer(1, "Yes");
+  expect(save).toBeDisabled();
+  await pick("Role", "BA");
+  expect(localStorage.getItem("tcm-v2-answer-role")).toBe("ba");
+  expect(save).toBeEnabled();
+  fireEvent.change(screen.getByRole("textbox", { name: "Document updated for Q4" }), { target: { value: "SDD 2" } });
+  expect(save).toBeDisabled();
+});
+
+test("with_no_name_save_is_unavailable", async () => {
+  setup({ skill_questions_read: { ...PAGE_READ, answering_as: null } });
+  expect(await screen.findByText(
+    "Your Azure DevOps account has no display name to sign the answers with, so answers cannot be saved.",
+  )).toBeInTheDocument();
+  await typeAnswer(1, "Yes");
+  expect(screen.getByRole("button", { name: "Save answers" })).toBeDisabled();
+});
+
+test("local only, not published and newer on the wiki say so", async () => {
+  setup({ skill_questions_read: { state: "local_only" } });
+  expect(await screen.findByText(
+    "The analysis is local only: its questions are not on the wiki, so there is nothing to answer here.",
+  )).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save answers" })).toBeNull();
+});
+
+test("not published says so", async () => {
+  setup({ skill_questions_read: { state: "not_published" } });
+  expect(await screen.findByText(
+    "The questions are not on the wiki yet. They can be answered here once the analysis is published.",
+  )).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save answers" })).toBeNull();
+});
+
+test("newer on the wiki points at setup", async () => {
+  setup({ skill_questions_read: { ...PAGE_READ, newer_on_wiki: true } });
+  expect(await screen.findByText("Answers were added on the wiki. Run setup to bring them down.")).toBeInTheDocument();
+  expect(screen.getByText("/tcm:generate-test-cases setup --dir leave")).toBeInTheDocument();
+});
+
+test("no open questions says so", async () => {
+  setup({ skill_questions_read: { ...PAGE_READ, text: FILLED } });
+  expect(await screen.findByText("No questions are waiting on an answer.")).toBeInTheDocument();
+});
+
+test("a read error shows its sentence and Try again", async () => {
+  const sentence = "The questions could not be read. Settings → Logs has the details.";
+  setup({ skill_questions_read: (n: number) => { if (n === 1) throw new Error(sentence); return PAGE_READ; } });
+  expect(await screen.findByText(sentence)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("article", { name: /^Q1\./ })).toBeInTheDocument();
+});
