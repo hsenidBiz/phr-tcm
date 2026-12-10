@@ -63,9 +63,10 @@ pub fn changed(list: &[SkillFolder], change: &FolderChange, home: &str) -> Resul
         FolderChange::Add(path) => {
             let path = path.trim();
             let p = Path::new(path);
-            // A `.` or `..` part can name the home folder or a drive root in a
+            // A part that is `.` or `..`, or ends in a dot or a space (Windows
+            // strips those), can name the home folder or a drive root in a
             // spelling the comparison below does not know; ask for the plain path.
-            if path.split(['/', '\\']).any(|part| part == "." || part == "..") {
+            if path.split(['/', '\\']).any(|part| part.ends_with(['.', ' '])) {
                 return Err(NOT_FOUND.to_string());
             }
             if !p.is_absolute() || !p.is_dir() {

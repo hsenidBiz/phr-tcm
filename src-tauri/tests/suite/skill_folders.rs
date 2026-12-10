@@ -97,3 +97,21 @@ fn a_path_with_a_dot_or_dotdot_part_is_refused_before_the_home_check() {
     }
     assert_eq!(changed(&[], &FolderChange::Add(r"C:\..".into()), &home), Err(NOT_FOUND.to_string()));
 }
+
+#[test]
+fn windows_strips_trailing_dots_and_spaces_so_such_parts_are_refused() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().to_string_lossy().to_string();
+    std::fs::create_dir_all(d.path().join("sub")).unwrap();
+    for p in [format!("{home}."), format!("{home}\\sub."), format!("{home}\\sub \\x"), format!("{home}\\sub .")] {
+        assert_eq!(changed(&[], &FolderChange::Add(p.clone()), &home), Err(NOT_FOUND.to_string()), "{p}");
+    }
+    // A trailing space on the whole path is trimmed first, and that is the home folder.
+    assert!(changed(&[], &FolderChange::Add(format!("{home} ")), &home).is_err());
+    // Dots inside a name are fine.
+    for name in ["my.repo", "v1.2"] {
+        std::fs::create_dir_all(d.path().join(name)).unwrap();
+        let p = d.path().join(name).to_string_lossy().to_string();
+        assert!(changed(&[], &FolderChange::Add(p), r"C:\NotHere").is_ok(), "{name}");
+    }
+}

@@ -1520,21 +1520,22 @@ pub(crate) fn register_claude_code_in(root: &str, server: &McpServer) -> Result<
 }
 
 /// Register TCM's tools for Claude Code in a skill folder's local scope.
-/// Ok, and nothing done, when Claude Code is not installed.
-pub(crate) fn register_tools_in_skill_folder(root: &str) -> Result<(), String> {
+/// Ok(true): the tools are registered there. Ok(false): Claude Code is not
+/// installed, so nothing was done and the folder must get no commands.
+pub fn register_tools_in_skill_folder(root: &str) -> Result<bool, String> {
     let spec = TOOL_SPECS
         .iter()
         .find(|s| s.id == "claude-code")
         .ok_or_else(|| "unknown AI tool id: claude-code".to_string())?;
     if !is_installed(spec, &home_dir(), &appdata_dir(), &is_on_path) {
         crate::applog::info("Claude Code is not installed; a skill folder's tools were not registered".to_string());
-        return Ok(());
+        return Ok(false);
     }
     let exe = std::env::current_exe()
         .map_err(|e| format!("failed to resolve current exe: {e}"))?
         .to_string_lossy()
         .to_string();
-    register_claude_code_in(root, &tcm_server(&exe))
+    register_claude_code_in(root, &tcm_server(&exe)).map(|()| true)
 }
 
 /// The argument order for `claude mcp add`, exactly as the CLI's docs
