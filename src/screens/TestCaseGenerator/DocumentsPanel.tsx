@@ -51,7 +51,7 @@ export default function DocumentsPanel({ org, feature, inputs }: { org: string; 
                       )}
                     >
                       <span className="break-words">{docName(d.file)}</span>
-                                    </button>
+                    </button>
                   </li>
                 ))}
               </ul>

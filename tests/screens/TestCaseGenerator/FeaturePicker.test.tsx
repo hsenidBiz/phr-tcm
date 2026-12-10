@@ -45,9 +45,10 @@ test("with a workspace the search stays hidden until Set up another feature is p
   const toggle = screen.getByRole("button", { name: "Set up another feature" });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(toggle);
+  expect(screen.getByRole("button", { name: "Hide" })).toHaveAttribute("aria-expanded", "true");
   const box = screen.getByLabelText("Find the feature's wiki page");
   fireEvent.change(box, { target: { value: "leave" } });
-  fireEvent.click(screen.getByRole("button", { name: "Hide set up" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hide" }));
   expect(screen.queryByLabelText("Find the feature's wiki page")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Set up another feature" }));
   expect(screen.getByLabelText("Find the feature's wiki page")).toHaveValue("");

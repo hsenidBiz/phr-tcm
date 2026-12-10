@@ -5,7 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import Combobox from "../../components/ui/combobox";
 import { SearchInput } from "../../components/ui/search-input";
-import { IconAdd, IconCancel } from "../../lib/actionIcons";
+import { IconAdd, IconHideDetails } from "../../lib/actionIcons";
 import { unwrap } from "../../lib/ipc";
 import CommandLine from "./CommandLine";
 import { commandLine } from "./model";
@@ -55,6 +55,7 @@ export default function FeaturePicker({
     if (open) {
       setText("");
       setPicked(null);
+      setLocalOnly(false);
     }
     setOpen(!open);
   };
@@ -75,8 +76,8 @@ export default function FeaturePicker({
       {hasWorkspaces && (
         <div>
           <Button size="sm" variant="outline" aria-expanded={open} onClick={toggle}>
-            {open ? <IconCancel aria-hidden /> : <IconAdd aria-hidden />}
-            {open ? "Hide set up" : "Set up another feature"}
+            {open ? <IconHideDetails aria-hidden /> : <IconAdd aria-hidden />}
+            {open ? "Hide" : "Set up another feature"}
           </Button>
         </div>
       )}

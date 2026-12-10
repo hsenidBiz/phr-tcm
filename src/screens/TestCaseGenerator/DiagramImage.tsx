@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PanZoomControls, PanZoomViewport, usePanZoom } from "../../components/PanZoom";
 import { svgSize } from "./model";
 
@@ -19,7 +19,7 @@ export default function DiagramImage({ svg, label }: { svg: string; label: strin
     setUrl(u);
     return () => URL.revokeObjectURL(u);
   }, [svg]);
-  const size = svgSize(svg);
+  const size = useMemo(() => svgSize(svg), [svg]);
   if (size && url) return <ZoomableDiagram url={url} label={label} w={size.w} h={size.h} />;
   return (
     <figure className="overflow-auto rounded-md border border-border bg-surface-2 p-2">
@@ -29,13 +29,13 @@ export default function DiagramImage({ svg, label }: { svg: string; label: strin
 }
 
 function ZoomableDiagram({ url, label, w, h }: { url: string; label: string; w: number; h: number }) {
-  const pz = usePanZoom({ w, h });
+  const pz = usePanZoom({ w, h }, { minScale: 0.05 });
   return (
     <div className="space-y-1.5">
       <div className="flex justify-end">
         <PanZoomControls pz={pz} />
       </div>
-      <PanZoomViewport pz={pz} label={label}>
+      <PanZoomViewport pz={pz} label={`${label} view`}>
         <img src={url} alt={label} width={w} height={h} className="max-w-none" draggable={false} />
       </PanZoomViewport>
     </div>

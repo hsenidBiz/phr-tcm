@@ -1,7 +1,7 @@
 import type { SkillWorkspaceView } from "../../bindings";
 import { cn } from "../../lib/cn";
 import CommandLine from "./CommandLine";
-import { commandLine, LOCAL_ONLY, namesLine, sentence, stageLabel, type Step, type StageTone } from "./model";
+import { commandLine, LOCAL_ONLY_SENTENCE, namesLine, sentence, stageLabel, type Step, type StageTone } from "./model";
 
 type StageStep = Exclude<Step, "setup">;
 const ROWS: { step: StageStep; label: string }[] = [
@@ -75,7 +75,7 @@ export default function StageTable({ status, pbiId }: { status: SkillWorkspaceVi
                 </th>
                 <td className="py-2 pr-3">
                   <Pill text={pill.text} tone={TONE[pill.tone]} />
-                  {stage.because && <p className="mt-1 text-xs text-muted">{stage.because}</p>}
+                  {stage.because && <p className="mt-1 text-xs text-muted">{sentence(stage.because)}</p>}
                 </td>
                 <td className="py-2">{next(step, label)}</td>
               </tr>
@@ -84,7 +84,7 @@ export default function StageTable({ status, pbiId }: { status: SkillWorkspaceVi
         </tbody>
       </table>
       {status.next === null && (
-        <p className="text-sm text-muted">{status.local_only ? `Nothing left to run here. ${sentence(LOCAL_ONLY)}` : "Every stage is done."}</p>
+        <p className="text-sm text-muted">{status.local_only ? `Nothing left to run here. ${LOCAL_ONLY_SENTENCE}` : "Every stage is done."}</p>
       )}
     </div>
   );

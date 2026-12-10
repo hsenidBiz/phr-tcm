@@ -247,3 +247,20 @@ test("svgSize is null for garbage, zero or negative sizes", () => {
   expect(svgSize('<svg viewBox="0 0 x y">')).toBeNull();
   expect(svgSize('<svg viewBox="1 2 3">')).toBeNull();
 });
+
+test("svgSize is bounded and finds the root after a comment or prolog", () => {
+  expect(svgSize('<svg width="1e21" height="10">')).toBeNull();
+  expect(svgSize('<svg width="40000" height="10">')).toBeNull();
+  expect(svgSize('<svg width="32767" height="10">')).toEqual({ w: 32767, h: 10 });
+  expect(svgSize('<svg viewBox="0 0 0x10 20">')).toBeNull();
+  expect(svgSize('<!-- <svg width="9" height="9"> --><svg width="100" height="50">')).toEqual({ w: 100, h: 50 });
+  expect(svgSize('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "<svg width=7 height=7>">]><svg width="100" height="50">')).toEqual({ w: 100, h: 50 });
+});
+
+test("wikiMarkdown: an inline triple-backtick is not a fence, an unclosed fence runs on, a longer closer closes", () => {
+  expect(wikiMarkdown("```inline```\n#After")).toBe("```inline```\n# After");
+  expect(wikiMarkdown("```\n#Code\n#More")).toBe("```\n#Code\n#More");
+  expect(wikiMarkdown("```\n#Code\n````\n#After")).toBe("```\n#Code\n````\n# After");
+  expect(wikiMarkdown("````\n#Code\n```\n#Still\n````\n#After")).toBe("````\n#Code\n```\n#Still\n````\n# After");
+  expect(wikiMarkdown("~~~js`x\n#Code\n~~~")).toBe("~~~js`x\n#Code\n~~~");
+}); 

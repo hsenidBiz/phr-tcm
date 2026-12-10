@@ -150,7 +150,8 @@ export function wikiMarkdown(md: string): string {
       if (i % 2 === 1) return part;
       const f = /^ {0,3}(`{3,}|~{3,})/.exec(part);
       if (fence === null) {
-        if (f) {
+        // A backtick fence's info string may not hold a backtick: "```x```" is a paragraph.
+        if (f && !(f[1][0] === "`" && part.slice(f[0].length).includes("`"))) {
           fence = f[1];
           return part;
         }
@@ -390,23 +391,30 @@ export function readPublishPlan(payload: unknown): PublishView | null {
   };
 }
 
+/** The largest side a diagram may ask for; browsers stop laying out near here, and an attribute past 1e21 is misread. */
+const MAX_SVG_SIDE = 32767;
+
 /**
- * The size a drawn diagram asks for: the width and height on its opening `<svg` tag, else the last two
- * numbers of its viewBox. Finite positive numbers only; null when it can't be read.
+ * The size a drawn diagram asks for: the width and height on its root `<svg` tag (after any comments, prolog and
+ * doctype), else the last two numbers of its viewBox. Finite positive numbers up to 32767 only; null otherwise.
  */
 export function svgSize(svg: string): { w: number; h: number } | null {
-  const tag = /<svg\b[^>]*>/i.exec(svg)?.[0];
+  const body = svg
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<\?[\s\S]*?\?>/g, "")
+    .replace(/<!DOCTYPE[^[>]*(?:\[[\s\S]*?\])?\s*>/gi, "");
+  const tag = /<svg\b[^>]*>/i.exec(body)?.[0];
   if (!tag) return null;
   const attr = (name: string) => new RegExp(String.raw`\s${name}\s*=\s*["']([^"']*)["']`, "i").exec(tag)?.[1];
   const num = (v: string | undefined) => {
     const m = v === undefined ? null : /^\s*([0-9]*\.?[0-9]+(?:e[+-]?[0-9]+)?)\s*(?:px)?\s*$/i.exec(v);
     return m ? Number(m[1]) : NaN;
   };
-  const ok = (w: number, h: number) => Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0;
+  const ok = (w: number, h: number) => w > 0 && h > 0 && w <= MAX_SVG_SIDE && h <= MAX_SVG_SIDE;
   const w = num(attr("width"));
   const h = num(attr("height"));
   if (ok(w, h)) return { w, h };
-  const vb = attr("viewBox")?.trim().split(/[\s,]+/).map(Number);
+  const vb = attr("viewBox")?.trim().split(/[\s,]+/).map(num);
   if (vb && vb.length === 4 && ok(vb[2], vb[3])) return { w: vb[2], h: vb[3] };
   return null;
 }

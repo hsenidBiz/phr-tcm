@@ -65,3 +65,8 @@ test("a local-only workspace shows the badge and its done text", () => {
   expect(screen.getByText("Nothing left to run here. The workspace is local only. Run setup --upload to turn uploads on")).toBeInTheDocument();
   expect(screen.queryByText("Every stage is done.")).toBeNull();
 });
+
+test("a stage's reason is shown as a sentence", () => {
+  render(<StageTable pbiId={42} status={status({ analysis: { state: "published", because: "the test analysis was published again" } })} />);
+  expect(screen.getByText("The test analysis was published again")).toBeInTheDocument();
+});

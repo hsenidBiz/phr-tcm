@@ -117,12 +117,14 @@ function Harness({
   onBox = () => {},
   onButton = () => {},
   content = CONTENT,
+  minScale,
 }: {
   onBox?: () => void;
   onButton?: () => void;
   content?: Size;
+  minScale?: number;
 }) {
-  const pz = usePanZoom(content);
+  const pz = usePanZoom(content, minScale === undefined ? undefined : { minScale });
   return (
     <div>
       <PanZoomControls pz={pz} />
@@ -153,6 +155,24 @@ afterEach(() => {
 });
 
 describe("PanZoom", () => {
+  const HUGE = { w: 6000, h: 200 };
+  test("the default fit and zoom out stop at 20%", () => {
+    render(<Harness content={HUGE} />);
+    expect(percent()).toHaveTextContent("20%");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(percent()).toHaveTextContent("20%");
+  });
+
+  test("a caller minimum lets the fit and zoom out go below 20%", () => {
+    render(<Harness content={HUGE} minScale={0.05} />);
+    expect(readView().s).toBeCloseTo(568 / 6000, 5);
+    expect(readView().s).toBeLessThan(0.2);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(readView().s).toBeCloseTo(568 / 6000 / 1.2, 5);
+    for (let i = 0; i < 10; i++) fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(readView().s).toBeCloseTo(0.05, 5);
+  });
+
   test("starts fitted, with the content sized and transformed from its top-left", () => {
     render(<Harness />);
     const viewport = screen.getByRole("group", { name: "Cycle map" });
