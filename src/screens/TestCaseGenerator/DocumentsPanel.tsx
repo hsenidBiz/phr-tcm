@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import type { SkillInputView } from "../../bindings";
 import MarkdownView from "../../components/MarkdownView";
 import { cn } from "../../lib/cn";
 import CommandLine from "./CommandLine";
 import { commandLine, stripLocalImages, wikiMarkdown } from "./model";
 import { useWorkspacePictures } from "./pictures";
-import { useWorkspaceFile } from "./queries";
+import { uacPattern } from "./journeys/journeyModel";
+import { useWorkspaceFile, workspaceFileQuery } from "./queries";
 
 const GROUPS: { kind: string; label: string }[] = [
   { kind: "requirement", label: "Requirement" },
@@ -18,11 +20,59 @@ function docName(file: string): string {
 }
 
 /** What the assistant downloaded or wrote for this feature, read only. */
-export default function DocumentsPanel({ org, feature, inputs }: { org: string; feature: string; inputs: SkillInputView[] }) {
+export default function DocumentsPanel({
+  org,
+  feature,
+  inputs,
+  seek = null,
+}: {
+  org: string;
+  feature: string;
+  inputs: SkillInputView[];
+  /** A UAC badge pressed on the journeys: open the first document that names it. */
+  seek?: { label: string; n: number } | null;
+}) {
   const [pickedFile, setPickedFile] = useState<string | null>(null);
+  const [doneN, setDoneN] = useState(0);
+  const [mark, setMark] = useState<{ file: string; label: string; n: number } | null>(null);
+  const markedN = useRef(0);
+  const body = useRef<HTMLDivElement>(null);
   const picked = inputs.find((i) => i.file === pickedFile) ?? inputs[0] ?? null;
   const read = useWorkspaceFile(org, feature, picked?.file ?? null);
   const pictures = useWorkspacePictures(org, feature, picked?.kind ?? "requirement");
+
+  // Every input is read only while a seek is waiting, so a plain visit reads just the picked one.
+  const pending = seek !== null && seek.n !== doneN ? seek : null;
+  const ordered = [...inputs.filter((i) => i.kind === "requirement"), ...inputs.filter((i) => i.kind !== "requirement")];
+  const all = useQueries({
+    queries: ordered.map((i) => ({ ...workspaceFileQuery(org, feature, i.file), enabled: pending !== null })),
+  });
+  const settled = all.every((r) => !r.isPending);
+  useEffect(() => {
+    if (!pending || !settled) return;
+    const pattern = uacPattern(pending.label);
+    const at = all.findIndex((r) => r.data !== undefined && pattern.test(r.data));
+    setDoneN(pending.n);
+    if (at >= 0) {
+      setPickedFile(ordered[at].file);
+      setMark({ file: ordered[at].file, label: pending.label, n: pending.n });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, settled]);
+
+  // Once the document is on screen, mark and scroll to the first line that names the label.
+  useEffect(() => {
+    if (!mark || mark.n === markedN.current || picked?.file !== mark.file || read.data === undefined) return;
+    const root = body.current;
+    if (!root) return;
+    const pattern = uacPattern(mark.label);
+    const hit = [...root.querySelectorAll("p, li, td, th, h1, h2, h3, h4, h5, h6")].find((el) => pattern.test(el.textContent ?? ""));
+    if (!hit) return;
+    markedN.current = mark.n;
+    root.querySelectorAll("[data-seek]").forEach((el) => el.removeAttribute("data-seek"));
+    hit.setAttribute("data-seek", "");
+    hit.scrollIntoView({ block: "center" });
+  }, [mark, picked?.file, read.data]);
 
   if (!picked) {
     return <p className="text-sm text-muted">No documents yet. Run setup to download the requirement and solution pages.</p>;
@@ -67,7 +117,9 @@ export default function DocumentsPanel({ org, feature, inputs }: { org: string; 
         {read.isError ? (
           <p className="text-sm text-danger">{read.error.message}</p>
         ) : read.data !== undefined ? (
-          <MarkdownView text={wikiMarkdown(stripLocalImages(read.data, true))} pictures={pictures} />
+          <div ref={body}>
+            <MarkdownView text={wikiMarkdown(stripLocalImages(read.data, true))} pictures={pictures} />
+          </div>
         ) : null}
       </div>
     </div>

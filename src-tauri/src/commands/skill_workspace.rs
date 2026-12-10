@@ -2,6 +2,7 @@
 //! Each wraps the functions the AI bridge routes use (`skills::workspace::view`);
 //! every one refuses while Experimental features are off.
 
+use crate::skills::workspace::journeys_read::{self, SkillJourneys};
 use crate::skills::workspace::screen_reads;
 use crate::skills::workspace::view::{self, SkillDesignCaseView, SkillPicture, SkillUploadView, SkillWorkspaceSummary, SkillWorkspaceView};
 
@@ -57,6 +58,15 @@ pub async fn skill_workspace_picture(organization: String, feature: String, path
     crate::experimental::require()?;
     let root = crate::skills::runtime::work_root()?;
     blocking(move || screen_reads::picture_in(&root, &organization, &feature, &path)).await?
+}
+
+/// The analysis journeys layout as placed geometry, or the reason to show the picture instead.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_journeys_layout(organization: String, feature: String) -> Result<SkillJourneys, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    blocking(move || journeys_read::journeys_in(&root, &organization, &feature)).await?
 }
 
 /// Queue the feature's test cases for the PBI selected in the app, or read their ids back.

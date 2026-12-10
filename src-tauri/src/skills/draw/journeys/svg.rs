@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::route::{label_at, route, Grid, Pt, BH, BW, CW, DH, LANE_HEAD, RH, X0};
+use super::route::{band_x, base_width, label_at, lane_span, route, Grid, Pt, BH, BW, CW, DH, X0};
 use super::validate::{Kind, Layout};
 use crate::skills::draw::palette::{FONT, GREY, INK, LINE, MONO, ORANGE, PURPLE, STYLE};
 use crate::skills::draw::pyfmt::{chip_w, clen, f1, py_float, py_round, py_str, text, uac_text};
@@ -86,9 +86,8 @@ pub fn draw(layout: &Layout) -> Drawn {
     ) = (vec![], vec![], vec![], vec![]);
 
     // ---------- grid ----------
-    let lane_first: Vec<i64> = layout.lanes.iter().map(|l| l.1).collect();
-    let g = Grid::new(&layout.nodes, &lane_first);
-    let mut w: i64 = (X0 + g.ncols * CW + 10).max(1340);
+    let g = Grid::of(layout);
+    let mut w: i64 = base_width(&g);
     let h: i64 = g.y_end + 30;
 
     // ---------- header and legend ----------
@@ -203,17 +202,9 @@ pub fn draw(layout: &Layout) -> Drawn {
     }
 
     // ---------- lanes ----------
-    let band_x = X0 + layout.lanes_from_col * CW - 16;
-    let last_row = g.row_y.len() as i64 - 1;
-    let row_at = |r: i64| {
-        g.row_y
-            .get(r.clamp(0, last_row.max(0)) as usize)
-            .copied()
-            .unwrap_or(0.0)
-    };
+    let band_x = band_x(layout.lanes_from_col);
     for (i, (title, first, last)) in layout.lanes.iter().enumerate() {
-        let y0 = row_at(*first) - RH as f64 / 2.0 - LANE_HEAD as f64 + 6.0;
-        let y1 = row_at(*last) + RH as f64 / 2.0 - 4.0;
+        let (y0, y1) = lane_span(&g, *first, *last);
         let (fill, stroke) = [("#F8FAFF", "#C5D6F5"), ("#F8FCF9", "#C4E3CE")][i % 2];
         bg.push(format!(
             "<rect x=\"{band_x}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"10\" fill=\"{fill}\" \

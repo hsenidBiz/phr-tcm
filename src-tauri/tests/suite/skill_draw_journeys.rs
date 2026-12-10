@@ -268,3 +268,15 @@ fn falsy_notes_draw_nothing() {
     let d = drawn(json!({"nodes": [node(json!({"note": "hi"}))]}));
     assert!(d.svg.contains(">hi</text>"));
 }
+
+#[test]
+fn ids_equal_as_text_are_duplicates() {
+    let spec = json!({
+        "nodes": [
+            {"id":1,"kind":"human","col":0,"row":0,"label":"A","uac":["U"]},
+            {"id":"1","kind":"human","col":1,"row":0,"label":"B","uac":["U"]}
+        ],
+        "edges": []
+    });
+    assert_eq!(errs(spec), vec!["node id used twice: 1"]);
+}

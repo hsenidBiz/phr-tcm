@@ -5,6 +5,7 @@
 
 pub mod comment;
 pub mod common;
+pub mod journeys_read;
 pub mod linked;
 pub mod links;
 pub mod names;

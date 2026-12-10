@@ -58,6 +58,8 @@ export default function QuestionCard({
   return (
     <article
       aria-label={`Q${item.q}. ${item.question}`}
+      data-question={item.q}
+      tabIndex={-1}
       className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3"
     >
       <h4 className="text-sm font-semibold text-text">{`Q${item.q}. ${item.question}`}</h4>

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use super::validate::{Edge, Kind, Node};
+use super::validate::{Edge, Kind, Layout, Node};
 
 pub const X0: i64 = 40;
 pub const CW: i64 = 260;
@@ -54,6 +54,12 @@ pub struct Grid<'a> {
 }
 
 impl<'a> Grid<'a> {
+    /// The grid of a layout: its nodes, with room for each lane's heading.
+    pub fn of(layout: &'a Layout) -> Grid<'a> {
+        let lane_first: Vec<i64> = layout.lanes.iter().map(|l| l.1).collect();
+        Grid::new(&layout.nodes, &lane_first)
+    }
+
     pub fn new(nodes: &'a [Node], lane_first: &[i64]) -> Grid<'a> {
         let ncols = nodes.iter().map(|n| n.col).max().unwrap_or(0) + 1;
         let nrows = nodes.iter().map(|n| n.row).max().unwrap_or(0) + 1;
@@ -119,6 +125,31 @@ impl<'a> Grid<'a> {
             .filter(|id| *id != e.from && *id != e.to)
             .collect()
     }
+}
+
+/// The picture's width before any legend widens it.
+pub fn base_width(g: &Grid) -> i64 {
+    (X0 + g.ncols * CW + 10).max(1340)
+}
+
+/// Where the lanes' band starts.
+pub fn band_x(lanes_from_col: i64) -> i64 {
+    X0 + lanes_from_col * CW - 16
+}
+
+/// A lane's top and bottom, from its first and last row.
+pub fn lane_span(g: &Grid, first: i64, last: i64) -> (f64, f64) {
+    let last_row = g.row_y.len() as i64 - 1;
+    let row_at = |r: i64| {
+        g.row_y
+            .get(r.clamp(0, last_row.max(0)) as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    (
+        row_at(first) - RH as f64 / 2.0 - LANE_HEAD as f64 + 6.0,
+        row_at(last) + RH as f64 / 2.0 - 4.0,
+    )
 }
 
 fn port(n: &Placed, toward: Pt) -> Pt {

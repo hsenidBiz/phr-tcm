@@ -1814,6 +1814,8 @@ export const commands = {
 	skillDesignCases: (organization: string, feature: string, pbi: number | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi })),
 	/**  A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show. */
 	skillWorkspacePicture: (organization: string, feature: string, path: string) => typedError<SkillPicture, string>(__TAURI_INVOKE("skill_workspace_picture", { organization, feature, path })),
+	/**  The analysis journeys layout as placed geometry, or the reason to show the picture instead. */
+	skillJourneysLayout: (organization: string, feature: string) => typedError<SkillJourneys, string>(__TAURI_INVOKE("skill_journeys_layout", { organization, feature })),
 	/**  The feature's published questions page, for answering. */
 	skillQuestionsRead: (organization: string, target: AnswerTarget) => typedError<QuestionsRead, string>(__TAURI_INVOKE("skill_questions_read", { organization, target })),
 	/**  What the questions page would look like with the answers filled in. */
@@ -6037,6 +6039,74 @@ export type IterationRef = {
 
 export type JournalRead = { kind: "none" } | { kind: "running" } | { kind: "found"; journal: UploadJournal };
 
+export type JourneyEdge = {
+	from: string,
+	to: string,
+	points: JourneyPoint[],
+	label: JourneyLabel | null,
+};
+
+export type JourneyGeometry = {
+	title: string,
+	subtitle: string | null,
+	width: number | null,
+	height: number | null,
+	rows: JourneyRow[],
+	lanes: JourneyLane[],
+	nodes: JourneyNode[],
+	edges: JourneyEdge[],
+};
+
+export type JourneyKind = "human" | "system" | "decision" | "outcome" | "stop" | "question";
+
+/**  An edge's label: `anchor` is "middle" or "start". */
+export type JourneyLabel = {
+	text: string,
+	x: number | null,
+	y: number | null,
+	anchor: string,
+};
+
+export type JourneyLane = {
+	number: number,
+	title: string,
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+	head: number | null,
+	first_row: number,
+	last_row: number,
+};
+
+export type JourneyNode = {
+	id: string,
+	kind: JourneyKind,
+	label: string,
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+	col: number,
+	row: number,
+	lane: number | null,
+	uac: string[],
+	q: string[],
+	existing: string | null,
+	note: string[],
+};
+
+export type JourneyPoint = {
+	x: number | null,
+	y: number | null,
+};
+
+/**  One grid row: its top and its height. */
+export type JourneyRow = {
+	y: number | null,
+	h: number | null,
+};
+
 /**  A test's result in the newest report. */
 export type LastResult = "Passed" | "Failed" | "Flaky" | "Skipped";
 
@@ -9028,6 +9098,13 @@ export type SkillInputView = {
 	page: string,
 	file: string,
 	version: string | null,
+};
+
+/**  Either `geometry`, or a `reason` (and the checks' own `problems`, when there are any). */
+export type SkillJourneys = {
+	geometry: JourneyGeometry | null,
+	reason: string | null,
+	problems: string[],
 };
 
 export type SkillNamesView = {

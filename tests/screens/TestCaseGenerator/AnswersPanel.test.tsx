@@ -27,7 +27,7 @@ const READY = { state: "ready", page_path: PAGE_PATH, old_text: PAGE, new_text: 
 type Call = { cmd: string; args: Record<string, unknown> };
 let calls: Call[];
 
-function setup(answers: Record<string, unknown>, target: AnswerTarget = TARGET) {
+function setup(answers: Record<string, unknown>, target: AnswerTarget = TARGET, focus: { q: number; n: number } | null = null) {
   calls = [];
   mockIPC((cmd, args) => {
     calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
@@ -39,7 +39,7 @@ function setup(answers: Record<string, unknown>, target: AnswerTarget = TARGET) 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <AnswersPanel key={answerTargetKey(target)} org="acme" target={target} />
+      <AnswersPanel key={answerTargetKey(target)} org="acme" target={target} focus={focus} />
     </QueryClientProvider>,
   );
   return client;
@@ -251,4 +251,25 @@ test("the confirm dialog names the questions being answered", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
   const dialog = await screen.findByRole("dialog", { name: "Save these answers to the wiki?" });
   expect(within(dialog).getByText("Answering Q1, Q4")).toBeInTheDocument();
+});
+
+test("a question focus shows its card and puts the cursor in its answer", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 4, n: 1 });
+  const box = await screen.findByRole("textbox", { name: "Answer to Q4" });
+  await waitFor(() => expect(document.activeElement).toBe(box));
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+});
+
+test("a focus on an answered question switches the filter to Answered", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 2, n: 1 });
+  expect(await screen.findByRole("article", { name: /^Q2\./ })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Show" })).toHaveTextContent("Answered");
+});
+
+test("a focus on a closed question says so", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 3, n: 1 });
+  expect(await screen.findByText("Q3 is not on the questions page, or it is closed.")).toBeInTheDocument();
 });

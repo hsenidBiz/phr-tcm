@@ -2,7 +2,7 @@
 //! order, with the same message text. Messages format values the way Python
 //! does (`{x}` is `str`, `{x!r}` is `repr`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -97,6 +97,9 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
     let mut nodes: Vec<Node> = Vec::new();
     // Keyed by the id's Python repr, so ids of different types stay apart.
     let mut seen: HashMap<String, ()> = HashMap::new();
+    // The ids as text: 1 and "1" are different in Python but one and the same
+    // step name on the page, so the second is a duplicate too.
+    let mut texts: HashSet<String> = HashSet::new();
     let mut cell: HashMap<(i64, i64), String> = HashMap::new();
 
     let empty = Vec::new();
@@ -112,7 +115,7 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
             continue;
         }
         let key = py_repr(nid);
-        if seen.contains_key(&key) {
+        if seen.contains_key(&key) || texts.contains(&py_str(nid)) {
             errors.push(format!("node id used twice: {}", py_str(nid)));
             continue;
         }
@@ -152,6 +155,7 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
             (Some(c), Some(r)) => (c, r),
             _ => {
                 errors.push(format!("node {id}: col and row must be whole numbers from 0 to 200"));
+                texts.insert(id.clone());
                 seen.insert(key, ());
                 continue;
             }
@@ -160,6 +164,7 @@ pub fn validate(spec: &Value) -> Result<Layout, Vec<String>> {
             errors.push(format!("nodes {other} and {id} share column {col}, row {row}"));
         }
         cell.insert((col, row), id.clone());
+        texts.insert(id.clone());
         seen.insert(key, ());
         nodes.push(Node {
             id,

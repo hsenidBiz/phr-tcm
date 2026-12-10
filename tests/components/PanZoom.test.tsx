@@ -16,6 +16,7 @@ import {
   PanZoomViewport,
   clampPan,
   fitView,
+  revealView,
   usePanZoom,
   wheelPan,
   zoomAbout,
@@ -91,6 +92,26 @@ describe("clampPan", () => {
   });
 });
 
+describe("revealView", () => {
+  const vp = { w: 400, h: 300 };
+  test("pans the least that shows the box", () => {
+    expect(revealView({ s: 1, tx: 0, ty: 0 }, { x: 500, y: 10, w: 100, h: 40 }, vp)).toEqual({ s: 1, tx: -216, ty: 0 });
+    expect(revealView({ s: 1, tx: -300, ty: 0 }, { x: 100, y: 10, w: 100, h: 40 }, vp)).toEqual({ s: 1, tx: -84, ty: 0 });
+    expect(revealView({ s: 0.5, tx: 0, ty: 0 }, { x: 1000, y: 0, w: 200, h: 40 }, vp)).toEqual({ s: 0.5, tx: -216, ty: 0 });
+    const seen = { s: 1, tx: 0, ty: 0 };
+    expect(revealView(seen, { x: 20, y: 20, w: 50, h: 20 }, vp)).toBe(seen);
+  });
+
+  test("a box larger than the room aligns to the padding", () => {
+    expect(revealView({ s: 1, tx: 0, ty: 0 }, { x: 500, y: 0, w: 600, h: 40 }, vp).tx).toBe(PAD - 500);
+  });
+
+  test("an unmeasured viewport leaves the view alone", () => {
+    const v = { s: 1, tx: 0, ty: 0 };
+    expect(revealView(v, { x: 500, y: 500, w: 10, h: 10 }, { w: 0, h: 0 })).toBe(v);
+  });
+});
+
 describe("wheelPan", () => {
   test("scrolls content larger than the viewport up to its edge, no further", () => {
     const v = { s: 1, tx: 0, ty: 0 };
@@ -114,11 +135,13 @@ const VIEWPORT = { w: 600, h: 300 };
 const CONTENT = { w: 1136, h: 200 };
 
 function Harness({
+  lockScroll,
   onBox = () => {},
   onButton = () => {},
   content = CONTENT,
   minScale,
 }: {
+  lockScroll?: boolean;
   onBox?: () => void;
   onButton?: () => void;
   content?: Size;
@@ -128,7 +151,7 @@ function Harness({
   return (
     <div>
       <PanZoomControls pz={pz} />
-      <PanZoomViewport pz={pz} label="Cycle map" testId="viewport">
+      <PanZoomViewport pz={pz} label="Cycle map" testId="viewport" lockScroll={lockScroll}>
         <div data-testid="box" style={{ position: "absolute", left: 0, top: 0, width: 200, height: 100 }} onClick={onBox}>
           <button onClick={onButton}>Open a template</button>
         </div>
@@ -452,6 +475,42 @@ describe("PanZoom", () => {
     expect(percent()).toHaveTextContent("60%");
     fireEvent.keyDown(viewport, { key: "0" });
     expect(readView()).toEqual({ s: 0.5, tx: 16, ty: 100 });
+  });
+
+  test("a native scroll of the viewport is left alone by default", () => {
+    render(<Harness />);
+    const viewport = screen.getByTestId("viewport");
+    viewport.scrollTop = 50;
+    viewport.scrollLeft = 30;
+    fireEvent.scroll(viewport);
+    expect(viewport.scrollTop).toBe(50);
+    expect(viewport.scrollLeft).toBe(30);
+  });
+
+  test("with lockScroll a native scroll of the viewport is put back to 0", () => {
+    render(<Harness lockScroll />);
+    const viewport = screen.getByTestId("viewport");
+    viewport.scrollTop = 50;
+    viewport.scrollLeft = 30;
+    fireEvent.scroll(viewport);
+    expect(viewport.scrollTop).toBe(0);
+    expect(viewport.scrollLeft).toBe(0);
+  });
+
+  test("reveal pans the least distance to show a box past the edge", () => {
+    let pz!: ReturnType<typeof usePanZoom>;
+    function Probe() {
+      pz = usePanZoom({ w: 6000, h: 200 });
+      return <PanZoomViewport pz={pz} label="Probe" testId="viewport"><div /></PanZoomViewport>;
+    }
+    render(<Probe />);
+    const before = readView();
+    act(() => pz.reveal({ x: 5000, y: 0, w: 100, h: 40 }));
+    const after = readView();
+    expect(after.s).toBe(before.s);
+    expect(after.tx).toBeLessThan(before.tx);
+    const right = after.tx + 5100 * after.s;
+    expect(right).toBeLessThanOrEqual(VIEWPORT.w - PAD);
   });
 
   test("keys pressed on a button inside the map are the button's, not the map's", () => {
