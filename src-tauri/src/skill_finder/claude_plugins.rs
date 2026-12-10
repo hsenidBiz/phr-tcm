@@ -287,6 +287,12 @@ pub fn json_array(stdout: &str) -> Option<Vec<Value>> {
 }
 
 /// How a change ended, from the exit code and what was printed.
+///
+/// A marketplace-declared command that Claude Code displayed but did not run
+/// needs a terminal. Two signals say so: the documented one, a failed
+/// last-line JSON object carrying a `shownCommand` key, and, as a fallback,
+/// the refusal wording ("Run this command now" / "--accept-command") in the
+/// output.
 pub fn read_action(exit_ok: bool, stdout: &str, stderr: &str) -> Action {
     let object = last_json_object(stdout);
     let outcome_ok = object
@@ -294,7 +300,8 @@ pub fn read_action(exit_ok: bool, stdout: &str, stderr: &str) -> Action {
         .is_some_and(|o| o.get("outcome").and_then(Value::as_str) == Some("ok"));
     let not_ok = !exit_ok || (object.is_some() && !outcome_ok);
     let refused = |s: &str| s.contains("Run this command now") || s.contains("--accept-command");
-    if not_ok && (refused(stdout) || refused(stderr)) {
+    let shown = object.as_ref().is_some_and(|o| o.get("shownCommand").is_some());
+    if not_ok && (shown || refused(stdout) || refused(stderr)) {
         return Action::NeedsTerminal;
     }
     match object {

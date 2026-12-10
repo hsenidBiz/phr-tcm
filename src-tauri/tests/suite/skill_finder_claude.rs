@@ -53,6 +53,24 @@ fn the_command_refusal_needs_a_terminal() {
     );
 }
 
+#[test]
+fn a_shown_command_refusal_needs_a_terminal() {
+    let shown = "{\"command\":\"install\",\"outcome\":\"failed\",\"message\":\"The command was only displayed\",\"shownCommand\":{\"command\":\"npx foo\",\"plugin\":\"x\",\"sha256\":\"abc\"}}";
+    assert_eq!(read_action(false, shown, ""), Action::NeedsTerminal);
+}
+
+#[test]
+fn a_failure_without_shown_command_is_a_plain_failure() {
+    let plain = "{\"command\":\"install\",\"outcome\":\"failed\",\"message\":\"boom\"}";
+    assert_eq!(read_action(false, plain, ""), Action::Failed);
+}
+
+#[test]
+fn ok_wins_over_shown_command() {
+    let ok = "{\"command\":\"install\",\"outcome\":\"ok\",\"shownCommand\":{\"command\":\"npx foo\",\"sha256\":\"abc\"}}";
+    assert_eq!(read_action(true, ok, ""), Action::Done);
+}
+
 #[tokio::test]
 async fn probe_without_a_cli_is_missing() {
     let p = probe(None).await;
