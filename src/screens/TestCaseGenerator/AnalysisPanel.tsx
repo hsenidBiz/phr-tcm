@@ -1,18 +1,17 @@
 import { useState, type ReactNode } from "react";
 import MarkdownView from "../../components/MarkdownView";
 import { IconHideDetails, IconShowDetails } from "../../lib/actionIcons";
-import DiagramImage from "./DiagramImage";
+import Chart from "./Chart";
+import JourneysView from "./journeys/JourneysView";
+import type { Badge } from "./journeys/journeyModel";
 import { edgeCases, journeyCharts, questionRows, stripLocalImages } from "./model";
 import { useWorkspaceFile } from "./queries";
 
 const ANALYSIS = "test-analysis/test-analysis.md";
 const QUESTIONS = "test-analysis/questions-and-answers.md";
-
-function Chart({ org, feature, path, label }: { org: string; feature: string; path: string; label: string }) {
-  const read = useWorkspaceFile(org, feature, path);
-  if (read.isError) return <p className="text-sm text-danger">{read.error.message}</p>;
-  return read.data !== undefined ? <DiagramImage svg={read.data} label={label} /> : null;
-}
+const JOURNEYS_JSON = "test-analysis/journeys.json";
+const JOURNEYS_SVG = "test-analysis/journeys.svg";
+const NO_BADGE = () => {};
 
 function Disclosure({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -49,14 +48,17 @@ const TH = "px-2 py-1 text-left text-xs font-medium text-muted";
 const TD = "px-2 py-1 align-top text-sm text-text";
 
 /** The analysis stage: journey diagrams, edge cases, questions, read only. */
-export default function AnalysisPanel({ org, feature, files }: { org: string; feature: string; files: string[] }) {
+export default function AnalysisPanel({ org, feature, files, onBadge = NO_BADGE }: { org: string; feature: string; files: string[]; onBadge?: (b: Badge) => void }) {
+  const native = files.includes(JOURNEYS_JSON);
   const charts = journeyCharts(files);
+  // The layout is drawn natively; its svg is only the fallback picture.
+  const parts = native ? charts.filter((p) => p !== JOURNEYS_SVG) : charts;
   const hasAnalysis = files.includes(ANALYSIS);
   const hasQuestions = files.includes(QUESTIONS);
   const analysis = useWorkspaceFile(org, feature, hasAnalysis ? ANALYSIS : null);
   const questions = useWorkspaceFile(org, feature, hasQuestions ? QUESTIONS : null);
 
-  if (!hasAnalysis && charts.length === 0 && !hasQuestions) {
+  if (!hasAnalysis && charts.length === 0 && !native && !hasQuestions) {
     return <p className="text-sm text-muted">No test analysis yet. Copy the analysis command from the table above and paste it into the assistant.</p>;
   }
 
@@ -65,12 +67,22 @@ export default function AnalysisPanel({ org, feature, files }: { org: string; fe
 
   return (
     <div className="space-y-5">
-      {charts.length > 0 && (
+      {(charts.length > 0 || native) && (
         <section aria-label="User journeys" className="space-y-2">
           <h3 className="text-sm font-medium text-text">User journeys</h3>
-          {charts.map((path, i) => (
-            <Chart key={path} org={org} feature={feature} path={path} label={i === 0 ? "User journeys" : `User journeys, part ${i + 1}`} />
-          ))}
+          {native && (
+            <JourneysView
+              org={org}
+              feature={feature}
+              svgPath={charts.includes(JOURNEYS_SVG) ? JOURNEYS_SVG : null}
+              label="User journeys"
+              onBadge={onBadge}
+            />
+          )}
+          {parts.map((path, i) => {
+            const n = native ? i + 2 : i + 1;
+            return <Chart key={path} org={org} feature={feature} path={path} label={n === 1 ? "User journeys" : `User journeys, part ${n}`} />;
+          })}
         </section>
       )}
 

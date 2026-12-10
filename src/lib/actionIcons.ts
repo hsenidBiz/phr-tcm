@@ -281,4 +281,16 @@ export {
   User as IconRunsAs,
   MapPin as IconScriptArea,
   Lock as IconMustNotSave,
+
+  // The journey map. The step icons mark a step's kind (who acts, what the
+  // system does, a fork, a good end, a refusal, an open question); the lane
+  // pair folds a lane down to its title row or opens it again.
+  User as IconStepHuman,
+  Monitor as IconStepSystem,
+  Split as IconStepDecision,
+  CircleCheckBig as IconStepOutcome,
+  Ban as IconStepStop,
+  CircleHelp as IconStepQuestion,
+  ChevronDown as IconFoldLane,
+  ChevronRight as IconUnfoldLane,
 } from "lucide-react";

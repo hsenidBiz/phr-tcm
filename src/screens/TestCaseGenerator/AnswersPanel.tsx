@@ -4,7 +4,7 @@
 // is kept in state here, so a re-read of the page never clears it.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { commands, type AnswerRole, type AnswerTarget, type AnswersRequest } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
@@ -29,7 +29,16 @@ type Pending = { request: AnswersRequest; shown: string; page_path: string; old_
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export default function AnswersPanel({ org, target }: { org: string; target: AnswerTarget }) {
+export default function AnswersPanel({
+  org,
+  target,
+  focus = null,
+}: {
+  org: string;
+  target: AnswerTarget;
+  /** A question badge pressed on the journeys: show that card and put the cursor in its answer. */
+  focus?: { q: number; n: number } | null;
+}) {
   const client = useQueryClient();
   const q = useQuestions(org, target);
   const role = useAnswerRole();
@@ -57,6 +66,30 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
   const shown = visibleCards(items, who, state);
   const hiddenNoAnswer = noAnswer.filter((i) => !shown.some((c) => c.q === i.q));
   const canSave = !!read && !!read.answering_as && !!role && answers.length > 0 && !docWithoutAnswer && !busy;
+
+  // Once per press: show the card (switching the filters to where it is), then focus it.
+  const [sought, setSought] = useState<{ q: number; n: number; found: boolean } | null>(null);
+  const seen = useRef(0);
+  const focused = useRef(0);
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focus || !read || focus.n === seen.current) return;
+    seen.current = focus.n;
+    const item = items.find((i) => i.q === focus.q);
+    if (item) {
+      setWho("all");
+      setState(item.answered ? "answered" : "open");
+    }
+    setSought({ q: focus.q, n: focus.n, found: !!item });
+  }, [focus, read, items]);
+  useEffect(() => {
+    if (!sought || !sought.found || sought.n === focused.current) return;
+    const card = root.current?.querySelector<HTMLElement>(`[data-question="${sought.q}"]`);
+    if (!card) return;
+    focused.current = sought.n;
+    card.scrollIntoView({ block: "center" });
+    card.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+  }, [sought, shown]);
 
   const reread = () => q.refetch();
   const key = generatorKeys.questions(org, answerTargetKey(target));
@@ -114,7 +147,7 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
   };
 
   return (
-    <section aria-label="Waiting on an answer" className="flex flex-col gap-3">
+    <section ref={root} aria-label="Waiting on an answer" className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold text-text">Waiting on an answer</h3>
       {q.isPending && <p className="text-sm text-muted">Reading the questions.</p>}
       {q.isError && (
@@ -145,6 +178,9 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
             </div>
           )}
           {changed && <p className="text-sm text-warning">{CHANGED}</p>}
+          {sought && !sought.found && (
+            <p className="text-sm text-muted">{`Q${sought.q} is not on the questions page, or it is closed.`}</p>
+          )}
           {items.length === 0 ? (
             <p className="text-sm text-muted">No questions are waiting on an answer.</p>
           ) : (

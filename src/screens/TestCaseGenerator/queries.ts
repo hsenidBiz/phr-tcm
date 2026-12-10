@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { commands, type AnswerTarget, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
+import { commands, type AnswerTarget, type SkillJourneys, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { SKILL_NAME } from "./model";
 
@@ -9,6 +9,7 @@ export const generatorKeys = {
   status: (org: string, feature: string) => ["skill-status", org, feature] as const,
   file: (org: string, feature: string, path: string) => ["skill-file", org, feature, path] as const,
   designCases: (org: string, feature: string, pbi: number | null) => ["skill-design-cases", org, feature, pbi] as const,
+  journeys: (org: string, feature: string) => ["skill-journeys", org, feature] as const,
   picture: (org: string, feature: string, path: string) => ["skill-picture", org, feature, path] as const,
   questions: (org: string, key: string) => ["skill-questions", org, key] as const,
   ask: () => ["skill-ask"] as const,
@@ -16,7 +17,7 @@ export const generatorKeys = {
 };
 
 /** The first key part of every read of one workspace's files: what a change to the workspace makes stale. */
-export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture"]);
+export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture", "skill-journeys"]);
 
 export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary[], Error> {
   return useQuery({
@@ -36,11 +37,28 @@ export function useWorkspaceStatus(org: string, feature: string | null): UseQuer
   });
 }
 
+/** The one fetcher for a workspace file, for every place that reads one. */
+export function workspaceFileQuery(org: string, feature: string, path: string) {
+  return {
+    queryKey: generatorKeys.file(org, feature, path),
+    queryFn: () => unwrapStr(commands.skillWorkspaceFile(org, feature, path)),
+    staleTime: 0,
+  };
+}
+
 export function useWorkspaceFile(org: string, feature: string | null, path: string | null): UseQueryResult<string, Error> {
   return useQuery({
-    queryKey: generatorKeys.file(org, feature ?? "", path ?? ""),
-    queryFn: () => unwrapStr(commands.skillWorkspaceFile(org, feature as string, path as string)),
+    ...workspaceFileQuery(org, feature ?? "", path ?? ""),
     enabled: !!org && !!feature && !!path,
+  });
+}
+
+/** The journeys diagram's geometry, laid out in Rust from the workspace's journeys.json. */
+export function useJourneys(org: string, feature: string | null, enabled: boolean): UseQueryResult<SkillJourneys, Error> {
+  return useQuery({
+    queryKey: generatorKeys.journeys(org, feature ?? ""),
+    queryFn: () => unwrapStr(commands.skillJourneysLayout(org, feature as string)),
+    enabled: enabled && !!org && !!feature,
     staleTime: 0,
   });
 }
@@ -92,12 +110,17 @@ export function answerTargetKey(t: AnswerTarget): string {
  * opening: not in WORKSPACE_READS, and no refetch on window focus, so what
  * the person typed is never re-based under them.
  */
-export function useQuestions(org: string, target: AnswerTarget): UseQueryResult<QuestionsRead, Error> {
+export function useQuestions(
+  org: string,
+  target: AnswerTarget,
+  opts: { refetchOnMount?: boolean } = {},
+): UseQueryResult<QuestionsRead, Error> {
   return useQuery({
     queryKey: generatorKeys.questions(org, answerTargetKey(target)),
     queryFn: () => unwrapStr(commands.skillQuestionsRead(org, target)),
     enabled: !!org,
     staleTime: 0,
     refetchOnWindowFocus: false,
+    ...(opts.refetchOnMount === undefined ? {} : { refetchOnMount: opts.refetchOnMount }),
   });
 }

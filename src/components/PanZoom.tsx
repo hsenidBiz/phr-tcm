@@ -99,6 +99,28 @@ export function clampPan(v: View, content: Size, viewport: Size, keep = KEEP): V
   return { s: v.s, tx: axis(v.tx, content.w, viewport.w), ty: axis(v.ty, content.h, viewport.h) };
 }
 
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** The least pan that shows `box` (content units): an axis on which the
+ *  scaled box already lies wholly inside the viewport is left alone;
+ *  otherwise it moves just far enough to sit inside the viewport less `pad`,
+ *  and a box larger than that room aligns to the padding at its top-left.
+ *  An unmeasured viewport leaves the view unchanged. */
+export function revealView(v: View, box: Box, viewport: Size, pad = PAD): View {
+  const axis = (t: number, pos: number, len: number, vp: number) => {
+    if (vp <= 0) return t;
+    const lo = t + pos * v.s;
+    const size = len * v.s;
+    const hi = lo + size;
+    if (lo >= 0 && hi <= vp) return t;
+    if (size > vp - 2 * pad || lo < pad) return t + (pad - lo);
+    return t - (hi - (vp - pad));
+  };
+  const tx = axis(v.tx, box.x, box.w, viewport.w);
+  const ty = axis(v.ty, box.y, box.h, viewport.h);
+  return tx === v.tx && ty === v.ty ? v : { s: v.s, tx, ty };
+}
+
 /** A plain wheel scrolls like a scroll box: only along an axis where the
  *  content is larger than the viewport, and only until its edge meets the
  *  viewport's. An axis that already shows everything does not move, so the
@@ -124,6 +146,8 @@ export type PanZoomController = {
   zoomIn: () => void;
   zoomOut: () => void;
   reset: () => void;
+  /** Pan, eased, the least distance that shows `box` (content units). */
+  reveal: (box: Box) => void;
   onPointerDown: (e: PointerEvent<HTMLDivElement>) => void;
   onPointerMove: (e: PointerEvent<HTMLDivElement>) => void;
   onPointerEnd: (e: PointerEvent<HTMLDivElement>) => void;
@@ -203,6 +227,13 @@ export function usePanZoom(content: Size, { minScale = MIN_SCALE }: { minScale?:
     touched.current = false;
     commit(fit(), true);
   }, [commit, fit]);
+  const reveal = useCallback(
+    (box: Box) => {
+      const next = revealView(viewRef.current, box, sizeRef.current);
+      move(clampPan(next, contentRef.current, sizeRef.current), true);
+    },
+    [move],
+  );
   const panBy = useCallback(
     (dx: number, dy: number) => {
       const v = viewRef.current;
@@ -373,6 +404,7 @@ export function usePanZoom(content: Size, { minScale = MIN_SCALE }: { minScale?:
     zoomIn,
     zoomOut,
     reset,
+    reveal,
     onPointerDown,
     onPointerMove,
     onPointerEnd,
@@ -448,6 +480,11 @@ export function PanZoomViewport({
       onBlur={pz.onBlur}
       onClickCapture={pz.onClickCapture}
       onKeyDown={pz.onKeyDown}
+      // Focus can scroll an overflow-hidden box natively; only the transform moves the map.
+      onScroll={(e) => {
+        e.currentTarget.scrollLeft = 0;
+        e.currentTarget.scrollTop = 0;
+      }}
     >
       <div
         className={cn(

@@ -1,0 +1,287 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import JourneyCanvas from "../../../../src/screens/TestCaseGenerator/journeys/JourneyCanvas";
+import { badgesOf, type Badge } from "../../../../src/screens/TestCaseGenerator/journeys/journeyModel";
+import type { JourneyGeometry } from "../../../../src/bindings";
+import { GEOMETRY, grid } from "./geometry.fixture";
+
+function draw(over: Partial<React.ComponentProps<typeof JourneyCanvas>> = {}) {
+  const onBadge = vi.fn<(b: Badge) => void>();
+  const props = {
+    geometry: GEOMETRY as JourneyGeometry,
+    label: "Upload map",
+    folded: new Set<number>(),
+    onToggleLane: vi.fn(),
+    uac: null as string | null,
+    openQuestions: new Set<number>(),
+    onBadge,
+    ...over,
+  };
+  return { ...render(<JourneyCanvas {...props} />), props: { ...props, onBadge } };
+}
+
+const cards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-step]")];
+const card = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-step="${id}"]`)!;
+const polys = (c: HTMLElement) => [...c.querySelectorAll<SVGPolylineElement>("polyline[data-edge]")];
+const tx = (c: HTMLElement) => card(c, "start").parentElement!.style.transform;
+
+beforeEach(() => {
+  // jsdom does no layout: a measured viewport, so reveal has something to work with.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("JourneyCanvas", () => {
+  test("one svg layer holds every connector, and each step is a positioned card", () => {
+    const { container } = draw();
+    expect(container.querySelectorAll("svg[data-journey-edges]")).toHaveLength(1);
+    expect(polys(container)).toHaveLength(GEOMETRY.edges.length);
+    for (const n of GEOMETRY.nodes) {
+      const el = card(container, n.id);
+      expect(el.style.left).toBe(`${n.x}px`);
+      expect(el.style.top).toBe(`${n.y}px`);
+      expect(el.style.width).toBe(`${n.w}px`);
+      expect(el.style.height).toBe(`${n.h}px`);
+    }
+  });
+
+  test("steps come in reading order", () => {
+    const { container } = draw();
+    expect(cards(container).map((c) => c.dataset.step)).toEqual(GEOMETRY.nodes.map((n) => n.id));
+  });
+
+  test("labels are text, never markup", () => {
+    const geometry: JourneyGeometry = {
+      ...GEOMETRY,
+      nodes: GEOMETRY.nodes.map((n) => (n.id === "start" ? { ...n, label: "<b>x</b><img src=x>" } : n)),
+      edges: GEOMETRY.edges.map((e, i) => (i === 0 && e.label ? { ...e, label: { ...e.label, text: "<i>edge</i>" } } : e)),
+    };
+    const { container } = draw({ geometry });
+    expect(screen.getByText("<b>x</b><img src=x>")).toBeInTheDocument();
+    expect(screen.getByText("<i>edge</i>")).toBeInTheDocument();
+    const viewport = screen.getByRole("group", { name: "Upload map" });
+    expect(viewport.querySelector("img, b, i")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  test("hover or focus lights the step's connectors and its end steps", () => {
+    const { container } = draw();
+    const lit = () => polys(container).filter((p) => p.hasAttribute("data-lit")).length;
+    expect(lit()).toBe(0);
+    fireEvent.mouseEnter(card(container, "pick"));
+    expect(lit()).toBe(3); // start->pick and the two pick->check
+    expect(card(container, "start")).toHaveAttribute("data-lit");
+    expect(card(container, "check")).toHaveAttribute("data-lit");
+    expect(card(container, "done")).not.toHaveAttribute("data-lit");
+    expect(polys(container)[0].getAttribute("class")).toContain("text-accent");
+    fireEvent.mouseLeave(card(container, "pick"));
+    expect(lit()).toBe(0);
+    expect(card(container, "start")).not.toHaveAttribute("data-lit");
+    fireEvent.focus(card(container, "check"));
+    expect(card(container, "pick")).toHaveAttribute("data-lit");
+    fireEvent.blur(card(container, "check"));
+    expect(lit()).toBe(0);
+  });
+
+  test("focus reveals the card", () => {
+    vi.spyOn(Element.prototype, "matches").mockImplementation((sel: string) => sel === ":focus-visible");
+    const geometry: JourneyGeometry = {
+      ...GEOMETRY,
+      width: 20000,
+      nodes: GEOMETRY.nodes.map((n) => (n.id === "drop" ? { ...n, x: 19000 } : n)),
+    };
+    const { container } = draw({ geometry });
+    const before = tx(container);
+    fireEvent.focus(card(container, "drop"));
+    expect(tx(container)).not.toBe(before);
+  });
+
+  test("a folded lane hides its steps, keeps its title row and pulls the lanes below up", () => {
+    const { container, rerender, props } = draw();
+    const before = Number.parseFloat(card(container, "done").style.top);
+    const fold = screen.getByRole("button", { name: "Fold lane 1: Choose" });
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(fold).toHaveAttribute("title", "Fold lane 1: Choose");
+    rerender(<JourneyCanvas {...props} folded={new Set([0])} />);
+    for (const id of ["pick", "check", "type"]) expect(card(container, id)).toBeNull();
+    expect(card(container, "start")).not.toBeNull();
+    expect(Number.parseFloat(card(container, "done").style.top)).toBe(before - 160);
+    const open = screen.getByRole("button", { name: "Unfold lane 1: Choose" });
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(open);
+    expect(props.onToggleLane).toHaveBeenCalledWith(0);
+    rerender(<JourneyCanvas {...props} folded={new Set()} />);
+    expect(Number.parseFloat(card(container, "done").style.top)).toBe(before);
+    expect(card(container, "pick")).not.toBeNull();
+  });
+
+  test("an edge to a folded step is not drawn", () => {
+    const { container } = draw({ folded: new Set([0]) });
+    // Only done->ask survives: every other edge touches a folded step or has a folded end.
+    expect(polys(container)).toHaveLength(1);
+    expect(polys(container)[0].getAttribute("points")).toBe("120,306 120,350");
+    expect(screen.queryByText("opens")).toBeNull();
+    expect(screen.queryByText("no")).toBeNull();
+  });
+
+  test("the UAC filter dims the steps without it", () => {
+    const { container } = draw({ uac: "UAC 1.2" });
+    expect(card(container, "pick")).not.toHaveAttribute("data-dim");
+    for (const n of GEOMETRY.nodes.filter((x) => x.id !== "pick")) expect(card(container, n.id)).toHaveAttribute("data-dim");
+    const dimmed = polys(container).filter((p) => p.hasAttribute("data-dim")).length;
+    expect(dimmed).toBe(GEOMETRY.edges.length - 3); // the three that touch "pick" stay
+  });
+
+  test("Enter opens the step's first badge, and a badge click opens that badge", () => {
+    const { container, props } = draw();
+    const pick = GEOMETRY.nodes.find((n) => n.id === "pick")!;
+    fireEvent.keyDown(card(container, "pick"), { key: "Enter" });
+    expect(props.onBadge).toHaveBeenCalledWith(badgesOf(pick)[0]);
+    props.onBadge.mockClear();
+    fireEvent.keyDown(card(container, "check"), { key: "Enter" });
+    expect(props.onBadge).not.toHaveBeenCalled();
+    // Enter on a badge inside the card is the button's own, not the card's.
+    fireEvent.keyDown(screen.getByRole("button", { name: "Open UAC 1.2 in the documents" }), { key: "Enter" });
+    expect(props.onBadge).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open UAC 1.2 in the documents" }));
+    expect(props.onBadge).toHaveBeenCalledWith(badgesOf(pick)[0]);
+    props.onBadge.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Show Q1 in the answers" }));
+    expect(props.onBadge).toHaveBeenCalledWith({ kind: "question", q: "1", num: 1 });
+  });
+
+  describe("keyboard focus", () => {
+    const keyboard = (on: boolean) =>
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, sel: string) {
+        return sel === ":focus-visible" ? on : false;
+      });
+
+    test("focus and lit are different treatments, and the ring is on the unclipped box", () => {
+      keyboard(true);
+      const { container } = draw();
+      const focused = card(container, "check");
+      expect(focused.className).toContain("focus-visible:ring-2");
+      expect(focused.className).toContain("focus-visible:ring-offset-2");
+      fireEvent.focus(focused);
+      const neighbour = card(container, "pick");
+      expect(neighbour).toHaveAttribute("data-lit");
+      const face = neighbour.firstElementChild as HTMLElement;
+      expect(face.className).toContain("border-accent");
+      expect(face.className).not.toContain("ring-2");
+      expect(face.className).not.toBe((focused.firstElementChild as HTMLElement).className);
+      expect((focused.firstElementChild as HTMLElement).className).not.toContain("border-accent");
+      // The diamond clip is on the face, never on the focusable box.
+      const decision = card(container, "type");
+      expect(decision.className).not.toContain("clip-path");
+      expect((decision.firstElementChild as HTMLElement).className).toContain("clip-path");
+    });
+
+    test("keyboard focus shows the notes beside the card, linked by aria-describedby", () => {
+      keyboard(true);
+      const { container } = draw();
+      const drop = card(container, "drop");
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      fireEvent.focus(drop);
+      const tip = screen.getByRole("tooltip");
+      expect(tip).toHaveTextContent("drop or browse · In the product today: Upload box");
+      expect(drop).toHaveAttribute("aria-describedby", tip.id);
+      fireEvent.blur(drop);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    test("a mouse focus neither reveals nor shows notes", () => {
+      keyboard(false);
+      const geometry: JourneyGeometry = {
+        ...GEOMETRY,
+        width: 20000,
+        nodes: GEOMETRY.nodes.map((n) => (n.id === "drop" ? { ...n, x: 19000 } : n)),
+      };
+      const { container } = draw({ geometry });
+      const before = tx(container);
+      fireEvent.focus(card(container, "drop"));
+      expect(tx(container)).toBe(before);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+  });
+
+  test("an open question shows a dot until it is answered", () => {
+    const { container } = draw({ openQuestions: new Set([1]) });
+    const open = screen.getByRole("button", { name: "Show Q1 in the answers (open)" });
+    expect(open.querySelector(".bg-warning")).not.toBeNull();
+    expect(within(card(container, "ask")).getByRole("button", { name: /Q1/ })).toBe(open);
+  });
+
+  test("an answered question has no dot", () => {
+    draw({ openQuestions: new Set() });
+    const b = screen.getByRole("button", { name: "Show Q1 in the answers" });
+    expect(b.querySelector(".bg-warning")).toBeNull();
+  });
+
+  test("notes and the existing reference are the card's title, not drawn", () => {
+    const { container } = draw();
+    expect(card(container, "drop")).toHaveAttribute("title", "drop or browse · In the product today: Upload box");
+    expect(screen.queryByText("drop or browse")).toBeNull();
+    expect(within(card(container, "drop")).getByText("Existing")).toBeInTheDocument();
+  });
+
+  test("each kind has its own tone and icon", () => {
+    const { container } = draw();
+    const kinds: Record<string, string> = {
+      start: "system",
+      pick: "human",
+      type: "decision",
+      done: "outcome",
+      refuse: "stop",
+      ask: "question",
+    };
+    const icons: Record<string, string> = {
+      start: "monitor",
+      pick: "user",
+      type: "split",
+      done: "circle-check-big",
+      refuse: "ban",
+      ask: "circle-question-mark",
+    };
+    for (const [id, kind] of Object.entries(kinds)) {
+      expect(card(container, id)).toHaveAttribute("data-kind", kind);
+      expect(card(container, id).querySelector("svg")!.getAttribute("class")).toContain(`lucide-${icons[id]}`);
+    }
+    expect(card(container, "refuse").firstElementChild!.className).toContain("danger");
+    expect(card(container, "type")).toHaveAttribute("data-shape", "diamond");
+    expect(card(container, "pick")).toHaveAttribute("aria-label", "User action: Pick a file");
+    expect(card(container, "refuse")).toHaveAttribute("aria-label", "Not accepted: Not accepted");
+  });
+
+  test("duplicate edges and a self-link render without a crash", () => {
+    const { container } = draw();
+    expect(polys(container)).toHaveLength(7);
+    const pairs = polys(container).filter((p) => p.getAttribute("points") === "200,178 260,178" || p.getAttribute("points") === "200,190 260,190");
+    expect(pairs).toHaveLength(2);
+    for (const p of polys(container)) expect(p.getAttribute("points")).not.toContain("NaN");
+    expect(container.querySelector("svg")!.innerHTML).not.toContain("NaN");
+  });
+
+  test("a lane with no size is skipped", () => {
+    const geometry: JourneyGeometry = {
+      ...GEOMETRY,
+      lanes: [{ ...GEOMETRY.lanes[0], h: -5 }, { ...GEOMETRY.lanes[1], w: null }],
+    };
+    draw({ geometry });
+    expect(screen.queryByRole("button", { name: /Fold lane/ })).toBeNull();
+  });
+
+  test("300 steps render one card each in one connectors layer", () => {
+    const { container } = draw({ geometry: grid(15, 20) });
+    expect(screen.getAllByRole("group").filter((g) => g.hasAttribute("data-step"))).toHaveLength(300);
+    expect(container.querySelectorAll("svg[data-journey-edges]")).toHaveLength(1);
+  });
+
+  test("two canvases use different arrowhead ids", () => {
+    const { container } = draw();
+    const second = render(<JourneyCanvas {...({ geometry: GEOMETRY, label: "Other", folded: new Set(), onToggleLane: vi.fn(), uac: null, openQuestions: new Set(), onBadge: vi.fn() } as const)} />);
+    const ids = [...container.querySelectorAll("marker"), ...second.container.querySelectorAll("marker")].map((m) => m.id);
+    expect(new Set(ids).size).toBe(4);
+    for (const id of ids) expect(id).toMatch(/^[a-zA-Z0-9-]+$/);
+  });
+});
