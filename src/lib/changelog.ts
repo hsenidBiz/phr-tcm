@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.6",
+    date: "2026-12-10",
+    items: [
+      "Skill previews (Experimental, under Tools): ask your assistant to run /tcm:convert-skill on a skill, and TCM shows the skill as a preview page, with sample data clearly labelled, that updates as the assistant changes it and can be removed",
+      "Test Case Generator: wiki headings written in bold right after the # (like #**Description** or ###**1.1 Description**) now show as headings",
+      "The user journeys and the test case mind map have a Full screen view; Esc or Exit full screen closes it",
+    ],
+  },
+  {
     version: "2.5.3-beta.5",
     date: "2026-12-10",
     items: [
