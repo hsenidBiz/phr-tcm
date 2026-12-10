@@ -369,3 +369,4 @@ mod skill_folders;
 mod skill_folder_gate;
 mod skill_folder_commands;
 mod skill_folder_sync;
+mod skill_answers_text;

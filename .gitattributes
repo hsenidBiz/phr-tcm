@@ -23,3 +23,7 @@ src-tauri/src/autorun/guide/**/*.md text eol=lf
 # Skill golden fixtures are compared byte for byte with Python output, so
 # they stay as committed (LF) on every checkout.
 src-tauri/tests/fixtures/skills/** -text
+
+# The answers fixtures are compared byte for byte with what Rust writes (LF),
+# and read by the webview suite too, so they stay LF on every checkout.
+src-tauri/tests/fixtures/answers/** text eol=lf
