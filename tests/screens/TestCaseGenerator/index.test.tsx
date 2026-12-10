@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
 import { setGeneratorFeature } from "../../../src/lib/generatorFeature";
@@ -26,12 +28,91 @@ function renderScreen(answers: Record<string, unknown>, over: Partial<Parameters
   return props;
 }
 
-test("with the skill not installed it points to Settings", async () => {
-  const props = renderScreen({ skills_list_installed: [] });
+const PAGE = readFileSync(resolve(__dirname, "../../../src-tauri/tests/fixtures/answers/questions-page.md"), "utf8");
+const PAGE_READ = {
+  state: "page", title: "Leave", page_path: "/HR/Leave/Test Analysis/Questions and answers", text: PAGE, version: '"v1"',
+  answering_as: "Avin Alwis", newer_on_wiki: false,
+};
+const HIT = { file_name: "Leave.md", path: "/HR/Leave", wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" };
+
+test("with the skill not installed it offers the search and a quiet line to Settings", async () => {
+  const props = renderScreen({ skills_list_installed: [], skill_ask_pending: null });
   expect(await screen.findByText("The test case generation skill is not installed.")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Find the feature's wiki page" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Set up a skill folder" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
   expect(props.onOpenSettings).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("table", { name: "Stages" })).toBeNull();
+});
+
+test("answer-only: picking a page opens only its questions", async () => {
+  const reads: unknown[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return [];
+    if (cmd === "search_wiki_pages") return [HIT];
+    if (cmd === "skill_questions_read") { reads.push((args as { target: unknown }).target); return PAGE_READ; }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(await screen.findByRole("textbox", { name: "Find the feature's wiki page" }), { target: { value: "Leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  const region = await screen.findByRole("region", { name: "Questions for Leave" });
+  expect(await within(region).findByRole("article", { name: "Q1. Do half days count against the balance?" })).toBeInTheDocument();
+  expect(reads).toEqual([{ kind: "wiki", project: "HR", wiki: "HR.wiki", path: "/HR/Leave" }]);
+  expect(screen.queryByRole("tab", { name: "Documents" })).toBeNull();
+  expect(screen.queryByText(/generate-test-cases setup/)).toBeNull();
+});
+
+test("with workspaces, Answer its questions opens the page in place of the workspace, and Close comes back", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_workspace_status") return STATUS;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "search_wiki_pages") return [HIT];
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("table", { name: "Stages" });
+  fireEvent.click(screen.getByRole("button", { name: "Set up another feature" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Find the feature's wiki page" }), { target: { value: "Leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  expect(screen.getByText(/generate-test-cases setup/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Answer its questions" }));
+  expect(await screen.findByRole("region", { name: "Questions for Leave" })).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Stages" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(await screen.findByRole("table", { name: "Stages" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Questions for Leave" })).toBeNull();
+});
+
+test("the Analysis tab shows the panel for the workspace", async () => {
+  const reads: unknown[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_workspace_status") return STATUS;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_questions_read") { reads.push((args as { target: unknown }).target); return PAGE_READ; }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  expect(await screen.findByRole("heading", { name: "Waiting on an answer" })).toBeInTheDocument();
+  expect(reads).toEqual([{ kind: "workspace", feature: "leave" }]);
 });
 
 test("installed with no workspace says how to start one", async () => {
@@ -43,7 +124,7 @@ test("one workspace opens by itself with its stages and tabs", async () => {
   renderScreen({
     skills_list_installed: INSTALLED,
     skill_workspaces: [{ feature: "leave", title: "Leave", feature_path: "/HR/Leave" }],
-    skill_workspace_status: STATUS, skill_ask_pending: null,
+    skill_workspace_status: STATUS, skill_ask_pending: null, skill_questions_read: { state: "not_published" },
   });
   expect(await screen.findByRole("table", { name: "Stages" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
@@ -107,6 +188,34 @@ test("a saved feature that is not listed, with two workspaces, chooses nothing",
   await waitFor(() => expect(screen.queryByRole("table", { name: "Stages" })).toBeNull());
 });
 
+test("Show it on another feature's step clears a picked page and shows that workspace", async () => {
+  setGeneratorFeature("leave");
+  const ask = { id: 12, feature: "payroll", kind: "confirm", title: "Use it?", text: "t", files: [], payload: null };
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return TWO;
+    if (cmd === "skill_workspace_status") return STATUS;
+    if (cmd === "skill_ask_pending") return ask;
+    if (cmd === "search_wiki_pages") return [HIT];
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("table", { name: "Stages" });
+  fireEvent.click(screen.getByRole("button", { name: "Set up another feature" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Find the feature's wiki page" }), { target: { value: "Leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  fireEvent.click(screen.getByRole("button", { name: "Answer its questions" }));
+  expect(await screen.findByRole("region", { name: "Questions for Leave" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show it" }));
+  expect(await screen.findByRole("table", { name: "Stages" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Questions for Leave" })).toBeNull();
+});
+
 test("a waiting question shows even with no workspace", async () => {
   const ask = { id: 10, feature: null, kind: "confirm", title: "Use the newer page?", text: "The wiki has a newer page.", files: [], payload: null };
   renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: [], skill_ask_pending: ask });
@@ -165,4 +274,37 @@ test("the installed screen says where the skill is set up", async () => {
   renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: [], skill_ask_pending: null,
     get_app_settings: { skill_folders: [{ path: "C:\\Work\\Proj", enabled: true }] } });
   expect(await screen.findByText("Set up for: Proj")).toBeInTheDocument();
+});
+
+function renderTwoOrgs(answers: Record<string, unknown>) {
+  mockIPC((cmd) => (cmd in answers ? answers[cmd] : null));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ui = (org: string) => (
+    <QueryClientProvider client={qc}>
+      <TestCaseGenerator org={org} project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>
+  );
+  const r = render(ui("acme"));
+  return (org: string) => r.rerender(ui(org));
+}
+
+test("a picked page and its typed answers do not follow a change of organization", async () => {
+  const setOrg = renderTwoOrgs({ skills_list_installed: [], search_wiki_pages: [HIT], skill_questions_read: PAGE_READ });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Find the feature's wiki page" }), { target: { value: "Leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes" } });
+  setOrg("beta");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Questions for Leave" })).toBeNull());
+  expect(screen.queryByRole("textbox", { name: "Answer to Q1" })).toBeNull();
+});
+
+test("the Analysis tab's typed answers do not follow a change of organization", async () => {
+  const setOrg = renderTwoOrgs({
+    skills_list_installed: INSTALLED, skill_workspaces: ONE, skill_workspace_status: STATUS,
+    skill_ask_pending: null, skill_questions_read: PAGE_READ,
+  });
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes" } });
+  setOrg("beta");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue(""));
 });

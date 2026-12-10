@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { commands, type PendingAsk, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
+import { commands, type AnswerTarget, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { SKILL_NAME } from "./model";
 
@@ -10,6 +10,7 @@ export const generatorKeys = {
   file: (org: string, feature: string, path: string) => ["skill-file", org, feature, path] as const,
   designCases: (org: string, feature: string, pbi: number | null) => ["skill-design-cases", org, feature, pbi] as const,
   picture: (org: string, feature: string, path: string) => ["skill-picture", org, feature, path] as const,
+  questions: (org: string, key: string) => ["skill-questions", org, key] as const,
   ask: () => ["skill-ask"] as const,
   installed: () => ["skills-installed"] as const,
 };
@@ -78,5 +79,25 @@ export function useDesignCases(
     },
     enabled: enabled && !!org && !!feature,
     staleTime: 0,
+  });
+}
+
+/** One key per place the questions live: a workspace's feature, or a wiki page. */
+export function answerTargetKey(t: AnswerTarget): string {
+  return t.kind === "workspace" ? `workspace:${t.feature}` : `wiki:${t.project}|${t.wiki}|${t.path}`;
+}
+
+/**
+ * The questions page, read from the wiki when the panel opens. One read per
+ * opening: not in WORKSPACE_READS, and no refetch on window focus, so what
+ * the person typed is never re-based under them.
+ */
+export function useQuestions(org: string, target: AnswerTarget): UseQueryResult<QuestionsRead, Error> {
+  return useQuery({
+    queryKey: generatorKeys.questions(org, answerTargetKey(target)),
+    queryFn: () => unwrapStr(commands.skillQuestionsRead(org, target)),
+    enabled: !!org,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
   });
 }

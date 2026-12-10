@@ -3,6 +3,7 @@
 //! (`tcm_map`) and checked against each installed skill (`drift`).
 //! Skill files are data; they are never executed or loaded as HTML or script.
 
+pub mod answers;
 pub mod ask;
 pub mod draw;
 pub mod drift;

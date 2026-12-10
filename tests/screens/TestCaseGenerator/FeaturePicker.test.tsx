@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import FeaturePicker from "../../../src/screens/TestCaseGenerator/FeaturePicker";
 
 afterEach(() => clearMocks());
@@ -70,4 +70,22 @@ test("the Local only box adds --no-upload to the setup line", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Local only (no publish or upload)" }));
   expect(screen.getByText('/tcm:generate-test-cases setup "/HR/Leave" --wiki "HR.wiki" --no-upload')).toBeInTheDocument();
+});
+
+test("without set up, a pick goes straight to answering", async () => {
+  mockIPC((cmd) => (cmd === "search_wiki_pages"
+    ? [{ file_name: "Leave.md", path: "/HR/Leave", wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" }]
+    : null));
+  const onAnswer = vi.fn();
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <FeaturePicker org="acme" project="HR" workspaces={[]} feature={null} onFeature={() => {}} canSetUp={false} onAnswer={onAnswer} />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Find the feature's wiki page"), { target: { value: "leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  expect(onAnswer).toHaveBeenCalledWith({ project: "HR", wiki: "HR.wiki", path: "/HR/Leave", title: "Leave" });
+  expect(screen.queryByRole("checkbox", { name: /Local only/ })).toBeNull();
+  expect(screen.queryByText(/generate-test-cases setup/)).toBeNull();
 });

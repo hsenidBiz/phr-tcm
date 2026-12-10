@@ -320,6 +320,8 @@ export type PublishPage = {
   newText: string | null;
   oldText: string | null;
   omitted: string | null;
+  /** Questions whose answer on the wiki this publish would remove or change. */
+  answersRemoved: string[];
 };
 const trimEnd1 = (t: string) => t.replace(/\r\n/g, "\n").replace(/\n$/, "");
 /** An update whose old and new text match (same normalisation as lineDiff): the page is saved again as it was. */
@@ -347,6 +349,12 @@ export function readPublishPlan(payload: unknown): PublishView | null {
     const newText = strOrNull(p.new_text);
     const omitted = strOrNull(p.diff_omitted);
     if (p.action !== "unchanged" && newText === null && omitted === null) return null;
+    let answersRemoved: string[] = [];
+    if (p.answers_removed !== undefined && p.answers_removed !== null) {
+      // Fail closed: a warning the panel cannot read must not pass as no warning.
+      if (!Array.isArray(p.answers_removed) || !p.answers_removed.every((q) => typeof q === "string")) return null;
+      answersRemoved = p.answers_removed as string[];
+    }
     pages.push({
       file: str(p.file),
       path: p.path,
@@ -354,6 +362,7 @@ export function readPublishPlan(payload: unknown): PublishView | null {
       newText,
       oldText: strOrNull(p.old_text),
       omitted,
+      answersRemoved,
     });
   }
   const parentRaw = isObj(payload.parent_page) ? payload.parent_page : null;
