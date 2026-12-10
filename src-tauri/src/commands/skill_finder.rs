@@ -27,6 +27,7 @@ pub async fn skill_finder_list(refresh: bool) -> Result<FinderListing, String> {
 #[specta::specta]
 pub async fn skill_finder_install(marketplace: String, plugin: String) -> Result<InstallOutcome, String> {
     crate::experimental::require()?;
+    super::ai_tools::not_in_dev()?;
     let cli = find_cli().await;
     install_in(cli.as_ref(), &marketplace, &plugin, crate::ai_tools::dev_build(), crate::experimental::on())
         .await
@@ -54,6 +55,7 @@ pub async fn skill_finder_install_profile(profile: Profile) -> Result<Vec<Instal
 #[specta::specta]
 pub async fn skill_finder_uninstall(marketplace: String, plugin: String) -> Result<InstallOutcome, String> {
     crate::experimental::require()?;
+    super::ai_tools::not_in_dev()?;
     let cli = find_cli().await;
     uninstall_in(cli.as_ref(), &marketplace, &plugin, crate::ai_tools::dev_build(), crate::experimental::on())
         .await

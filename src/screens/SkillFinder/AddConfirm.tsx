@@ -30,7 +30,7 @@ export default function AddConfirm({ items, busy, onConfirm, onClose }: { items:
         ))}
       </div>
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onClose}>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
           <IconCancel aria-hidden />
           Cancel
         </Button>

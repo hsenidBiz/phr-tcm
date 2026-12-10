@@ -189,6 +189,7 @@ test("too_old_shows_the_version_and_disables_add", async () => {
   mount();
   expect(await screen.findByText("Update Claude Code to add skills from here.")).toBeInTheDocument();
   expect(screen.getByText("You have 2.1.220; 2.1.287 or later is needed.")).toBeInTheDocument();
+  expect(addButtons().length).toBeGreaterThan(0);
   for (const b of addButtons()) expect(b).toBeDisabled();
 });
 
@@ -197,6 +198,7 @@ test("a_development_build_disables_add_with_the_sentence", async () => {
   mock(listing({ writes_refused: sentence }));
   mount();
   expect(await screen.findByText(sentence)).toBeInTheDocument();
+  expect(addButtons().length).toBeGreaterThan(0);
   for (const b of addButtons()) expect(b).toBeDisabled();
 });
 
@@ -205,6 +207,8 @@ test("unreadable_shows_its_sentence", async () => {
   mock(listing({ claude: { kind: "Unreadable" } }));
   mount();
   expect(await screen.findByText(sentence)).toBeInTheDocument();
+  expect(addButtons().length).toBeGreaterThan(0);
+  for (const b of addButtons()) expect(b).toBeDisabled();
 });
 
 test("partial_add_names_the_failed_kit", async () => {
@@ -256,4 +260,28 @@ test("refresh_asks_for_a_fresh_listing", async () => {
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "skill_finder_list" && (c.args as { refresh: boolean }).refresh)).toBe(true));
+});
+
+test("a_change_in_flight_keeps_the_dialog_open_and_refresh_off", async () => {
+  mock(listing(), { skill_finder_install: () => new Promise(() => {}) });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Add ba-kit" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Adding" })).toBeDisabled());
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+});
+
+test("an_empty_add_recommended_result_says_so", async () => {
+  localStorage.setItem(SKILL_PROFILE_KEY, JSON.stringify("Developer"));
+  mock(listing());
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Add recommended skills (3)" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(toast.info).toHaveBeenCalledWith("Nothing was added. Everything recommended is already there."));
 });

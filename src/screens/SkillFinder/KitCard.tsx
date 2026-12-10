@@ -24,8 +24,12 @@ export default function KitCard({ title, source, description, skills, recommende
   const locked = !canChange || busy;
   const copy = async () => {
     if (!terminal) return;
-    await copyText(terminal.command);
-    toast.success("Copied. Paste it into a terminal.");
+    try {
+      await copyText(terminal.command);
+      toast.success("Copied. Paste it into a terminal.");
+    } catch {
+      toast.error("Could not copy to clipboard.");
+    }
   };
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border bg-surface p-4">

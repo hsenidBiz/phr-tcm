@@ -9,7 +9,8 @@ import RemoveConfirm from "../../../src/screens/SkillFinder/RemoveConfirm";
 const copyText = vi.fn(async (_: string) => {});
 vi.mock("../../../src/lib/clipboard", () => ({ copyText: (t: string) => copyText(t) }));
 const success = vi.fn();
-vi.mock("../../../src/lib/toast", () => ({ toast: { success: (m: string) => success(m), error: vi.fn() } }));
+const failure = vi.fn();
+vi.mock("../../../src/lib/toast", () => ({ toast: { success: (m: string) => success(m), error: (m: string) => failure(m) } }));
 
 afterEach(() => vi.clearAllMocks());
 
@@ -76,6 +77,14 @@ test("a_terminal_command_is_shown_with_copy", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Copy the command for dev-kit" }));
   expect(copyText).toHaveBeenCalledWith(command);
   await vi.waitFor(() => expect(success).toHaveBeenCalledWith("Copied. Paste it into a terminal."));
+});
+
+test("a_failed_copy_shows_an_error_toast", async () => {
+  copyText.mockRejectedValueOnce(new Error("no clipboard"));
+  render(card({ terminal: { message: "m", command: "claude plugin install x@y" } }));
+  fireEvent.click(screen.getByRole("button", { name: "Copy the command for dev-kit" }));
+  await vi.waitFor(() => expect(failure).toHaveBeenCalledWith("Could not copy to clipboard."));
+  expect(success).not.toHaveBeenCalled();
 });
 
 test("the_add_dialog_names_plugin_repo_and_new_marketplace", () => {

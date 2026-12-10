@@ -12,7 +12,7 @@ export default function RemoveConfirm({ plugin, busy, onConfirm, onClose }: { pl
         <p className="mt-1 text-xs text-muted">It's removed for your user. You can add it again here.</p>
       </div>
       <div className="flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onClose}>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
           <IconCancel aria-hidden />
           Cancel
         </Button>

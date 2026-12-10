@@ -59,7 +59,7 @@ export default function SkillFinder() {
   if (!listing.data) return <p className="p-4 text-sm text-muted">Loading</p>;
   const l = listing.data;
 
-  const busy = install.isPending || installProfile.isPending || uninstall.isPending;
+  const busy = install.isPending || installProfile.isPending || uninstall.isPending || refresh.isPending;
   const lines = whyLocked(l.claude, l.writes_refused);
   const canChange = lines.length === 0;
   const recommendedFor = (list: { recommended_for: string[] }) => profile !== null && list.recommended_for.includes(profile);
@@ -72,6 +72,10 @@ export default function SkillFinder() {
   };
 
   const report = (outcomes: InstallOutcome[]) => {
+    if (outcomes.length === 0) {
+      toast.info("Nothing was added. Everything recommended is already there.");
+      return;
+    }
     const s = summarize(outcomes);
     if (s.success) toast.success(s.success);
     s.errors.forEach((e) => toast.error(e));
@@ -124,7 +128,7 @@ export default function SkillFinder() {
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <ProfilePicker profiles={l.profiles} value={profile} onChange={choose} />
-          <Button size="sm" variant="ghost" className="ml-auto" disabled={refresh.isPending} onClick={doRefresh}>
+          <Button size="sm" variant="ghost" className="ml-auto" disabled={busy} onClick={doRefresh}>
             <IconRefresh aria-hidden />
             {refresh.isPending ? "Refreshing" : "Refresh"}
           </Button>
@@ -205,8 +209,8 @@ export default function SkillFinder() {
 
       <p className="text-xs text-muted">{FOOTER}</p>
 
-      {pending?.kind === "add" && <AddConfirm items={pending.items} busy={busy} onConfirm={confirmAdd} onClose={() => setPending(null)} />}
-      {pending?.kind === "remove" && <RemoveConfirm plugin={pending.plugin} busy={busy} onConfirm={confirmRemove} onClose={() => setPending(null)} />}
+      {pending?.kind === "add" && <AddConfirm items={pending.items} busy={busy} onConfirm={confirmAdd} onClose={() => !busy && setPending(null)} />}
+      {pending?.kind === "remove" && <RemoveConfirm plugin={pending.plugin} busy={busy} onConfirm={confirmRemove} onClose={() => !busy && setPending(null)} />}
     </div>
   );
 }

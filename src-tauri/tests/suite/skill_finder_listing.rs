@@ -90,3 +90,20 @@ fn absent_kits_only_when_text_is_known() {
     assert_eq!(absent_kits(&t), ["ba-kit", "dba-kit"]);
     assert!(absent_kits(&Err("x".to_string())).is_empty());
 }
+
+#[test]
+fn marketplace_known_follows_the_probe() {
+    let t = text();
+    let l = assemble(Ok(&t), &ready(), false);
+    assert!(l.kits.iter().all(|k| k.marketplace_known), "phr-foundry is in the probe");
+    let sp = l.picks.iter().find(|p| p.plugin == "superpowers").unwrap();
+    assert!(!sp.marketplace_known, "claude-plugins-official is not in the probe");
+}
+
+#[test]
+fn a_kit_that_is_not_installed_is_off_under_a_ready_probe() {
+    let t = text();
+    let l = assemble(Ok(&t), &ready(), false);
+    let ba = l.kits.iter().find(|k| k.kit == "ba-kit").unwrap();
+    assert!(!ba.installed && !ba.enabled);
+}
