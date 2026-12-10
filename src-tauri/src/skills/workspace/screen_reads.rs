@@ -3,7 +3,6 @@
 //! titles and tags come from `upload_map`, the code `skill_upload` runs, so
 //! the screen and the queue never disagree.
 
-use std::io::Read;
 use std::path::Path;
 
 use base64::Engine as _;
@@ -14,6 +13,7 @@ use super::setup::input_parts;
 use super::upload_map::{case_full_title, case_tags, common_tags};
 use super::view::{SkillDesignCaseView, SkillPicture, BAD_PATH, NO_FILE, TOO_BIG};
 use super::{join_no_links, open_in};
+use crate::skills::local::{read_bytes_capped, ReadError};
 
 /// The largest picture the screen reads.
 pub const MAX_PICTURE_BYTES: u64 = 10 * 1024 * 1024;
@@ -55,21 +55,11 @@ pub fn picture_in(work_root: &Path, org: &str, feature: &str, path: &str) -> Res
     let mime = mime_of(parts[2]).ok_or_else(|| NOT_A_PICTURE.to_string())?;
     let (dir, _) = open_in(work_root, feature, Some(org)).map_err(|(_, m)| m)?;
     let file = join_no_links(&dir, &parts)?;
-    let handle = match std::fs::File::open(&file) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(NO_FILE.to_string()),
-        Err(e) => {
-            crate::applog::warn(format!("skills: could not open {}: {e}", file.display()));
-            return Err(NOT_READ.to_string());
-        }
+    let bytes = match read_bytes_capped(&file, MAX_PICTURE_BYTES) {
+        Ok(Some(b)) => b,
+        Ok(None) => return Err(NO_FILE.to_string()),
+        Err(ReadError::TooLarge) => return Err(TOO_BIG.to_string()),
+        Err(_) => return Err(NOT_READ.to_string()),
     };
-    let mut bytes = Vec::new();
-    if let Err(e) = handle.take(MAX_PICTURE_BYTES + 1).read_to_end(&mut bytes) {
-        crate::applog::warn(format!("skills: could not read {}: {e}", file.display()));
-        return Err(NOT_READ.to_string());
-    }
-    if bytes.len() as u64 > MAX_PICTURE_BYTES {
-        return Err(TOO_BIG.to_string());
-    }
     Ok(SkillPicture { mime: mime.to_string(), data: base64::engine::general_purpose::STANDARD.encode(bytes) })
 }
