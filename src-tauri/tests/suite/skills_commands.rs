@@ -34,8 +34,9 @@ fn rows_show_the_built_in_tools_and_state() {
     };
     let rows = available_rows(&installed, &listing);
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].tools.len(), 10);
+    assert_eq!(rows[0].tools.len(), 11);
     assert!(rows[0].tools.contains(&"pairwise".to_string()) && rows[0].tools.contains(&"skill_sources".to_string()));
+    assert!(rows[0].tools.contains(&"get_wiki_page".to_string()));
     assert!(rows[0].tools.contains(&"skill_names".to_string()));
     assert_eq!(rows[0].screen.as_deref(), Some("test-case-generator"));
     assert_eq!(rows[0].ui_blocks, vec!["case_list", "confirm_dialog", "diagram_area", "document_viewer", "review_panel"]);
