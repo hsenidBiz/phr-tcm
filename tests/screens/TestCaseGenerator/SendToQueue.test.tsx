@@ -83,3 +83,11 @@ test("switching feature mid-send drops the result", async () => {
   expect(open).not.toHaveBeenCalled();
   expect(screen.queryByText("A note for the old feature.")).toBeNull();
 });
+
+test("the Module mismatch note from the command is shown as it came", async () => {
+  const note = "The test design names the Module Documents and the workspace Leave Management. The Module field gets the workspace's, the tag gets the test design's";
+  mockIPC((cmd) => (cmd === "skill_upload" ? { done: false, queued: 1, waiting: 0, ado_ids_text: "", notes: [note] } : null));
+  render(<SendToQueue org="acme" project="HR" status={status()} pbi={pbi} onOpenImport={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: "Send to queue" }));
+  expect(await screen.findByText(note)).toBeInTheDocument();
+});

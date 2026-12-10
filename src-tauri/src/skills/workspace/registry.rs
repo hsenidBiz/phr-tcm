@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::stages::{StageSpec, ANALYSIS, ATTACHMENT_TYPES, DESIGN, STAGES};
 use super::REGISTRY;
+use crate::skills::draw::mindmap::upload_title;
 use crate::skills::draw::MAX_LAYOUT_BYTES;
 use crate::skills::local::{read_capped, ReadError};
 
@@ -316,16 +317,37 @@ fn ado_id(case: &Value) -> Option<i64> {
     }
 }
 
-fn collect(topics: Option<&Value>, out: &mut Vec<Value>, depth: usize) {
+/// The UACs of a test case are the ones on every branch that leads to it, then its own, once each.
+fn uac_list(v: Option<&Value>) -> Vec<Value> {
+    v.and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn collect(spec: &Value, topics: Option<&Value>, branch: &[Value], out: &mut Vec<Value>, depth: usize) {
     let Some(list) = topics.and_then(|t| t.as_array()) else { return };
     if depth > MAX_TOPIC_DEPTH {
         return;
     }
     for topic in list {
+        let mut here = branch.to_vec();
+        here.extend(uac_list(topic.get("uac")));
         if let Some(cases) = topic.get("cases").and_then(|c| c.as_array()) {
-            out.extend(cases.iter().filter(|c| c.is_object()).cloned());
+            for case in cases.iter().filter(|c| c.is_object()) {
+                let mut case = case.clone();
+                let mut uacs: Vec<Value> = Vec::new();
+                for u in here.iter().cloned().chain(uac_list(case.get("uac"))) {
+                    if !uacs.contains(&u) {
+                        uacs.push(u);
+                    }
+                }
+                let title = case.as_object().map(|o| upload_title(spec, o)).unwrap_or_default();
+                if let Some(o) = case.as_object_mut() {
+                    o.insert("_uacs".into(), Value::Array(uacs));
+                    o.insert("_title".into(), Value::String(title));
+                }
+                out.push(case);
+            }
         }
-        collect(topic.get("children"), out, depth + 1);
+        collect(spec, topic.get("children"), &here, out, depth + 1);
     }
 }
 
@@ -340,7 +362,7 @@ pub fn read_cases(dir: &Path) -> Result<(Option<Value>, Vec<Value>), String> {
     };
     let spec: Value = serde_json::from_str(&text).map_err(|_| "test-design/test-cases.json is not valid JSON.".to_string())?;
     let mut cases = Vec::new();
-    collect(spec.get("topics"), &mut cases, 0);
+    collect(&spec, spec.get("topics"), &[], &mut cases, 0);
     Ok((Some(spec), cases))
 }
 

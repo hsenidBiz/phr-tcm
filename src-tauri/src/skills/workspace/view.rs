@@ -193,9 +193,11 @@ pub async fn upload_in(
         return Err(v.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| FAILED.to_string()));
     }
     let count = |k: &str| v.get(k).and_then(Value::as_u64).map(|n| n as u32).unwrap_or(0);
+    let module_notes = v.get("notes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string);
     let notes = ["removed_note", "changed_note", "same_title_note", "unlinked_note"]
         .iter()
         .filter_map(|k| v.get(*k).and_then(Value::as_str).map(str::to_string))
+        .chain(module_notes)
         .collect();
     Ok(UploadOutcome {
         view: SkillUploadView {

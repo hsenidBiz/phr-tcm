@@ -19,10 +19,21 @@ pub const TITLE_MAX: usize = 255;
 /// `full_title`: `Feature | Area | Verify ...`. A part that is missing or
 /// falsy is left out, so a file with no Area gives `Feature | Verify ...`.
 pub fn full_title(spec: &Value, case: &Map<String, Value>) -> String {
+    joined_title(spec, case, false)
+}
+
+/// The title a test case gets in Azure DevOps (`workspace.py`'s `_title`):
+/// the same parts as `full_title`, each stripped of surrounding space.
+pub fn upload_title(spec: &Value, case: &Map<String, Value>) -> String {
+    joined_title(spec, case, true)
+}
+
+fn joined_title(spec: &Value, case: &Map<String, Value>, strip: bool) -> String {
     [spec.get("feature"), spec.get("area"), case.get("title")]
         .into_iter()
         .filter(|v| truthy(*v))
         .map(|v| py_str(v.unwrap_or(&Value::Null)))
+        .map(|p| if strip { p.trim_matches(is_py_space).to_string() } else { p })
         .collect::<Vec<_>>()
         .join(" | ")
 }

@@ -24,7 +24,7 @@ use super::registry::{blocked, LOCAL_ONLY, case_id, known_ids, log, read_cases, 
 use super::setup::describe;
 use super::common::{ado_text, blocking, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
-use super::upload_map::{entry_for, import_json};
+use super::upload_map::{case_tags, case_full_title, common_tags, entry_for, import_json, module_note};
 use super::{join_no_links, open_in};
 use crate::ado::AdoClient;
 use crate::ai_bridge::BridgeContext;
@@ -78,8 +78,9 @@ fn norm(title: &str) -> String {
     title.trim().to_lowercase()
 }
 
-fn case_title(case: &Value) -> String {
-    case.get("title").and_then(Value::as_str).map(norm).unwrap_or_default()
+/// The full title (`Feature | Area | Title`), lowercased: what two cases are compared by.
+fn case_title(spec: &Value, case: &Value) -> String {
+    case_full_title(spec, case).to_lowercase()
 }
 
 /// The queued file's name for a PBI: TCM's own, never one from a file or a record.
@@ -206,7 +207,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
             Some(_) => return Err(fail(400, "Two test cases in test-design/test-cases.json have the same id.")),
             None => return Err(fail(400, "A test case in test-design/test-cases.json has no id.")),
         }
-        if !seen_titles.insert(case_title(case)) {
+        if !seen_titles.insert(case_title(&spec, case)) {
             return Err(fail(400, SAME_TITLES));
         }
     }
@@ -256,6 +257,8 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
         }
     }
     let have = known_ids(&reg, &cases);
+    let every = common_tags(&spec, pbi, &module);
+    let notes: Vec<String> = module_note(&spec, &module).into_iter().collect();
     let ids = ids_in_file(&cases, &have);
     // The PBI is recorded once a case exists for it; before that a stale one is dropped.
     reg.stages.upload.pbi = if reg.stages.upload.cases.is_empty() { None } else { Some(pbi) };
@@ -278,6 +281,8 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
             "done": true,
             "ado_ids": ids,
             "ado_ids_text": ado_ids_text(&cases, &ids),
+            "common_tags": case_tags(&json!({}), &every),
+            "notes": notes,
             "status": describe(&dir, &mut reg),
         }));
     }
@@ -310,7 +315,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     let held: BTreeSet<i64> = have.values().copied().collect();
     let mut same_title: Vec<Value> = Vec::new();
     for case in &pending {
-        let (id, title) = (case_id(case).unwrap_or_default(), case_title(case));
+        let (id, title) = (case_id(case).unwrap_or_default(), case_title(&spec, case));
         for t in linked.iter().filter(|t| norm(&t.title) == title && !held.contains(&i64::from(t.id))) {
             same_title.push(json!({ "case": id, "ado_id": t.id }));
         }
@@ -350,6 +355,8 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
         "file": file.to_string_lossy(),
         "next": NEXT_QUEUED,
         "ado_ids_text": ado_ids_text(&cases, &ids),
+        "common_tags": case_tags(&json!({}), &every),
+        "notes": notes,
     });
     let reports: [(&str, &str, &str, Vec<Value>); 4] = [
         ("removed_from_queue", "removed_note", REMOVED_NOTE, removed.iter().map(|s| json!(s)).collect()),

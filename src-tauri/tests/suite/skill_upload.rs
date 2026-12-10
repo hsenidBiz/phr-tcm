@@ -10,7 +10,7 @@ use v2_lib::ai_bridge::{BridgeContext, CurrentPbi};
 use v2_lib::import_parser::parse_json_text;
 use v2_lib::skills::draw::MAX_LAYOUT_BYTES;
 use v2_lib::skills::workspace::upload::{ado_ids_text, skill_upload_in, MODULE_NEEDED, SELECT_PBI_FIRST};
-use v2_lib::skills::workspace::upload_map::{case_priority, case_tags, import_json, preconditions_text};
+use v2_lib::skills::workspace::upload_map::{case_priority, case_tags, common_tags, import_json, preconditions_text};
 use v2_lib::skills::workspace::{file_sha, load, new_registry, read_cases, save, AttRec, WikiBlock};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -119,11 +119,17 @@ fn mapping_survives_the_real_importer() {
     assert_eq!(parsed.cases.len(), 2);
     let common = "The Documents module is active.\nThe tester is signed in as an employee whose user group can see the Documents menu.";
     for (tc, src) in parsed.cases.iter().zip(&first_two) {
-        assert_eq!(tc.title, src["title"].as_str().unwrap());
+        let (feature, area) = (spec["feature"].as_str().unwrap(), spec["area"].as_str().unwrap());
+        assert_eq!(tc.title, format!("{feature} | {area} | {}", src["title"].as_str().unwrap().trim()));
+        assert_eq!(src["_title"], tc.title.as_str());
         assert_eq!(tc.priority, Some(src["priority"].as_i64().unwrap() as i32));
         let own: Vec<&str> = src["tags"].as_array().map(|t| t.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         let mut want: Vec<String> = own.iter().map(|s| s.to_string()).collect();
-        want.extend([PBI.to_string(), "document-upload".to_string(), MODULE.to_string()]);
+        want.extend(src["_uacs"].as_array().unwrap().iter().map(|u| format!("RTM/{}", u.as_str().unwrap())));
+        want.push(PBI.to_string());
+        want.push(spec["module"].as_str().unwrap_or(MODULE).to_string());
+        want.push("document-upload".to_string());
+        want.extend(spec["area_slug"].as_str().map(str::to_string));
         assert_eq!(tc.tags, want.join("; "));
         assert_eq!(tc.module_value, MODULE);
         assert_eq!(tc.preconditions, common);
@@ -144,10 +150,14 @@ fn an_ado_id_in_the_cases_file_never_reaches_the_import() {
 }
 
 #[test]
-fn tags_sanitised() {
-    let case = json!({"tags": ["a;b,c", "a b c", "x", "x"]});
-    assert_eq!(case_tags(&case, 7, Some("slug"), "Mod"), vec!["a b c", "x", "7", "slug", "Mod"]);
-    assert_eq!(case_tags(&json!({}), 0, None, ""), Vec::<String>::new());
+fn tags_keep_their_order_and_a_name_cannot_split_one() {
+    let case = json!({"tags": ["a;b,c", "a b c", "x", "x"], "_uacs": ["UAC 1.1", "UAC 1.1", "U;2"]});
+    let common = common_tags(&json!({"feature_slug": "slug", "area_slug": "area"}), 7, "Mod");
+    assert_eq!(common, vec!["7", "Mod", "slug", "area"]);
+    assert_eq!(case_tags(&case, &common), vec!["a b c", "x", "RTM/UAC 1.1", "RTM/U 2", "7", "Mod", "slug", "area"]);
+    assert_eq!(case_tags(&json!({}), &common_tags(&json!({}), 0, "")), Vec::<String>::new());
+    // The test design's Module wins the tag over the workspace's.
+    assert_eq!(common_tags(&json!({"module": "Documents"}), 7, "Mod"), vec!["7", "Documents"]);
 }
 
 #[test]
@@ -549,4 +559,73 @@ async fn a_queued_file_whose_cases_are_not_a_list_gets_the_new_entries_anyway() 
     let again = parse(&text);
     assert_eq!(again["waiting"], 2, "{again}");
     assert!(again.get("removed_from_queue").is_none(), "{again}");
+}
+
+fn full_cases() -> String {
+    json!({
+        "module": "Documents", "feature": "Document upload ", "area": "My Documents",
+        "feature_slug": "document-upload", "area_slug": "my-documents",
+        "topics": [{"label": "T", "uac": ["UAC 1.1"], "cases": [
+            {"id": "TC01", "title": " Verify a PDF is accepted", "uac": ["UAC 1.1", "UAC 1.2"],
+             "tags": ["functional", "smoke", "regression", "To Be Automated"],
+             "steps": [{"do": "Open it.", "expect": "It opens."}]}
+        ]}]
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn no_plan_and_no_suite_creates_both_then_the_linked_test_cases() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &full_cases());
+    let out = first_call(root.path()).await;
+    assert_eq!(out["queued"], 1);
+    let entry = &read_queue(&dir)["test_cases"][0];
+    assert_eq!(entry["title"], "Document upload | My Documents | Verify a PDF is accepted");
+    assert_eq!(
+        entry["tags"],
+        format!("functional; smoke; regression; To Be Automated; RTM/UAC 1.1; RTM/UAC 1.2; {PBI}; Documents; document-upload; my-documents")
+    );
+    assert_eq!(entry["module"], MODULE);
+}
+
+#[tokio::test]
+async fn the_same_full_title_on_the_pbi_is_reported_by_full_title() {
+    let root = tempfile::tempdir().unwrap();
+    workspace(root.path(), &full_cases());
+    first_call(root.path()).await;
+    // A short title is not the case's title any more; the full one is.
+    let (_, out) = call(root.path(), &[(555, "Verify a PDF is accepted")]).await;
+    assert!(out.get("same_title_on_pbi").is_none(), "{out}");
+    let (_, out) = call(root.path(), &[(556, "  DOCUMENT UPLOAD | my documents | verify a pdf is accepted ")]).await;
+    assert_eq!(out["same_title_on_pbi"], json!([{"case": "TC01", "ado_id": 556}]));
+}
+
+#[tokio::test]
+async fn design_cases_whose_short_titles_match_under_different_areas_are_not_duplicates() {
+    let root = tempfile::tempdir().unwrap();
+    let cases = json!({"feature": "F", "topics": [{"label": "T", "cases": [
+        {"id": "TC01", "title": "Same", "steps": []}, {"id": "TC02", "title": "same", "steps": []}]}]});
+    workspace(root.path(), &cases.to_string());
+    let (_s, c) = mock_pbi(&[]).await;
+    let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
+    assert_eq!(code, 400, "the same full title is still refused");
+}
+
+#[tokio::test]
+async fn the_answer_names_the_common_tags_and_a_module_mismatch() {
+    let root = tempfile::tempdir().unwrap();
+    workspace(root.path(), &full_cases());
+    let out = first_call(root.path()).await;
+    assert_eq!(out["common_tags"], json!([PBI.to_string(), "Documents", "document-upload", "my-documents"]));
+    let note = out["notes"][0].as_str().unwrap();
+    assert_eq!(
+        note,
+        format!("The test design names the Module Documents and the workspace {MODULE}. The Module field gets the workspace's, the tag gets the test design's")
+    );
+    // No mismatch, no note.
+    let root2 = tempfile::tempdir().unwrap();
+    workspace(root2.path(), &full_cases().replace("Documents", MODULE));
+    let out = first_call(root2.path()).await;
+    assert_eq!(out["notes"], json!([]));
 }
