@@ -1,7 +1,9 @@
 // tests/screens/TestCaseGenerator/model.test.ts
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import {
-  commandLine, edgeCases, LOCAL_ONLY_SENTENCE, namesLine, journeyCharts, questionRows, readDesign, readPublishPlan, stageLabel, stripLocalImages, toCaseRow,
+  commandLine, edgeCases, LOCAL_ONLY, LOCAL_ONLY_SENTENCE, namesLine, journeyCharts, questionRows, readDesign, readPublishPlan, stageLabel, stripLocalImages, toCaseRow,
 } from "../../../src/screens/TestCaseGenerator/model";
 
 test("each state reads as a plain word with its tone", () => {
@@ -189,4 +191,14 @@ test("a picture under attachments stays, any other local picture goes, and the s
 
 test("without a picture loader an attachments image is stripped too", () => {
   expect(stripLocalImages("a ![p](attachments/x.png) b")).toBe("a  b");
+});
+
+test("a numeric case id reads as the text Rust uses for it", () => {
+  const r = readDesign(JSON.stringify({ topics: [{ label: "T", cases: [{ id: 5, title: "x", steps: [] }, { id: "TC02", title: "y", steps: [] }] }] }));
+  expect(r.ok && r.cases.map((c) => c.id)).toEqual(["5", "TC02"]);
+});
+
+test("LOCAL_ONLY is the sentence the Rust registry gives", () => {
+  const rs = readFileSync(resolve(process.cwd(), "src-tauri/src/skills/workspace/registry.rs"), "utf8");
+  expect(rs).toContain(`pub const LOCAL_ONLY: &str = ${JSON.stringify(LOCAL_ONLY)};`);
 });

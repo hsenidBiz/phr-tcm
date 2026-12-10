@@ -177,7 +177,7 @@ export type DesignCase = {
   ado: number | null;
 };
 export type DesignRead =
-  | { ok: true; title: string; commonPreconditions: string[]; cases: DesignCase[] }
+  | { ok: true; title: string; module: string; commonPreconditions: string[]; cases: DesignCase[] }
   | { ok: false; error: string };
 
 type Obj = Record<string, unknown>;
@@ -190,7 +190,7 @@ function readCase(v: unknown, topic: string): DesignCase | null {
   if (!isObj(v)) return null;
   const steps = (Array.isArray(v.steps) ? v.steps : []).filter(isObj).map((s) => ({ do: str(s.do), expect: str(s.expect) }));
   return {
-    id: str(v.id),
+    id: typeof v.id === "number" ? String(v.id) : str(v.id),
     title: str(v.title),
     type: str(v.type),
     priority: num(v.priority),
@@ -243,7 +243,7 @@ export function readDesign(json: string): DesignRead {
   try {
     const cases: DesignCase[] = [];
     walkTopics(data.topics, cases);
-    return { ok: true, title: str(data.title), commonPreconditions: strings(data.common_preconditions), cases };
+    return { ok: true, title: str(data.title), module: str(data.module).trim(), commonPreconditions: strings(data.common_preconditions), cases };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { ok: false, error: `test-cases.json could not be read: ${msg}` };

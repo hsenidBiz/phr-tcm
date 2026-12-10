@@ -15,12 +15,15 @@ export default function DesignPanel({
   feature,
   files,
   pbiId = null,
+  moduleSaved = true,
 }: {
   org: string;
   feature: string;
   files: string[];
   /** The PBI picked in the bar, if any: the tags carry its RTM tag. */
   pbiId?: number | null;
+  /** A Module is saved with the workspace: the upload tags every case with it (or the design's own). */
+  moduleSaved?: boolean;
 }) {
   const hasMap = files.includes(MAP);
   const hasCases = files.includes(CASES);
@@ -75,6 +78,9 @@ export default function DesignPanel({
               <p className="text-sm text-muted">
                 {`${design.cases.length} test case${design.cases.length === 1 ? "" : "s"}, ${design.cases.filter((c) => c.ado !== null).length} with an Azure DevOps ID.`}
               </p>
+              {!moduleSaved && design.module === "" && design.cases.length > 0 && (
+                <p className="text-sm text-muted">The Module tag is added once a Module is saved. The first upload asks for it.</p>
+              )}
               {uploads.isError && <p className="text-sm text-danger">{uploads.error.message}</p>}
               {(uploads.isPending ? [] : groups).map((g) => (
                 <div key={g.topic} className="space-y-2">

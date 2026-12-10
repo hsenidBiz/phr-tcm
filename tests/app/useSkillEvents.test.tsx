@@ -26,6 +26,9 @@ function Host({ onGenerator = true }: { onGenerator?: boolean }) {
       <Probe k={generatorKeys.status("acme", "a")} label="status-a" />
       <Probe k={generatorKeys.status("acme", "b")} label="status-b" />
       <Probe k={generatorKeys.file("acme", "a", "test-analysis/test-analysis.md")} label="file-a" />
+      <Probe k={generatorKeys.designCases("acme", "a", null)} label="design-a" />
+      <Probe k={generatorKeys.designCases("acme", "b", null)} label="design-b" />
+      <Probe k={generatorKeys.picture("acme", "a", "requirement/attachments/x.png")} label="picture-a" />
       <Probe k={generatorKeys.workspaces("acme")} label="list" />
       <Probe k={generatorKeys.ask()} label="ask" />
     </>
@@ -41,7 +44,7 @@ test("a workspace event re-reads only that feature", async () => {
   );
   await waitFor(() => expect(screen.getByTestId("status-a").textContent).not.toBe(""));
   const now = (id: string) => screen.getByTestId(id).textContent;
-  const [a, b, f, l, ask] = ["status-a", "status-b", "file-a", "list", "ask"].map(now);
+  const [a, b, f, l, ask, design, designB, picture] = ["status-a", "status-b", "file-a", "list", "ask", "design-a", "design-b", "picture-a"].map(now);
   await act(async () => {
     await emit("skill-workspace-changed", { feature: "a" });
   });
@@ -50,6 +53,10 @@ test("a workspace event re-reads only that feature", async () => {
   await waitFor(() => expect(now("list")).not.toBe(l));
   expect(now("status-b")).toBe(b);
   expect(now("ask")).toBe(ask);
+  // The titles, tags and pictures the screen shows come from the files too.
+  await waitFor(() => expect(now("design-a")).not.toBe(design));
+  await waitFor(() => expect(now("picture-a")).not.toBe(picture));
+  expect(now("design-b")).toBe(designB);
   await act(async () => {
     await emit("skill-ask-changed", { pending: false });
   });

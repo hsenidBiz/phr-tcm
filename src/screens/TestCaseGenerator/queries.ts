@@ -14,6 +14,9 @@ export const generatorKeys = {
   installed: () => ["skills-installed"] as const,
 };
 
+/** The first key part of every read of one workspace's files: what a change to the workspace makes stale. */
+export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture"]);
+
 export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary[], Error> {
   return useQuery({
     queryKey: generatorKeys.workspaces(org),
