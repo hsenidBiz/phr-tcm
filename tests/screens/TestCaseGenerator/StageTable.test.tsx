@@ -10,7 +10,7 @@ const status = (over: Partial<SkillWorkspaceView> = {}): SkillWorkspaceView => (
   feature: "leave", title: "Leave", feature_path: "/HR/Leave", wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "published", because: null }, design: { state: "drafted", because: null }, upload: { state: "pending", because: null },
   upload_pbi: null, next: "design", blocked: [{ step: "upload", reason: "the test design is drafted: publish it first" }],
-  inputs: [], files: [], module: null, note: null, ...over,
+  inputs: [], files: [], module: null, local_only: false, names: { module: null, feature: null, area: null }, note: null, ...over,
 });
 
 test("a blocked step shows its reason and offers no command", () => {

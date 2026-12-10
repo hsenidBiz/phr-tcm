@@ -8925,6 +8925,12 @@ export type SkillInputView = {
 	version: string | null,
 };
 
+export type SkillNamesView = {
+	module: string | null,
+	feature: string | null,
+	area: string | null,
+};
+
 export type SkillRow = {
 	kit: string,
 	name: string,
@@ -8986,6 +8992,8 @@ export type SkillWorkspaceView = {
 	inputs: SkillInputView[],
 	files: string[],
 	module: string | null,
+	local_only: boolean,
+	names: SkillNamesView,
 	note: string | null,
 };
 

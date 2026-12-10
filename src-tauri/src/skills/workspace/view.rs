@@ -50,6 +50,13 @@ pub struct SkillInputView {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct SkillNamesView {
+    pub module: Option<String>,
+    pub feature: Option<String>,
+    pub area: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SkillWorkspaceView {
     pub feature: String,
     pub title: String,
@@ -65,6 +72,8 @@ pub struct SkillWorkspaceView {
     pub inputs: Vec<SkillInputView>,
     pub files: Vec<String>,
     pub module: Option<String>,
+    pub local_only: bool,
+    pub names: SkillNamesView,
     pub note: Option<String>,
 }
 
@@ -142,6 +151,8 @@ pub fn status_in(work_root: &Path, org: &str, feature: &str) -> Result<SkillWork
             .collect(),
         files,
         module: reg.module.clone(),
+        local_only: reg.local_only,
+        names: SkillNamesView { module: reg.module.clone(), feature: reg.feature.clone(), area: reg.area.clone() },
         note: out.get("note").and_then(Value::as_str).map(str::to_string),
     })
 }

@@ -17,7 +17,7 @@ const pbi = { id: 42, title: "Leave", work_item_type: "Product Backlog Item", pr
 const status = (over: Partial<SkillWorkspaceView> = {}): SkillWorkspaceView => ({
   feature: "leave", title: "Leave", feature_path: "/HR/Leave", wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "published", because: null }, design: { state: "published", because: null }, upload: { state: "pending", because: null },
-  upload_pbi: null, next: "upload", blocked: [], inputs: [], files: [], module: "Leave Management", note: null, ...over,
+  upload_pbi: null, next: "upload", blocked: [], inputs: [], files: [], module: "Leave Management", local_only: false, names: { module: "Leave Management", feature: null, area: null }, note: null, ...over,
 });
 
 test("send to queue queues the design for the PBI, then opens Import Test Cases", async () => {

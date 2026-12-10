@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use serde_json::{json, Value};
+use v2_lib::skills::workspace::view::status_in;
 use v2_lib::skills::workspace::{
-    blocked, feature_dir_in, file_sha, known_ids, load, log, new_registry, next_step, read_cases, refresh, save, status,
-    text_sha, valid_feature, PageRec, Registry, WikiBlock, ATTACHMENT_TYPES, DESIGN, REGISTRY,
+    blocked, feature_dir_in, file_sha, has_requirement, known_ids, load, log, new_registry, next_step, read_cases, refresh,
+    save, status, text_sha, valid_feature, Input, PageRec, Registry, WikiBlock, ATTACHMENT_TYPES, DESIGN, LOCAL_ONLY, REGISTRY,
 };
 
 fn wiki() -> WikiBlock {
@@ -14,6 +15,19 @@ fn wiki() -> WikiBlock {
         feature_path: "/Feature".into(),
         feature_id: 12,
     }
+}
+
+/// A registry that has its requirement document, so the stage rules apply.
+fn with_requirement() -> Registry {
+    let mut reg = new_registry(wiki());
+    reg.inputs.push(Input {
+        kind: "requirement".into(),
+        page: "/Feature/Requirement".into(),
+        file: "requirement/requirement.md".into(),
+        version: None,
+        attachments: Vec::new(),
+    });
+    reg
 }
 
 fn put(dir: &Path, rel: &str, text: &str) {
@@ -32,7 +46,7 @@ const TWO_CASES: &str = r#"{"topics":[{"cases":[{"id":"TC1","title":"a"}],"child
 fn new_is_pending() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("test-analysis")).unwrap();
-    let mut reg = new_registry(wiki());
+    let mut reg = with_requirement();
     refresh(dir.path(), &mut reg);
     assert_eq!(reg.stages.analysis.state, "pending");
     assert_eq!(reg.stages.design.state, "pending");
@@ -122,7 +136,7 @@ fn upload_states() {
 #[test]
 fn next_step_walks_the_stages() {
     let dir = tempfile::tempdir().unwrap();
-    let mut reg = new_registry(wiki());
+    let mut reg = with_requirement();
     for s in [&mut reg.stages.analysis, &mut reg.stages.design] {
         s.state = "published".into();
     }
@@ -132,12 +146,13 @@ fn next_step_walks_the_stages() {
     assert_eq!(next_step(&reg), None);
     assert!(blocked(&reg).is_empty());
     // status renders "nothing" only from a recomputed state, so use a real empty folder
-    let mut empty = new_registry(wiki());
+    let mut empty = with_requirement();
     let s = status(dir.path(), &mut empty);
     assert_eq!(s["next"], "analysis");
     assert_eq!(s["workspace"], dir.path().to_string_lossy().as_ref());
     assert_eq!(s["requirement_only"], true);
     assert_eq!(s["feature"], "/Feature");
+    assert_eq!(s["local_only"], false);
 }
 
 #[test]
@@ -150,7 +165,7 @@ fn round_trip_json_shape() {
     assert!(text.ends_with("}\n"));
     let value: Value = serde_json::from_str(&text).unwrap();
     let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys, ["version", "wiki", "sources", "module", "inputs", "stages", "ledger"]);
+    assert_eq!(keys, ["version", "wiki", "local_only", "sorting", "sources", "module", "feature", "area", "inputs", "stages", "ledger"]);
     let upload: Vec<&str> = value["stages"]["upload"].as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(upload, ["state", "pbi", "plan", "suite", "cases", "queued"]);
     assert!(value["stages"]["upload"]["plan"].is_null() && value["stages"]["upload"]["suite"].is_null());
@@ -309,4 +324,122 @@ fn error_sentences_hold_no_local_path() {
     let missing = dir.path().join("nothing-here");
     assert!(!file_sha(&missing.join("x.md")).unwrap_err().contains(&here));
     assert!(!feature_dir_in(dir.path(), "../x").unwrap_err().contains(&here));
+}
+
+#[test]
+fn no_requirement_stops_the_analysis_and_next_is_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reg = new_registry(wiki());
+    assert!(!has_requirement(&reg));
+    assert_eq!(next_step(&reg), Some("setup"));
+    assert_eq!(blocked(&reg).get("analysis").map(String::as_str), Some("no requirement document yet: run setup"));
+    let s = status(dir.path(), &mut reg);
+    assert_eq!(s["next"], "setup");
+    assert_eq!(s["blocked"]["analysis"], "no requirement document yet: run setup");
+    // a solution document alone is not a requirement
+    reg.inputs.push(Input {
+        kind: "solution".into(),
+        page: "/Feature/Solution".into(),
+        file: "solution/solution.md".into(),
+        version: None,
+        attachments: Vec::new(),
+    });
+    assert!(!has_requirement(&reg));
+    assert_eq!(next_step(&reg), Some("setup"));
+}
+
+#[test]
+fn a_local_only_workspace_uploads_nothing_until_uploads_are_turned_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reg = with_requirement();
+    reg.local_only = true;
+    assert_eq!(LOCAL_ONLY, "the workspace is local only. Run setup --upload to turn uploads on");
+    // nothing written: design waits for the analysis, upload is refused, and the next step is the analysis
+    let b = blocked(&reg);
+    assert_eq!(b.get("design").map(String::as_str), Some("the test analysis is not written yet: run analysis first"));
+    assert_eq!(b.get("upload").map(String::as_str), Some(LOCAL_ONLY));
+    assert_eq!(next_step(&reg), Some("analysis"));
+    // an analysis that is drafted (not published) is enough for the design
+    put(dir.path(), "test-analysis/test-analysis.md", "x");
+    refresh(dir.path(), &mut reg);
+    assert_eq!(reg.stages.analysis.state, "drafted");
+    let b = blocked(&reg);
+    assert!(!b.contains_key("design"));
+    assert_eq!(b.get("upload").map(String::as_str), Some(LOCAL_ONLY));
+    assert_eq!(next_step(&reg), Some("design"));
+    // both written: nothing left, and the done text names the local-only rule
+    put(dir.path(), "test-design/test-design.md", "y");
+    let s = status(dir.path(), &mut reg);
+    assert_eq!(s["local_only"], true);
+    assert_eq!(s["next"], format!("nothing: {LOCAL_ONLY}"));
+    assert_eq!(s["blocked"]["upload"], LOCAL_ONLY);
+    // the requirement check still comes first
+    let mut bare = new_registry(wiki());
+    bare.local_only = true;
+    assert_eq!(next_step(&bare), Some("setup"));
+    assert!(blocked(&bare).contains_key("analysis"));
+}
+
+#[test]
+fn the_names_given_at_setup_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut reg = with_requirement();
+    let s = status(dir.path(), &mut reg);
+    assert_eq!(s["names"], json!({"module": null, "feature": null, "area": null}));
+    reg.module = Some("Leave".into());
+    reg.feature = Some("Doc upload".into());
+    reg.area = Some("Payroll".into());
+    let s = status(dir.path(), &mut reg);
+    assert_eq!(s["names"], json!({"module": "Leave", "feature": "Doc upload", "area": "Payroll"}));
+    assert_eq!(s["module"], "Leave");
+}
+
+#[test]
+fn a_registry_from_before_the_update_loads_with_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        REGISTRY,
+        r#"{"version":1,"wiki":{"organization":"o","project":"p","wiki":"w","feature_path":"/f","feature_id":1},
+ "sources":{"code":null,"knowledge":null},"module":"Leave",
+ "inputs":[{"kind":"requirement","page":"/f/Requirement","file":"requirement/requirement.md","version":"v1"}],
+ "stages":{"analysis":{"state":"pending","stale":null,"task":null,"pages":{},"attachments":{}},
+ "design":{"state":"pending","stale":null,"task":null,"pages":{},"attachments":{}},
+ "upload":{"state":"pending","pbi":null,"plan":null,"suite":null,"cases":{}}},"ledger":[]}"#,
+    );
+    let mut reg = load(dir.path()).unwrap().unwrap();
+    assert!(!reg.local_only);
+    assert!(reg.sorting.is_empty());
+    assert_eq!((reg.feature.clone(), reg.area.clone()), (None, None));
+    assert!(reg.inputs[0].attachments.is_empty());
+    assert_eq!(next_step(&reg), Some("analysis"));
+    save(dir.path(), &mut reg).unwrap();
+    let value: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(REGISTRY)).unwrap()).unwrap();
+    let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["version", "wiki", "local_only", "sorting", "sources", "module", "feature", "area", "inputs", "stages", "ledger"]);
+    assert_eq!(value["inputs"][0]["attachments"], json!([]));
+    assert_eq!(value["local_only"], false);
+    let again = load(dir.path()).unwrap().unwrap();
+    assert_eq!(next_step(&again), Some("analysis"));
+    assert_eq!(again, reg);
+}
+
+#[test]
+fn the_view_carries_local_only_and_the_names() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("doc-upload");
+    let mut reg = with_requirement();
+    reg.local_only = true;
+    reg.module = Some("Leave".into());
+    reg.feature = Some("Doc upload".into());
+    reg.area = Some("Payroll".into());
+    save(&dir, &mut reg).unwrap();
+    let view = status_in(root.path(), "org", "doc-upload").unwrap();
+    assert!(view.local_only);
+    assert_eq!(view.module.as_deref(), Some("Leave"));
+    assert_eq!(view.names.module.as_deref(), Some("Leave"));
+    assert_eq!(view.names.feature.as_deref(), Some("Doc upload"));
+    assert_eq!(view.names.area.as_deref(), Some("Payroll"));
+    assert_eq!(view.next.as_deref(), Some("analysis"));
+    assert!(view.blocked.iter().any(|b| b.step == "upload" && b.reason == LOCAL_ONLY));
 }

@@ -328,7 +328,7 @@ pub fn apply_setup(
     for i in &inputs {
         let parts = input_parts(&i.rel).ok_or_else(|| WRITE_FAILED.to_string())?;
         write_inside(dir, &parts, &i.page.content)?;
-        new_inputs.push(Input { kind: i.kind.to_string(), page: i.page.path.clone(), file: i.rel.clone(), version: i.page.version.clone() });
+        new_inputs.push(Input { kind: i.kind.to_string(), page: i.page.path.clone(), file: i.rel.clone(), version: i.page.version.clone(), attachments: Vec::new() });
     }
     let kept: BTreeSet<String> = new_inputs.iter().map(|i| i.file.to_ascii_lowercase()).collect();
     for old in reg.inputs.iter().filter(|i| !kept.contains(&i.file.to_ascii_lowercase())) {

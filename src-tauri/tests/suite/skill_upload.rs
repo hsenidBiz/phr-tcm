@@ -59,6 +59,13 @@ pub(crate) fn workspace(root: &Path, cases: &str) -> PathBuf {
         feature_path: "/Feature".into(),
         feature_id: 12,
     });
+    reg.inputs.push(v2_lib::skills::workspace::Input {
+        kind: "requirement".into(),
+        page: "/Feature/Requirement".into(),
+        file: "requirement/requirement.md".into(),
+        version: None,
+        attachments: Vec::new(),
+    });
     let sha = file_sha(&dir.join("test-design/test-cases.json")).unwrap();
     reg.stages.design.attachments.insert("test-cases.json".into(), AttRec { name: Some("test-cases.json".into()), n: 0, sha: Some(sha) });
     save(&dir, &mut reg).unwrap();

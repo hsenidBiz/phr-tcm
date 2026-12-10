@@ -44,6 +44,9 @@ pub struct Input {
     pub file: String,
     #[serde(default)]
     pub version: Option<String>,
+    /// The picture and other files this document links to, as file names inside `<kind>/attachments/`.
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,10 +110,20 @@ pub struct Stages {
 pub struct Registry {
     pub version: u32,
     pub wiki: WikiBlock,
+    /// True when nothing is published or uploaded from this workspace.
+    #[serde(default)]
+    pub local_only: bool,
+    /// Wiki page path (relative) -> `requirement`, `solution` or `none`.
+    #[serde(default)]
+    pub sorting: BTreeMap<String, String>,
     #[serde(default)]
     pub sources: Sources,
     #[serde(default)]
     pub module: Option<String>,
+    #[serde(default)]
+    pub feature: Option<String>,
+    #[serde(default)]
+    pub area: Option<String>,
     #[serde(default)]
     pub inputs: Vec<Input>,
     pub stages: Stages,
@@ -132,8 +145,12 @@ pub fn new_registry(wiki: WikiBlock) -> Registry {
     Registry {
         version: 1,
         wiki,
+        local_only: false,
+        sorting: BTreeMap::new(),
         sources: Sources::default(),
         module: None,
+        feature: None,
+        area: None,
         inputs: Vec::new(),
         stages: Stages {
             analysis: pending_stage(),
@@ -373,9 +390,29 @@ pub fn refresh(dir: &Path, reg: &mut Registry) {
     .to_string();
 }
 
-/// Why a step cannot run yet: design waits for the analysis, upload for the design.
+/// Said when the workspace was set up without uploads.
+pub const LOCAL_ONLY: &str = "the workspace is local only. Run setup --upload to turn uploads on";
+
+/// True when setup found a requirement document.
+pub fn has_requirement(reg: &Registry) -> bool {
+    reg.inputs.iter().any(|i| i.kind == "requirement")
+}
+
+/// Why a step cannot run yet: no requirement stops the analysis, design waits
+/// for the analysis, upload for the design. A local-only workspace uploads
+/// nothing, so its design waits only for the analysis files.
 pub fn blocked(reg: &Registry) -> BTreeMap<&'static str, String> {
     let mut out = BTreeMap::new();
+    if !has_requirement(reg) {
+        out.insert("analysis", "no requirement document yet: run setup".to_string());
+    }
+    if reg.local_only {
+        if reg.stages.analysis.state == "pending" {
+            out.insert("design", "the test analysis is not written yet: run analysis first".to_string());
+        }
+        out.insert("upload", LOCAL_ONLY.to_string());
+        return out;
+    }
     if reg.stages.analysis.state != "published" {
         out.insert("design", format!("the test analysis is {}: publish it first", reg.stages.analysis.state));
     }
@@ -386,7 +423,17 @@ pub fn blocked(reg: &Registry) -> BTreeMap<&'static str, String> {
 }
 
 /// The first stage that is not finished, in the order analysis, design, upload.
+/// `setup` when there is no requirement document yet.
 pub fn next_step(reg: &Registry) -> Option<&'static str> {
+    if !has_requirement(reg) {
+        return Some("setup");
+    }
+    if reg.local_only {
+        return [("analysis", &reg.stages.analysis), ("design", &reg.stages.design)]
+            .into_iter()
+            .find(|(_, st)| st.state == "pending")
+            .map(|(name, _)| name);
+    }
     if reg.stages.analysis.state != "published" {
         Some("analysis")
     } else if reg.stages.design.state != "published" {
@@ -414,15 +461,18 @@ pub fn status(dir: &Path, reg: &mut Registry) -> Value {
         stages.insert(name.into(), Value::Object(entry));
     }
     stages.insert("upload".into(), json!({ "state": reg.stages.upload.state }));
+    let done = format!("nothing: {}", if reg.local_only { LOCAL_ONLY } else { "every stage is published" });
     let mut out = json!({
         "workspace": dir.to_string_lossy(),
         "feature": reg.wiki.feature_path,
+        "local_only": reg.local_only,
         "stages": stages,
-        "next": next_step(reg).unwrap_or("nothing: every stage is published"),
+        "next": next_step(reg).unwrap_or(done.as_str()),
         "blocked": blocked(reg),
         "requirement_only": !reg.inputs.iter().any(|i| i.kind == "solution"),
         "sources": reg.sources,
         "module": reg.module,
+        "names": { "module": reg.module, "feature": reg.feature, "area": reg.area },
     });
     // A cases file that cannot be read must not look like "no cases".
     if let Err(note) = read_cases(dir) {

@@ -267,9 +267,9 @@ fn a_recorded_input_file_outside_the_input_folders_is_never_touched() {
         "requirement",
         "",
     ] {
-        reg.inputs.push(Input { kind: "requirement".into(), page: "/p".into(), file: file.into(), version: None });
+        reg.inputs.push(Input { kind: "requirement".into(), page: "/p".into(), file: file.into(), version: None, attachments: Vec::new() });
     }
-    reg.inputs.push(Input { kind: "requirement".into(), page: "/p".into(), file: "requirement/Old.md".into(), version: None });
+    reg.inputs.push(Input { kind: "requirement".into(), page: "/p".into(), file: "requirement/Old.md".into(), version: None, attachments: Vec::new() });
     let (_, out) = step(&dir, &mut reg, &two_docs(), None);
     assert_eq!(std::fs::read_to_string(root.path().join("outside.md")).unwrap(), "keep me");
     assert_eq!(std::fs::read_to_string(dir.join("test-analysis/test-analysis.md")).unwrap(), "analysis");
