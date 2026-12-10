@@ -15,6 +15,7 @@ export const TITLES: Record<Section, string> = {
   playwright: "Playwright",
   "crystal-reports": "Crystal Reports",
   "skill-previews": "Skill previews",
+  "skill-finder": "Skill Finder",
   settings: "Settings",
 };
 
@@ -22,4 +23,5 @@ export const TITLES: Record<Section, string> = {
 export const TITLE_NOTES: Partial<Record<Section, string>> = {
   "test-case-generator": "Experimental",
   "skill-previews": "Experimental",
+  "skill-finder": "Experimental",
 };

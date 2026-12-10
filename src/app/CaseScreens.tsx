@@ -23,6 +23,7 @@ import {
   RunTests,
   Settings,
   Suites,
+  SkillFinder,
   SkillPreviews,
   TestCaseGenerator,
   ViewCases,
@@ -264,6 +265,7 @@ export default function CaseScreens({
       )}
       {modules.has("crystal_reports") && section === "crystal-reports" && <CrystalReports />}
       {experimental && section === "skill-previews" && <SkillPreviews />}
+      {experimental && section === "skill-finder" && <SkillFinder />}
       {section === "settings" && (
         <Settings
           org={org}
