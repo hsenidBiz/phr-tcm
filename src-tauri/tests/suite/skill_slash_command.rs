@@ -103,3 +103,9 @@ fn entries_name_offered_tools() {
     assert_eq!(claude, cursor);
     assert_eq!(claude.len(), 9);
 }
+
+#[test]
+fn the_slash_command_names_the_upload_switches() {
+    let c = COMMANDS.iter().find(|c| c.stem == "generate-test-cases").expect("the command exists");
+    assert!(c.hint.contains("[--no-upload|--upload]"), "{}", c.hint);
+}

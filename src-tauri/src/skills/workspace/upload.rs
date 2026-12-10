@@ -20,7 +20,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::registry::{blocked, case_id, known_ids, log, read_cases, refresh, save, sha, Registry};
+use super::registry::{blocked, LOCAL_ONLY, case_id, known_ids, log, read_cases, refresh, save, sha, Registry};
 use super::setup::describe;
 use super::common::{ado_text, blocking, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
@@ -187,6 +187,9 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
         reg
     })
     .await?;
+    if reg.local_only {
+        return Err(fail(409, LOCAL_ONLY));
+    }
     if let Some(why) = blocked(&reg).get("upload") {
         return Err(fail(409, format!("Cannot upload the test cases: {why}")));
     }

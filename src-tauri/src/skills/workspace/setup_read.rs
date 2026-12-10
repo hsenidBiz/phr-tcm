@@ -176,6 +176,11 @@ struct SetupBody {
     solution: Vec<String>,
     #[serde(default)]
     leave_out: Vec<String>,
+    /// Turn uploads off (the workspace is local only) or back on.
+    #[serde(default)]
+    no_upload: bool,
+    #[serde(default)]
+    upload: bool,
 }
 
 /// Where the registry's wiki is, in the signed-in organization (never the registry's own).
@@ -208,6 +213,9 @@ async fn setup_inner(
     } else {
         serde_json::from_str(body).map_err(|_| fail(400, "The request is not valid JSON."))?
     };
+    if req.no_upload && req.upload {
+        return Err(fail(400, "argument --upload: not allowed with argument --no-upload"));
+    }
     let prefer = match non_empty(&req.prefer) {
         None => None,
         Some("wiki") => Some(Prefer::Wiki),
@@ -267,7 +275,7 @@ async fn setup_inner(
     };
 
     // The workspace as it is now (or a new one) takes the places just given, and they decide which pages are read.
-    let (snap, plan) = {
+    let (mut snap, plan) = {
         let dir = feature_dir_in(work_root, &folder).map_err(|e| fail(400, e))?;
         let mut reg = load(&dir).map_err(|e| fail(500, e))?.unwrap_or_else(|| new_registry(block.clone()));
         check_same_feature(&reg, &feature.path).map_err(|m| fail(400, m))?;
@@ -310,6 +318,12 @@ async fn setup_inner(
     // A workspace that exists keeps the feature number it was set up with, even if the wiki gives the page an id later.
     let kept_id = reg.wiki.feature_id;
     reg.wiki = WikiBlock { feature_id: kept_id, ..block };
+    // Uploads on or off: the ledger line comes before the sorting lines, as in v2.
+    if (req.no_upload || req.upload) && reg.local_only != req.no_upload {
+        reg.local_only = req.no_upload;
+        let line = format!("setup: uploads turned {}", if req.no_upload { "off, the workspace is local only" } else { "on" });
+        snap.sort_lines.insert(0, line);
+    }
     // Hashing and writing files: off the async threads.
     let job_dir = dir.clone();
     let (_, applied) = blocking(move || {

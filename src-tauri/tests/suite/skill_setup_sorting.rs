@@ -14,7 +14,7 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const WIKI: &str = "/org/HRM/_apis/wiki/wikis/HRM.wiki/pages";
-const FEATURE: &str = "/Feature 9 Upload";
+pub(crate) const FEATURE: &str = "/Feature 9 Upload";
 
 /// The nodes of `pages` (path, text) whose parent is `parent`, in the order given.
 fn nodes(parent: &str, pages: &[(String, String)]) -> Vec<Value> {
@@ -35,7 +35,7 @@ fn nodes(parent: &str, pages: &[(String, String)]) -> Vec<Value> {
 
 /// A wiki with the feature page `feature` (text `feature_text`, an id or none) and `pages` (path, text)
 /// under it, parents before their kids. Every page answers with and without its text.
-async fn mount(s: &MockServer, feature: &str, id: Option<i64>, feature_text: &str, pages: &[(&str, &str)]) {
+pub(crate) async fn mount(s: &MockServer, feature: &str, id: Option<i64>, feature_text: &str, pages: &[(&str, &str)]) {
     let pages: Vec<(String, String)> = pages.iter().map(|(p, t)| (format!("{feature}/{p}"), t.to_string())).collect();
     let mut tree = json!({ "path": feature });
     if let Some(id) = id {
@@ -73,7 +73,7 @@ async fn mount(s: &MockServer, feature: &str, id: Option<i64>, feature_text: &st
 }
 
 /// The usual feature: a Requirement and a Solution with one page each, and a Test Analysis already on the wiki.
-const USUAL: [(&str, &str); 6] = [
+pub(crate) const USUAL: [(&str, &str); 6] = [
     ("Requirement", ""),
     ("Requirement/Limits", "# Limits\n"),
     ("Requirement/Upload requirement", "# Upload\n"),
@@ -82,17 +82,17 @@ const USUAL: [(&str, &str); 6] = [
     ("Test Analysis", ""),
 ];
 
-async fn setup(s: &MockServer, root: &std::path::Path, body: Value) -> (u16, Value) {
+pub(crate) async fn setup(s: &MockServer, root: &std::path::Path, body: Value) -> (u16, Value) {
     let c = AdoClient::with_base_url("t".into(), s.uri());
     let (code, text) = skill_setup_in(&c, root, "org", "HRM", &body.to_string()).await;
     (code, serde_json::from_str(&text).unwrap_or_else(|_| panic!("not JSON: {text}")))
 }
 
-fn first_setup(feature: &str) -> Value {
+pub(crate) fn first_setup(feature: &str) -> Value {
     json!({ "wiki_page": feature, "wiki": "HRM.wiki" })
 }
 
-fn only_workspace(root: &std::path::Path) -> PathBuf {
+pub(crate) fn only_workspace(root: &std::path::Path) -> PathBuf {
     let mut dirs: Vec<_> = std::fs::read_dir(root).unwrap().map(|e| e.unwrap().path()).collect();
     assert_eq!(dirs.len(), 1, "{dirs:?}");
     dirs.remove(0)

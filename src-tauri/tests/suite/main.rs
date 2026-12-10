@@ -344,6 +344,7 @@ mod skill_setup_links;
 mod skill_setup_sorting;
 mod skill_publish;
 mod skill_upload;
+mod skill_local_only;
 mod skill_workspace_commands;
 mod skill_tcm_map;
 mod skill_drift;

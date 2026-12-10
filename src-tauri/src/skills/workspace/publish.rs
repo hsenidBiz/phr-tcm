@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use super::links::{attachment_link, attachment_name, page_url, stage_page_links};
 use super::publish_plan::{dry_run_json, parent_path, paths_to_read, plan_publish, Current, PublishPlan};
-use super::registry::{file_sha, log, save, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
+use super::registry::{file_sha, log, save, LOCAL_ONLY, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
 use super::setup::{describe, leaf, normalize_path};
 use super::common::{ado_text, blocking, fail, today, Failure};
 use super::SETUP_LOCK;
@@ -229,6 +229,10 @@ async fn publish_inner(
     };
     let feature = req.feature.trim();
     let (dir, reg) = open_in(work_root, feature, Some(org))?;
+    // A local-only workspace publishes nothing, whatever the stage's state: refused before any wiki call.
+    if reg.local_only {
+        return Err(fail(409, LOCAL_ONLY));
+    }
     // Every request below goes to the signed-in organization, to the registry's project and wiki.
     let w = WikiRef { org: org.trim().to_string(), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() };
 

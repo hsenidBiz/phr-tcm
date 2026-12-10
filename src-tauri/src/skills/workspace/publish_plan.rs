@@ -10,7 +10,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use super::links::{attachment_name, link_targets, page_path, page_url, stage_page_links, to_wiki, unknown_links};
-use super::registry::{blocked, file_sha, read_cases, refresh, stage_files, stage_of, Registry};
+use super::registry::{blocked, LOCAL_ONLY, file_sha, read_cases, refresh, stage_files, stage_of, Registry};
 use super::setup::folder_candidates;
 use super::stages::{StageSpec, STAGES};
 use super::join_no_links;
@@ -128,6 +128,9 @@ fn check_wiki(dir: &Path, reg: &Registry) -> Result<(), String> {
 /// The checks that come before any read of the wiki: links, the wiki block,
 /// the order of the stages and that there is a page to publish.
 fn prepare(dir: &Path, reg: &Registry, spec: &StageSpec) -> Result<Prep, String> {
+    if reg.local_only {
+        return Err(LOCAL_ONLY.to_string());
+    }
     // Every stage folder first: the states below hash the files in them.
     let mut mine = None;
     for s in STAGES.iter() {

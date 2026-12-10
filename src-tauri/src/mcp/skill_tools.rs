@@ -24,6 +24,8 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
                 "requirement": { "type": "array", "items": { "type": "string" }, "description": "Pages to take as requirement documents, with the pages under them. A path under the feature page, or a full page path. Saved for later setups." },
                 "solution": { "type": "array", "items": { "type": "string" }, "description": "Pages to take as solution documents, with the pages under them. Saved for later setups." },
                 "leave_out": { "type": "array", "items": { "type": "string" }, "description": "Pages to leave out, with the pages under them. Saved for later setups." },
+                "no_upload": { "type": "boolean", "description": "true: turn uploads off, so the workspace is local only (nothing is published or sent to the queue). Not with upload." },
+                "upload": { "type": "boolean", "description": "true: turn uploads back on in a local-only workspace. Not with no_upload." },
             }), &[]),
         },
         {

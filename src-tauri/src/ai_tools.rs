@@ -921,7 +921,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         stem: "generate-test-cases",
         tool: "get_skill",
         desc: "Generate test cases for a feature from its wiki page: setup, analysis, design, upload",
-        hint: "[setup <wiki page> | analysis | design | upload <PBI id>] [--task <id>]",
+        hint: "[setup <wiki page> | analysis | design | upload <PBI id>] [--task <id>] [--no-upload|--upload]",
         body: &[
             "Run the test case generation skill in Test Case Manager for: $ARGUMENTS",
             "",
