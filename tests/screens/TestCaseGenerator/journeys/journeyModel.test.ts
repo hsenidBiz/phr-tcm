@@ -111,6 +111,15 @@ test("badgesOf: UAC chips share their first word, then Q badges", () => {
   expect(badgesOf(node("n"))).toEqual([]);
 });
 
+test("badgesOf shortens only when every label splits in two on the same first word", () => {
+  const texts = (uac: string[]) =>
+    badgesOf(node("n", { uac })).map((b) => (b.kind === "uac" ? b.text : ""));
+  expect(texts(["UAC 1.2", "UAC 1.3", "NFR 2"])).toEqual(["UAC 1.2", "UAC 1.3", "NFR 2"]);
+  expect(texts(["UAC", "UAC 1.2"])).toEqual(["UAC", "UAC 1.2"]);
+  expect(texts(["UAC 1.2"])).toEqual(["UAC 1.2"]);
+  expect(texts(["UAC 1.2", "UAC 1.3"])).toEqual(["UAC 1.2", "1.3"]);
+});
+
 test("an existing step keeps its Q badges and loses its UAC badges", () => {
   expect(badgesOf(node("n", { existing: "Views/History.cshtml", uac: ["UAC 1.2"], q: ["3"] }))).toEqual([
     { kind: "question", q: "3", num: 3 },

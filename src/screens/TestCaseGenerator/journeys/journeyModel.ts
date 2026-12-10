@@ -88,21 +88,25 @@ export function carriesUac(node: JourneyNode, uac: string | null): boolean {
   return uac === null || node.uac.includes(uac);
 }
 
-function firstWord(s: string): string {
-  return s.split(/\s+/)[0] ?? "";
+/** Rust's rule (uac_text): shorten only if there are several labels and every one splits on its first space into two parts sharing one first word. */
+function sharesFirstWord(labels: string[]): boolean {
+  if (labels.length < 2) return false;
+  const split = labels.map((l) => {
+    const i = l.indexOf(" ");
+    return i < 0 ? null : [l.slice(0, i), l.slice(i + 1)];
+  });
+  const first = split[0]?.[0];
+  return split.every((w) => w !== null && w[0] === first);
 }
 
 /** UAC chips (a shared first word shown once), then question badges. An existing step has no UAC chips. */
 export function badgesOf(node: JourneyNode): Badge[] {
   const out: Badge[] = [];
   if (node.existing === null) {
-    let prev: string | null = null;
-    for (const label of node.uac) {
-      const word = firstWord(label);
-      const shared = prev !== null && word === prev && label.length > word.length;
-      out.push({ kind: "uac", label, text: shared ? label.slice(word.length).trim() : label });
-      prev = word;
-    }
+    const shorten = sharesFirstWord(node.uac);
+    node.uac.forEach((label, i) => {
+      out.push({ kind: "uac", label, text: shorten && i > 0 ? label.slice(label.indexOf(" ") + 1) : label });
+    });
   }
   for (const q of node.q) out.push({ kind: "question", q, num: /^\d+$/.test(q) ? Number(q) : null });
   return out;
