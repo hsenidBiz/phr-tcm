@@ -1,6 +1,6 @@
-//! The two folders the skill tools work in, for code that has no `AppHandle`
-//! (the AI bridge): the skill library and the skill workspaces. Set once,
-//! when the app starts.
+//! The folders the skill tools work in, for code that has no `AppHandle`
+//! (the AI bridge): the skill library, the skill workspaces and the preview
+//! pages. Set once, when the app starts.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 pub const NOT_READY: &str = "Test Case Manager is still starting: try again in a moment.";
 
 static ROOTS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+static PAGES: OnceLock<PathBuf> = OnceLock::new();
 
 /// Set the library and workspace folders. Once, at startup; later calls are ignored.
 pub fn set_roots(library: PathBuf, work: PathBuf) {
@@ -23,4 +24,14 @@ pub fn library_root() -> Result<PathBuf, String> {
 /// The folder holding every feature's workspace.
 pub fn work_root() -> Result<PathBuf, String> {
     ROOTS.get().map(|r| r.1.clone()).ok_or_else(|| NOT_READY.to_string())
+}
+
+/// Set the preview pages folder. Once, at startup; later calls are ignored.
+pub fn set_pages_root(dir: PathBuf) {
+    let _ = PAGES.set(dir);
+}
+
+/// The folder holding the preview pages; `NOT_READY` until `set_pages_root` ran.
+pub fn pages_root() -> Result<PathBuf, String> {
+    PAGES.get().cloned().ok_or_else(|| NOT_READY.to_string())
 }
