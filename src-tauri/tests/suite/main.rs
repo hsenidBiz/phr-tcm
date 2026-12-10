@@ -366,3 +366,4 @@ mod skill_page_view;
 mod skill_page_tools;
 mod skill_previews_commands;
 mod skill_folders;
+mod skill_folder_gate;

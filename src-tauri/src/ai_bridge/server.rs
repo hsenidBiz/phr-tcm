@@ -166,7 +166,17 @@ pub async fn start_listener(
                     let caller = agent.caller();
                     let label = note_call_for_tool(&caller, &agent, tool.as_deref(), crate::autorun::sessions::now_ms());
                     let (status, payload) =
-                        route_timed(&caller, &ctx, client.as_ref(), &method, &target, &body, &state.version).await;
+                        route_in_folder(
+                            crate::skill_folders::here(folder.as_deref()),
+                            &caller,
+                            &ctx,
+                            client.as_ref(),
+                            &method,
+                            &target,
+                            &body,
+                            &state.version,
+                        )
+                        .await;
                     if let Some(line) = tool_call_line_for(tool.as_deref(), label.as_deref(), &target, status, &payload) {
                         crate::applog::debug(line);
                     }

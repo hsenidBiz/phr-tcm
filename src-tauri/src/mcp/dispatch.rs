@@ -32,7 +32,7 @@ pub(super) fn tools_call_outcome(params: &serde_json::Value, call: BridgeCall, h
     let args = &coerced;
     // Checked again here, not just in tools/list: a client may be working
     // from a list it cached before the tool was switched off.
-    let (off, on, unlocked, simple_hidden, live, asking_pending) = tool_policy(call);
+    let (off, on, unlocked, simple_hidden, live, asking_pending, folder_only) = tool_policy(call);
     let refused = if !simple_hidden.is_empty()
         && live
         && on.contains(&Module::AutoRun)
@@ -49,7 +49,7 @@ pub(super) fn tools_call_outcome(params: &serde_json::Value, call: BridgeCall, h
         // Basic mode's own sentence: the tool has no switch to turn on.
         Some(crate::simple_view::SIMPLE_HIDES_TOOL.to_string())
     } else if off.iter().any(|d| d == name) {
-        Some(refusal_text_asking(name, &on, unlocked, asking_pending))
+        Some(refusal_text_skill(name, &on, unlocked, asking_pending, folder_only))
     } else if name == "get_guide" && args["topic"].as_str().map(str::trim) == Some("reports") && !simple_hidden.is_empty() {
         // The reports guide rides on the Crystal Reports tools, which Basic
         // mode hides: say so, not that a switch is off.
