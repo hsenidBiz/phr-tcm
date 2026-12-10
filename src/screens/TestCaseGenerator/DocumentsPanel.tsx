@@ -3,7 +3,7 @@ import type { SkillInputView } from "../../bindings";
 import MarkdownView from "../../components/MarkdownView";
 import { cn } from "../../lib/cn";
 import CommandLine from "./CommandLine";
-import { commandLine, stripLocalImages } from "./model";
+import { commandLine, stripLocalImages, wikiMarkdown } from "./model";
 import { useWorkspacePictures } from "./pictures";
 import { useWorkspaceFile } from "./queries";
 
@@ -46,13 +46,12 @@ export default function DocumentsPanel({ org, feature, inputs }: { org: string; 
                       aria-pressed={d.file === picked.file}
                       onClick={() => setPickedFile(d.file)}
                       className={cn(
-                        "flex w-full items-baseline justify-between gap-2 rounded px-2 py-1 text-left text-sm text-text hover:bg-surface-2",
+                        "block w-full rounded px-2 py-1 text-left text-sm text-text hover:bg-surface-2",
                         d.file === picked.file && "bg-accent-soft",
                       )}
                     >
-                      <span className="min-w-0 break-words">{docName(d.file)}</span>
-                      {d.version !== null && <span className="shrink-0 text-xs text-faint">{d.version}</span>}
-                    </button>
+                      <span className="break-words">{docName(d.file)}</span>
+                                    </button>
                   </li>
                 ))}
               </ul>
@@ -68,7 +67,7 @@ export default function DocumentsPanel({ org, feature, inputs }: { org: string; 
         {read.isError ? (
           <p className="text-sm text-danger">{read.error.message}</p>
         ) : read.data !== undefined ? (
-          <MarkdownView text={stripLocalImages(read.data, true)} pictures={pictures} />
+          <MarkdownView text={wikiMarkdown(stripLocalImages(read.data, true))} pictures={pictures} />
         ) : null}
       </div>
     </div>

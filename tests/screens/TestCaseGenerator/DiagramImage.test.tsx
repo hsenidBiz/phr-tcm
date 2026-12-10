@@ -62,3 +62,20 @@ test("under StrictMode the shown address is never a revoked one and nothing leak
   expect(revoked).not.toContain(src);
   expect(urls.filter((u) => u !== src).every((u) => revoked.includes(u))).toBe(true);
 });
+
+test("a diagram of known size gets zoom controls and a sized image", () => {
+  render(<DiagramImage svg={'<svg viewBox="0 0 1200 400" width="1200" height="400"/>'} label="User journeys" />);
+  expect(screen.getByRole("button", { name: "Zoom out" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Zoom in" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reset view" })).toBeInTheDocument();
+  const img = screen.getByRole("img", { name: "User journeys" });
+  expect(img).toHaveAttribute("width", "1200");
+  expect(img).toHaveAttribute("height", "400");
+  expect(img.getAttribute("src")!.startsWith("blob:")).toBe(true);
+});
+
+test("a diagram of unknown size stays a plain scrolling figure", () => {
+  render(<DiagramImage svg="<svg/>" label="Mind map" />);
+  expect(screen.queryByRole("button", { name: "Zoom out" })).toBeNull();
+  expect(screen.getByRole("img", { name: "Mind map" }).closest("figure")).not.toBeNull();
+});

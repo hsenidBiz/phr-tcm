@@ -1,7 +1,7 @@
 import type { SkillWorkspaceView } from "../../bindings";
 import { cn } from "../../lib/cn";
 import CommandLine from "./CommandLine";
-import { commandLine, LOCAL_ONLY, namesLine, stageLabel, type Step, type StageTone } from "./model";
+import { commandLine, LOCAL_ONLY, namesLine, sentence, stageLabel, type Step, type StageTone } from "./model";
 
 type StageStep = Exclude<Step, "setup">;
 const ROWS: { step: StageStep; label: string }[] = [
@@ -28,7 +28,7 @@ function Pill({ text, tone }: { text: string; tone: string }) {
 export default function StageTable({ status, pbiId }: { status: SkillWorkspaceView; pbiId: number | null }) {
   const next = (cell: StageStep, label: string) => {
     const blocked = status.blocked.find((b) => b.step === cell);
-    if (blocked) return <span className="text-sm text-muted">{blocked.reason}</span>;
+    if (blocked) return <span className="text-sm text-muted">{sentence(blocked.reason)}</span>;
     if (cell === "upload" && pbiId === null) {
       return <span className="text-sm text-muted">Pick a PBI in the bar above to upload these.</span>;
     }
@@ -84,7 +84,7 @@ export default function StageTable({ status, pbiId }: { status: SkillWorkspaceVi
         </tbody>
       </table>
       {status.next === null && (
-        <p className="text-sm text-muted">{status.local_only ? `nothing: ${LOCAL_ONLY}` : "Every stage is done."}</p>
+        <p className="text-sm text-muted">{status.local_only ? `Nothing left to run here. ${sentence(LOCAL_ONLY)}` : "Every stage is done."}</p>
       )}
     </div>
   );
