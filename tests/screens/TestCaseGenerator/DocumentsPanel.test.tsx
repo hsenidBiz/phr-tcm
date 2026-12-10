@@ -7,7 +7,7 @@ import DocumentsPanel from "../../../src/screens/TestCaseGenerator/DocumentsPane
 afterEach(() => clearMocks());
 
 const inputs = [
-  { kind: "requirement", page: "/HR/Leave/Requirement/Doc A", file: "requirement/Doc A.md", version: "v7" },
+  { kind: "requirement", page: "/HR/Leave/Requirement/Doc A", file: "requirement/Doc A.md", version: "\"938790baae767b0fa9190caebf15ee88d1c7ab12\"" },
   { kind: "solution", page: "/HR/Leave/Solution/Design", file: "solution/Design.md", version: null },
 ];
 
@@ -18,7 +18,7 @@ function renderPanel() {
     if (cmd === "skill_workspace_file") {
       reads.push(args);
       const path = (args as { path: string }).path;
-      return path.startsWith("requirement") ? "# Doc A\n\nUAC 1.1 <img src=x onerror=alert(1)>\n\n![shot](attachments/screen%201.png =400x)\n\n![gone](other/x.png)" : "# Design";
+      return path.startsWith("requirement") ? "# Doc A\n\n#Employee Attributes\n\n###Description\n\nUAC 1.1 <img src=x onerror=alert(1)>\n\n![shot](attachments/screen%201.png =400x)\n\n![gone](other/x.png)" : "# Design";
     }
     if (cmd === "skill_workspace_picture") { pictures.push(args); return { mime: "image/png", data: "AAAA" }; }
     return null;
@@ -42,6 +42,15 @@ test("documents are read from the workspace and drawn sanitised and read only", 
   fireEvent.click(screen.getByRole("button", { name: /Design/ }));
   expect(await screen.findByRole("heading", { name: "Design" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("the list shows names only, never a version id, and wiki headings without a space render as headings", async () => {
+  const { container } = renderPanel();
+  await screen.findByRole("heading", { name: "Doc A" });
+  expect(screen.getByRole("button", { name: "Doc A" })).toBeInTheDocument();
+  expect(container.textContent).not.toContain("938790baae767b0fa9190caebf15ee88d1c7ab12");
+  expect(screen.getByRole("heading", { level: 1, name: "Employee Attributes" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 3, name: "Description" })).toBeInTheDocument();
 });
 
 test("no documents yet says what to run", () => {

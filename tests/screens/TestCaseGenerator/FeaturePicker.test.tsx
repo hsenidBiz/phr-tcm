@@ -38,6 +38,29 @@ test("workspaces show a Feature combobox", () => {
   expect(screen.getByRole("combobox", { name: "Feature" })).toBeInTheDocument();
 });
 
+test("with a workspace the search stays hidden until Set up another feature is pressed, and hides again", () => {
+  mockIPC(() => null);
+  mount([{ feature: "leave", title: "Leave", feature_path: "/x" }]);
+  expect(screen.queryByLabelText("Find the feature's wiki page")).toBeNull();
+  const toggle = screen.getByRole("button", { name: "Set up another feature" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(toggle);
+  expect(screen.getByRole("button", { name: "Hide" })).toHaveAttribute("aria-expanded", "true");
+  const box = screen.getByLabelText("Find the feature's wiki page");
+  fireEvent.change(box, { target: { value: "leave" } });
+  fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+  expect(screen.queryByLabelText("Find the feature's wiki page")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Set up another feature" }));
+  expect(screen.getByLabelText("Find the feature's wiki page")).toHaveValue("");
+});
+
+test("with no workspaces the search shows directly and there is no toggle", () => {
+  mockIPC(() => null);
+  mount([]);
+  expect(screen.getByLabelText("Find the feature's wiki page")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Set up another feature" })).toBeNull();
+});
+
 test("the Local only box adds --no-upload to the setup line", async () => {
   mockIPC((cmd) => (cmd === "search_wiki_pages"
     ? [{ file_name: "Leave.md", path: "/HR/Leave", wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" }]
