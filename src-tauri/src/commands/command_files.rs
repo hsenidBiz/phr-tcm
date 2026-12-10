@@ -24,6 +24,9 @@ pub fn sync_commands(disabled: &[String], working_dir: Option<&str>) {
     if not_in_dev().is_err() {
         return;
     }
+    if let Err(e) = super::skill_folder_sync::sync_all(&crate::skill_folders::current(), &crate::ai_tools::effective_disabled(disabled)) {
+        crate::applog::warn(format!("could not sync the skill folders' commands: {e}"));
+    }
     let (dir, _) = sync_folders(working_dir);
     if !dir.is_dir() {
         return;

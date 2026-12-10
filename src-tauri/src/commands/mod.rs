@@ -29,6 +29,8 @@ pub mod env_copy;
 pub mod environments;
 pub mod guide;
 pub mod skill_ask;
+pub mod skill_folder_sync;
+pub mod skill_folders;
 pub mod skill_previews;
 pub mod skill_workspace;
 pub mod skills;

@@ -85,3 +85,15 @@ fn a_bad_stored_list_keeps_the_other_settings() {
     assert!(s.experimental);
     assert_eq!(s.skill_folders, vec![on(r"C:\a")]);
 }
+
+#[test]
+fn a_path_with_a_dot_or_dotdot_part_is_refused_before_the_home_check() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().to_string_lossy().to_string();
+    for tail in ["\\.", "/.", "\\..", "\\sub\\..", "\\.\\"] {
+        std::fs::create_dir_all(d.path().join("sub")).unwrap();
+        let got = changed(&[], &FolderChange::Add(format!("{home}{tail}")), &home);
+        assert_eq!(got, Err(NOT_FOUND.to_string()), "{tail}");
+    }
+    assert_eq!(changed(&[], &FolderChange::Add(r"C:\..".into()), &home), Err(NOT_FOUND.to_string()));
+}

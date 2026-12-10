@@ -1819,6 +1819,12 @@ export const commands = {
 	removeSkillPreview: (id: string) => typedError<null, string>(__TAURI_INVOKE("remove_skill_preview", { id })),
 	/**  The settings as the app is using them now. */
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
+	/**  Add a folder (or switch an existing entry back on). */
+	skillFoldersAdd: (path: string) => typedError<AppSettings, string>(__TAURI_INVOKE("skill_folders_add", { path })),
+	/**  Take a folder off the list. */
+	skillFoldersRemove: (path: string) => typedError<AppSettings, string>(__TAURI_INVOKE("skill_folders_remove", { path })),
+	/**  Switch a listed folder on or off. */
+	skillFoldersSetEnabled: (path: string, on: boolean) => typedError<AppSettings, string>(__TAURI_INVOKE("skill_folders_set_enabled", { path, on })),
 	/**  Whether closing the main window keeps the app running in the tray. */
 	setCloseToTray: (on: boolean) => typedError<AppSettings, string>(__TAURI_INVOKE("set_close_to_tray", { on })),
 	/**

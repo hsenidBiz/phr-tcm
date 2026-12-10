@@ -63,6 +63,11 @@ pub fn changed(list: &[SkillFolder], change: &FolderChange, home: &str) -> Resul
         FolderChange::Add(path) => {
             let path = path.trim();
             let p = Path::new(path);
+            // A `.` or `..` part can name the home folder or a drive root in a
+            // spelling the comparison below does not know; ask for the plain path.
+            if path.split(['/', '\\']).any(|part| part == "." || part == "..") {
+                return Err(NOT_FOUND.to_string());
+            }
             if !p.is_absolute() || !p.is_dir() {
                 return Err(NOT_FOUND.to_string());
             }
