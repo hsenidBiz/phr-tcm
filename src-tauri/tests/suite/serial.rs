@@ -283,3 +283,10 @@ pub fn skill_ask() -> MutexGuard<'static, ()> {
     static L: Mutex<()> = Mutex::new(());
     hold(&L)
 }
+
+/// The Skill Finder's claim and its session cache key
+/// (`cache::keys::skill_finder_listing`). Held alone.
+pub fn skill_finder() -> MutexGuard<'static, ()> {
+    static L: Mutex<()> = Mutex::new(());
+    hold(&L)
+}

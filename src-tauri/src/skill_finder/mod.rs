@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod catalogue;
+pub mod describe;
 
 /// The roles the Skill Finder asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]

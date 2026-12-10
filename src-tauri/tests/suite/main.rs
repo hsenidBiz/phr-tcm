@@ -377,3 +377,4 @@ mod skill_answers_read;
 mod skill_answers_save;
 mod skill_answers_commands;
 mod skill_finder_catalogue;
+mod skill_finder_describe;
