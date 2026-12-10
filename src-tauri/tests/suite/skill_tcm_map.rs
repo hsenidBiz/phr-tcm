@@ -29,6 +29,7 @@ fn the_map_is_the_agreed_one() {
         keys,
         [
             "scripts/ado.py whoami",
+            "scripts/ado.py wiki-page",
             "scripts/flowkit.py",
             "scripts/mindkit.py",
             "scripts/pairwise.py",

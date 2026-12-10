@@ -221,3 +221,12 @@ fn too_many_entries_is_not_ready() {
     }
     assert!(reason(check(&dir, HOST)).contains("more files"));
 }
+
+#[test]
+fn the_v2_skills_are_ready_for_tcm() {
+    for name in ["phx-test-case-generation", "phx-test-analysis", "phx-test-design"] {
+        assert_eq!(check(&fixture(name), name), TcmState::Ready, "{name}");
+    }
+    let used = |n: &str| Some(fixture(n));
+    assert_eq!(check_with(&fixture(HOST), HOST, &used), TcmState::Ready);
+}

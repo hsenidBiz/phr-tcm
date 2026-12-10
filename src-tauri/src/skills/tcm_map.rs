@@ -63,6 +63,7 @@ const TEST_CASE_GENERATION: SkillMap = SkillMap {
     uses: &["phx-test-analysis", "phx-test-design"],
     replaces: &[
         ("scripts/ado.py whoami", "get_current_pbi"),
+        ("scripts/ado.py wiki-page", "get_wiki_page"),
         ("scripts/flowkit.py", "draw_journeys"),
         ("scripts/mindkit.py", "draw_test_design"),
         ("scripts/pairwise.py", "pairwise"),
