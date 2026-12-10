@@ -27,6 +27,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.4",
+    date: "2026-12-10",
+    items: [
+      "The test case generation skills now follow their latest versions, and all three show Ready for TCM in Settings → Skills",
+      "Setting up a feature now finds its wiki page more reliably: an empty feature page whose content sits in sub-pages works, sub-pages at any depth are read, and page paths written with dashes for spaces are found",
+      "Setup sorts the feature's pages into requirement and solution pages and asks you about any it could not sort. Files and pictures the pages link to are downloaded with them",
+      "A feature can be set up as Local only: nothing is published to the wiki or uploaded until you turn uploads back on",
+      "Test Case Generator shows the Module, Feature and Area names, a Local only badge and option, pictures inside the requirement and solution pages, and each test case's full title and tags as they will be uploaded",
+      "Uploaded test cases now carry the full title (Feature | Area | Verify …) and their requirement tags",
+    ],
+  },
+  {
     version: "2.5.3-beta.3",
     date: "2026-12-10",
     items: [
