@@ -244,7 +244,8 @@ pub fn resolve_feature_page(
                 let id: i64 = id.parse().map_err(|_| "That link's page number is not a number.".to_string())?;
                 (wiki, FeatureRef::Id(id))
             }
-            WikiUrlTarget::Path { wiki, path } => (wiki, FeatureRef::Path(path)),
+            // The browser shows a dash in a page name as `%252D`; one decode leaves `%2D`, which is the dash.
+            WikiUrlTarget::Path { wiki, path } => (wiki, FeatureRef::Path(dash_from_escape(&path))),
         };
         return checked(WikiRef { org: org.to_string(), project: url_project, wiki }, feature);
     }
@@ -259,4 +260,23 @@ pub fn resolve_feature_page(
         );
     }
     Err("Give the feature page as a link to it, or as a path that starts with \"/\" and the wiki it is in.".to_string())
+}
+
+/// `%2D` (any case) read as the hyphen it stands for.
+fn dash_from_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if tail.len() >= 3 && tail.is_char_boundary(3) && tail[1..3].eq_ignore_ascii_case("2d") {
+            out.push('-');
+            rest = &tail[3..];
+        } else {
+            out.push('%');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    out
 }

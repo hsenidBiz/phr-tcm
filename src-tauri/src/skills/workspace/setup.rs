@@ -59,6 +59,16 @@ pub struct SetupPlan {
     pub inputs_changed: bool,
 }
 
+static FEATURE_NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)Feature[ -]+(\d+)\b").expect("feature number pattern"));
+
+/// The number in a `Feature <number>` page name: the last segment that has one wins.
+pub fn feature_number(path: &str) -> Option<i64> {
+    path.split('/')
+        .rev()
+        .find_map(|seg| FEATURE_NUMBER.captures(seg).and_then(|c| c[1].parse().ok()))
+}
+
 /// `/` and the path without its outer slashes.
 pub fn normalize_path(p: &str) -> String {
     format!("/{}", p.trim().trim_matches('/'))
@@ -248,7 +258,7 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
             notes.push("A recorded document had a name that was not safe and was left alone".to_string());
         }
     }
-    let feature_id = snap.feature.id.unwrap_or(reg.wiki.feature_id);
+    let feature_id = reg.wiki.feature_id;
     let mut actions = BTreeMap::new();
     let mut fetch = Vec::new();
     for spec in STAGES.iter() {
@@ -346,7 +356,7 @@ pub fn apply_setup(
     reg.inputs = new_inputs;
 
     // Stages.
-    let feature_id = snap.feature.id.unwrap_or(reg.wiki.feature_id);
+    let feature_id = reg.wiki.feature_id;
     for spec in STAGES.iter() {
         let action = plan.actions.get(spec.key).map(String::as_str).unwrap_or("nothing on the wiki");
         let view = stage_view(&new_path, feature_id, spec, snap);

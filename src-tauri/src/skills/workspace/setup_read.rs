@@ -11,13 +11,13 @@ use serde_json::json;
 
 use super::registry::{load, new_registry, Registry, WikiBlock};
 use super::setup::{
-    apply_setup, describe, leaf, normalize_path, pick_folder, plan_setup, Prefer, Snapshot, NO_REQUIREMENT,
+    apply_setup, describe, feature_number, leaf, normalize_path, pick_folder, plan_setup, Prefer, Snapshot, NO_REQUIREMENT,
 };
 use super::stages::STAGES;
 use super::common::{ado_text, blocking, fail, reply, sign_in_first, today, Failure};
 use super::{feature_dir_in, open_in, OTHER_ORG, SETUP_LOCK};
 use super::publish::registry_org_is;
-use crate::ado::endpoints::{percent_decode, percent_encode_segment};
+use crate::ado::endpoints::{percent_decode, percent_encode_segment, unfile_wiki_path, wiki_page_path};
 use crate::ado::wiki_read::{resolve_feature_page, FeatureRef, TreeNode, VersionedPage, WikiRef};
 use crate::ado::{AdoClient, AdoError};
 
@@ -30,28 +30,46 @@ fn kids(node: &TreeNode) -> &[TreeNode] {
     &node.sub_pages
 }
 
-/// The page at `path`, or the sentence for why there is none: the page, or the whole wiki.
-async fn page_or_why(c: &AdoClient, w: &WikiRef, path: &str, content: bool) -> Result<VersionedPage, Failure> {
-    match c.wiki_page_versioned(w, path, content).await {
-        Ok(Some(p)) => Ok(p),
-        Ok(None) => {
-            // One 404 covers a missing page and a missing wiki: the wiki's root page tells them apart.
-            match c.wiki_page_versioned(w, "/", false).await {
-                Ok(Some(_)) => Err(fail(404, NO_PAGE)),
-                Ok(None) => Err(fail(404, NO_WIKI)),
-                Err(e) => Err(ado_text(&e)),
-            }
+/// The feature page: the path as given (a trailing `.md` dropped), then, if that is missing, the path
+/// read as a wiki link or a file path (`-` is a space, `%2D` a hyphen). Never an error for a page with no id.
+async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str) -> Result<VersionedPage, Failure> {
+    let given = wiki_page_path(path);
+    let from_link = unfile_wiki_path(path);
+    for p in std::iter::once(&given).chain(from_link.as_ref()) {
+        match c.wiki_page_versioned(w, p, false).await {
+            Ok(Some(page)) => return Ok(page),
+            Ok(None) => {}
+            Err(e) => return Err(ado_text(&e)),
         }
+    }
+    // One 404 covers a missing page and a missing wiki: the wiki's root page tells them apart.
+    match c.wiki_page_versioned(w, "/", false).await {
+        Ok(Some(_)) => Err(fail(404, match &from_link {
+            Some(other) => format!("No wiki page at {given} or at {other}"),
+            None => NO_PAGE.to_string(),
+        })),
+        Ok(None) => Err(fail(404, NO_WIKI)),
         Err(e) => Err(ado_text(&e)),
     }
 }
 
+/// The feature's number: the page's id, or the `Feature <number>` in its path.
+fn feature_id_of(feature: &VersionedPage) -> Result<i64, Failure> {
+    feature.id.or_else(|| feature_number(&feature.path)).ok_or_else(|| {
+        fail(
+            400,
+            format!(
+                "The page {} has no ID in Azure DevOps and its path names no 'Feature <number>' page, so its attachments cannot be named. Give a page under a 'Feature <number>' page",
+                feature.path
+            ),
+        )
+    })
+}
+
 /// Read the feature page, its tree, the Requirement and Solution documents and the stages' pages.
 async fn read_snapshot(c: &AdoClient, w: &WikiRef, feature_path: &str) -> Result<Snapshot, Failure> {
-    let feature = page_or_why(c, w, feature_path, false).await?;
-    if feature.id.is_none() {
-        return Err(fail(404, NO_PAGE));
-    }
+    let feature = find_feature_page(c, w, feature_path).await?;
+    feature_id_of(&feature)?;
     let tree = c.wiki_tree(w, &feature.path).await.map_err(|e| ado_text(&e))?;
     let mut inputs = Vec::new();
     for kind in ["requirement", "solution"] {
@@ -169,7 +187,7 @@ async fn setup_inner(
     };
 
     let snap = read_snapshot(c, &w, &feature_path).await?;
-    let feature_id = snap.feature.id.ok_or_else(|| fail(404, NO_PAGE))?;
+    let feature_id = feature_id_of(&snap.feature)?;
     let folder = match &named {
         Some((f, _)) => f.clone(),
         None => pick_folder(work_root, &snap.feature.path, feature_id).map_err(|m| fail(400, m))?,
@@ -204,7 +222,9 @@ async fn setup_inner(
     if again.fetch != plan.fetch {
         return Err(fail(409, CHANGED_WHILE_RUNNING));
     }
-    reg.wiki = block;
+    // A workspace that exists keeps the feature number it was set up with, even if the wiki gives the page an id later.
+    let kept_id = reg.wiki.feature_id;
+    reg.wiki = WikiBlock { feature_id: kept_id, ..block };
     // Hashing and writing files: off the async threads.
     let job_dir = dir.clone();
     let (_, applied) = blocking(move || {

@@ -240,10 +240,11 @@ async fn publish_inner(
             fail(400, e)
         }
     })?;
-    // The registry's project and wiki decide where pages go: its feature page must be there.
-    match c.wiki_page_path_by_id(&w, reg.wiki.feature_id).await {
-        Ok(p) if normalize_path(&p) == normalize_path(&reg.wiki.feature_path) => {}
-        Ok(_) | Err(AdoError::NotFound) => return Err(fail(400, NOT_THIS_FEATURE)),
+    // The registry's project and wiki decide where pages go: its feature page must be there. The check is
+    // by path: a feature number taken from the path is not a page id.
+    match c.wiki_page_versioned(&w, &normalize_path(&reg.wiki.feature_path), false).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err(fail(400, NOT_THIS_FEATURE)),
         Err(e) => return Err(ado_text(&e)),
     }
     let stale = stage_of(&reg, &spec).stale.as_deref().is_some_and(|s| !s.is_empty());

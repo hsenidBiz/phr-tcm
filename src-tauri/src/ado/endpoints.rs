@@ -1795,7 +1795,7 @@ impl AdoClient {
 /// hyphen. `unfile_wiki_path` does that reading, and `get_wiki_page` only
 /// reaches for it after this spelling has 404ed - so a path that resolves
 /// is never silently swapped for a different page.
-fn wiki_page_path(raw: &str) -> String {
+pub(crate) fn wiki_page_path(raw: &str) -> String {
     let trimmed = raw.trim();
     let without_ext = trimmed.strip_suffix(".md").unwrap_or(trimmed);
     if without_ext.is_empty() {
@@ -1884,7 +1884,7 @@ pub fn wiki_url_org_project(raw: &str) -> Option<(String, String)> {
 ///
 /// None when nothing would change: a retry identical to the first request
 /// would just ask the same question twice.
-fn unfile_wiki_path(raw: &str) -> Option<String> {
+pub(crate) fn unfile_wiki_path(raw: &str) -> Option<String> {
     let base = wiki_page_path(raw);
     let bytes = base.as_bytes();
     let mut out = String::with_capacity(base.len());

@@ -339,6 +339,7 @@ mod skills_source;
 mod skill_workspace_registry;
 mod skill_workspace_links;
 mod skill_setup;
+mod skill_setup_address;
 mod skill_publish;
 mod skill_upload;
 mod skill_workspace_commands;

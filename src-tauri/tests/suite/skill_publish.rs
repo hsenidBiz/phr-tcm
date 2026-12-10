@@ -612,13 +612,9 @@ mod publish_run {
             .await;
     }
 
-    /// The feature page's id resolves to its path.
+    /// The feature page is there, found by its path (publish no longer asks for it by id).
     async fn feature_id(s: &MockServer) {
-        Mock::given(method("GET"))
-            .and(path(format!("{PAGES}/1234")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": 1234, "path": "/Feature"})))
-            .mount(s)
-            .await;
+        get_page(s, "/Feature", None, "\"f\"").await;
     }
 
     /// A wiki that has the root page only, takes every write, and knows task 5.
@@ -712,6 +708,27 @@ mod publish_run {
     async fn run(s: &MockServer, root: &Path, body: &str, wait: Duration) -> (u16, Value) {
         let (code, text) = skill_publish_with(&client(s), root, "org", "HRM", body, wait).await;
         (code, serde_json::from_str(&text).unwrap_or_else(|_| panic!("not JSON: {text}")))
+    }
+
+    #[tokio::test]
+    async fn publish_checks_the_feature_page_by_path() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        // The feature number came from the page's path: it is not a page id, and nothing may ask for it as one.
+        Mock::given(method("GET"))
+            .and(path(format!("{PAGES}/135592")))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(0)
+            .mount(&s)
+            .await;
+        let (t, dir) = root();
+        let mut reg = load(&dir).unwrap().unwrap();
+        reg.wiki.feature_id = 135592;
+        save(&dir, &mut reg).unwrap();
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_millis(50)).await;
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["dry_run"], true);
+        assert_eq!(out["answer"], "timed_out");
     }
 
     #[tokio::test]
