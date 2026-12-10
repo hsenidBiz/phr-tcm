@@ -19,6 +19,7 @@
 
 mod bridge_source;
 mod mcp_source;
+mod mcp_folder;
 mod common;
 mod serial;
 mod serial_order;

@@ -29,6 +29,46 @@ pub const AGENT_PID_HEADER: &str = "x-tcm-agent-pid";
 pub const AGENT_CLIENT_HEADER: &str = "x-tcm-agent-client";
 pub const AGENT_NAME_HEADER: &str = "x-tcm-agent-name";
 
+/// The header every bridge request carries the connector's starting folder in, percent-encoded so any
+/// path is header-safe. The app uses it to know which folder an assistant works in. It is never logged
+/// or shown back.
+pub const AGENT_FOLDER_HEADER: &str = "x-tcm-agent-folder";
+
+/// The longest encoded folder `encode_folder` will send. A longer one is left out, not cut: a cut path
+/// would name a different folder. The listener's read buffer leaves room for it beside a full body.
+pub const MAX_FOLDER_HEADER: usize = 1024;
+
+/// `path` as header text: percent-encoded, so only ASCII graphic characters remain. None when the path
+/// is blank or the encoded text is longer than `MAX_FOLDER_HEADER`.
+pub fn encode_folder(path: &str) -> Option<String> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    let encoded = urlencoding::encode(path).into_owned();
+    (encoded.len() <= MAX_FOLDER_HEADER).then_some(encoded)
+}
+
+/// The path a header value encodes. None for a blank value, one that is not UTF-8 once decoded, or one
+/// that holds a NUL.
+pub fn decode_folder(value: &str) -> Option<String> {
+    let decoded = urlencoding::decode(value.trim()).ok()?.into_owned();
+    (!decoded.trim().is_empty() && !decoded.contains('\0')).then_some(decoded)
+}
+
+/// The folder this process was started in, which `Relayed::Own` requests name. Per-process state of the
+/// proxy, not a cache; a Mutex rather than a OnceLock so a test can set and reset it.
+static START_FOLDER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Keeps the folder this proxy was started in (None clears it).
+pub fn set_start_folder(folder: Option<String>) {
+    *START_FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = folder;
+}
+
+/// The folder this proxy was started in, if known.
+pub fn start_folder() -> Option<String> {
+    START_FOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 thread_local! {
     /// The tool `tools_call` is answering on this thread, for `TOOL_HEADER`.
     static CALLING: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -56,13 +96,14 @@ impl Drop for CallingTool {
     }
 }
 
-/// Who a relayed message speaks for: the connector's id, process id and client name, as the app read
-/// them off the relay request.
+/// Who a relayed message speaks for: the connector's id, process id, client name and starting folder, as
+/// the app read them off the relay request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelayedIdentity {
     pub agent_id: String,
     pub pid: Option<String>,
     pub client: Option<String>,
+    pub folder: Option<String>,
 }
 
 thread_local! {
@@ -79,6 +120,8 @@ pub(super) enum Relayed {
     As(RelayedIdentity),
     /// None at all: the default caller, who registers nobody.
     Nobody,
+    /// No agent headers, only this folder (or none): a read the app makes for itself on a connector's behalf.
+    Folder(Option<String>),
 }
 
 /// Puts back what was in force before when it ends, panic included.
@@ -102,6 +145,13 @@ pub fn with_relayed_identity<T>(id: RelayedIdentity, f: impl FnOnce() -> T) -> T
 /// registers no assistant for them (a read the app makes for itself).
 pub fn with_no_identity<T>(f: impl FnOnce() -> T) -> T {
     let _guard = RelayedGuard(RELAYED.with(|r| r.replace(Relayed::Nobody)));
+    f()
+}
+
+/// Runs `f` with no agent headers, only `AGENT_FOLDER_HEADER` naming `folder`, on the bridge requests it
+/// makes on this thread: a read the app makes for itself that depends on the connector's folder.
+pub fn with_folder_only<T>(folder: Option<String>, f: impl FnOnce() -> T) -> T {
+    let _guard = RelayedGuard(RELAYED.with(|r| r.replace(Relayed::Folder(folder))));
     f()
 }
 

@@ -101,6 +101,12 @@ pub fn answer(body: &str, id: RelayedIdentity, call: BridgeCall) -> Result<Strin
 /// `tools/list` answered with no session and no identity at all (the read is the app's own, so it
 /// registers no assistant). Err when the app's `/tools` answer could not be read: a failure is no version.
 pub fn list_version(call: BridgeCall) -> Result<String, String> {
+    list_version_for(call, None)
+}
+
+/// `list_version` for the connector that started in `folder`: the `/tools` read names it (and nobody
+/// else), so the version is of the list that folder would be offered.
+pub fn list_version_for(call: BridgeCall, folder: Option<&str>) -> Result<String, String> {
     let msg = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
     let read = std::cell::Cell::new(false);
     let watched = |m: &str, p: &str, b: &str| {
@@ -110,7 +116,7 @@ pub fn list_version(call: BridgeCall) -> Result<String, String> {
         }
         answer
     };
-    let reply = mcp::with_no_identity(|| mcp::handle_message(msg, mcp::PROXY_VERSION, &watched)).unwrap_or_default();
+    let reply = mcp::with_folder_only(folder.map(str::to_string), || mcp::handle_message(msg, mcp::PROXY_VERSION, &watched)).unwrap_or_default();
     if !read.get() {
         return Err(NO_TOOL_LIST.to_string());
     }
@@ -129,6 +135,7 @@ pub fn route(
     path: &str,
     body: &str,
     agent: &crate::autorun::agents::AgentHeaders,
+    folder: Option<&str>,
 ) -> Option<(u16, String)> {
     let call = |m: &str, p: &str, b: &str| mcp::send_to_bridge(port, token, m, p, b);
     match (method, path) {
@@ -136,13 +143,13 @@ pub fn route(
             let Some(agent_id) = agent.id.clone().filter(|i| crate::autorun::agents::valid_id(i)) else {
                 return Some((400, serde_json::json!({ "error": NEEDS_ID }).to_string()));
             };
-            let id = RelayedIdentity { agent_id, pid: agent.pid.map(|p| p.to_string()), client: agent.client.clone() };
+            let id = RelayedIdentity { agent_id, pid: agent.pid.map(|p| p.to_string()), client: agent.client.clone(), folder: folder.map(str::to_string) };
             Some(match answer(body, id, &call) {
                 Ok(reply) => (200, reply),
                 Err(why) => (if why == ANSWER_NOT_JSON { 500 } else { 400 }, serde_json::json!({ "error": why }).to_string()),
             })
         }
-        ("GET", LIST_VERSION_PATH) => Some(match list_version(&call) {
+        ("GET", LIST_VERSION_PATH) => Some(match list_version_for(&call, folder) {
             Ok(version) => (200, serde_json::json!({ "version": version }).to_string()),
             Err(why) => (503, serde_json::json!({ "error": why }).to_string()),
         }),
