@@ -26,4 +26,5 @@ Read this file on an update run. It adds to `SKILL.md`, and the sections it name
 - New questions: add each one with the question block from `templates/questions-and-answers.md`.
 - Edge cases: a derived edge case the requirement now states becomes stated and keeps its label. One the BA rejected is removed, and its label is not used again. A new edge case gets the next unused number. Add a new derived edge case to the journey's question while that question is open. If it is closed, raise a new question. Name the labels added and removed in the change history row.
 - Requirement-only mode: when the run turns to this mode, take out the lines and citations that came from the solution documents. Leave the questions as they are.
+- Module, Feature and Area: keep the names of the last run. A name changes only when an argument or the user gives a new one.
 - Code and knowledge: `references/existing-behaviour.md` says which sources an update run may add or leave out, and what to check again.

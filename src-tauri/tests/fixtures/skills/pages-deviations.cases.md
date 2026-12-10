@@ -31,11 +31,11 @@ The expected result follows the requirement. Each conflict needs an answer befor
 
 ### Upload area
 
-#### TC01. Upload area and its hint are shown
+#### TC01. Document upload | Upload area and its hint are shown
 
 - Test scenario: The Documents page shows the upload area with the allowed types and the size limit.
 - Kind: positive. Priority: 3. UACs: UAC 1.1.
-- Tags: document-upload.
+- Tags: To Be Automated, RTM/UAC 1.1, Employee Documents, document-upload.
 - Preconditions: the common preconditions.
 - Sources: Solution 3.1, Code Documents/Views/MyDocuments.cshtml.
 
@@ -46,11 +46,11 @@ The expected result follows the requirement. Each conflict needs an answer befor
 
 ### File type
 
-#### TC02. PDF and DOCX accepted, name shown
+#### TC02. Document upload | PDF and DOCX accepted, name shown
 
 - Test scenario: A file of each allowed type is accepted and its name is shown.
 - Kind: positive. Priority: 1. UACs: UAC 1.2, UAC 1.4.
-- Tags: regression, To Be Automated, document-upload.
+- Tags: regression, To Be Automated, RTM/UAC 1.2, RTM/UAC 1.4, Employee Documents, document-upload.
 - Preconditions: the common preconditions.
 - Sources: Solution 3.2.
 
@@ -61,11 +61,11 @@ The expected result follows the requirement. Each conflict needs an answer befor
 | 3 | Click "Remove" beside the file name. | The file name is no longer shown. The upload area is shown again. |
 | 4 | Click the upload area and choose a DOCX file of about 1 MB. | The file name is shown in place of the upload area. |
 
-#### TC03. Other type, such as XLSX, rejected
+#### TC03. Document upload | Other type, such as XLSX, rejected
 
 - Test scenario: A file of a type that is not allowed is rejected.
 - Kind: negative. Priority: 2. UACs: UAC 1.2.
-- Tags: regression, To Be Automated, document-upload.
+- Tags: regression, To Be Automated, RTM/UAC 1.2, Employee Documents, document-upload.
 - Preconditions: the common preconditions.
 - Sources: Solution 3.2.
 
@@ -76,11 +76,11 @@ The expected result follows the requirement. Each conflict needs an answer befor
 
 ### File size
 
-#### TC04. File at and just under 10 MB accepted
+#### TC04. Document upload | File at and just under 10 MB accepted
 
 - Test scenario: A file at the size limit and a file one byte under it are accepted.
 - Kind: edge. Priority: 2. UACs: UAC 1.3, UAC 1.4.
-- Tags: To Be Automated, document-upload.
+- Tags: To Be Automated, RTM/UAC 1.3, RTM/UAC 1.4, Employee Documents, document-upload.
 - Preconditions: the common preconditions, and:
     - The upload size limit is set to 10 MB. (Code Documents/Settings/upload-settings.json)
 - Sources: Solution 3.2, Code Documents/Settings/upload-settings.json.
@@ -92,11 +92,11 @@ The expected result follows the requirement. Each conflict needs an answer befor
 | 3 | Click "Remove" beside the file name. | The file name is no longer shown. The upload area is shown again. |
 | 4 | Click the upload area and choose a PDF file of exactly 10,485,760 bytes. | The file name is shown in place of the upload area. |
 
-#### TC05. File one byte over 10 MB rejected
+#### TC05. Document upload | File one byte over 10 MB rejected
 
 - Test scenario: A file one byte over the size limit is rejected.
 - Kind: negative. Priority: 2. UACs: UAC 1.3.
-- Tags: regression, To Be Automated, document-upload.
+- Tags: regression, To Be Automated, RTM/UAC 1.3, Employee Documents, document-upload.
 - Preconditions: the common preconditions, and:
     - The upload size limit is set to 10 MB. (Code Documents/Settings/upload-settings.json)
 - Sources: Solution 3.2, Code Documents/Settings/upload-settings.json.
@@ -110,11 +110,11 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 
 ### Remove and keep
 
-#### TC06. Remove brings back the upload area
+#### TC06. Document upload | Remove brings back the upload area
 
 - Test scenario: Removing the chosen file brings back the empty upload area.
 - Kind: positive. Priority: 3. UACs: UAC 1.6.
-- Tags: document-upload.
+- Tags: To Be Automated, RTM/UAC 1.6, Employee Documents, document-upload.
 - Preconditions: the common preconditions.
 - Sources: Solution 3.3.
 
@@ -124,11 +124,11 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 | 2 | Click the upload area and choose a PDF file of about 1 MB. | The file name is shown in place of the upload area. |
 | 3 | Click "Remove" beside the file name. | The file name is no longer shown. The upload area is shown again. |
 
-#### TC07. File kept after going back a step
+#### TC07. Document upload | File kept after going back a step
 
 - Test scenario: The chosen file is still there when the employee comes back from the next step.
 - Kind: edge. Priority: 3. UACs: UAC 1.5.
-- Tags: regression, document-upload.
+- Tags: regression, To Be Automated, RTM/UAC 1.5, Employee Documents, document-upload.
 - Preconditions: the common preconditions.
 - Sources: Edge case EC1, Solution 3.4, Knowledge Documents behaviour brief BEH-019.
 
@@ -143,11 +143,11 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 
 ### Upload list
 
-#### TC08. Past uploads listed, newest first
+#### TC08. Document upload | Past uploads listed, newest first
 
 - Test scenario: Earlier uploads of the employee are listed with the newest at the top.
 - Kind: positive. Priority: 2. UACs: UAC 1.7.
-- Tags: regression, To Be Automated, document-upload.
+- Tags: regression, To Be Automated, RTM/UAC 1.7, Employee Documents, document-upload.
 - Preconditions: the common preconditions, and:
     - The employee has at least two earlier uploads, made on different days.
 - Sources: Solution 4.1, Code Documents/Views/PastUploads.cshtml.
@@ -157,11 +157,11 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 | 1 | In the main menu, open "Documents", then "Past Uploads". | The "Past Uploads" page opens. |
 | 2 | Look at the list. | Each earlier upload is shown with its file name and upload date. The newest upload is at the top. |
 
-#### TC09. No past upload: the list is empty
+#### TC09. Document upload | No past upload: the list is empty
 
 - Test scenario: An employee with no earlier upload sees an empty list.
 - Kind: edge. Priority: 3. UACs: UAC 1.7.
-- Tags: document-upload.
+- Tags: RTM/UAC 1.7, Employee Documents, document-upload.
 - Preconditions: the common preconditions, and:
     - The employee has no earlier upload.
 - Sources: Edge case EC2, Solution 4.1.
@@ -171,4 +171,4 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 | 1 | In the main menu, open "Documents", then "Past Uploads". | The "Past Uploads" page opens. |
 | 2 | Look at the list. | No upload is listed. |
 
-Note: No source gives the text shown for an empty list. Derived edge case EC2, in Q4.
+Note: No source gives the text shown for an empty list. Derived edge case EC2, in Q4. Not automated. The empty list text is not fixed by any source.

@@ -1,7 +1,7 @@
 ---
 name: phx-test-design
 description: Use when asked for test design from a requirement and its test analysis, a mind map of test cases, test design techniques applied to UACs, test cases with pre-conditions and steps, or an update after ADO IDs, answers or new document versions come in.
-argument-hint: "[draft|update] [--requirement <folder>] [--solution <folder>] [--code <folder>] [--knowledge [<source>]]"
+argument-hint: "[draft|update] [--requirement <folder>] [--solution <folder>] [--code <folder>] [--knowledge [<source>]] [--module <name>] [--feature <name>] [--area <name>]"
 ---
 
 # Test design: mind map and test cases
@@ -16,7 +16,9 @@ Run inside one feature folder:
 
 ```
 requirement/      requirement documents. Read only. Never edit them.
+  attachments/    the pictures and files those documents link. May be missing.
 solution/         solution design documents. Read only. Never edit them.
+  attachments/    the pictures and files those documents link. May be missing.
 test-analysis/    from the test analysis. Read only here.
   test-analysis.md
   questions-and-answers.md
@@ -29,7 +31,7 @@ test-design/      everything this skill writes
 
 Use these file names as they are, with no feature or user story name in them. `test-analysis/` and `test-design/` are always inside the folder where the skill is run.
 
-A run may start with the word `draft` or `update`, followed by up to four arguments. If nothing follows the colon on the next line, none were given.
+A run may start with the word `draft` or `update`, followed by up to seven arguments. If nothing follows the colon on the next line, none were given.
 
 Arguments of this run: $ARGUMENTS
 
@@ -61,13 +63,21 @@ Both runs start with the input check.
 | `--knowledge [<source>]` only | the knowledge source, such as a connector or a context folder. The value is optional. |
 | neither | nothing. The input check stops and asks the user for one. |
 
-A run, folder or knowledge source the user names in the request counts the same as its word or argument.
+`--module <name>`, `--feature <name>` and `--area <name>` name the Module, the Feature and the Area the test cases belong to. The Area is a part of the feature and is optional. Each name is taken from the first of these that gives it:
+
+1. the argument
+2. `test-cases.json` of the last run, on an update run
+3. the line at the top of `test-analysis.md`
+
+The names go at the top of `test-design.md`, and the tags of every test case are made from them (see Priority and tags).
+
+A run, folder, knowledge source or name the user gives in the request counts the same as its word or argument.
 
 ## Input check
 
 Do this before anything else in every run. Show and confirm everything in the chat. Write no file during the check.
 
-1. Read every document in the folders the run reads as a whole: every user story, every UAC and every section. Find the version each document states. Then read `test-analysis.md` and `questions-and-answers.md`.
+1. Read every document in the folders the run reads as a whole: every user story, every UAC and every section. Find the version each document states. A picture or file a document links from the `attachments` folder beside it is part of that document. Look at each picture and read each file at the place where the document links it. They are not inputs of their own: they get no row in the table and need no version. Then read `test-analysis.md` and `questions-and-answers.md`.
 2. When `--code` is given, find the branch and commit of the code. When `--knowledge` is given or the user names a source, find the knowledge source (see Sources). Read nothing from either yet.
 3. Look for deviations:
 
@@ -79,15 +89,16 @@ Do this before anything else in every run. Show and confirm everything in the ch
 | Both | `--knowledge` was given and no knowledge source could be found, with or without code |
 | Both | the code folder is missing, or is not under version control |
 | Both | `test-analysis/test-analysis.md` is missing |
+| Both | the Module or the Feature is given by no argument, no earlier run and no line in `test-analysis.md` |
 | Both | a document is not listed in `test-analysis.md`, or its version differs from the one recorded there. The same goes for the commit of the code, when `test-analysis.md` records one. The test analysis is behind. |
 | Update run | a document listed in `test-cases.json` is not among the inputs of this run |
 | Update run | the code folder or the knowledge source is not the one recorded in `test-cases.json`. A new commit of the same code folder is no deviation. |
 | Update run | nothing is new: every document and the code have the version recorded in `test-cases.json`, and `test-analysis.md` has had no run since. This is no deviation when the run only adds ADO IDs or makes a change the user asked for. |
 
 4. Say whether this is the draft run or the update run. On a draft run that replaces files from an earlier run, name those files and say that their test case numbers and ADO IDs will be lost.
-5. Show the user the inputs of this run in a table: source, file and version. Give `test-analysis.md` with the date of its last run, the code with its branch and commit, and the knowledge source by name. On an update run, add the version recorded in `test-cases.json` and mark each input that is new, the code or the knowledge source included when the last run did not use it. Add a row for the code or the knowledge source the last run used and this run was not given, marked as not used in this run. These two cases are no deviation. When the run is in requirement-only mode, say so above the table and give the reason: no `--solution` argument, or no `solution/` folder. Under the table, give the feature slug (see Priority and tags): the one you propose on a draft run, the one recorded in `test-cases.json` on an update run.
-6. With no deviation, ask the user for permission to run with these inputs, and wait for the answer. The permission also confirms the knowledge source, each new input, the feature slug, and going on without a source the last run used.
-7. With a deviation, name each one under the table and stop. Ask the user to have a version added to each document that has none, to have the test analysis run again when it is behind, to give the code folder or name a knowledge source when the run has neither or no knowledge source was found, or to put right whatever else deviates. When the run has neither, name the code and the knowledge source that `test-cases.json` or `test-analysis.md` records, if any. Do nothing else in the run.
+5. Show the user the inputs of this run in a table: source, file and version. Give `test-analysis.md` with the date of its last run, the code with its branch and commit, and the knowledge source by name. On an update run, add the version recorded in `test-cases.json` and mark each input that is new, the code or the knowledge source included when the last run did not use it. Add a row for the code or the knowledge source the last run used and this run was not given, marked as not used in this run. These two cases are no deviation. When the run is in requirement-only mode, say so above the table and give the reason: no `--solution` argument, or no `solution/` folder. Under the table, give the Module, the Feature and the Area as they were given, and beside each the tag of every test case made from it (see Priority and tags): the tag you propose on a draft run, the one recorded in `test-cases.json` on an update run. Then name each picture or file a document links that is missing or that you could not read.
+6. With no deviation, ask the user for permission to run with these inputs, and wait for the answer. The permission also confirms the knowledge source, each new input, the proposed tags, and going on without a source the last run used. The Module, the Feature and the Area are not put up for confirmation, since the user gave them. A tag the user names instead of a proposed one is used as given.
+7. With a deviation, name each one under the table and stop. Ask the user to have a version added to each document that has none, to have the test analysis run again when it is behind, to give the code folder or name a knowledge source when the run has neither or no knowledge source was found, to give the Module or the Feature when none is known, or to put right whatever else deviates. When the run has neither, name the code and the knowledge source that `test-cases.json` or `test-analysis.md` records, if any. Do nothing else in the run.
 
 Go on with a deviation only when the user tells you to. Then put each one in `deviations` when you write `test-cases.json` at the end. The script lists them in the opening section of `test-design.md`.
 
@@ -112,12 +123,12 @@ The run reads no solution document. The rest of the skill applies as written, ex
 1. Do the input check. Note the journeys, the existing steps, the edge cases under each journey with their labels, and the open questions.
 2. Put every UAC label in `uacs`, as written.
 3. Lay out the functional layers and the test scenarios (see Mind map).
-4. Apply the techniques to each test scenario (see Techniques). Give each test case its id, kind, title, technique, UACs and priority (see Priority and tags), and each test scenario its `design`.
+4. Apply the techniques to each test scenario (see Techniques). Give each test case its id, kind, title (see Test case format), technique, UACs and priority (see Priority and tags), and each test scenario its `design`.
 5. Draw the map alone and fix what the script reports (see Mind map).
 6. Look up the feature in the code and the knowledge source (see Sources).
-7. Write each test case: test scenario, steps, pre-conditions, sources and note (see Steps, Pre-conditions, Notes). Then give it its tags (see Priority and tags). Fill `feature_slug`, `common_preconditions` and `sources`. Fill `documents` with every input shown in the input check and its version, the code and the knowledge source included.
+7. Write each test case: test scenario, steps, pre-conditions, sources and note (see Test case format, Pre-conditions, Notes). Then give it its tags, or the note that says why it cannot be automated (see Priority and tags). Fill `module`, `feature`, `area`, `feature_slug`, `area_slug`, `common_preconditions` and `sources`. Fill `documents` with every input shown in the input check and its version, the code and the knowledge source included.
 8. Draw the map and write both pages. Look at the picture (see Mind map).
-9. Report the file paths, the documents and versions used, the code's branch and commit, the knowledge source, whether the run was in requirement-only mode, each deviation the user accepted, the feature slug, the number of test cases by kind, by technique, by priority and by tag, each UAC and each edge case with no test case, the number of conflicts, and anything you could not check.
+9. Report the file paths, the documents and versions used, the code's branch and commit, the knowledge source, whether the run was in requirement-only mode, each deviation the user accepted, the Module, the Feature and the Area with their tags, the number of test cases by kind, by technique, by priority and by tag, each test case that is not to be automated with its reason, each UAC and each edge case with no test case, the number of conflicts, and anything you could not check.
 
 ## Techniques
 
@@ -222,28 +233,16 @@ Each test case has one technique, the one it came from, and one kind:
 
 ## Priority and tags
 
-Each test case has one priority. It follows the risk of the behaviour under test: what it costs the business when that behaviour is wrong. The kind and the technique do not decide it. A negative test case can be Priority 1.
+Read `references/priority-and-tags.md` before you give a test case its priority or its tags. It holds the rule for each one.
 
-| Priority | The behaviour under test is | Examples |
+| What | Values | Written in |
 |---|---|---|
-| 1 | a critical business or technical risk | critical workflows, payroll, critical calculations, security, data integrity, critical integrations |
-| 2 | important business functionality with significant risk | major functions, important business rules, frequent workflows, significant negative scenarios, integrations |
-| 3 | lower in risk or less often used | minor validations, lower impact behaviour, less frequent functionality |
+| Priority | 1, 2 or 3, by the risk of the behaviour under test | `priority` of the test case |
+| Tags of a test case | `functional`, `smoke`, `regression`, `To Be Automated`, each only when it applies | `tags` of the test case |
+| RTM tags | one for each UAC of the test case, such as `RTM/UAC 1.2` | nowhere. The script makes them from the UACs on the map. |
+| Tags of every test case | the Module, the Feature slug and the Area slug | `module`, `feature_slug` and `area_slug`, at the top of `test-cases.json` |
 
-Take the first row that fits, from the top. Write it in `priority` as the number 1, 2 or 3.
-
-A test case gets a tag in `tags` only when the tag applies. Judge each test case on its own.
-
-| Tag | The test case gets it when |
-|---|---|
-| `regression` | it is a candidate for the regression scope: a later change in this feature, or in one connected to it, could break the behaviour, and it has to be checked again in later releases |
-| `To Be Automated` | it is one of these: a regression scenario that is repeated in the same way each time, a data-driven scenario, a stable business workflow, an API validation, an integration scenario, a calculation validation, or a Priority 1 or 2 scenario that is run often |
-
-Write the two tags exactly as they are here. `tags` holds no other tag. Leave it out when the test case has neither.
-
-The feature slug is a tag of every test case, so it is written once, in `feature_slug`. It is the feature in two or three words, in lower case, joined with hyphens, for example `document-upload`. Propose it in the input check. A slug the user names is used as given.
-
-Two more tags are added to every test case when the test cases are uploaded to Azure DevOps: the ID of the PBI and the Module. This skill does not write them, so they are not in `test-cases.json` or on the pages.
+A test case with no `To Be Automated` tag has a note that says why (see Notes).
 
 ## Mind map
 
@@ -254,16 +253,16 @@ The map reads from left to right: the root, the functional layers, the test scen
 | Root | the feature or user story, in two or three words | about 17 characters |
 | Functional layer | one area the user works in: a section of the screen or a stage of a journey | about 21 characters |
 | Test scenario | one thing under test in that layer: a field, a rule, a list or a control | about 24 characters |
-| Test case | the condition and the outcome, for example "Name of 201 characters rejected" | about 45 characters |
+| Test case | its title from the word "Verify" (see Test case format), for example "Verify a name of 201 characters is rejected" | about 60 characters |
 
 - Put layers and scenarios in the order the user meets them. In a scenario, put the positive test cases first.
 - Put a UAC label on the branch nearest the root where it holds for every test case after it. A label further out adds to the earlier ones. Do not repeat a label an earlier branch already has.
 - Every test case has at least one UAC on the branches that lead to it.
 - Number the test cases TC01, TC02, TC03 in the order of the map. An id is never changed or used again.
-- The script writes each test case's priority in its box, as P1, P2 or P3. Tags are not drawn on the map.
+- The script writes each test case's priority in its box, as P1, P2 or P3, and its tags to the right of the box, one after the other. The RTM tags and the tags of every test case are not drawn.
 - Leave `ado` out until the user gives the test case's ID in Azure DevOps.
 
-Draw the map alone while the test cases have no steps yet:
+Draw the map alone while the test cases have no steps and no tags yet:
 
 ```
 python "<this skill's folder>/scripts/mindkit.py" test-design/test-cases.json test-design/test-cases.svg
@@ -280,7 +279,7 @@ python "<this skill's folder>/scripts/mindkit.py" test-design/test-cases.json te
 - A UAC has no test case, when the UAC cannot be tested on the screen.
 - A test case has more than seven pre-conditions of its own, when each one passes the check in Pre-conditions.
 
-Then look at the picture yourself. Render `test-cases.svg` to a PNG outside `test-design/` with a browser on the machine (Edge or Chrome, `--headless --screenshot`, `--window-size` set to the width and height the script printed, and a new `--user-data-dir` each time) and open the PNG. Look for a name or title that overflows its shape, a UAC tag that covers text, and shapes that overlap. Shorten the text in the data file and draw again. If no browser can render it, say in the report that the picture was not checked.
+Then look at the picture yourself. Render `test-cases.svg` to a PNG outside `test-design/` with a browser on the machine (Edge or Chrome, `--headless --screenshot`, `--window-size` set to the width and height the script printed, and a new `--user-data-dir` each time) and open the PNG. Look for a name or title that overflows its shape, a UAC tag that covers text, shapes that overlap, and a tag to the right of a test case that is cut off. Shorten the text in the data file and draw again. If no browser can render it, say in the report that the picture was not checked.
 
 ## Sources
 
@@ -339,16 +338,15 @@ Look up, for the feature:
 
 Look in the code first. Use the knowledge source for what the code does not show. When the two differ, write what the code shows and cite the code.
 
-## Steps
+## Test case format
 
-- Step 1 opens the page from the entry point the code or the knowledge source gives. Every test case that starts on that page has the same step 1.
-- A step marked Existing in `test-analysis.md` is a step of every test case that passes through it. It gets no test case of its own.
-- A step is one action with the result the tester sees after it. Every step has both.
-- The expected result the test case is about says what the UAC states.
-- Write labels and messages in double quotes, exactly as the source gives them.
-- Write test data in the step, as a property: "a PDF file of exactly 10,485,760 bytes", "a name of 201 characters", "a future working day with no leave". Do not use a name or value that exists on one site only.
-- For fields the test case is not about, write "fill the mandatory fields".
-- A negative test case ends at the refusal: the error shown, and that nothing was saved.
+Read `references/test-case-format.md` before you write a test case. It holds the rules for the title, the steps and the expected results, with examples.
+
+| Part | Format | Written in |
+|---|---|---|
+| Title | `{Feature} \| {Area} \| Verify {what is under test and its outcome}`. The script adds the Feature and the Area. | `title` of the test case, from the word "Verify" |
+| Step | one specific action: a verb, the control by its label, the exact data | `do` of the step |
+| Expected result | what the tester sees, written with "should", "should be" or "should have" | `expect` of the step |
 
 ## Pre-conditions
 
@@ -383,8 +381,11 @@ A test case has a `note` only in these cases:
 | `Open question Q{number}.` | an open question in `questions-and-answers.md` affects the expected result |
 | `Derived edge case EC{number}, in Q{number}.` | the test case comes from a derived edge case the BA has not confirmed |
 | `No source says {what}. The expected result assumes {what}.` | no source gives the result |
+| `Not automated. {What stands in the way in this test case}.` | the test case cannot be automated (see Priority and tags) |
 
 Start a conflict note with the word "Conflict." so the script lists it at the top of `test-cases.md`. Leave the question number out when no question covers it.
+
+When a test case has another note and cannot be automated, write the other note first and the "Not automated." part last, in the same `note`. The script reads the reason from the words after "Not automated.".
 
 ## Update run
 

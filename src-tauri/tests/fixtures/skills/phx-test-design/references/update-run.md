@@ -17,9 +17,15 @@ Read this file on an update run. It adds to `SKILL.md`, and the sections it name
 | The code or the knowledge source of the last run was not given | Keep the steps, pre-conditions and `refs` that cite it as they are. They are not checked in this run. |
 | An existing step was added to or removed from a journey | Add it to or remove it from the steps of the test cases that pass through it. |
 | An edge case was added, became stated or was rejected | Find its test cases by the label in `refs`. Add, keep or remove its test case. |
-| A question was closed | Remove it from the note. Change the expected result when the requirement changed. |
+| A question was closed | Remove it from the note. Change the expected result when the requirement changed. When the question was the reason the test case could not be automated, remove the "Not automated." part too and give the test case the `To Be Automated` tag. |
 | A test case was added, or its steps were rewritten | Give it its priority and tags, or check the ones it has (see Priority and tags). |
-| A test case has no priority, or the file has no `feature_slug` | Give each such test case its priority and tags. Propose the feature slug in the input check. |
+| A test case has no priority | Give each such test case its priority and tags. |
+| No test case has the `functional` tag, or none has the `smoke` tag | The file is from a run before these were tags. Judge every test case for the two (see Priority and tags). |
+| A title does not start with "Verify", or an expected result has no "should" | The file is from a run before the test case format. Rewrite the title and the expected results of each such test case in the format (see Test case format). Keep its id, its place on the map, its actions and what each result says. |
+| A UAC label on the map changed | Nothing more. The script makes the `RTM/` tags again from the map. |
+| The file has no `module`, `feature` or `feature_slug` | Take the names from the arguments or from `test-analysis.md`, and propose the tags in the input check. |
+| `--module`, `--feature` or `--area` gives a name that differs from the one in the file | Write the new name, and propose its tag in the input check. |
+| A test case has neither the `To Be Automated` tag nor a "Not automated." note | Judge it again: give it the tag, or the note that says why it cannot be automated (see Priority and tags). |
 | The user asks for a change | Make that change in the data file. |
 
 3. Keep every other test case as it is: its id, its place on the map, its wording, its priority and its tags.
@@ -34,6 +40,6 @@ Read this file on an update run. It adds to `SKILL.md`, and the sections it name
 
 - An update run never changes the code folder or the knowledge source of the last run. It may leave one out or add one the last run did not use. The input check shows both cases, and the user's permission confirms them.
 - When the update run only adds ADO IDs or makes a change the user asked for, it needs neither code nor a knowledge source.
-- An update run keeps the feature slug of the last run. It changes only when the user asks.
+- An update run keeps the Module, the Feature, the Area and their tags of the last run. A name changes only when an argument or the user gives a new one. A tag changes only with its name, or when the user asks.
 - When the run turns to requirement-only mode, take the Solution sections out of `refs` and check each label, message and limit against the code and the knowledge source.
 - When the run has a solution document for the first time, check each label, message and limit against it and add the Solution sections to `refs`.

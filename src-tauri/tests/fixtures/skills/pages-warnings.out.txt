@@ -1,7 +1,26 @@
 written test-design.md
 written test-cases.md
-written test-cases.svg: 9 test cases (4 positive, 2 negative, 3 edge), 1 of priority 1, 4 of priority 2, 4 of priority 3, 1 with an ADO ID, 1490x542
+written test-cases.svg: 9 test cases (4 positive, 2 negative, 3 edge), 1 of priority 1, 4 of priority 2, 4 of priority 3, 1 not to be automated, 1 with an ADO ID, 1762x542
 WARNINGS, fix before using the map:
+  - TC01: the title does not start with 'Verify'
+  - TC01: no 'should' in the expected result of steps 1, 2
+  - TC02: the title does not start with 'Verify'
+  - TC02: no 'should' in the expected result of steps 1, 2, 3, 4
+  - TC03: the title does not start with 'Verify'
+  - TC03: no 'should' in the expected result of steps 1, 2
+  - TC04: the title does not start with 'Verify'
+  - TC04: no 'should' in the expected result of steps 1, 2, 3, 4
+  - TC05: the title does not start with 'Verify'
+  - TC05: no 'should' in the expected result of steps 1, 2
+  - TC06: the title does not start with 'Verify'
+  - TC06: no 'should' in the expected result of steps 1, 2, 3
+  - TC07: the title does not start with 'Verify'
+  - TC07: no 'should' in the expected result of steps 1, 2, 3, 4
+  - TC08: the title does not start with 'Verify'
+  - TC08: no 'should' in the expected result of steps 1, 2
+  - TC09: the title does not start with 'Verify'
+  - TC09: no 'should' in the expected result of steps 1, 2
+  - no test case has the tag 'smoke': the main path of each journey needs one
   - documents: every row needs its source, such as Requirement, Code or Knowledge
   - documents: no Code or Knowledge row. The design page must say which of them the run used, or list the accepted deviation
   - technique 'Decision table' has no test case

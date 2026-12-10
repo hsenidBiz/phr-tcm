@@ -2,6 +2,8 @@
 
 Requirement V.1.0. Solution design V.0.3. Test analysis of 2026-12-02. Drawn 2026-12-04.
 
+Module: Employee Documents. Feature: Document upload. Area: My Documents.
+
 | Source | File | Version |
 |---|---|---|
 | Requirement | requirement/Requirement.md | V.1.0 |
@@ -28,15 +30,38 @@ Each test case, with its preconditions and steps, is in [test-cases.md](test-cas
 
 ## Priority and tags
 
-The feature slug is `document-upload`. It is a tag of every test case.
+Every test case also has these tags: `Employee Documents`, `document-upload`, `my-documents`. They are not drawn on the map.
 
 | Priority or tag | Test cases | Total |
 |---|---|---|
 | Priority 1 | TC02 | 1 |
 | Priority 2 | TC03 to TC05, TC08 | 4 |
 | Priority 3 | TC01, TC06, TC07, TC09 | 4 |
+| `functional` | TC01 to TC09 | 9 |
+| `smoke` | TC02, TC08 | 2 |
 | `regression` | TC02, TC03, TC05, TC07, TC08 | 5 |
-| `To Be Automated` | TC02 to TC05, TC08 | 5 |
+| `To Be Automated` | TC01 to TC04, TC06 to TC08 | 7 |
+
+7 of 9 test cases are to be automated.
+
+| Not to be automated | Reason |
+|---|---|
+| TC05 Verify a file one byte over 10 MB is rejected | The message to check waits for the answer to Q2. |
+| TC09 Verify the list is empty with no past upload | The text to check waits for the answer to Q4. |
+
+## Requirement traceability
+
+Each UAC with the test cases that cover it. A test case has one tag for each of its UACs, such as `RTM/UAC 1.1`. RTM stands for Requirement Traceability Matrix.
+
+| UAC | Test cases | Total |
+|---|---|---|
+| UAC 1.1 | TC01 | 1 |
+| UAC 1.2 | TC02, TC03 | 2 |
+| UAC 1.3 | TC04, TC05 | 2 |
+| UAC 1.4 | TC02, TC04 | 2 |
+| UAC 1.5 | TC07 | 1 |
+| UAC 1.6 | TC06 | 1 |
+| UAC 1.7 | TC08, TC09 | 2 |
 
 ## Change history
 

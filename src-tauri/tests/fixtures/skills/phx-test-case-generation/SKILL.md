@@ -1,7 +1,7 @@
 ---
 name: phx-test-case-generation
 description: "Runs test analysis and test design for one feature with Azure DevOps: sets up a local workspace from the feature's wiki page, runs each skill, uploads the result to the wiki after one yes, and creates the test cases under the PBI. Typed as /phx-test-case-generation."
-argument-hint: "[setup <wiki page> | analysis | design | upload --pbi <id>] [--dir <folder>] [--task <id>] [draft|update] [--code <folder>] [--knowledge [<source>]] [--plan <id>]"
+argument-hint: "[setup <wiki page> [--no-upload|--upload] | analysis | design | upload --pbi <id>] [--dir <folder>] [--task <id>] [draft|update] [--code <folder>] [--knowledge [<source>]] [--plan <id>]"
 disable-model-invocation: true
 ---
 
@@ -41,7 +41,7 @@ Arguments given: $ARGUMENTS
 
 | Step | Arguments |
 |---|---|
-| `setup` | the feature's wiki page, as its URL or as a wiki path that starts with `/`. Not needed when the workspace already has a registry. |
+| `setup` | the feature's wiki page, as its URL or as a wiki path that starts with `/`. Not needed when the workspace already has a registry. `--no-upload` or `--upload`, optional (see "Working locally"). `--requirement <page>`, `--solution <page>` or `--leave-out <page>`, optional and repeatable: where a sub-page of the feature page goes (see `setup`). |
 | `analysis`, `design` | `--task <id>`, optional: the task to comment on after the upload. `draft` or `update`, optional. `--code <folder>` and `--knowledge [<source>]`, optional. |
 | `upload` | `--pbi <id>`. `--plan <id>`, optional: use this test plan and no other. |
 
@@ -57,7 +57,9 @@ The workspace is one folder for one feature. It is also the feature folder of bo
 <workspace>/
   phx-test-case-generation.json   the registry. Written by workspace.py only. Never edit it by hand.
   requirement/                    downloaded from the wiki. Read only.
+    attachments/                  the pictures and files the documents link
   solution/                       downloaded from the wiki. Read only. Missing in requirement-only mode.
+    attachments/                  the pictures and files the documents link
   test-analysis/                  written by the test analysis skill
   test-design/                    written by the test design skill
 ```
@@ -65,24 +67,55 @@ The workspace is one folder for one feature. It is also the feature folder of bo
 ## Every call starts the same way
 
 1. Run `workspace.py status --dir "<workspace>"`. `No phx-test-case-generation.json` means setup has not run: say so and offer `setup`. For the `setup` step, skip this.
-2. Show the state of the three stages as a small table, and the `next` step.
-3. When the step asked for is in `blocked`, show the reason and stop. A step runs only when the step before it is published.
+2. Show the state of the three stages as a small table, and the `next` step. Above the table, give the Module, the Feature and the Area from `names`. When `local_only` is true, say there that the workspace is local only and uploads nothing.
+3. When the step asked for is in `blocked`, show the reason and stop. A step runs only when the step before it is published. A local-only workspace has its own rule (see "Working locally").
 
 The states are `pending`, `drafted`, `published` and `stale`, and for upload `pending`, `stale` and `done`. Their meaning is in [references/registry.md](references/registry.md).
 
 ## setup
 
 1. Check the sign-in: `ado.py whoami`. When it fails, show its one line and stop.
-2. Run `workspace.py setup "<page>" --dir "<workspace>"`. In Git Bash, give a page URL, or put `MSYS_NO_PATHCONV=1` before the command when the page is a path that starts with `/`.
-3. Show what it returned: the documents downloaded, what was done for each stage (`wiki_sync`), each note, the state table and the next step.
-4. When it returns `conflicts`, the local files and the wiki both changed. Nothing was overwritten. Show the message and ask which side to keep, then run setup again with `--prefer wiki` or `--prefer local`.
+2. Run `workspace.py setup "<page>" --dir "<workspace>"`, with `--no-upload` or `--upload` when one was given. In Git Bash, give a page URL, or put `MSYS_NO_PATHCONV=1` before the command when the page is a path that starts with `/`.
+3. When it returns pages under `unsorted`, sort them (see "Sorting the pages" below) and run setup again with your choices. Do this before anything else.
+4. Show what it returned: the documents downloaded, the pictures and files downloaded with them (`attachments`), where each page went (`sorted`), what was done for each stage (`wiki_sync`), each note, the state table and the next step.
+5. When it returns `conflicts`, the local files and the wiki both changed. Nothing was overwritten. Show the message and ask which side to keep, then run setup again with `--prefer wiki` or `--prefer local`.
+6. When `names` in what it returned has no Module or no Feature, ask once: `Which Module and Feature is this for, and which Area, if there is one? Give the Module exactly as Azure DevOps lists it.` The Area is a part of the feature, not the Area Path of Azure DevOps. Save the answer: `workspace.py names --module "<name>" --feature "<name>" --area "<name>" --dir "<workspace>"`, without `--area` when there is none. The names are not asked again. To change one later, run the same command with the new value.
 
 Setup writes nothing to Azure DevOps. Run it again at any time to bring the workspace up to date.
+
+### Sorting the pages
+
+Setup downloads every page under a requirement or a solution page, at any depth, into `requirement/` or `solution/`. A sub-page of the feature page whose name starts with `Requirement` or `Solution` is sorted by its name. Any other sub-page comes back under `unsorted`, with its path under the feature page (`page`), the pages under it (`pages`) and its opening lines (`starts_with`).
+
+Sort each of these yourself. Ask the user nothing.
+
+1. Decide where each page goes by the table in [references/wiki-layout.md](references/wiki-layout.md), from its name and its opening lines. When they do not settle it, read the page: `ado.py wiki-page --project "<project>" --wiki "<wiki>" --path "<feature page path>/<page>"`. The project, the wiki and the feature page path are in the registry, under `wiki`.
+2. Run setup again with one flag for each page: `workspace.py setup --requirement "<page>" --solution "<page>" --leave-out "<page>" --dir "<workspace>"`. Give the page as setup returned it in `page`. A flag can be given several times.
+3. A place covers the page and every page under it. To split a page that holds both kinds, leave the page out and give each of its sub-pages its own place.
+4. Report a table: the page, where it went, and why in a few words. Mark each page you were unsure about, so the user looks at it first.
+
+The places are saved in the registry. A later setup sorts the same way, and only a new page comes back under `unsorted`.
+
+When the user says a page is in the wrong place, run setup with the flag for the right one. The page moves, and a stage already written becomes `stale`.
+
+## Working locally
+
+`setup <page> --no-upload` makes the workspace local only. It is for a user who wants the wiki's documents and will upload nothing. The status then returns `local_only` as true.
+
+In a local-only workspace:
+
+| Step | What it does |
+|---|---|
+| `analysis`, `design` | Steps 1 to 3 of the step, then a report of the files written and the next step. No dry run, no upload question and no comment. When `--task` was given, say that it is not used. |
+| `design` | It waits only for the test analysis files to exist. |
+| `upload` | Nothing. Show the `blocked` reason and stop. |
+
+`setup --upload` turns uploads on again. It needs no page. The files already written are then `drafted`, and the steps upload them in the usual order: `analysis`, then `design`, then `upload`.
 
 ## analysis
 
 1. Run `workspace.py status --check-wiki --dir "<workspace>"`. When `wiki_changed` lists a page, a requirement or solution page changed on the wiki since setup. Say which, and ask whether to run `setup` first.
-2. Call the `phx-test-analysis` skill with the Skill tool, for the workspace folder. Pass the run word when one was given, then `--code` and `--knowledge` by the rule under "Code and knowledge". The skill asks its own questions. Let it.
+2. Call the `phx-test-analysis` skill with the Skill tool, for the workspace folder. Pass the run word when one was given, then the arguments under "What is passed to the skills". The skill asks its own questions. Let it. One case comes before the call: when the stage is `drafted`, the workspace is not local only, and the call gives no `draft` or `update`, ask `The test analysis is written and not uploaded. Upload it as it is, or run the skill again? (upload / run)`. On upload, go to step 4.
 3. When the skill's run has ended, record the code folder and the knowledge source it used, when the registry does not hold them yet: `workspace.py sources --code "<folder>" --knowledge "<source>" --dir "<workspace>"`.
 4. Ask the user to review the files in `test-analysis/`. Then run the dry run, `workspace.py publish analysis --dir "<workspace>"`, with `--task <id>` when a task was given, and show it: each page with its wiki path and action, each attachment with its name and action, and the exact text of the comment with the task's title and type.
 5. Ask once: `Upload these to the wiki? (yes / no)`. Anything but a clear yes is no: the files stay local, the stage stays `drafted`, and the next call offers the upload again.
@@ -93,15 +126,15 @@ When the files have not changed since the last upload, the dry run says `unchang
 
 ## design
 
-The same seven steps with the `phx-test-design` skill, `test-design/` and `workspace.py publish design`. It runs only when the test analysis is published.
+The same seven steps with the `phx-test-design` skill, `test-design/` and `workspace.py publish design`. It runs only when the test analysis is published. In a local-only workspace, it runs once the test analysis is written.
 
 ## upload
 
 Detail: [references/test-cases.md](references/test-cases.md).
 
 1. Run the dry run: `workspace.py upload --pbi <id> --dir "<workspace>"`, with `--plan <id>` when one was given.
-2. When it asks for the Module, ask the user: `Which Module do these test cases belong to? Give the name exactly as Azure DevOps lists it.` Run the dry run again with `--module "<name>"`. The Module is saved and not asked again.
-3. Show the dry run: the PBI with its title, type, area and iteration, the Module, the plan and the suite, each marked `exists` or `create`, the other plans that fit, the test cases to create, each with its priority and tags, and the ones already in Azure DevOps. Every test case gets three tags beside its own: the PBI's ID, the feature slug of the test design, and the Module. When the work item is not a Product Backlog Item, say so.
+2. The Module comes from setup. Only when the dry run stops and asks for it, in a workspace that has none, ask the user: `Which Module do these test cases belong to? Give the name exactly as Azure DevOps lists it.` Run the dry run again with `--module "<name>"`. The Module is saved and not asked again.
+3. Show the dry run: the PBI with its title, type, area and iteration, the Module, the plan and the suite, each marked `exists` or `create`, the other plans that fit, the test cases to create, each with its priority and tags, and the ones already in Azure DevOps. The tags of a test case hold one `RTM/` tag for each UAC it covers, such as `RTM/UAC 1.2`. Show `common_tags` too: the tags every test case gets beside its own. They are the PBI's ID, then the Module tag, the Feature slug and the Area slug of the test design, which the user confirmed in the design step. Ask nothing about them here. Show each line of `notes`. When the work item is not a Product Backlog Item, say so.
 4. Ask once: `Create these in Azure DevOps, then upload the test design with the new IDs? (yes / no)`. When several plans fit, name the one picked and say that `--plan <id>` picks another.
 5. On yes, run the same command with `--yes`. It creates the plan when none was found, then the suite when none was found, then each test case with its link to the PBI.
 6. When it returns `refused`, Azure DevOps did not allow the suite and no test case was created. Show the message and ask whether to create the test cases linked to the PBI without a suite. On yes, run again with `--no-suite --yes`.
@@ -110,7 +143,9 @@ Detail: [references/test-cases.md](references/test-cases.md).
 9. Run `workspace.py publish design --yes --dir "<workspace>"`. The yes of step 4 covers it. Post no comment here.
 10. Report the plan and the suite with their IDs, each test case with its ADO ID, any test case that had to be added to the suite by hand, and the state table.
 
-## Code and knowledge
+## What is passed to the skills
+
+On every call, pass `--module`, `--feature` and `--area` with the names in the status (`names`), each one only when it has a value. The skills write them at the top of their main page, and the test design skill makes the tags of every test case from them.
 
 The skills use `--code` and `--knowledge` to look up what the product does today. An update run must use the same ones as the run before it, so the registry remembers them (`sources` in the status).
 
@@ -126,6 +161,7 @@ On a `draft` run that used other values, record the new ones with `workspace.py 
 
 - Dry run first. `publish` and `upload` send nothing without `--yes`. Run them with `--yes` only after the user's yes in the chat.
 - One yes per step. A yes covers the writes shown for that step and nothing later.
+- A local-only workspace sends nothing to Azure DevOps until `setup --upload` is run.
 - A page that changed on the wiki since it was read is never overwritten. The script stops with `changed on the wiki since it was read`. Run `setup`, then ask.
 - Never written: the feature page, the requirement and solution pages, and the state or fields of any existing work item. The command writes its own pages and attachments, one comment on a task it was given, a plan and a suite when none exists, and the test cases with their links.
 - The registry is written by `workspace.py` only.

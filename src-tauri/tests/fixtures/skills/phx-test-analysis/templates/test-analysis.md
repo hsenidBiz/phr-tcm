@@ -2,6 +2,10 @@
 
 > How to use this template: every line that starts with ">" is guidance. Follow it, then leave it out. The file you write has no line starting with ">" and no {placeholder} left in it. Keep the headings and their order.
 
+> Module, Feature and Area: the names as they were given. Leave the Area part out when there is none.
+
+Module: {module}. Feature: {feature}. Area: {area}.
+
 > Document versions: one row per file read in this run, with the version stated in the document. "File" is the path from the folder where the skill is run, with the folder as given in the argument or the default. For a document the user accepted without a version, write "None stated". In requirement-only mode there is no Solution design row. Keep the Code row only in a run with code, and the Knowledge row only in a run with a confirmed knowledge source.
 
 | Document | File | Version |

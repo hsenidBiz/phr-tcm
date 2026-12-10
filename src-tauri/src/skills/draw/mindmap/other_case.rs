@@ -100,3 +100,19 @@ pub fn names_a_case(text: &str, ids: &[String]) -> Option<String> {
     }
     None
 }
+
+/// mindkit's `SHOULD = re.compile(r"\bshould\b", re.IGNORECASE)`: does the
+/// text hold the word "should" on its own, in any case? Python's ignore-case
+/// also lets the long s (U+017F) stand for `s`.
+pub fn has_should(text: &str) -> bool {
+    const WORD: [char; 6] = ['s', 'h', 'o', 'u', 'l', 'd'];
+    let chars: Vec<char> = text.chars().collect();
+    let same = |t: char, w: char| fold(t) == w || (w == 's' && t == '\u{17f}');
+    (0..chars.len()).any(|at| {
+        let Some(end) = at.checked_add(WORD.len()) else { return false };
+        let Some(slice) = chars.get(at..end) else { return false };
+        slice.iter().zip(WORD).all(|(t, w)| same(*t, w))
+            && !at.checked_sub(1).and_then(|p| chars.get(p)).is_some_and(|c| is_word(*c))
+            && !chars.get(end).is_some_and(|c| is_word(*c))
+    })
+}

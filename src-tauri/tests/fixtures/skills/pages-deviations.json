@@ -1,6 +1,8 @@
 {
  "title": "Test design: Document upload",
  "root": "Document upload",
+ "module": "Employee Documents",
+ "feature": "Document upload",
  "feature_slug": "document-upload",
  "uacs": [
   "UAC 1.1",
@@ -106,6 +108,9 @@
        "refs": [
         "Solution 3.1",
         "Code Documents/Views/MyDocuments.cshtml"
+       ],
+       "tags": [
+        "To Be Automated"
        ]
       }
      ]
@@ -315,6 +320,9 @@
        ],
        "refs": [
         "Solution 3.3"
+       ],
+       "tags": [
+        "To Be Automated"
        ]
       },
       {
@@ -322,7 +330,8 @@
        "type": "edge",
        "priority": 3,
        "tags": [
-        "regression"
+        "regression",
+        "To Be Automated"
        ],
        "title": "File kept after going back a step",
        "technique": "Edge cases from the test analysis",
@@ -433,7 +442,7 @@
         "Edge case EC2",
         "Solution 4.1"
        ],
-       "note": "No source gives the text shown for an empty list. Derived edge case EC2, in Q4."
+       "note": "No source gives the text shown for an empty list. Derived edge case EC2, in Q4. Not automated. The empty list text is not fixed by any source."
       }
      ]
     }

@@ -11,9 +11,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::skills::draw::mindmap::other_case::names_a_case;
+use crate::skills::draw::mindmap::other_case::{has_should, names_a_case};
+use crate::skills::draw::mindmap::spec::{common_tags, full_title, is_py_space, NOT_AUTOMATED, TAGS, TITLE_MAX};
 use crate::skills::draw::palette::TYPES;
-use crate::skills::draw::pyfmt::{py_repr, py_str, truthy};
+use crate::skills::draw::pyfmt::{clen, py_repr, py_str, truthy};
 
 /// Deepest nesting of topics (a top-level topic is level 1).
 const MAX_DEPTH: usize = 32;
@@ -22,7 +23,6 @@ const MAX_UAC_REFS: usize = 100_000;
 /// Most bytes of UAC text all the cases of one map may hold between them.
 const MAX_UAC_BYTES: usize = 2_000_000;
 const PRIORITIES: [i64; 3] = [1, 2, 3];
-const TAGS: [&str; 2] = ["regression", "To Be Automated"];
 
 /// A test case file that passed `check`.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,8 +35,17 @@ pub struct Checked {
     pub counts: [usize; 3],
     /// Case ids of priority 1, 2, 3, in file order.
     pub by_priority: [Vec<String>; 3],
-    /// Case ids tagged `regression`, `To Be Automated`, in file order.
-    pub by_tag: [Vec<String>; 2],
+    /// Case ids tagged `functional`, `smoke`, `regression`, `To Be Automated`,
+    /// in file order.
+    pub by_tag: [Vec<String>; 4],
+    /// Each UAC with the ids of the cases it reaches (the listed UACs first,
+    /// then the ones only the map names), in file order.
+    pub by_uac: Vec<(String, Vec<String>)>,
+    /// (case id, title, reason) of each case that is not to be automated;
+    /// filled only when the pages are asked for.
+    pub left_out: Vec<(String, String, String)>,
+    /// The tags of every case: the Module, the Feature slug, the Area slug.
+    pub common_tags: Vec<String>,
     /// (technique, scenario index, scenario name, case id), in file order.
     pub derived: Vec<(String, usize, String, String)>,
     /// Per scenario index: (technique, how, why), in the order the technique
@@ -57,7 +66,10 @@ struct Ctx {
     covered: HashSet<String>,
     counts: [usize; 3],
     by_priority: [Vec<String>; 3],
-    by_tag: [Vec<String>; 2],
+    by_tag: [Vec<String>; 4],
+    by_uac: Vec<(String, Vec<String>)>,
+    uac_at: HashMap<String, usize>,
+    left_out: Vec<(String, String, String)>,
     technique_names: HashSet<String>,
     derived: Vec<(String, usize, String, String)>,
     case_uacs: Vec<(String, Vec<String>)>,
@@ -99,7 +111,7 @@ fn texts(items: &[Value]) -> Vec<String> {
     items.iter().map(py_str).collect()
 }
 
-fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, path: &str) {
+fn check_node(ctx: &mut Ctx, spec: &Value, node: &Value, depth: usize, path: &str) {
     if depth > MAX_DEPTH {
         if !ctx.too_deep {
             ctx.too_deep = true;
@@ -134,7 +146,7 @@ fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, path: &str) {
         ctx.errors.push(format!("{here}: no test cases"));
     }
     for k in kids {
-        check_node(ctx, k, depth + 1, &here);
+        check_node(ctx, spec, k, depth + 1, &here);
     }
     // design: {technique: entry}, first position, last entry
     let mut order: Vec<(Value, &serde_json::Map<String, Value>)> = Vec::new();
@@ -199,13 +211,14 @@ fn check_node(ctx: &mut Ctx, node: &Value, depth: usize, path: &str) {
             .collect();
     }
     for c in cases {
-        check_case(ctx, c, idx, &name, &here);
+        check_case(ctx, spec, c, idx, &name, &here);
     }
     ctx.stack.truncate(mark);
 }
 
 fn check_case(
     ctx: &mut Ctx,
+    spec: &Value,
     c: &serde_json::Map<String, Value>,
     idx: usize,
     name: &str,
@@ -231,6 +244,16 @@ fn check_case(
     }
     if !truthy(c.get("title")) {
         ctx.errors.push(format!("{cid}: no title"));
+    } else {
+        let title = c.get("title").map(py_str).unwrap_or_default();
+        if !title.starts_with("Verify ") {
+            ctx.warnings.push(format!("{cid}: the title does not start with 'Verify'"));
+        }
+        if clen(&full_title(spec, c)) > TITLE_MAX {
+            ctx.warnings.push(format!(
+                "{cid}: the whole title, with the Feature and the Area, is longer than {TITLE_MAX} characters"
+            ));
+        }
     }
     let prio = c
         .get("priority")
@@ -251,14 +274,58 @@ fn check_case(
     for tag in dedupe(tags) {
         match tag.as_str().and_then(|t| TAGS.iter().position(|x| *x == t)) {
             None => ctx.errors.push(format!(
-                "{cid}: tag {} is not known. tags holds only 'regression' and 'To Be Automated', spelled exactly so",
-                py_repr(tag)
+                "{cid}: tag {} is not known. tags holds only {}, spelled exactly so",
+                py_repr(tag),
+                TAGS.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(", ")
             )),
             Some(p) => {
                 if let Some(l) = ctx.by_tag.get_mut(p) {
                     l.push(cid.clone());
                 }
             }
+        }
+    }
+    let own: &[Value] = match c.get("tags") {
+        Some(Value::Array(a)) => a,
+        _ => &[],
+    };
+    let has = |t: &str| own.iter().any(|o| o.as_str() == Some(t));
+    // A smoke test case walks the main path, so it is positive, functional and in the regression scope.
+    if has("smoke") {
+        if c.get("type").and_then(Value::as_str) != Some("positive") {
+            ctx.errors.push(format!("{cid}: the tag 'smoke' goes only on a positive test case"));
+        }
+        for tag in ["functional", "regression"] {
+            if !has(tag) {
+                ctx.errors
+                    .push(format!("{cid}: a test case with the tag 'smoke' has the tag '{tag}' too"));
+            }
+        }
+    }
+    // Every test case has the tag "To Be Automated", or a note that says why it cannot be automated.
+    // The map alone is drawn before the test cases have their tags, so this is checked with the pages.
+    if ctx.pages {
+        let tagged = has("To Be Automated");
+        let note = match c.get("note") {
+            Some(v) if truthy(Some(v)) => py_str(v),
+            _ => String::new(),
+        };
+        let reason = note.find(NOT_AUTOMATED).and_then(|i| note.get(i + NOT_AUTOMATED.len()..));
+        match (tagged, reason) {
+            (true, Some(_)) => ctx.errors.push(format!(
+                "{cid}: it has the tag 'To Be Automated' and a note that says 'Not automated.'. Keep one"
+            )),
+            (false, None) => ctx.errors.push(format!(
+                "{cid}: give it the tag 'To Be Automated', or end its note with 'Not automated.' and the reason"
+            )),
+            (_, Some(r)) if r.trim_matches(is_py_space).is_empty() => {
+                ctx.errors.push(format!("{cid}: the note gives no reason after 'Not automated.'"))
+            }
+            (_, Some(r)) => {
+                let title = c.get("title").map(py_str).unwrap_or_default();
+                ctx.left_out.push((cid.clone(), title, r.trim_matches(is_py_space).to_string()));
+            }
+            (true, None) => {}
         }
     }
     let own_uacs = texts(list(ctx, c.get("uac"), &cid, "uac"));
@@ -286,9 +353,27 @@ fn check_case(
     } else {
         ctx.uac_total += n_uacs;
         ctx.uac_bytes += n_bytes;
-        all_uacs.extend(ctx.stack.iter().cloned());
-        all_uacs.extend(own_uacs);
+        // dict.fromkeys: a UAC the branches and the case both name counts once
+        let mut seen = HashSet::new();
+        for u in ctx.stack.iter().chain(own_uacs.iter()) {
+            if seen.insert(u.clone()) {
+                all_uacs.push(u.clone());
+            }
+        }
         ctx.covered.extend(all_uacs.iter().cloned());
+        for u in &all_uacs {
+            let at = match ctx.uac_at.get(u) {
+                Some(&at) => at,
+                None => {
+                    ctx.uac_at.insert(u.clone(), ctx.by_uac.len());
+                    ctx.by_uac.push((u.clone(), Vec::new()));
+                    ctx.by_uac.len() - 1
+                }
+            };
+            if let Some(slot) = ctx.by_uac.get_mut(at) {
+                slot.1.push(cid.clone());
+            }
+        }
     }
     let tech = c.get("technique");
     if !truthy(tech) {
@@ -321,6 +406,23 @@ fn check_case(
                 ctx.errors
                     .push(format!("{cid}: step {} needs an action and an expected result", i + 1));
             }
+        }
+        let plain: Vec<String> = steps
+            .iter()
+            .enumerate()
+            .filter(|(_, st)| {
+                st.as_object()
+                    .and_then(|s| s.get("expect"))
+                    .is_some_and(|e| truthy(Some(e)) && !has_should(&py_str(e)))
+            })
+            .map(|(i, _)| (i + 1).to_string())
+            .collect();
+        if !plain.is_empty() {
+            ctx.warnings.push(format!(
+                "{cid}: no 'should' in the expected result of step{} {}",
+                if plain.len() > 1 { "s" } else { "" },
+                plain.join(", ")
+            ));
         }
     }
 }
@@ -365,6 +467,9 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
         counts: [0; 3],
         by_priority: Default::default(),
         by_tag: Default::default(),
+        by_uac: Vec::new(),
+        uac_at: HashMap::new(),
+        left_out: Vec::new(),
         technique_names: HashSet::new(),
         derived: Vec::new(),
         case_uacs: Vec::new(),
@@ -425,8 +530,15 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
             Vec::new()
         }
     };
+    // by_uac starts with the listed UACs, so the table follows the list
+    for u in uacs_list.iter().flatten() {
+        if !ctx.uac_at.contains_key(u) {
+            ctx.uac_at.insert(u.clone(), ctx.by_uac.len());
+            ctx.by_uac.push((u.clone(), Vec::new()));
+        }
+    }
     for t in topics {
-        check_node(&mut ctx, t, 1, &root_name);
+        check_node(&mut ctx, spec, t, 1, &root_name);
     }
     ctx.errors.append(&mut shape);
     if !truthy(root_obj.get("topics")) {
@@ -446,6 +558,19 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
                 }
             }
         }
+        for key in ["module", "feature"] {
+            let given = match root_obj.get(key) {
+                Some(v) if truthy(Some(v)) => py_str(v),
+                _ => String::new(),
+            };
+            if given.trim_matches(is_py_space).is_empty() {
+                let mut name = key.to_string();
+                if let Some(first) = name.get_mut(..1) {
+                    first.make_ascii_uppercase();
+                }
+                ctx.errors.push(format!("{key} is missing: the {name} these test cases belong to"));
+            }
+        }
         let slug = match root_obj.get("feature_slug") {
             Some(v) if truthy(Some(v)) => py_str(v),
             _ => String::new(),
@@ -456,9 +581,22 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
                     .to_string(),
             );
         }
+        let area = truthy(root_obj.get("area"));
+        let area_slug = truthy(root_obj.get("area_slug"));
+        if area != area_slug {
+            ctx.errors.push("area and area_slug go together: give both, or neither".to_string());
+        } else if area_slug && !slug_ok(&root_obj.get("area_slug").map(py_str).unwrap_or_default()) {
+            ctx.errors.push(
+                "area_slug is not lower case words joined with hyphens, such as my-documents".to_string(),
+            );
+        }
     }
     if !ctx.errors.is_empty() {
         return Err(ctx.errors);
+    }
+    if pages && ctx.by_tag.get(1).is_some_and(Vec::is_empty) {
+        ctx.warnings
+            .push("no test case has the tag 'smoke': the main path of each journey needs one".to_string());
     }
     if let Some(listed) = &uacs_list {
         let listed_set: HashSet<&String> = listed.iter().collect();
@@ -510,6 +648,9 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
         counts: ctx.counts,
         by_priority: ctx.by_priority,
         by_tag: ctx.by_tag,
+        by_uac: ctx.by_uac,
+        left_out: ctx.left_out,
+        common_tags: common_tags(spec),
         derived: ctx.derived,
         design: ctx.design,
         max_depth: ctx.max_depth,
