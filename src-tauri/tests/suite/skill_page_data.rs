@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde_json::json;
 use v2_lib::skills::page_data::{
-    block_data, block_data_from_text, svg_problem, BlockData, BlockKind, PreviewCase,
+    block_data, block_data_from_text, svg_problem, BlockData, BlockKind, PageCase,
     PreviewQuestion, PreviewStage, PreviewStep, BLOCKS,
 };
 use v2_lib::skills::tcm_map::KNOWN_UI_BLOCKS;
@@ -25,7 +25,7 @@ fn blocks_match_the_known_ui_blocks() {
 
 #[test]
 fn stand_in_values_become_typed_data() {
-    let case = PreviewCase {
+    let case = PageCase {
         title: "Carry forward".into(),
         priority: Some(2),
         tags: vec![],

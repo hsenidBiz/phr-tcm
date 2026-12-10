@@ -363,3 +363,4 @@ mod skill_page_store;
 mod skill_page_routes;
 mod skill_page_view;
 mod skill_page_tools;
+mod skill_previews_commands;

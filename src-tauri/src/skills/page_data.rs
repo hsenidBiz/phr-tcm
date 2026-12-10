@@ -116,7 +116,7 @@ pub struct PreviewStep {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
-pub struct PreviewCase {
+pub struct PageCase {
     pub title: String,
     pub priority: Option<u8>,
     pub tags: Vec<String>,
@@ -143,7 +143,7 @@ pub enum BlockData {
     DocumentViewer { text: String },
     FilePicker { files: Vec<String> },
     DiagramArea { svg: String },
-    CaseList { cases: Vec<PreviewCase> },
+    CaseList { cases: Vec<PageCase> },
     QuestionList { questions: Vec<PreviewQuestion> },
     StageTable { stages: Vec<PreviewStage> },
     ReviewPanel { prompt: String, items: Vec<String> },
@@ -364,7 +364,7 @@ fn has_outside_link(low: &str) -> bool {
     false
 }
 
-fn cases(v: &Value, e: &mut Errors) -> Option<Vec<PreviewCase>> {
+fn cases(v: &Value, e: &mut Errors) -> Option<Vec<PageCase>> {
     let shape = BlockKind::CaseList.shape_sentence();
     let list = match v {
         Value::Array(a) => a,
@@ -392,7 +392,7 @@ fn cases(v: &Value, e: &mut Errors) -> Option<Vec<PreviewCase>> {
     Some(out)
 }
 
-fn one_case(item: &Value, n: usize, shape: &str, e: &mut Errors) -> Option<PreviewCase> {
+fn one_case(item: &Value, n: usize, shape: &str, e: &mut Errors) -> Option<PageCase> {
     let Some(obj) = item.as_object() else {
         e.add(shape);
         return None;
@@ -426,7 +426,7 @@ fn one_case(item: &Value, n: usize, shape: &str, e: &mut Errors) -> Option<Previ
         None
     });
     let steps = steps(obj.get("steps"), n, e);
-    Some(PreviewCase { title, priority, tags, preconditions, steps })
+    Some(PageCase { title, priority, tags, preconditions, steps })
 }
 
 fn steps(v: Option<&Value>, n: usize, e: &mut Errors) -> Vec<PreviewStep> {

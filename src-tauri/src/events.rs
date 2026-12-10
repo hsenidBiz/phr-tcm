@@ -395,6 +395,12 @@ pub struct SkillAskChanged {
     pub pending: bool,
 }
 
+/// A skill preview page was defined, replaced or removed (`id`); Skill previews reads its list again.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]
+pub struct SkillPageChanged {
+    pub id: String,
+}
+
 /// One line of a Playwright tab repo command's output (`pw_repo::process`),
 /// ANSI escapes stripped.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]
