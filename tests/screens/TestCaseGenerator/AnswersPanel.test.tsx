@@ -185,3 +185,33 @@ test("a read error shows its sentence and Try again", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("article", { name: /^Q1\./ })).toBeInTheDocument();
 });
+
+test("with every question answered the Answered view still lists them and an answer can be replaced", async () => {
+  setup({
+    skill_questions_read: { ...PAGE_READ, text: FILLED },
+    skill_answers_preview: { ...READY, old_text: FILLED },
+    skill_answers_save: { state: "saved" },
+  });
+  expect(await screen.findByText("No questions are waiting on an answer.")).toBeInTheDocument();
+  await pick("Show", "Answered");
+  const card = await screen.findByRole("article", { name: /^Q1\./ });
+  expect(within(card).getByText("Current answer")).toBeInTheDocument();
+  fireEvent.change(within(card).getByRole("textbox", { name: "Answer to Q1" }), { target: { value: "No" } });
+  expect(screen.getByText("Answering as Avin Alwis")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  expect(await screen.findByRole("dialog", { name: "Save these answers to the wiki?" })).toBeInTheDocument();
+  expect(calls.find((c) => c.cmd === "skill_answers_preview")!.args.request).toEqual({
+    version: '"v1"', answers: [{ q: 1, answer: "No", document_updated: null }], role: "ba",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Yes, save to the wiki" }));
+  await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+});
+
+test("the confirm dialog names the questions being answered", async () => {
+  setup({ skill_questions_read: PAGE_READ, skill_answers_preview: READY });
+  await typeAnswer(1, "Yes");
+  await typeAnswer(4, "Svc");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  const dialog = await screen.findByRole("dialog", { name: "Save these answers to the wiki?" });
+  expect(within(dialog).getByText("Answering Q1, Q4")).toBeInTheDocument();
+});

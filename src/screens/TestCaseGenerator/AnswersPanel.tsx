@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { commands, type AnswerRole, type AnswerTarget, type AnswersRequest } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
-import { IconConfirm } from "../../lib/actionIcons";
+import { IconConfirm, IconRefresh } from "../../lib/actionIcons";
 import { setAnswerRole, useAnswerRole } from "../../lib/answerRole";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
@@ -111,6 +111,7 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-danger">{q.error.message}</p>
           <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+            <IconRefresh aria-hidden />
             Try again
           </Button>
         </div>
@@ -134,7 +135,7 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
             </div>
           )}
           {changed && <p className="text-sm text-warning">{CHANGED}</p>}
-          {!items.some((i) => !i.answered) ? (
+          {items.length === 0 ? (
             <p className="text-sm text-muted">No questions are waiting on an answer.</p>
           ) : (
             <>
@@ -155,7 +156,11 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
                 </Select>
               </div>
               {visibleCards(items, who, state).length === 0 ? (
-                <p className="text-sm text-muted">No questions match these filters.</p>
+                <p className="text-sm text-muted">
+                  {state === "open" && who === "all" && !items.some((i) => !i.answered)
+                    ? "No questions are waiting on an answer."
+                    : "No questions match these filters."}
+                </p>
               ) : (
                 <div className="flex flex-col gap-2">
                   {visibleCards(items, who, state).map((item) => (
@@ -198,6 +203,7 @@ export default function AnswersPanel({ org, target }: { org: string; target: Ans
       {pending && (
         <AnswersConfirm
           preview={pending}
+          questions={pending.request.answers.map((a) => a.q)}
           busy={busy}
           error={saveError}
           onYes={() => void onYes()}

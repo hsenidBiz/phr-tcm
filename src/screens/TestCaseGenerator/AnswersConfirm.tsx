@@ -9,11 +9,13 @@ import WikiPageDiff from "./WikiPageDiff";
 
 export default function AnswersConfirm({
   preview,
+  questions,
   busy,
   error,
   onYes,
   onNo,
 }: {
+  questions: number[];
   preview: { page_path: string; old_text: string; new_text: string };
   busy: boolean;
   error: string | null;
@@ -33,6 +35,7 @@ export default function AnswersConfirm({
       <p className="text-sm text-muted">
         Page <span className="break-all font-mono text-xs text-text">{preview.page_path}</span>
       </p>
+      <p className="text-sm text-muted">{`Answering ${questions.map((n) => `Q${n}`).join(", ")}`}</p>
       <div className="min-h-0 flex-1 overflow-auto">
         <WikiPageDiff
           page={{

@@ -60,7 +60,7 @@ export default function QuestionCard({
       aria-label={`Q${item.q}. ${item.question}`}
       className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3"
     >
-      <h3 className="text-sm font-semibold text-text">{`Q${item.q}. ${item.question}`}</h3>
+      <h4 className="text-sm font-semibold text-text">{`Q${item.q}. ${item.question}`}</h4>
       {meta && <p className="text-xs text-muted">{meta}</p>}
       {item.sources.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm">

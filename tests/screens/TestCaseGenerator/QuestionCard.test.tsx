@@ -67,3 +67,8 @@ test("page text is drawn as text, never as markup", () => {
   for (const tag of ["img", "b", "i", "u", "s", "em"]) expect(container.querySelector(tag)).toBeNull();
   expect(screen.getByText("<b>bold</b>")).toBeInTheDocument();
 });
+
+test("the question is a level 4 heading, under the panel's level 3", () => {
+  render(<QuestionCard item={readQuestions(PAGE)[0]} draft={empty} onDraft={vi.fn()} disabled={false} />);
+  expect(screen.getByRole("heading", { level: 4, name: "Q1. Do half days count against the balance?" })).toBeInTheDocument();
+});
