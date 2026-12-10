@@ -44,3 +44,11 @@ test("catches role=button and role=menuitem elements", () => {
   expect(labels(`const a = <div role="menuitem">Go...</div>;`)).toEqual(["Go..."]);
   expect(labels(`const a = <span role="status">Loading…</span>;`)).toEqual([]);
 });
+
+test("follows consts that mention each other many times without blowing up", () => {
+  // Each const mentions the one before it twice. Copying the seen set per
+  // branch walked 2^30 paths here; RunnerWindow.tsx's nesting timed out the
+  // release gate the same way.
+  const chain = Array.from({ length: 30 }, (_, i) => `const L${i + 1} = [L${i}, L${i}];`).join(" ");
+  expect(labels(`const L0 = "Deep…"; ${chain} const a = <Button>{L30}</Button>;`)).toEqual(["Deep…"]);
+});

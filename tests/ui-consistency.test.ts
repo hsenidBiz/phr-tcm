@@ -259,6 +259,9 @@ describe("button labels", () => {
       for (const h of buttonDots(text, file)) hits.push(`${file}:${h.line}  ${h.label}`);
     }
     expect(hits).toEqual([]);
-    // Parsing every screen with the TypeScript compiler takes a few seconds.
-  }, 60_000);
+    // Parsing every screen with the TypeScript compiler takes well under a
+    // second; the headroom is for a loaded machine during a release. If
+    // this test gets slow again, look at how buttonDots follows consts
+    // before reaching for a bigger number.
+  }, 20_000);
 });

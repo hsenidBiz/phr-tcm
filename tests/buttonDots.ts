@@ -16,7 +16,15 @@ const BUTTON_TAGS = new Set(["Button", "button", "MenuItem", "DropdownMenuItem"]
 const BUTTON_ROLES = new Set(["button", "menuitem"]);
 const ENDS_IN_DOTS = /(…|\.\.\.)\s*$/;
 
-/** Every string `node` could put on screen, following same-file consts. */
+/**
+ * Every string `node` could put on screen, following same-file consts.
+ *
+ * `seen` is shared by the whole walk, so each const is expanded once. The
+ * strings a walk can reach are the same either way - every reachable const
+ * is reached once - but a per-branch copy expanded a const again for every
+ * mention, doubling at each level of nesting: RunnerWindow.tsx alone took
+ * over 20 s under vitest and timed the release gate out.
+ */
 function shownStrings(node: ts.Node, consts: Map<string, ts.Expression>, out: string[], seen = new Set<string>()): void {
   if (ts.isJsxText(node)) {
     if (node.text.trim() !== "") out.push(node.text);
@@ -34,7 +42,10 @@ function shownStrings(node: ts.Node, consts: Map<string, ts.Expression>, out: st
   }
   if (ts.isIdentifier(node)) {
     const init = consts.get(node.text);
-    if (init && !seen.has(node.text)) shownStrings(init, consts, out, new Set(seen).add(node.text));
+    if (init && !seen.has(node.text)) {
+      seen.add(node.text);
+      shownStrings(init, consts, out, seen);
+    }
     return;
   }
   // Attribute values are not shown text (className, onClick...), except
