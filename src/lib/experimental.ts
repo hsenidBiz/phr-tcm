@@ -14,8 +14,8 @@ import type { Section } from "../components/Sidebar";
 const APP_SETTINGS_KEY = ["app-settings"] as const;
 
 /** The sidebar sections that exist only with Experimental on (and Basic mode
- * off): `test-case-generator` and `skill-previews`. */
-export const EXPERIMENTAL_SECTIONS: readonly Section[] = ["test-case-generator", "skill-previews"];
+ * off): `test-case-generator`, `skill-previews` and `skill-finder`. */
+export const EXPERIMENTAL_SECTIONS: readonly Section[] = ["test-case-generator", "skill-previews", "skill-finder"];
 
 let on = false;
 let loaded = false;

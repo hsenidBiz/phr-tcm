@@ -36,6 +36,7 @@ const SECTIONS: Section[] = [
   "playwright",
   "crystal-reports",
   "skill-previews",
+  "skill-finder",
   "settings",
 ];
 

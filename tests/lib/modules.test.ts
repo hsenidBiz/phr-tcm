@@ -248,6 +248,20 @@ test("a saved Skill previews tab leaves when Experimental is off", () => {
   resetExperimentalStore();
 });
 
+test("a saved Skill Finder tab leaves when Experimental is off", () => {
+  setExperimentalForTest(false);
+  const shown = sectionShown("skill-finder");
+  expect(shown).toBe(false);
+  expect(leaveTarget("skill-finder", shown, true, false)).toBe("manual");
+  expect(leaveTarget("skill-finder", shown, false, false)).toBeNull();
+  setExperimentalForTest(true);
+  expect(sectionShown("skill-finder")).toBe(true);
+  expect(leaveTarget("skill-finder", true, true, false)).toBeNull();
+  expect(sectionShown("skill-finder", new Set(ALL_MODULES), true, true)).toBe(false);
+  expect(shouldLeaveHidden("skill-finder", false, true)).toBe(true);
+  resetExperimentalStore();
+});
+
 test("a saved generator tab waits for the settings", () => {
   resetExperimentalStore();
   expect(experimentalSettled()).toBe(false);

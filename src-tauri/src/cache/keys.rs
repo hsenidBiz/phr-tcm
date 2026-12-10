@@ -348,3 +348,11 @@ pub const SKILLS_LISTING_TTL: Duration = Duration::from_secs(10 * 60);
 pub fn skills_listing() -> String {
     "skills-listing:phr-foundry".to_string()
 }
+
+/// How long the Skill Finder's phr-foundry text is served from the session.
+pub const SKILL_FINDER_LISTING_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// The Skill Finder's phr-foundry kit and skill text (session tier only).
+pub fn skill_finder_listing() -> String {
+    "skill-finder-listing:phr-foundry".to_string()
+}

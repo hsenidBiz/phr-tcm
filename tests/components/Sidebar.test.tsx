@@ -439,3 +439,25 @@ test("Basic mode never shows Skill previews, even with Experimental on", () => {
   setAppSimpleModeForTest(true);
   expect(visibleCaseItems().map((i) => i.id)).not.toContain("skill-previews");
 });
+
+test("the Skill Finder row follows Experimental, sits after Skill previews and takes no Ctrl number", () => {
+  setModulesForTest([...ALL_MODULES]);
+  setExperimentalForTest(false);
+  expect(visibleCaseItems().map((i) => i.id)).not.toContain("skill-finder");
+  const before = shortcutOrder();
+
+  setExperimentalForTest(true);
+  const rows = visibleCaseItems().map((i) => i.id);
+  expect(rows.indexOf("skill-finder")).toBe(rows.indexOf("skill-previews") + 1);
+  expect(sectionShortcut("skill-finder")).toBeUndefined();
+  expect(shortcutOrder()).toEqual(before);
+  expect(TITLE_NOTES["skill-finder"]).toBe("Experimental");
+  render(<Sidebar section="manual" onSelect={() => {}} />);
+  expect(screen.getByRole("button", { name: "Skill Finder" })).toBeInTheDocument();
+});
+
+test("Basic mode never shows the Skill Finder, even with Experimental on", () => {
+  setExperimentalForTest(true);
+  setAppSimpleModeForTest(true);
+  expect(visibleCaseItems().map((i) => i.id)).not.toContain("skill-finder");
+});

@@ -37,6 +37,7 @@ const FORBIDDEN = [
   /dev panel/i,
   // Experimental: remove when it leaves Experimental.
   /test case generator/i,
+  /skill finder/i,
   /demo data/i,
   /\bgames?\b/i,
   /api_template/i,

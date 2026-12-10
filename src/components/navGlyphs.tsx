@@ -237,6 +237,18 @@ export function GlyphSkillPreviews(p: GlyphProps) {
   );
 }
 
+/** Skill Finder: a magnifying glass over a small spark. On hover the spark
+ *  twinkles; at rest it is a plain lens with a spark. */
+export function GlyphSkillFinder(p: GlyphProps) {
+  return (
+    <Glyph kind="skill-finder" {...p}>
+      <circle className="ng-lens" cx="10" cy="10" r="6" />
+      <path d="m21 21-4.3-4.3" />
+      <path className="ng-spark" d="M10 7.5v5M7.5 10h5" />
+    </Glyph>
+  );
+}
+
 /** Search Suites: a bright segment runs from the tree's root out to both
  *  folders, the way the Test map's pulse runs along its lines. */
 export function GlyphSuites(p: GlyphProps) {

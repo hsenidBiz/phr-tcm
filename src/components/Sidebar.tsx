@@ -14,6 +14,7 @@ import {
   GlyphPrs,
   GlyphRun,
   GlyphSuites,
+  GlyphSkillFinder,
   GlyphSkillPreviews,
   GlyphTestCaseGenerator,
   GlyphUpdate,
@@ -64,6 +65,7 @@ export type Section =
   | "playwright"
   | "crystal-reports"
   | "skill-previews"
+  | "skill-finder"
   | "settings";
 export type WorkSection = "prs" | "board" | "create";
 
@@ -120,11 +122,12 @@ export const CASE_ITEMS: Item<Section>[] = [
   // the preview is the screen.
   { id: "crystal-reports", label: "Crystal Reports", icon: GlyphCrystalReports, tone: "nav-ico nav-ico-crystal-reports", group: "advanced" },
   { id: "skill-previews", label: "Skill previews", icon: GlyphSkillPreviews, tone: "nav-ico nav-ico-skill-previews", group: "advanced" },
+  { id: "skill-finder", label: "Skill Finder", icon: GlyphSkillFinder, tone: "nav-ico nav-ico-skill-finder", group: "advanced" },
 ];
 
 /** Rows shown in the rail but left out of the Ctrl+N order, so the tabs
  * after them keep their numbers. */
-const NO_SHORTCUT: ReadonlySet<Section> = new Set<Section>(["playwright", "crystal-reports", "test-case-generator", "skill-previews"]);
+const NO_SHORTCUT: ReadonlySet<Section> = new Set<Section>(["playwright", "crystal-reports", "test-case-generator", "skill-previews", "skill-finder"]);
 
 /** The rows the rail shows: CASE_ITEMS, with Auto Test, API Templates, Playwright and Crystal
  * Reports only while their module is on (lib/modules, `sectionModule`). A function,

@@ -1825,6 +1825,10 @@ export const commands = {
 	listSkillPreviews: () => typedError<SkillPageSummary[], string>(__TAURI_INVOKE("list_skill_previews")),
 	readSkillPreview: (id: string) => typedError<SkillPageView, string>(__TAURI_INVOKE("read_skill_preview", { id })),
 	removeSkillPreview: (id: string) => typedError<null, string>(__TAURI_INVOKE("remove_skill_preview", { id })),
+	skillFinderList: (refresh: boolean) => typedError<FinderListing, string>(__TAURI_INVOKE("skill_finder_list", { refresh })),
+	skillFinderInstall: (marketplace: string, plugin: string) => typedError<InstallOutcome, string>(__TAURI_INVOKE("skill_finder_install", { marketplace, plugin })),
+	skillFinderInstallProfile: (profile: Profile) => typedError<InstallOutcome[], string>(__TAURI_INVOKE("skill_finder_install_profile", { profile })),
+	skillFinderUninstall: (marketplace: string, plugin: string) => typedError<InstallOutcome, string>(__TAURI_INVOKE("skill_finder_uninstall", { marketplace, plugin })),
 	/**  The settings as the app is using them now. */
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
 	/**  Add a folder (or switch an existing entry back on). */
@@ -4701,6 +4705,9 @@ export type ClaimedFiles = {
 	attached: AttachedFile[],
 };
 
+/**  What the Skill Finder knows about the `claude` CLI. */
+export type ClaudeState = { kind: "Missing" } | { kind: "TooOld"; version: string } | { kind: "Unreadable" } | { kind: "Ready"; version: string };
+
 /**
  *  One kind of clean-up a script can opt in to (`CaseScript::cleanup`). Not to
  *  be confused with `StepScript::cleanup`, the flag that makes one step the
@@ -5705,6 +5712,16 @@ export type FindHit = {
 	replaceable: boolean,
 };
 
+export type FinderListing = {
+	profiles: ProfileInfo[],
+	kits: KitRow[],
+	pending: PendingKit[],
+	picks: PickRow[],
+	claude: ClaudeState,
+	writes_refused: string | null,
+	text_note: string | null,
+};
+
 export type Fixture = {
 	id: string,
 	name: string,
@@ -6021,6 +6038,18 @@ export type InlineImage = {
 export type InputKind = "text" | "target";
 
 /**
+ *  How one plugin's add or remove ended. `message` is the sentence the
+ *  screen shows; `terminal_command` is set when the person has to run it.
+ */
+export type InstallOutcome = {
+	plugin: string,
+	marketplace: string,
+	ok: boolean,
+	message: string,
+	terminal_command: string | null,
+};
+
+/**
  *  Emitted when `begin_test_case_writing` settles on where the finished
  *  JSON will be written. The frontend starts watching that path straight
  *  away, so the file folds into the queue the moment the assistant writes
@@ -6105,6 +6134,19 @@ export type JourneyPoint = {
 export type JourneyRow = {
 	y: number | null,
 	h: number | null,
+};
+
+export type KitRow = {
+	kit: string,
+	marketplace: string,
+	repo: string,
+	description: string | null,
+	skills: SkillLine[],
+	on_foundry: boolean,
+	installed: boolean,
+	enabled: boolean,
+	marketplace_known: boolean,
+	recommended_for: Profile[],
 };
 
 /**  A test's result in the newest report. */
@@ -6941,11 +6983,26 @@ export type PendingAsk = {
 	payload: unknown,
 };
 
+export type PendingKit = {
+	label: string,
+	recommended_for: Profile[],
+};
+
 /**
  *  One phrase, or a list of them: `"Total"` or `["Total", "Net pay"]`.
  *  Kept as the script wrote it, so a file round-trips unchanged.
  */
 export type Phrases = string | string[];
+
+export type PickRow = {
+	plugin: string,
+	marketplace: string,
+	repo: string,
+	blurb: string,
+	installed: boolean,
+	enabled: boolean,
+	marketplace_known: boolean,
+};
 
 /**
  *  The rule files the script pipeline follows, as the clone holds them.
@@ -7408,6 +7465,16 @@ export type PreviewStage = {
 export type PreviewStep = {
 	action: string,
 	expected: string | null,
+};
+
+/**  The roles the Skill Finder asks about. */
+export type Profile = "Developer" | "BusinessAnalyst" | "Dba" | "Qa";
+
+export type ProfileInfo = {
+	profile: Profile,
+	label: string,
+	kits: string[],
+	pending: string[],
 };
 
 export type Project = {
@@ -9105,6 +9172,13 @@ export type SkillJourneys = {
 	geometry: JourneyGeometry | null,
 	reason: string | null,
 	problems: string[],
+};
+
+export type SkillLine = {
+	name: string,
+	/**  The first sentence of `description`. */
+	summary: string | null,
+	description: string | null,
 };
 
 export type SkillNamesView = {

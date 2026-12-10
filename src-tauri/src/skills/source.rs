@@ -20,7 +20,7 @@ pub const LIST_FAILED: &str =
     "The skill list could not be read from GitHub. Check your connection, then try again. Settings → Logs has the details.";
 pub const RATE_LIMITED: &str = "GitHub is limiting requests from this network for now. Try again in an hour.";
 
-const MARKETPLACE_CAP: u64 = 1024 * 1024;
+pub const MARKETPLACE_CAP: u64 = 1024 * 1024;
 const USER_AGENT: &str = "phr-tcm";
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

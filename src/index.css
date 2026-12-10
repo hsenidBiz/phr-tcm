@@ -1521,6 +1521,12 @@ table {
     0% { transform: scaleY(0.2); opacity: 0.4; }
     100% { transform: scaleY(1); opacity: 1; }
   }
+  /* Skill Finder: the spark inside the lens twinkles. */
+  .group:hover .ng-skill-finder .ng-spark { animation: ng-spark-twinkle 0.7s ease-out; transform-box: fill-box; transform-origin: 50% 50%; }
+  @keyframes ng-spark-twinkle {
+    0% { transform: scale(0.3) rotate(0deg); opacity: 0.4; }
+    100% { transform: scale(1) rotate(90deg); opacity: 1; }
+  }
 
   /* Update Test Cases: the line runs off along itself into the arrowhead,
      which goes with it, then draws back in from the start, and the head

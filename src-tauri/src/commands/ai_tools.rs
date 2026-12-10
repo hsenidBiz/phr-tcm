@@ -32,15 +32,8 @@ use crate::db::credentials::{self, DbCredentialsForm, DbDatabase, DbSecrets};
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-pub(crate) fn home_dir() -> String {
-    std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_default()
-}
-
-fn appdata_dir() -> String {
-    std::env::var("APPDATA").unwrap_or_default()
-}
+pub(crate) use crate::claude_cli::home_dir;
+use crate::claude_cli::appdata_dir;
 
 /// `where <cmd>` on Windows - exits 0 with a match on stdout, non-zero
 /// when nothing is found. Runs with no console window flash.
@@ -55,33 +48,10 @@ fn is_on_path(cmd: &str) -> bool {
     command.output().map(|o| o.status.success()).unwrap_or(false)
 }
 
-/// `claude` as PATH resolves it. `where` honours PATHEXT, so this finds the
-/// npm `.cmd` shim as well as a native `.exe`; `Command::new("claude")`
-/// alone would only look for `claude.exe`. Falls back to the bare name so
-/// the spawn fails with "not found" rather than something stranger.
+/// `claude` as PATH resolves it, or the bare name so the spawn fails with
+/// "not found" rather than something stranger. See `claude_cli::on_path`.
 fn claude_on_path() -> PathBuf {
-    let mut command = Command::new("where");
-    command.arg("claude");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .map(str::trim)
-                .find(|l| {
-                    let l = l.to_ascii_lowercase();
-                    l.ends_with(".exe") || l.ends_with(".cmd") || l.ends_with(".bat")
-                })
-                .map(PathBuf::from)
-        })
-        .unwrap_or_else(|| PathBuf::from("claude"))
+    crate::claude_cli::on_path().unwrap_or_else(|| PathBuf::from("claude"))
 }
 
 /// A trimmed, non-empty working directory, or None.
@@ -1437,12 +1407,9 @@ fn run_claude_mcp_remove(
 }
 
 /// The Claude Code CLI's absolute path, or None when it is not where the
-/// installers put it. See `ai_tools::claude_cli_candidates` for why this
-/// does not simply trust PATH.
+/// installers put it. See `crate::claude_cli::at_install_paths`.
 fn claude_cli() -> Option<PathBuf> {
-    crate::ai_tools::claude_cli_candidates(&home_dir(), &appdata_dir())
-        .into_iter()
-        .find(|p| p.is_file())
+    crate::claude_cli::at_install_paths()
 }
 
 /// After `server_name` is registered with Claude Code in `scope`, take out
