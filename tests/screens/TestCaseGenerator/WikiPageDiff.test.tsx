@@ -10,6 +10,7 @@ const page = (p: Partial<PublishPage>): PublishPage => ({
   newText: null,
   oldText: null,
   omitted: null,
+  answersRemoved: [],
   ...p,
 });
 const twenty = (change?: number) =>

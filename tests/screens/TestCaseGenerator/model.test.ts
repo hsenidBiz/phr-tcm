@@ -109,7 +109,7 @@ const DRY = {
 test("the publish dry run is read page by page", () => {
   const v = readPublishPlan(DRY);
   expect(v?.parent).toEqual({ path: "/HR/Leave/Test Analysis", action: "create" });
-  expect(v?.pages[0]).toEqual({ file: "test-analysis/test-analysis.md", path: "/HR/Leave/Test Analysis/Test analysis", action: "create", newText: "# A\nB", oldText: null, omitted: null });
+  expect(v?.pages[0]).toEqual({ file: "test-analysis/test-analysis.md", path: "/HR/Leave/Test Analysis/Test analysis", action: "create", newText: "# A\nB", oldText: null, omitted: null, answersRemoved: [] });
   expect(v?.pages[1].omitted).toBe("too large to show the changes");
   expect(v?.attachments).toEqual([{ file: "test-analysis/journeys.svg", name: "journeys-1a2b.svg", action: "upload" }]);
   expect(v?.comment).toEqual({ task: 77, title: "Analyse leave", type: "Task", text: "Test analysis published." });
@@ -276,3 +276,11 @@ test("wikiMarkdown: an inline triple-backtick is not a fence, an unclosed fence 
   expect(wikiMarkdown("````\n#Code\n```\n#Still\n````\n#After")).toBe("````\n#Code\n```\n#Still\n````\n# After");
   expect(wikiMarkdown("~~~js`x\n#Code\n~~~")).toBe("~~~js`x\n#Code\n~~~");
 }); 
+test("a page's removed answers are read, and a bad shape fails closed", () => {
+  const page = { file: "test-analysis/questions-and-answers.md", path: "/F/Test Analysis/Questions and answers", action: "update", new_text: "a", old_text: "b" };
+  expect(readPublishPlan({ ...DRY, pages: [{ ...page, answers_removed: ["Q1", "Q4"] }] })!.pages[0].answersRemoved).toEqual(["Q1", "Q4"]);
+  expect(readPublishPlan({ ...DRY, pages: [page] })!.pages[0].answersRemoved).toEqual([]);
+  expect(readPublishPlan({ ...DRY, pages: [{ ...page, answers_removed: null }] })!.pages[0].answersRemoved).toEqual([]);
+  expect(readPublishPlan({ ...DRY, pages: [{ ...page, answers_removed: "Q1" }] })).toBeNull();
+  expect(readPublishPlan({ ...DRY, pages: [{ ...page, answers_removed: [1] }] })).toBeNull();
+});

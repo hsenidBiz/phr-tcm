@@ -22,6 +22,11 @@ export default function PublishConfirm({ plan }: { plan: PublishView }) {
             <span className="break-all font-mono text-xs text-text">{page.path}</span>
             <Badge>{isSavedAgain(page) ? "Saved again" : PILL[page.action]}</Badge>
           </div>
+          {page.answersRemoved.length > 0 && (
+            <p className="text-sm text-warning">
+              This removes or changes answers given on the wiki: {page.answersRemoved.join(", ")}.
+            </p>
+          )}
           <WikiPageDiff page={page} />
         </section>
       ))}

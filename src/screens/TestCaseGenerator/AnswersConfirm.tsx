@@ -45,6 +45,7 @@ export default function AnswersConfirm({
             newText: preview.new_text,
             oldText: preview.old_text,
             omitted: null,
+            answersRemoved: [],
           }}
         />
       </div>

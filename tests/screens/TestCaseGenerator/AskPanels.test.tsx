@@ -164,3 +164,20 @@ test("an update page with the same text reads Saved again, not Changes", () => {
   expect(within(sec).queryByText("Changes")).toBeNull();
   expect(within(sec).getByText("Saved again with the same text.")).toBeInTheDocument();
 });
+
+test("a publish that removes or changes answers given on the wiki says so above that page's changes", () => {
+  answers();
+  const payload = {
+    ...DRY,
+    pages: [
+      DRY.pages[0],
+      { ...DRY.pages[1], answers_removed: ["Q1", "Q4"] },
+    ],
+  };
+  render(<AskPanels feature="leave" ask={{ ...publish, payload }} onShowFeature={() => {}} />);
+  const section = screen.getByRole("region", { name: "Changes to /HR/Leave/Test Analysis/Questions and answers" });
+  expect(within(section).getByText("This removes or changes answers given on the wiki: Q1, Q4.")).toBeInTheDocument();
+  const other = screen.getByRole("region", { name: "Changes to /HR/Leave/Test Analysis/Test analysis" });
+  expect(within(other).queryByText(/answers given on the wiki/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Yes, upload to the wiki" })).toBeEnabled();
+});
