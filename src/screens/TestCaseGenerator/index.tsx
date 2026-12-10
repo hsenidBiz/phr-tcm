@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { PbiHit } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
@@ -12,6 +12,7 @@ import AskPanels from "./AskPanels";
 import DesignPanel from "./DesignPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import FeaturePicker from "./FeaturePicker";
+import type { Badge, Seek } from "./journeys/journeyModel";
 import { answerTargetKey, generatorKeys, useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus, WORKSPACE_READS } from "./queries";
 import { wikiTarget, type AnswerPage } from "./questions";
 import SendToQueue from "./SendToQueue";
@@ -46,6 +47,19 @@ export default function TestCaseGenerator({
   const ask = usePendingAsk();
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>("documents");
+  // A journeys badge sends the person to the document line or the question it names; n counts presses.
+  const [seek, setSeek] = useState<Seek | null>(null);
+  const presses = useRef(0);
+  const onBadge = useCallback((b: Badge) => {
+    const n = ++presses.current;
+    if (b.kind === "uac") {
+      setTab("documents");
+      setSeek({ kind: "uac", label: b.label, n });
+    } else {
+      setTab("analysis");
+      setSeek(b.num !== null ? { kind: "question", q: b.num, n } : null);
+    }
+  }, []);
   // The pick belongs to the organization it was made in (the screen is not remounted on a switch).
   const [picked, setPicked] = useState<{ org: string; page: AnswerPage } | null>(null);
   const page = picked && picked.org === org ? picked.page : null;
@@ -175,17 +189,25 @@ export default function TestCaseGenerator({
                   "-mb-px border-b-2 px-3 py-1.5 text-sm font-medium transition-colors",
                   tab === id ? "border-accent text-text" : "border-transparent text-muted hover:text-accent",
                 )}
-                onClick={() => setTab(id)}
+                onClick={() => {
+                  setTab(id);
+                  setSeek(null);
+                }}
               >
                 <span className="label-trim">{label}</span>
               </button>
             ))}
           </div>
-          {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} />}
+          {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} seek={seek?.kind === "uac" ? seek : null} />}
           {tab === "analysis" && (
             <div className="space-y-5">
-              <AnswersPanel key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`} org={org} target={{ kind: "workspace", feature }} />
-              <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} />
+              <AnswersPanel
+                key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`}
+                org={org}
+                target={{ kind: "workspace", feature }}
+                focus={seek?.kind === "question" ? seek : null}
+              />
+              <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} onBadge={onBadge} />
             </div>
           )}
           {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}

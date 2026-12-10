@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import DocumentsPanel from "../../../src/screens/TestCaseGenerator/DocumentsPanel";
 
 afterEach(() => clearMocks());
@@ -68,4 +68,32 @@ test("a picture under attachments is fetched through the command and shown as a 
   expect(pictures).toEqual([{ organization: "acme", feature: "leave", path: "requirement/attachments/screen 1.png" }]);
   expect(container.querySelector('img[src^="data:image/png;base64,AAAA"]')).not.toBeNull();
   expect(container.querySelectorAll("img")).toHaveLength(1);
+});
+
+function renderSeek(files: Record<string, string>, seek: { label: string; n: number }) {
+  Element.prototype.scrollIntoView = vi.fn();
+  mockIPC((cmd, args) => (cmd === "skill_workspace_file" ? files[(args as { path: string }).path] : null));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <DocumentsPanel org="acme" feature="leave" inputs={inputs} seek={seek} />
+    </QueryClientProvider>,
+  );
+}
+
+test("a UAC seek opens the first document that names it and marks the line", async () => {
+  const { container } = renderSeek({ "requirement/Doc A.md": "# Doc A\n\nNothing here.", "solution/Design.md": "# Design\n\nUAC 1.2 is whole days." }, { label: "UAC 1.2", n: 1 });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Design" })).toHaveAttribute("aria-pressed", "true"));
+  await waitFor(() => expect(container.querySelector("[data-seek]")).not.toBeNull());
+  const mark = container.querySelector("[data-seek]")!;
+  expect(mark.textContent).toContain("UAC 1.2 is whole days.");
+  expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(mark);
+});
+
+test("UAC 1.2 does not stop at UAC 1.20, and a label no document names leaves the pick", async () => {
+  const { container } = renderSeek({ "requirement/Doc A.md": "# Doc A\n\nUAC 1.20 only.", "solution/Design.md": "# Design" }, { label: "UAC 1.2", n: 1 });
+  await screen.findByText("UAC 1.20 only.");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.getByRole("button", { name: "Doc A" })).toHaveAttribute("aria-pressed", "true");
+  expect(container.querySelector("[data-seek]")).toBeNull();
 });

@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, expect, test, vi } from "vitest";
 import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
 import { setGeneratorFeature } from "../../../src/lib/generatorFeature";
+import { GEOMETRY } from "./journeys/geometry.fixture";
 
 afterEach(() => { clearMocks(); localStorage.clear(); setGeneratorFeature(null); });
 
@@ -307,4 +308,34 @@ test("the Analysis tab's typed answers do not follow a change of organization", 
   fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes" } });
   setOrg("beta");
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue(""));
+});
+
+test("a UAC badge opens the Documents tab and a question badge the Analysis tab at its card", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:tcm/x"), revokeObjectURL: vi.fn() }));
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_workspace_status")
+      return { ...STATUS, files: ["test-analysis/journeys.json"], inputs: [{ kind: "requirement", page: "/HR/Leave/Requirement/Doc A", file: "requirement/Doc A.md", version: null }] };
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    if (cmd === "skill_journeys_layout") return { geometry: GEOMETRY, reason: null, problems: [] };
+    if (cmd === "skill_workspace_file") return (args as { path: string }).path.startsWith("requirement") ? "# Doc A\n\nUAC 1.2 is whole days." : "";
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open UAC 1.2 in the documents" }));
+  expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
+  await waitFor(() => expect(document.querySelector("[data-seek]")).not.toBeNull());
+  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show Q1 in the answers (open)" }));
+  expect(screen.getByRole("tab", { name: "Analysis" })).toHaveAttribute("aria-selected", "true");
+  const box = await screen.findByRole("textbox", { name: "Answer to Q1" });
+  await waitFor(() => expect(document.activeElement).toBe(box));
 });
