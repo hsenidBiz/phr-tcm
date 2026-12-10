@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.11",
+    date: "2026-12-11",
+    items: [
+      "Skill Finder recognises a plugin that has to be added from a terminal more reliably, and shows the command to run",
+    ],
+  },
+  {
     version: "2.5.3-beta.10",
     date: "2026-12-11",
     items: [
