@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.9",
+    date: "2026-12-10",
+    items: [
+      "Test Case Generator (Experimental): the Analysis tab now draws a feature's user journeys in TCM's own style, with step cards, lanes you can fold, a key to the step kinds, and a filter that shows the steps for one acceptance criterion",
+      "Open the journeys in full screen; your folded lanes and filter come with you",
+      "Press a UAC badge to open the documents at that criterion, or a question badge to answer that question straight away",
+    ],
+  },
+  {
     version: "2.5.3-beta.8",
     date: "2026-12-10",
     items: [
