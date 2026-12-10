@@ -318,6 +318,9 @@ fn ado_id(case: &Value) -> Option<i64> {
 }
 
 /// The UACs of a test case are the ones on every branch that leads to it, then its own, once each.
+///
+/// Deliberate divergence: only a list counts. A `uac` that is a bare string (or any other shape) is ignored,
+/// not read as a one-item or character-by-character list.
 fn uac_list(v: Option<&Value>) -> Vec<Value> {
     v.and_then(Value::as_array).cloned().unwrap_or_default()
 }

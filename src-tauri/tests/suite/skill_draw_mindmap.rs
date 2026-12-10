@@ -882,7 +882,7 @@ fn an_old_design_file_without_a_module_still_loads() {
 fn the_example_counts_what_is_not_automated() {
     let c = check(&example(), true).unwrap();
     assert_eq!(c.left_out.len(), 2);
-    assert_eq!(c.by_tag.iter().map(Vec::len).collect::<Vec<_>>().len(), 4);
+    assert_eq!(c.by_tag.iter().map(Vec::len).collect::<Vec<_>>(), vec![9, 2, 5, 7]);
     assert_eq!(c.common_tags, vec!["Employee Documents", "document-upload", "my-documents"]);
     assert_eq!(c.by_uac.first().map(|u| u.0.as_str()), Some("UAC 1.1"));
 }

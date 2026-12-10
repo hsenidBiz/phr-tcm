@@ -57,6 +57,17 @@ fn each_change_adds_a_ledger_line() {
 }
 
 #[test]
+fn a_name_that_is_too_long_or_holds_a_control_character_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    workspace(root.path(), "my-feature");
+    let long = "m".repeat(1001);
+    assert_eq!(call(root.path(), json!({"feature":"my-feature","module":long})).unwrap_err().0, 400);
+    assert_eq!(call(root.path(), json!({"feature":"my-feature","area":"a
+b"})).unwrap_err().0, 400);
+    assert_eq!(call(root.path(), json!({"feature":"my-feature"})).unwrap(), json!({"module":null,"feature":null,"area":null}));
+}
+
+#[test]
 fn bad_requests_and_unknown_workspaces_are_refused() {
     let root = tempfile::tempdir().unwrap();
     workspace(root.path(), "my-feature");
@@ -65,7 +76,7 @@ fn bad_requests_and_unknown_workspaces_are_refused() {
     assert_eq!(call(root.path(), json!({"feature":"../x"})).unwrap_err().0, 400);
     let (code, msg) = call(root.path(), json!({"feature":"absent","module":"x"})).unwrap_err();
     assert_eq!(code, 404);
-    assert!(!msg.is_empty());
+    assert_eq!(msg, v2_lib::skills::workspace::NO_WORKSPACE);
     // the refused calls recorded nothing
     assert_eq!(call(root.path(), json!({"feature":"my-feature"})).unwrap(), json!({"module":null,"feature":null,"area":null}));
 }

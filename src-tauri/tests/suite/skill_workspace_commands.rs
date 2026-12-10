@@ -53,10 +53,17 @@ async fn the_commands_refuse_while_experimental_is_off() {
     let _off = SwitchOff;
     v2_lib::app_settings::init(d.path().to_path_buf());
     v2_lib::app_settings::update(|s| s.experimental = false).unwrap();
-    use v2_lib::commands::skill_workspace::{skill_workspace_file, skill_workspace_status, skill_workspaces};
+    use v2_lib::commands::skill_workspace::{
+        skill_design_cases, skill_workspace_file, skill_workspace_picture, skill_workspace_status, skill_workspaces,
+    };
     assert_eq!(skill_workspaces("org".into()).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_workspace_status("org".into(), "feature".into()).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_workspace_file("org".into(), "feature".into(), "x".into()).await, Err(NOT_ON.to_string()));
+    assert_eq!(skill_design_cases("org".into(), "feature".into(), None).await, Err(NOT_ON.to_string()));
+    assert_eq!(
+        skill_workspace_picture("org".into(), "feature".into(), "requirement/attachments/a.png".into()).await.map(|_| ()),
+        Err(NOT_ON.to_string())
+    );
 }
 
 #[tokio::test]

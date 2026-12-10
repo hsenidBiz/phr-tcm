@@ -49,6 +49,9 @@ pub fn common_tags(spec: &Value, pbi: i32, module: &str) -> Vec<String> {
 /// The tags of one test case: its own, one `RTM/<uac>` for each of its UACs, then `common`.
 /// Azure DevOps ends a tag at ";" or ",", so one that holds either gets a space there;
 /// blanks and repeats are dropped, in order.
+///
+/// Deliberate divergence: a falsy UAC (null, empty, 0, false) gets no `RTM/` tag. Python would tag it
+/// `RTM/` or `RTM/None`, a tag nobody wants on a work item.
 pub fn case_tags(case: &Value, common: &[String]) -> Vec<String> {
     let mut raw: Vec<String> = items(case.get("tags")).into_iter().filter_map(text_of).collect();
     raw.extend(items_all(case.get("_uacs")).into_iter().filter(|u| truthy(Some(u))).map(|u| format!("{RTM}{}", py_str(&u))));

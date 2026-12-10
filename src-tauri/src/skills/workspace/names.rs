@@ -8,15 +8,17 @@ use serde_json::{json, Value};
 
 use super::common::today;
 use super::registry::{log, save};
+use super::sources::clean;
 use super::{open_in, SETUP_LOCK};
 
-const BAD_REQUEST: &str = "Say which workspace: feature, and module, feature_name and/or area as text.";
+pub(crate) const BAD_REQUEST: &str = "Say which workspace: feature, and module, feature_name and/or area as text.";
 
 /// One name from the body: absent stays `None`, text is stripped.
 fn given(body: &Value, key: &str) -> Result<Option<String>, (u16, String)> {
     match body.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s.trim().to_string())),
+        // The same length and character limits as the other recorded text; an empty one clears.
+        Some(Value::String(s)) => clean(&key.replace('_', " "), s).map(|v| Some(v.unwrap_or_default())).map_err(|m| (400, m)),
         Some(_) => Err((400, BAD_REQUEST.to_string())),
     }
 }

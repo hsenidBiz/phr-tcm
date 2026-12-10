@@ -602,7 +602,7 @@ async fn the_same_full_title_on_the_pbi_is_reported_by_full_title() {
 }
 
 #[tokio::test]
-async fn design_cases_whose_short_titles_match_under_different_areas_are_not_duplicates() {
+async fn the_same_full_title_twice_in_the_design_is_still_refused() {
     let root = tempfile::tempdir().unwrap();
     let cases = json!({"feature": "F", "topics": [{"label": "T", "cases": [
         {"id": "TC01", "title": "Same", "steps": []}, {"id": "TC02", "title": "same", "steps": []}]}]});
