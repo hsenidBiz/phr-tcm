@@ -247,3 +247,36 @@ test("the installed screen says where the skill is set up", async () => {
     get_app_settings: { skill_folders: [{ path: "C:\\Work\\Proj", enabled: true }] } });
   expect(await screen.findByText("Set up for: Proj")).toBeInTheDocument();
 });
+
+function renderTwoOrgs(answers: Record<string, unknown>) {
+  mockIPC((cmd) => (cmd in answers ? answers[cmd] : null));
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ui = (org: string) => (
+    <QueryClientProvider client={qc}>
+      <TestCaseGenerator org={org} project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>
+  );
+  const r = render(ui("acme"));
+  return (org: string) => r.rerender(ui(org));
+}
+
+test("a picked page and its typed answers do not follow a change of organization", async () => {
+  const setOrg = renderTwoOrgs({ skills_list_installed: [], search_wiki_pages: [HIT], skill_questions_read: PAGE_READ });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Find the feature's wiki page" }), { target: { value: "Leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes" } });
+  setOrg("beta");
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Questions for Leave" })).toBeNull());
+  expect(screen.queryByRole("textbox", { name: "Answer to Q1" })).toBeNull();
+});
+
+test("the Analysis tab's typed answers do not follow a change of organization", async () => {
+  const setOrg = renderTwoOrgs({
+    skills_list_installed: INSTALLED, skill_workspaces: ONE, skill_workspace_status: STATUS,
+    skill_ask_pending: null, skill_questions_read: PAGE_READ,
+  });
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes" } });
+  setOrg("beta");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue(""));
+});

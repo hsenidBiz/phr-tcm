@@ -46,7 +46,10 @@ export default function TestCaseGenerator({
   const ask = usePendingAsk();
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>("documents");
-  const [page, setPage] = useState<AnswerPage | null>(null);
+  // The pick belongs to the organization it was made in (the screen is not remounted on a switch).
+  const [picked, setPicked] = useState<{ org: string; page: AnswerPage } | null>(null);
+  const page = picked && picked.org === org ? picked.page : null;
+  const setPage = (p: AnswerPage | null) => setPicked(p ? { org, page: p } : null);
 
   const list = workspaces.data ?? [];
   const feature = saved && list.some((w) => w.feature === saved) ? saved : list.length === 1 ? list[0].feature : null;
@@ -65,7 +68,7 @@ export default function TestCaseGenerator({
   const questions = (p: AnswerPage, onClose: (() => void) | null) => {
     const target = wikiTarget(p);
     return (
-      <section aria-label={`Questions for ${p.title}`} className="space-y-3">
+      <section key={org} aria-label={`Questions for ${p.title}`} className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-text">{`Questions for ${p.title}`}</h2>
           {onClose && (
@@ -75,7 +78,7 @@ export default function TestCaseGenerator({
             </Button>
           )}
         </div>
-        <AnswersPanel key={answerTargetKey(target)} org={org} target={target} />
+        <AnswersPanel key={`${org}|${answerTargetKey(target)}`} org={org} target={target} />
       </section>
     );
   };
@@ -175,7 +178,7 @@ export default function TestCaseGenerator({
           {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} />}
           {tab === "analysis" && (
             <div className="space-y-5">
-              <AnswersPanel key={answerTargetKey({ kind: "workspace", feature })} org={org} target={{ kind: "workspace", feature }} />
+              <AnswersPanel key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`} org={org} target={{ kind: "workspace", feature }} />
               <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} />
             </div>
           )}
