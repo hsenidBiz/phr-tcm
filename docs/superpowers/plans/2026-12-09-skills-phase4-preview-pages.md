@@ -210,7 +210,7 @@ impl BlockKind {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct PreviewStep { pub action: String, pub expected: Option<String> }
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
-pub struct PreviewCase { pub title: String, pub priority: Option<u8>, pub tags: Vec<String>, pub preconditions: Option<String>, pub steps: Vec<PreviewStep> }
+pub struct PageCase { pub title: String, pub priority: Option<u8>, pub tags: Vec<String>, pub preconditions: Option<String>, pub steps: Vec<PreviewStep> }
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct PreviewQuestion { pub question: String, pub answer: Option<String> }
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
@@ -222,7 +222,7 @@ pub enum BlockData {
     DocumentViewer { text: String },
     FilePicker { files: Vec<String> },
     DiagramArea { svg: String },
-    CaseList { cases: Vec<PreviewCase> },
+    CaseList { cases: Vec<PageCase> },
     QuestionList { questions: Vec<PreviewQuestion> },
     StageTable { stages: Vec<PreviewStage> },
     ReviewPanel { prompt: String, items: Vec<String> },
@@ -240,7 +240,7 @@ pub fn svg_problem(svg: &str) -> Option<&'static str>;
 
 - [ ] **Step 1: failing tests** in `skill_page_data.rs`:
   - `blocks_match_the_known_ui_blocks`: `BLOCKS` as a set equals `v2_lib::skills::tcm_map::KNOWN_UI_BLOCKS` as a set; every `BlockKind::parse(name)` round-trips through `.name()`.
-  - `stand_in_values_become_typed_data`: one assertion per block, e.g. `block_data(BlockKind::CaseList, &json!({"cases":[{"title":"Carry forward","priority":2,"steps":[{"action":"Open","expected":"Shown"}],"extra":1}]}), "v")` equals `Ok(BlockData::CaseList{cases: vec![PreviewCase{ title:"Carry forward".into(), priority:Some(2), tags:vec![], preconditions:None, steps: vec![PreviewStep{action:"Open".into(), expected:Some("Shown".into())}] }]})` (unknown `extra` ignored); a bare array works the same.
+  - `stand_in_values_become_typed_data`: one assertion per block, e.g. `block_data(BlockKind::CaseList, &json!({"cases":[{"title":"Carry forward","priority":2,"steps":[{"action":"Open","expected":"Shown"}],"extra":1}]}), "v")` equals `Ok(BlockData::CaseList{cases: vec![PageCase{ title:"Carry forward".into(), priority:Some(2), tags:vec![], preconditions:None, steps: vec![PreviewStep{action:"Open".into(), expected:Some("Shown".into())}] }]})` (unknown `extra` ignored); a bare array works the same.
   - `wrong_shapes_name_the_field`: `block_data(BlockKind::QuestionList, &json!("x"), "sections[1].source.value")` is `Err(vec!["sections[1].source.value: a question_list is a list of { question, answer }".into()])`; `CaseList` with `[{"title":""},{"title":"ok","priority":7}]` returns BOTH `...: a case_list is a list of cases, each with a title` and `...: case 2: priority is 1 to 4`.
   - `limits_are_enforced`: 301 cases → `...: at most 300 cases`; a 32 769-char markdown → `...: at most 32768 characters`; 201 file names → `...: at most 200 file names`.
   - `svg_with_script_or_outside_link_is_refused`: `svg_problem` is `None` for `<svg xmlns="http://www.w3.org/2000/svg"><a href="#n1"><rect/></a></svg>` (the xmlns attribute is not an href) and for an `<?xml ...?>` prolog before `<svg`; `Some("a script")` for `<svg><SCRIPT>`, `Some("a foreignObject")`, `Some("an event attribute")` for `<rect onload ="x"/>`, `Some("an outside link")` for `<image href="https://x/y.png"/>` and `xlink:href='file:///c:/a'`. `block_data(DiagramArea, &json!("<svg><script/></svg>"), "f")` is `Err(vec!["f: the SVG has a script - TCM shows plain drawings only"])`; `json!("<div/>")` → `f: a diagram_area is an SVG drawing starting with <svg`.
