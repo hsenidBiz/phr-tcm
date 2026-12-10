@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.7",
+    date: "2026-12-10",
+    items: [
+      "Skills (Experimental): the skill tools and the /tcm:generate-test-cases and /tcm:convert-skill commands now work only in the folders you choose in Settings → Skills → Skill folders, instead of everywhere on this computer",
+      "Test Case Generator shows which folders it is set up for, with a button to set one up",
+    ],
+  },
+  {
     version: "2.5.3-beta.6",
     date: "2026-12-10",
     items: [
