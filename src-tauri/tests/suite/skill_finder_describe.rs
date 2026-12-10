@@ -57,6 +57,17 @@ async fn mount_file(server: &MockServer, file: &str, body: Vec<u8>) {
         .await;
 }
 
+/// A valid SKILL.md (front matter with a description) padded with body text to `total` bytes.
+fn padded_skill_md(description: &str, total: usize) -> Vec<u8> {
+    let mut out = format!("---
+name: x
+description: {description}
+---
+").into_bytes();
+    out.resize(total, b'a');
+    out
+}
+
 fn skill_md(description: &str) -> Vec<u8> {
     format!("---\nname: x\ndescription: {description}\n---\nBody\n").into_bytes()
 }
@@ -99,7 +110,7 @@ async fn an_oversized_skill_md_blanks_only_that_skill() {
     mount_head(&server, 200, None).await;
     mount_tree(&server).await;
     mount_file(&server, ".claude-plugin/marketplace.json", MARKETPLACE.as_bytes().to_vec()).await;
-    mount_file(&server, "plugins/dev-kit/skills/phx-debugger/SKILL.md", vec![b'a'; SKILL_MD_CAP as usize + 1]).await;
+    mount_file(&server, "plugins/dev-kit/skills/phx-debugger/SKILL.md", padded_skill_md("Fixes a bug.", SKILL_MD_CAP as usize + 1)).await;
     mount_file(&server, "plugins/dev-kit/skills/hrm-notification/SKILL.md", skill_md("Sends notices.")).await;
     mount_file(&server, "plugins/ba-kit/skills/phx-write-frd/SKILL.md", skill_md("Writes an FRD.")).await;
     let src = GithubFoundry::loopback(port_of(&server));
@@ -110,6 +121,21 @@ async fn an_oversized_skill_md_blanks_only_that_skill() {
     assert_eq!((big.summary.as_deref(), big.description.as_deref()), (None, None));
     assert_eq!(kits[0].skills[0].summary.as_deref(), Some("Sends notices."));
     assert_eq!(kits[1].skills[0].summary.as_deref(), Some("Writes an FRD."));
+}
+
+#[tokio::test]
+async fn a_valid_skill_md_at_the_cap_still_has_its_description() {
+    let server = MockServer::start().await;
+    mount_head(&server, 200, None).await;
+    mount_tree(&server).await;
+    mount_file(&server, ".claude-plugin/marketplace.json", MARKETPLACE.as_bytes().to_vec()).await;
+    mount_file(&server, "plugins/dev-kit/skills/phx-debugger/SKILL.md", padded_skill_md("Fixes a bug.", SKILL_MD_CAP as usize)).await;
+    mount_file(&server, "plugins/dev-kit/skills/hrm-notification/SKILL.md", skill_md("Sends notices.")).await;
+    mount_file(&server, "plugins/ba-kit/skills/phx-write-frd/SKILL.md", skill_md("Writes an FRD.")).await;
+    let src = GithubFoundry::loopback(port_of(&server));
+    let listing = list_available(&src).await.unwrap();
+    let kits = describe(&src, &listing).await.unwrap();
+    assert_eq!(kits[0].skills[1].summary.as_deref(), Some("Fixes a bug."));
 }
 
 #[tokio::test]
