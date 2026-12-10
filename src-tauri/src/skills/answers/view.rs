@@ -27,3 +27,27 @@ pub struct AnswerInput {
     #[serde(default)]
     pub document_updated: Option<String>,
 }
+
+/// Where the questions are: a workspace on this machine, or a feature page on the wiki.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AnswerTarget {
+    Workspace { feature: String },
+    Wiki { project: String, wiki: String, path: String },
+}
+
+/// What reading a feature's questions page found.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum QuestionsRead {
+    LocalOnly,
+    NotPublished,
+    Page {
+        title: String,
+        page_path: String,
+        text: String,
+        version: String,
+        answering_as: Option<String>,
+        newer_on_wiki: bool,
+    },
+}
