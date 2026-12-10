@@ -23,7 +23,7 @@ use crate::ai_tools::{
 };
 pub use super::command_files::{
     remove_agents_in, sync_agents, sync_commands, write_agents_in, write_agents_on, write_commands_in,
-    write_commands_with,
+    write_commands_with, remove_commands_for, remove_skill_commands_in, write_commands_for, write_skill_commands_with,
 };
 use super::command_files::{clone_now, remove_commands_in};
 use crate::allow_record::{scope_key, AllowRecord};

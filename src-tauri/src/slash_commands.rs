@@ -740,6 +740,7 @@ pub fn command_files_for(home: &str, disabled: &[String]) -> Vec<(PathBuf, Strin
 pub fn command_files_in(dir: &std::path::Path, disabled: &[String]) -> Vec<(PathBuf, String)> {
     let mut files: Vec<(PathBuf, String)> = COMMANDS
         .iter()
+        .filter(|c| !SKILL_COMMANDS.contains(&c.stem))
         .filter(|c| !command_off(c, disabled))
         .map(|c| (dir.join(format!("{}.md", c.stem)), command_markdown(c)))
         .collect();
@@ -751,6 +752,20 @@ pub fn command_files_in(dir: &std::path::Path, disabled: &[String]) -> Vec<(Path
         files.push((dir.join(format!("{old}.md")), renamed_command_markdown(old, spec)));
     }
     files
+}
+
+/// The commands that belong to a skill folder, not to the ordinary set.
+pub const SKILL_COMMANDS: &[&str] = &["generate-test-cases", "convert-skill"];
+
+/// The skill commands for `dir`: the `COMMANDS` entries whose stem is in
+/// `SKILL_COMMANDS` and that `command_off` lets through.
+pub fn skill_command_files_in(dir: &std::path::Path, disabled: &[String]) -> Vec<(PathBuf, String)> {
+    COMMANDS
+        .iter()
+        .filter(|c| SKILL_COMMANDS.contains(&c.stem))
+        .filter(|c| !command_off(c, disabled))
+        .map(|c| (dir.join(format!("{}.md", c.stem)), command_markdown(c)))
+        .collect()
 }
 
 /// Whether a command is not written: its tool is off, or it is the skill

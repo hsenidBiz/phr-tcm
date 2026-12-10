@@ -9,7 +9,7 @@ use super::ai_tools::{home_dir, not_in_dev, root_of};
 use crate::ai_tools::{atomic_write};
 use crate::autorun::pw_rules::without_read_dates;
 use crate::slash_commands::{
-    agent_dir, command_dir, command_files_in, legacy_command_path, project_agent_dir,
+    agent_dir, command_dir, command_files_in, skill_command_files_in, SKILL_COMMANDS, legacy_command_path, project_agent_dir,
     project_command_dir, remove_legacy_command, AGENT_PREFIX, COMMAND_MARKER,
 };
 
@@ -165,6 +165,20 @@ pub fn write_commands_in(dir: &std::path::Path, disabled: &[String]) -> Result<(
 /// (`ai_tools::effective_disabled_under`), so a caller - a test - can say
 /// whether app Basic mode is on without touching the process-wide setting.
 pub fn write_commands_with(dir: &std::path::Path, effective: &[String]) -> Result<(), String> {
+    write_commands_for(dir, effective, crate::skill_folders::command_dir_is_on(&crate::skill_folders::current(), dir))
+}
+
+/// A marker-stamped file of ours named for one of the skill commands.
+fn is_our_skill_command(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()) == Some("md")
+        && path.file_stem().and_then(|n| n.to_str()).is_some_and(|n| SKILL_COMMANDS.contains(&n))
+        && matches!(std::fs::read_to_string(path), Ok(t) if t.contains(COMMAND_MARKER))
+}
+
+/// Write the ordinary command set into `dir`. The sweep takes a
+/// marker-stamped skill command unless `keep_skill` (the folder is a skill
+/// folder, whose copies `write_skill_commands_with` keeps).
+pub fn write_commands_for(dir: &std::path::Path, effective: &[String], keep_skill: bool) -> Result<(), String> {
     // An earlier version wrote one top-level GLOBAL file. Leaving it would
     // put `/tcm-testcases` in the picker beside the namespaced set. Only
     // ours, and only when writing the global set.
@@ -190,7 +204,7 @@ pub fn write_commands_with(dir: &std::path::Path, effective: &[String]) -> Resul
             if path.extension().and_then(|e| e.to_str()) != Some("md") {
                 continue;
             }
-            let keep = wanted.iter().any(|(p, _)| *p == path);
+            let keep = wanted.iter().any(|(p, _)| *p == path) || (keep_skill && is_our_skill_command(&path));
             if !keep && matches!(std::fs::read_to_string(&path), Ok(t) if t.contains(COMMAND_MARKER)) {
                 let _ = std::fs::remove_file(&path);
             }
@@ -217,10 +231,61 @@ pub fn write_commands_with(dir: &std::path::Path, effective: &[String]) -> Resul
     }
 }
 
+/// Write a skill folder's skill commands into `dir`, and nothing else. A
+/// marker-stamped skill file that is no longer wanted goes; a file without
+/// the marker is never overwritten or removed.
+pub fn write_skill_commands_with(dir: &std::path::Path, effective: &[String]) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
+    let wanted = skill_command_files_in(dir, effective);
+    for stem in SKILL_COMMANDS {
+        let path = dir.join(format!("{stem}.md"));
+        if !wanted.iter().any(|(p, _)| *p == path) && is_our_skill_command(&path) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    let mut first_error: Option<String> = None;
+    for (path, contents) in wanted {
+        if matches!(std::fs::read_to_string(&path), Ok(t) if !t.contains(COMMAND_MARKER)) {
+            let msg = format!("{} already exists and was not written by this app - left alone", path.display());
+            first_error.get_or_insert(msg);
+            continue;
+        }
+        if let Err(e) = atomic_write(&path, &contents) {
+            first_error.get_or_insert(e);
+        }
+    }
+    match first_error {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Take a skill folder's skill commands away: ours only, then the folder if
+/// that leaves it empty.
+pub fn remove_skill_commands_in(dir: &std::path::Path) -> Result<(), String> {
+    for stem in SKILL_COMMANDS {
+        let path = dir.join(format!("{stem}.md"));
+        if is_our_skill_command(&path) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+    Ok(())
+}
+
 /// Take a command set away with its registration - a command pointing at
 /// tools that are no longer connected is worse than none. Ours only.
 pub(crate) fn remove_commands_in(dir: &std::path::Path) -> Result<(), String> {
+    remove_commands_for(dir, crate::skill_folders::command_dir_is_on(&crate::skill_folders::current(), dir))
+}
+
+/// `remove_commands_in` with `keep_skill` said: a marker-stamped skill
+/// command goes too, unless `keep_skill`.
+pub fn remove_commands_for(dir: &std::path::Path, keep_skill: bool) -> Result<(), String> {
     let mut paths: Vec<PathBuf> = command_files_in(dir, &[]).into_iter().map(|(p, _)| p).collect();
+    if !keep_skill {
+        paths.extend(SKILL_COMMANDS.iter().map(|s| dir.join(format!("{s}.md"))));
+    }
     if dir == command_dir(&home_dir()) {
         paths.push(legacy_command_path(&home_dir()));
     }
