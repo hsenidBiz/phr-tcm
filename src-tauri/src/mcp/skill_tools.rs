@@ -21,6 +21,9 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
                 "wiki": { "type": "string", "description": "The wiki's id or name, when the page is a path." },
                 "feature": { "type": "string", "description": "The feature's name, when there is no wiki page." },
                 "prefer": { "type": "string", "enum": ["wiki", "local"], "description": "Which copy wins when both exist." },
+                "requirement": { "type": "array", "items": { "type": "string" }, "description": "Pages to take as requirement documents, with the pages under them. A path under the feature page, or a full page path. Saved for later setups." },
+                "solution": { "type": "array", "items": { "type": "string" }, "description": "Pages to take as solution documents, with the pages under them. Saved for later setups." },
+                "leave_out": { "type": "array", "items": { "type": "string" }, "description": "Pages to leave out, with the pages under them. Saved for later setups." },
             }), &[]),
         },
         {

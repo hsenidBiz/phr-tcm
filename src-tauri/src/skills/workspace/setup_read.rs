@@ -3,7 +3,7 @@
 //! (GET) and the workspace; the only writes are the workspace's own files.
 //! Sentences carry no URL and no local path.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -11,7 +11,11 @@ use serde_json::json;
 
 use super::registry::{load, new_registry, Registry, WikiBlock};
 use super::setup::{
-    apply_setup, describe, feature_number, leaf, normalize_path, pick_folder, plan_setup, Prefer, Snapshot, NO_REQUIREMENT,
+    apply_setup, check_same_feature, describe, feature_number, leaf, normalize_path, pick_folder, plan_setup, Document, Prefer,
+    Snapshot, NO_REQUIREMENT,
+};
+use super::sorting::{
+    documents, opening, opening_candidates, pages_under, placed, rel_path, sort_choices, sort_pages, Waiting, KINDS,
 };
 use super::stages::STAGES;
 use super::common::{ado_text, blocking, fail, reply, sign_in_first, today, Failure};
@@ -68,29 +72,67 @@ fn feature_id_of(feature: &VersionedPage) -> Result<i64, Failure> {
     })
 }
 
-/// Read the feature page, its tree, the Requirement and Solution documents and the stages' pages.
+/// Read the feature page and the tree under it.
 /// `stored_id` is the id a refresh already holds: the path is then taken as it is and no id is needed.
-async fn read_snapshot(c: &AdoClient, w: &WikiRef, feature_path: &str, stored_id: Option<i64>) -> Result<Snapshot, Failure> {
+async fn read_feature(
+    c: &AdoClient,
+    w: &WikiRef,
+    feature_path: &str,
+    stored_id: Option<i64>,
+) -> Result<(VersionedPage, TreeNode), Failure> {
     let feature = find_feature_page(c, w, feature_path, stored_id.is_none()).await?;
     if stored_id.is_none() {
         feature_id_of(&feature)?;
     }
     let tree = c.wiki_tree(w, &feature.path).await.map_err(|e| ado_text(&e))?;
+    Ok((feature, tree))
+}
+
+/// Read what the places in `reg` choose: the document pages of every sorted page, the start of
+/// every page that waits, and the stages' pages. `sort_lines`: the ledger lines of this setup's choices.
+async fn read_snapshot(
+    c: &AdoClient,
+    w: &WikiRef,
+    reg: &Registry,
+    feature: VersionedPage,
+    tree: TreeNode,
+    sort_lines: Vec<String>,
+) -> Result<Snapshot, Failure> {
+    let (roots, waiting) = sort_pages(reg, &tree);
+    if waiting.is_empty() && !roots.iter().any(|r| r.kind == "requirement") {
+        return Err(fail(400, NO_REQUIREMENT));
+    }
     let mut inputs = Vec::new();
-    for kind in ["requirement", "solution"] {
-        let node = kids(&tree).iter().find(|k| leaf(&k.path).to_lowercase().starts_with(kind));
-        let Some(node) = node else {
-            if kind == "requirement" {
-                return Err(fail(400, NO_REQUIREMENT));
-            }
-            continue;
-        };
-        let docs: Vec<&TreeNode> = if kids(node).is_empty() { vec![node] } else { kids(node).iter().collect() };
-        for d in docs {
-            let page = read_content(c, w, &d.path).await?;
-            let deeper = if std::ptr::eq(d, node) { 0 } else { kids(d).len() };
-            inputs.push((kind.to_string(), page, deeper));
+    for kind in KINDS {
+        let mut taken = BTreeSet::new();
+        let of_kind: Vec<_> = roots.iter().filter(|r| r.kind == kind).collect();
+        for (node, name) in documents(reg, &of_kind, &mut taken).map_err(|m| fail(400, m))? {
+            let page = read_content(c, w, &node.path).await?;
+            inputs.push(Document { kind: kind.to_string(), page, file: format!("{kind}/{name}.md"), has_kids: !kids(node).is_empty() });
         }
+    }
+    let mut unsorted = Vec::new();
+    for node in &waiting {
+        // The feature page waits alone: the pages under it are the command's own.
+        let is_tree = std::ptr::eq(*node, &tree);
+        let candidates = opening_candidates(node, &tree);
+        let mut texts = BTreeMap::new();
+        for page in &candidates {
+            let text = read_content(c, w, &page.path).await?.content;
+            let found = !text.trim().is_empty();
+            texts.insert(page.path.clone(), text);
+            if found {
+                break;
+            }
+        }
+        let start = opening(&reg.wiki.feature_path, &candidates, &texts);
+        let pages = (!is_tree).then(|| pages_under(node).iter().map(|k| rel_path(&reg.wiki.feature_path, &k.path)).collect());
+        unsorted.push(Waiting {
+            page: rel_path(&reg.wiki.feature_path, &node.path),
+            pages,
+            read_from: start.read_from,
+            starts_with: start.starts_with,
+        });
     }
     let mut stage_pages = BTreeMap::new();
     for spec in STAGES.iter() {
@@ -102,7 +144,8 @@ async fn read_snapshot(c: &AdoClient, w: &WikiRef, feature_path: &str, stored_id
         }
         stage_pages.insert(spec.key, pages);
     }
-    Ok(Snapshot { feature, tree, inputs, stage_pages })
+    let sorted = placed(&roots);
+    Ok(Snapshot { feature, tree, inputs, sorted, unsorted, sorting: reg.sorting.clone(), sort_lines, stage_pages })
 }
 
 async fn read_content(c: &AdoClient, w: &WikiRef, path: &str) -> Result<VersionedPage, Failure> {
@@ -123,6 +166,13 @@ struct SetupBody {
     prefer: Option<String>,
     #[serde(default)]
     feature: Option<String>,
+    /// Pages (full paths or paths under the feature page) to take as requirements, as solutions, or to leave out.
+    #[serde(default)]
+    requirement: Vec<String>,
+    #[serde(default)]
+    solution: Vec<String>,
+    #[serde(default)]
+    leave_out: Vec<String>,
 }
 
 /// Where the registry's wiki is, in the signed-in organization (never the registry's own).
@@ -196,28 +246,33 @@ async fn setup_inner(
         (None, Some((_, reg))) => Some(reg.wiki.feature_id),
         _ => None,
     };
-    let snap = read_snapshot(c, &w, &feature_path, stored_id).await?;
+    let (feature, tree) = read_feature(c, &w, &feature_path, stored_id).await?;
     let feature_id = match stored_id {
         Some(id) => id,
-        None => feature_id_of(&snap.feature)?,
+        None => feature_id_of(&feature)?,
     };
     let folder = match &named {
         Some((f, _)) => f.clone(),
-        None => pick_folder(work_root, &snap.feature.path, feature_id).map_err(|m| fail(400, m))?,
+        None => pick_folder(work_root, &feature.path, feature_id).map_err(|m| fail(400, m))?,
     };
     let block = WikiBlock {
         organization: format!("https://dev.azure.com/{}", percent_encode_segment(&w.org)),
         project: w.project.clone(),
         wiki: w.wiki.clone(),
-        feature_path: normalize_path(&snap.feature.path),
+        feature_path: normalize_path(&feature.path),
         feature_id,
     };
 
-    // Plan against the files as they are now; the attachments are read next, then the plan is made again.
-    let plan = {
+    // The workspace as it is now (or a new one) takes the places just given, and they decide which pages are read.
+    let (snap, plan) = {
         let dir = feature_dir_in(work_root, &folder).map_err(|e| fail(400, e))?;
-        let reg = load(&dir).map_err(|e| fail(500, e))?.unwrap_or_else(|| new_registry(block.clone()));
-        plan_setup(&dir, &reg, &snap, prefer).map_err(|m| fail(400, m))?
+        let mut reg = load(&dir).map_err(|e| fail(500, e))?.unwrap_or_else(|| new_registry(block.clone()));
+        check_same_feature(&reg, &feature.path).map_err(|m| fail(400, m))?;
+        let lines = sort_choices(&mut reg, &tree, &req.requirement, &req.solution, &req.leave_out).map_err(|m| fail(400, m))?;
+        let snap = read_snapshot(c, &w, &reg, feature, tree, lines).await?;
+        // Plan against the files as they are now; the attachments are read next, then the plan is made again.
+        let plan = plan_setup(&dir, &reg, &snap, prefer).map_err(|m| fail(400, m))?;
+        (snap, plan)
     };
     let mut fetched = BTreeMap::new();
     for (key, name) in &plan.fetch {

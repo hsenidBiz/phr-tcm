@@ -16,15 +16,16 @@ use super::registry::{
     file_sha, load, local_changed, log, read_cases, save, stage_files, stage_of, stage_of_mut, status, text_sha,
     AttRec, Input, PageRec, Registry,
 };
+use super::sorting::{Placed, Waiting};
 use super::stages::{StageSpec, ATTACHMENT_TYPES, STAGES};
 use super::{feature_dir_in, join_no_links, valid_feature};
 use crate::ado::wiki_read::{TreeNode, VersionedPage};
 use crate::fs_safe::{plain_folder_name, safe_entry};
 
-pub const NO_REQUIREMENT: &str = "The feature page has no Requirement sub-page";
+pub const NO_REQUIREMENT: &str = "No page under the feature page was taken as a requirement";
 pub const STALE_REASON: &str = "a requirement or solution page changed on the wiki";
 const INPUT_FOLDERS: [&str; 2] = ["requirement", "solution"];
-const MAX_NAME_CHARS: usize = 100;
+const ATTACHMENTS_FOLDER: &str = "attachments";
 const MAX_ATTACHMENT_NAME_BYTES: usize = 200;
 const MAX_FOLDER_CHARS: usize = 60;
 const WRITE_FAILED: &str = "A workspace file could not be written.";
@@ -32,13 +33,28 @@ const WRITE_FAILED: &str = "A workspace file could not be written.";
 /// A picture of a wiki image link in a document: `![alt](/.attachments/...`.
 static PICTURE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\(/\.attachments/").expect("picture pattern"));
 
-/// What setup read from the wiki. `inputs`: (kind, the document page with its
-/// text, how many pages lie under it that were not read).
+/// One document page setup read: its kind (`requirement` or `solution`), the page with its text,
+/// the workspace file it goes to (`<kind>/<name>.md`), and whether pages lie under it on the wiki.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    pub kind: String,
+    pub page: VersionedPage,
+    pub file: String,
+    pub has_kids: bool,
+}
+
+/// What setup read from the wiki.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub feature: VersionedPage,
     pub tree: TreeNode,
-    pub inputs: Vec<(String, VersionedPage, usize)>,
+    pub inputs: Vec<Document>,
+    /// Where each sorted page went, and the pages that wait for the person to sort them.
+    pub sorted: Vec<Placed>,
+    pub unsorted: Vec<Waiting>,
+    /// The workspace's saved places after this setup's choices, and the ledger line of each change.
+    pub sorting: BTreeMap<String, String>,
+    pub sort_lines: Vec<String>,
     /// Stage key -> local file -> the wiki page of it, for the pages that exist.
     pub stage_pages: BTreeMap<&'static str, BTreeMap<String, VersionedPage>>,
 }
@@ -82,24 +98,13 @@ fn belongs_to(old: &str, new: &str) -> String {
     format!("This workspace belongs to {old}: use another folder for {new}")
 }
 
-/// `safe_name` of the published script, kept to names Windows takes literally.
-fn safe_name(name: &str) -> Option<String> {
-    let replaced: String = name
-        .chars()
-        .map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '-' } else { c })
-        .collect();
-    let trim = |s: &str| s.trim_matches(|c| c == ' ' || c == '.').to_string();
-    let capped: String = trim(&replaced).chars().take(MAX_NAME_CHARS).collect();
-    let capped = trim(&capped);
-    if capped.is_empty() {
-        return None;
+/// The workspace must be the one of this feature page.
+pub fn check_same_feature(reg: &Registry, feature_path: &str) -> Result<(), String> {
+    if normalize_path(&reg.wiki.feature_path) == normalize_path(feature_path) {
+        Ok(())
+    } else {
+        Err(belongs_to(&reg.wiki.feature_path, feature_path))
     }
-    if plain_folder_name(&capped) {
-        return Some(capped);
-    }
-    // A device name (`con`, `con.x`) gets a suffix; its dots go too, since Windows reads `con.x` as the device.
-    let fixed = format!("{}-page", capped.replace('.', "-"));
-    plain_folder_name(&fixed).then_some(fixed)
 }
 
 struct NewInput<'a> {
@@ -109,41 +114,63 @@ struct NewInput<'a> {
 }
 
 /// The documents setup keeps, with their local names, and the notes about those it leaves out.
-fn plan_inputs(snap: &Snapshot) -> Result<(Vec<NewInput<'_>>, Vec<String>), String> {
+fn plan_inputs(snap: &Snapshot) -> (Vec<NewInput<'_>>, Vec<String>) {
     let mut out = Vec::new();
     let mut notes = Vec::new();
-    let mut used: BTreeSet<String> = BTreeSet::new();
-    for (kind, page, deeper) in &snap.inputs {
-        let Some(folder) = INPUT_FOLDERS.iter().find(|f| *f == kind) else { continue };
+    for doc in &snap.inputs {
+        let Some(folder) = INPUT_FOLDERS.iter().find(|f| **f == doc.kind) else { continue };
+        let page = &doc.page;
         if page.content.trim().is_empty() {
-            notes.push(format!("{} has no text and was left out", page.path));
+            // A page with no text and pages under it is only a heading in the wiki.
+            if !doc.has_kids {
+                notes.push(format!("{} has no text and was left out", page.path));
+            }
             continue;
-        }
-        if *deeper > 0 {
-            notes.push(format!("{deeper} page(s) under {} were not downloaded", page.path));
         }
         let pictures = PICTURE.find_iter(&page.content).count();
         if pictures > 0 {
             notes.push(format!("{pictures} picture(s) in {} were not downloaded", page.path));
         }
-        let name = safe_name(leaf(&page.path)).ok_or_else(|| "A wiki page has a name that cannot be a file name".to_string())?;
-        // Two pages can share a file name once the odd characters are gone; neither may replace the other.
-        let mut rel = format!("{folder}/{name}.md");
-        let mut n = 1;
-        while !used.insert(rel.to_ascii_lowercase()) {
-            n += 1;
-            rel = format!("{folder}/{name}-{n}.md");
-        }
-        out.push(NewInput { kind: folder, page, rel });
+        out.push(NewInput { kind: folder, page, rel: doc.file.clone() });
     }
-    Ok((out, notes))
+    (out, notes)
 }
 
-/// `requirement/<name>` or `solution/<name>`, and nothing else: a recorded
-/// file name is data an assistant can write.
+/// `requirement/<name>` or `requirement/attachments/<name>` (the same for `solution`), and
+/// nothing else: a recorded file name is data an assistant can write.
 fn input_parts(file: &str) -> Option<Vec<&str>> {
     let parts = safe_entry(file)?;
-    (parts.len() == 2 && INPUT_FOLDERS.contains(&parts[0])).then_some(parts)
+    let shape = parts.len() == 2 || (parts.len() == 3 && parts[1] == ATTACHMENTS_FOLDER);
+    (shape && INPUT_FOLDERS.contains(&parts[0])).then_some(parts)
+}
+
+/// Every file the inputs hold: the documents and the files they link.
+fn input_files<'a>(files: impl Iterator<Item = (&'a str, &'a [String])>) -> BTreeSet<String> {
+    files.flat_map(|(file, attachments)| std::iter::once(file.to_string()).chain(attachments.iter().cloned())).collect()
+}
+
+/// The files of the old inputs that the new ones no longer hold, sorted. Names compare lowercase:
+/// a page renamed only in case keeps its file.
+fn dropped_files(reg: &Registry, new: &[Input]) -> Vec<String> {
+    let kept: BTreeSet<String> =
+        input_files(new.iter().map(|i| (i.file.as_str(), i.attachments.as_slice()))).iter().map(|f| f.to_ascii_lowercase()).collect();
+    input_files(reg.inputs.iter().map(|i| (i.file.as_str(), i.attachments.as_slice())))
+        .into_iter()
+        .filter(|f| !kept.contains(&f.to_ascii_lowercase()))
+        .collect()
+}
+
+fn new_records(inputs: &[NewInput<'_>]) -> Vec<Input> {
+    inputs
+        .iter()
+        .map(|i| Input {
+            kind: i.kind.to_string(),
+            page: i.page.path.clone(),
+            file: i.rel.clone(),
+            version: i.page.version.clone(),
+            attachments: Vec::new(),
+        })
+        .collect()
 }
 
 /// A local attachment name that is one plain file of a kind the wiki holds,
@@ -240,21 +267,22 @@ fn stage_action(dir: &Path, reg: &Registry, spec: &StageSpec, view: &StageView, 
 /// Work out what setup would do; write nothing.
 pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Prefer>) -> Result<SetupPlan, String> {
     let new_path = normalize_path(&snap.feature.path);
-    let old_path = normalize_path(&reg.wiki.feature_path);
-    if old_path != new_path {
-        return Err(belongs_to(&reg.wiki.feature_path, &snap.feature.path));
-    }
-    if !snap.inputs.iter().any(|(k, _, _)| k == "requirement") {
+    check_same_feature(reg, &snap.feature.path)?;
+    if snap.unsorted.is_empty() && !snap.sorted.iter().any(|p| p.folder == "requirement") {
         return Err(NO_REQUIREMENT.to_string());
     }
-    let (inputs, mut notes) = plan_inputs(snap)?;
-    let before: BTreeSet<(&str, Option<&str>)> = reg.inputs.iter().map(|i| (i.page.as_str(), i.version.as_deref())).collect();
-    let now: BTreeSet<(&str, Option<&str>)> = inputs.iter().map(|i| (i.page.path.as_str(), i.page.version.as_deref())).collect();
+    let (inputs, mut notes) = plan_inputs(snap);
+    if !snap.unsorted.is_empty() {
+        notes.push(format!("{} page(s) under the feature page are not sorted yet", snap.unsorted.len()));
+    }
+    let before: BTreeSet<(&str, Option<&str>, &str)> =
+        reg.inputs.iter().map(|i| (i.page.as_str(), i.version.as_deref(), i.kind.as_str())).collect();
+    let now: BTreeSet<(&str, Option<&str>, &str)> =
+        inputs.iter().map(|i| (i.page.path.as_str(), i.page.version.as_deref(), i.kind)).collect();
     let inputs_changed = !reg.inputs.is_empty() && before != now;
-    let kept: BTreeSet<String> = inputs.iter().map(|i| i.rel.to_ascii_lowercase()).collect();
-    for old in reg.inputs.iter().filter(|i| !kept.contains(&i.file.to_ascii_lowercase())) {
+    for old in dropped_files(reg, &new_records(&inputs)) {
         // A name that is safe is removed, and the apply reports that after it worked.
-        if input_parts(&old.file).is_none() {
+        if input_parts(&old).is_none() {
             notes.push("A recorded document had a name that was not safe and was left alone".to_string());
         }
     }
@@ -318,9 +346,7 @@ pub fn apply_setup(
     today: &str,
 ) -> Result<Value, String> {
     let new_path = normalize_path(&snap.feature.path);
-    if normalize_path(&reg.wiki.feature_path) != new_path {
-        return Err(belongs_to(&reg.wiki.feature_path, &snap.feature.path));
-    }
+    check_same_feature(reg, &snap.feature.path)?;
     let first = reg.ledger.is_empty();
     let mut notes = plan.notes.clone();
     std::fs::create_dir_all(dir).map_err(|e| {
@@ -332,22 +358,28 @@ pub fn apply_setup(
         return Err("That feature's folder is a link, which is not followed.".to_string());
     }
 
+    // The places the person gave pages this time are saved with the workspace.
+    for (page, kind) in &snap.sorting {
+        reg.sorting.insert(page.clone(), kind.clone());
+    }
+    for line in &snap.sort_lines {
+        log(reg, line, today);
+    }
+
     // Documents: the wiki always wins.
-    let (inputs, _) = plan_inputs(snap)?;
-    let mut new_inputs = Vec::new();
+    let (inputs, _) = plan_inputs(snap);
     for i in &inputs {
         let parts = input_parts(&i.rel).ok_or_else(|| WRITE_FAILED.to_string())?;
         write_inside(dir, &parts, &i.page.content)?;
-        new_inputs.push(Input { kind: i.kind.to_string(), page: i.page.path.clone(), file: i.rel.clone(), version: i.page.version.clone(), attachments: Vec::new() });
     }
-    let kept: BTreeSet<String> = new_inputs.iter().map(|i| i.file.to_ascii_lowercase()).collect();
-    for old in reg.inputs.iter().filter(|i| !kept.contains(&i.file.to_ascii_lowercase())) {
-        if let Some(parts) = input_parts(&old.file) {
+    let new_inputs = new_records(&inputs);
+    for old in dropped_files(reg, &new_inputs) {
+        if let Some(parts) = input_parts(&old) {
             if let Ok(path) = join_no_links(dir, &parts) {
                 if is_regular_file(&path) {
                     match std::fs::remove_file(&path) {
-                        Ok(()) => notes.push(format!("{} is no longer on the wiki and was removed", old.file)),
-                        Err(_) => notes.push(format!("{} could not be removed", old.file)),
+                        Ok(()) => notes.push(format!("{old} is no longer needed and was removed")),
+                        Err(_) => notes.push(format!("{old} could not be removed")),
                     }
                 }
             }
@@ -386,6 +418,8 @@ pub fn apply_setup(
     let mut out = describe(dir, reg);
     let documents: Vec<&str> = reg.inputs.iter().map(|i| i.file.as_str()).collect();
     out["documents"] = json!(documents);
+    out["sorted"] = json!(snap.sorted);
+    out["unsorted"] = json!(snap.unsorted);
     out["wiki_sync"] = json!(plan.actions);
     out["notes"] = json!(notes);
     let conflicts: Vec<&str> = plan.actions.iter().filter(|(_, a)| *a == "conflict").map(|(k, _)| *k).collect();

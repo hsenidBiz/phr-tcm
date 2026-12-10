@@ -12,6 +12,7 @@ pub mod publish_plan;
 pub mod registry;
 pub mod setup;
 pub mod setup_read;
+pub mod sorting;
 pub mod sources;
 pub mod stages;
 pub mod upload;

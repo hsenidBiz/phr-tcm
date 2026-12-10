@@ -6,10 +6,12 @@ use std::path::Path;
 
 use serde_json::Value;
 use v2_lib::ado::wiki_read::{TreeNode, VersionedPage};
+use v2_lib::skills::workspace::sorting::{safe_name, Placed};
 use v2_lib::ado::AdoClient;
 use v2_lib::skills::workspace::setup_read::{skill_setup_in, skill_status_in};
 use v2_lib::skills::workspace::{
-    apply_setup, load, new_registry, pick_folder, plan_setup, Input, Prefer, Registry, SetupPlan, Snapshot, WikiBlock,
+    apply_setup, load, new_registry, pick_folder, plan_setup, Document, Input, Prefer, Registry, SetupPlan, Snapshot,
+    WikiBlock,
     REGISTRY,
 };
 use wiremock::matchers::{method, path, query_param};
@@ -31,11 +33,35 @@ fn block() -> WikiBlock {
     }
 }
 
+/// A snapshot of hand-built documents (kind, page path, text, version), named the way setup names them:
+/// the page's own name in its kind's folder, with ` (n)` after a name already taken.
 fn snap(inputs: &[(&str, &str, &str, &str)]) -> Snapshot {
+    let mut taken = std::collections::BTreeSet::new();
+    let mut kinds: Vec<&str> = Vec::new();
+    let docs = inputs
+        .iter()
+        .map(|(k, p, c, v)| {
+            if !kinds.contains(k) {
+                kinds.push(k);
+            }
+            let name = safe_name(p.rsplit('/').next().unwrap()).unwrap();
+            let mut file = format!("{k}/{name}.md");
+            let mut n = 2;
+            while !taken.insert(file.to_lowercase()) {
+                file = format!("{k}/{name} ({n}).md");
+                n += 1;
+            }
+            Document { kind: k.to_string(), page: vp(p, 9, c, v), file, has_kids: false }
+        })
+        .collect();
     Snapshot {
         feature: vp("/Feature", 1234, "", "f1"),
         tree: TreeNode { path: "/Feature".into(), id: Some(1234), sub_pages: vec![], git_item_path: None },
-        inputs: inputs.iter().map(|(k, p, c, v)| (k.to_string(), vp(p, 9, c, v), 0)).collect(),
+        inputs: docs,
+        sorted: kinds.iter().map(|k| Placed { page: k.to_string(), folder: k.to_string(), by: "name".into() }).collect(),
+        unsorted: Vec::new(),
+        sorting: BTreeMap::new(),
+        sort_lines: Vec::new(),
         stage_pages: BTreeMap::new(),
     }
 }
@@ -84,7 +110,10 @@ fn requirement_missing_stops() {
     let dir = root.path().join("ws");
     let reg = new_registry(block());
     let s = snap(&[("solution", "/Feature/Solution/S", "text", "s1")]);
-    assert_eq!(plan_setup(&dir, &reg, &s, None).unwrap_err(), "The feature page has no Requirement sub-page");
+    assert_eq!(
+        plan_setup(&dir, &reg, &s, None).unwrap_err(),
+        "No page under the feature page was taken as a requirement"
+    );
     assert!(!dir.exists());
 }
 
@@ -121,13 +150,14 @@ fn empty_documents_and_pictures_get_notes() {
     let mut reg = new_registry(block());
     let mut s = snap(&[
         ("requirement", "/Feature/Requirement/Empty", "  \n", "e1"),
+        ("requirement", "/Feature/Requirement/Heading", "", "h1"),
         ("requirement", "/Feature/Requirement/Pic", "![a](/.attachments/x.png) ![b](/.attachments/y.png)", "p1"),
     ]);
-    s.inputs[1].2 = 2;
+    s.inputs[1].has_kids = true;
     let (_, out) = step(dir.path(), &mut reg, &s, None);
     let notes: Vec<String> = out["notes"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
     assert!(notes.contains(&"/Feature/Requirement/Empty has no text and was left out".to_string()));
-    assert!(notes.contains(&"2 page(s) under /Feature/Requirement/Pic were not downloaded".to_string()));
+    assert!(!notes.iter().any(|n| n.contains("Heading")), "a heading page with pages under it is left out without a word: {notes:?}");
     assert!(notes.contains(&"2 picture(s) in /Feature/Requirement/Pic were not downloaded".to_string()));
     assert!(!dir.path().join("requirement/Empty.md").exists());
 }
@@ -276,7 +306,7 @@ fn a_recorded_input_file_outside_the_input_folders_is_never_touched() {
     assert!(!dir.join("requirement/Old.md").exists(), "an honest recorded file is removed");
     let notes = out["notes"].to_string();
     assert!(notes.contains("not safe and was left alone"));
-    assert!(notes.contains("requirement/Old.md is no longer on the wiki and was removed"));
+    assert!(notes.contains("requirement/Old.md is no longer needed and was removed"));
     assert!(!notes.contains("outside.md"), "a hostile name is not echoed");
 }
 
@@ -412,6 +442,7 @@ async fn mock_wiki(s: &MockServer, doc_b_etag: &str) {
         .mount(s)
         .await;
     page(s, "/Feature", 1234, None, "\"f1\"").await;
+    page(s, "/Feature/Requirement", 2, Some(""), "\"r1\"").await;
     page(s, "/Feature/Requirement/DocA", 3, Some("alpha"), "\"a1\"").await;
     page(s, "/Feature/Requirement/DocA", 3, None, "\"a1\"").await;
     page(s, "/Feature/Requirement/DocB", 4, Some("beta"), doc_b_etag).await;
@@ -610,7 +641,10 @@ async fn the_snapshot_finds_pages_by_prefix_and_title_in_any_case() {
     )
     .await;
     page(&s, "/Feature/REQUIREMENTS", 2, Some("the requirement"), "\"r1\"").await;
+    page(&s, "/Feature/SolutionDesign", 3, Some(""), "\"s0\"").await;
     page(&s, "/Feature/SolutionDesign/Doc", 4, Some("the solution"), "\"s1\"").await;
+    page(&s, "/Feature/SolutionDesign/Doc/X", 5, Some("part x"), "\"s2\"").await;
+    page(&s, "/Feature/SolutionDesign/Doc/Y", 6, Some("part y"), "\"s3\"").await;
     page(&s, "/Feature/TEST ANALYSIS/test ANALYSIS", 8, Some("analysis body"), "\"t1\"").await;
     let c = AdoClient::with_base_url("t".into(), s.uri());
     let root = tempfile::tempdir().unwrap();
@@ -621,7 +655,8 @@ async fn the_snapshot_finds_pages_by_prefix_and_title_in_any_case() {
     assert_eq!(std::fs::read_to_string(ws.join("requirement/REQUIREMENTS.md")).unwrap(), "the requirement");
     assert_eq!(std::fs::read_to_string(ws.join("solution/Doc.md")).unwrap(), "the solution");
     assert_eq!(out["requirement_only"], false);
-    assert!(out["notes"].to_string().contains("2 page(s) under /Feature/SolutionDesign/Doc were not downloaded"));
+    assert_eq!(std::fs::read_to_string(ws.join("solution/Doc - X.md")).unwrap(), "part x");
+    assert_eq!(std::fs::read_to_string(ws.join("solution/Doc - Y.md")).unwrap(), "part y");
     assert_eq!(out["wiki_sync"]["analysis"], "download");
     assert_eq!(std::fs::read_to_string(ws.join("test-analysis/test-analysis.md")).unwrap(), "analysis body");
 }
@@ -638,7 +673,7 @@ async fn a_feature_with_no_requirement_page_creates_nothing() {
     let root = tempfile::tempdir().unwrap();
     let (code, text) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;
     assert_eq!(code, 400);
-    assert!(text.contains("The feature page has no Requirement sub-page"), "{text}");
+    assert!(text.contains("No page under the feature page was taken as a requirement"), "{text}");
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
 }
 

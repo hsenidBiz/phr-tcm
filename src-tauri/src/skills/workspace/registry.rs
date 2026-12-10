@@ -44,7 +44,8 @@ pub struct Input {
     pub file: String,
     #[serde(default)]
     pub version: Option<String>,
-    /// The picture and other files this document links to, as file names inside `<kind>/attachments/`.
+    /// The picture and other files this document links to, as workspace-relative paths
+    /// (`requirement/attachments/screen.png`).
     #[serde(default)]
     pub attachments: Vec<String>,
 }
