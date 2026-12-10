@@ -77,6 +77,21 @@ pub struct SkillWorkspaceView {
     pub note: Option<String>,
 }
 
+/// One design case as the upload sends it: the full title and the tags (`upload_map` computes both).
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct SkillDesignCaseView {
+    pub id: String,
+    pub title: String,
+    pub tags: Vec<String>,
+}
+
+/// A picture of a workspace: its mime type and its bytes, base64.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct SkillPicture {
+    pub mime: String,
+    pub data: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 pub struct SkillUploadView {
     pub done: bool,

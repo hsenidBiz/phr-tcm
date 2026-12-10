@@ -1810,6 +1810,10 @@ export const commands = {
 	skillWorkspaceFile: (organization: string, feature: string, path: string) => typedError<string, string>(__TAURI_INVOKE("skill_workspace_file", { organization, feature, path })),
 	/**  Queue the feature's test cases for the PBI selected in the app, or read their ids back. */
 	skillUpload: (organization: string, project: string, feature: string, pbi: CurrentPbi, module: string | null) => typedError<SkillUploadView, string>(__TAURI_INVOKE("skill_upload", { organization, project, feature, pbi, module })),
+	/**  The design's test cases with the title and tags the upload sends. `pbi` None leaves the PBI tag out. */
+	skillDesignCases: (organization: string, feature: string, pbi: number | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi })),
+	/**  A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show. */
+	skillWorkspacePicture: (organization: string, feature: string, path: string) => typedError<SkillPicture, string>(__TAURI_INVOKE("skill_workspace_picture", { organization, feature, path })),
 	/**  The settings as the app is using them now. */
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
 	/**  Whether closing the main window keeps the app running in the tray. */
@@ -8918,6 +8922,13 @@ export type SkillBlockedStep = {
 	reason: string,
 };
 
+/**  One design case as the upload sends it: the full title and the tags (`upload_map` computes both). */
+export type SkillDesignCaseView = {
+	id: string,
+	title: string,
+	tags: string[],
+};
+
 export type SkillInputView = {
 	kind: string,
 	page: string,
@@ -8929,6 +8940,12 @@ export type SkillNamesView = {
 	module: string | null,
 	feature: string | null,
 	area: string | null,
+};
+
+/**  A picture of a workspace: its mime type and its bytes, base64. */
+export type SkillPicture = {
+	mime: string,
+	data: string,
 };
 
 export type SkillRow = {

@@ -174,7 +174,7 @@ fn plan_inputs(snap: &Snapshot) -> (Vec<NewInput<'_>>, Vec<String>) {
 
 /// `requirement/<name>` or `requirement/attachments/<name>` (the same for `solution`), and
 /// nothing else: a recorded file name is data an assistant can write.
-fn input_parts(file: &str) -> Option<Vec<&str>> {
+pub(super) fn input_parts(file: &str) -> Option<Vec<&str>> {
     let parts = safe_entry(file)?;
     let shape = parts.len() == 2 || (parts.len() == 3 && parts[1] == ATTACHMENTS_FOLDER);
     (shape && INPUT_FOLDERS.contains(&parts[0])).then_some(parts)

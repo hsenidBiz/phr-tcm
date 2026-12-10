@@ -11,6 +11,7 @@ pub mod names;
 pub mod publish;
 pub mod publish_plan;
 pub mod registry;
+pub mod screen_reads;
 pub mod setup;
 pub mod setup_read;
 pub mod sorting;

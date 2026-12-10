@@ -445,6 +445,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_workspace::skill_workspace_status,
             skill_workspace::skill_workspace_file,
             skill_workspace::skill_upload,
+            skill_workspace::skill_design_cases,
+            skill_workspace::skill_workspace_picture,
             app_settings::get_app_settings,
             app_settings::set_close_to_tray,
             app_settings::set_experimental,
