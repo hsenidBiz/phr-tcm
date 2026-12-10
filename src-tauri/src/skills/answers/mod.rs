@@ -7,5 +7,6 @@
 
 pub mod blocks;
 pub mod fill;
+pub mod guard;
 pub mod signer;
 pub mod view;
