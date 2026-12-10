@@ -216,3 +216,12 @@ fn workspace_exts_per_block() {
     assert_eq!(BlockKind::ConfirmDialog.workspace_exts(), None);
     assert_eq!(BlockKind::ReviewPanel.workspace_exts(), None);
 }
+
+#[test]
+fn the_webview_blocks_match_rust() {
+    let src = include_str!("../../../src/screens/SkillPreviews/blocks/index.ts");
+    let after = src.split("PREVIEW_BLOCKS = [").nth(1).expect("PREVIEW_BLOCKS list");
+    let list = after.split(']').next().expect("end of list");
+    let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    assert_eq!(names, BLOCKS.to_vec());
+}
