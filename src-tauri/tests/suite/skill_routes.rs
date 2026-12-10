@@ -283,6 +283,9 @@ async fn every_dispatched_pair_is_routed() {
         ("POST", "/skills/sources"),
         ("POST", "/skills/names"),
         ("POST", "/skills/pairwise"),
+        ("POST", "/skills/page-define"),
+        ("GET", "/skills/pages"),
+        ("POST", "/skills/page-forget"),
     ] {
         // the answer is whatever the handler says, never the router's empty 404.
         let got = route(&ctx(), None, method, path, "{}", "1").await;

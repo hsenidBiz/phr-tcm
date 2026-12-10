@@ -65,6 +65,7 @@ mod report_tools;
 mod run_results;
 mod seeder_routes;
 mod server;
+mod skill_page_routes;
 mod skill_routes;
 mod template_routes;
 mod test_file_routes;
@@ -93,6 +94,7 @@ pub use self::report_tools::*;
 pub use self::run_results::*;
 pub use self::seeder_routes::*;
 pub use self::server::*;
+pub use self::skill_page_routes::*;
 pub use self::skill_routes::*;
 pub use self::template_routes::*;
 pub use self::test_file_routes::*;
@@ -1288,6 +1290,9 @@ pub async fn route_as(
         ("POST", "/skills/sources") => skills_sources(body).await,
         ("POST", "/skills/names") => skills_names(body).await,
         ("POST", "/skills/pairwise") => skills_pairwise(body).await,
+        ("POST", "/skills/page-define") => skill_page_define(body).await,
+        ("GET", "/skills/pages") => skill_pages_list().await,
+        ("POST", "/skills/page-forget") => skill_page_forget(body).await,
         _ if smells_like_a_write(method, target) => (403, WRITE_REFUSAL.into()),
         _ => (404, String::new()),
     };
