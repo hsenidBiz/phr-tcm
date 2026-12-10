@@ -8,6 +8,7 @@ pub mod catalogue;
 pub mod claude_plugins;
 pub mod describe;
 pub mod install;
+pub mod listing;
 
 /// The roles the Skill Finder asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]

@@ -381,3 +381,4 @@ mod skill_finder_describe;
 mod fake_claude;
 mod skill_finder_claude;
 mod skill_finder_install;
+mod skill_finder_listing;

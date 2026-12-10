@@ -50,10 +50,10 @@ fn push_target(plan: &mut Plan, t: Target, known: &[String]) {
 static BUSY_FLAG: AtomicBool = AtomicBool::new(false);
 
 /// Held while a change runs; released on drop.
-pub struct Claim;
+pub struct Claim(());
 
 pub fn try_claim() -> Option<Claim> {
-    BUSY_FLAG.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| Claim)
+    BUSY_FLAG.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).ok().map(|_| Claim(()))
 }
 
 impl Drop for Claim {
