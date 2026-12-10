@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-/// Answered by the roots until `set_roots` ran.
+/// Answered by the roots until `set_roots` (or `set_pages_root`) ran.
 pub const NOT_READY: &str = "Test Case Manager is still starting: try again in a moment.";
 
 static ROOTS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();

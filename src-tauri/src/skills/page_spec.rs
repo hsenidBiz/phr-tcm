@@ -42,10 +42,12 @@ pub struct PageSpec {
     pub sections: Vec<PageSection>,
 }
 
-/// `^[a-z0-9][a-z0-9-]{0,63}$`: page ids.
+/// `^[a-z0-9][a-z0-9-]{0,63}$`, and not a Windows device name (`nul`,
+/// `com1`...): page ids, which become `<id>.json` on disk.
 pub fn is_slug(s: &str) -> bool {
     let b = s.as_bytes();
-    (1..=64).contains(&b.len())
+    crate::fs_safe::plain_folder_name(s)
+        && (1..=64).contains(&b.len())
         && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }

@@ -131,3 +131,10 @@ fn pages_live_in_their_own_folder() {
     assert_eq!(pages_dir(p), p.join("skill-pages"));
     assert_eq!(pages_root(), Err(NOT_READY.to_string()));
 }
+
+#[test]
+fn a_device_name_is_refused_before_the_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    assert_eq!(read(tmp.path(), "nul").err(), Some("\"nul\" is not a preview page".to_string()));
+    assert_eq!(remove(tmp.path(), "com1"), Err("\"com1\" is not a preview page".to_string()));
+}

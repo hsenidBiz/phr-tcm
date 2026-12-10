@@ -15,6 +15,7 @@ pub const MAX_PAGES: usize = 50;
 pub const PAGES_FULL: &str = "There are already 50 preview pages - remove one with remove_skill_page, or ask the person to remove one in Skill previews.";
 
 const SAVE_FAILED: &str = "the preview page could not be saved - Settings → Logs has the details";
+const REMOVE_FAILED: &str = "the preview page could not be removed - Settings → Logs has the details";
 const READ_FAILED: &str = "the preview page could not be read - Settings → Logs has the details";
 const STORED_SCHEMA: u32 = 1;
 
@@ -63,6 +64,9 @@ fn ids(dir: &Path) -> Vec<String> {
 /// Writes `<id>.json` atomically; refuses a NEW id past `MAX_PAGES`; then
 /// tells the listeners. `spec_json` is the validated spec's original value.
 pub fn save(dir: &Path, page: &PageSpec, spec_json: &Value, now: &str) -> Result<Saved, String> {
+    if !is_slug(&page.id) {
+        return Err(not_a_page(&page.id));
+    }
     let path = file_of(dir, &page.id);
     let existed = path.is_file();
     if !existed && ids(dir).len() >= MAX_PAGES {
@@ -109,7 +113,7 @@ pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     if !is_slug(id) || !path.is_file() {
         return Err(not_a_page(id));
     }
-    std::fs::remove_file(&path).map_err(|e| failed(&format!("remove {id}: {e}"), SAVE_FAILED))?;
+    std::fs::remove_file(&path).map_err(|e| failed(&format!("remove {id}: {e}"), REMOVE_FAILED))?;
     page_changed(id);
     Ok(())
 }

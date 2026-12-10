@@ -255,3 +255,17 @@ fn a_source_carries_only_its_own_kind_fields() {
         vec!["sections[0].source: unknown field \"value\"".to_string()]
     );
 }
+
+#[test]
+fn a_windows_device_name_is_not_a_page_id() {
+    for id in ["nul", "com1", "con", "lpt9"] {
+        assert!(!is_slug(id), "{id}");
+        let mut spec = full();
+        spec["id"] = json!(id);
+        let errs = validate(&spec).err().unwrap_or_default();
+        assert!(
+            errs.contains(&format!("id: \"{id}\" is not lowercase letters, digits and hyphens (1 to 64, starting with a letter or digit)")),
+            "{errs:?}"
+        );
+    }
+}
