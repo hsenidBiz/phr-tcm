@@ -360,3 +360,4 @@ mod skill_routes;
 mod skill_chain;
 mod skill_page_data;
 mod skill_page_store;
+mod skill_page_view;
