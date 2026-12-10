@@ -95,7 +95,7 @@ fn define_skill_page_names_every_block() {
     for b in BLOCKS {
         assert!(d.contains(b), "description lacks block {b}");
     }
-    for w in ["stand_in", "512 KB", "50 pages"] {
+    for w in ["stand_in", "48 KB", "50 pages"] {
         assert!(d.contains(w), "description lacks {w}");
     }
     assert!(!d.contains("tcm.json") && !d.contains("proposed_manifest"));

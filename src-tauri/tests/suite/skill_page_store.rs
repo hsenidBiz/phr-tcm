@@ -138,3 +138,18 @@ fn a_device_name_is_refused_before_the_disk() {
     assert_eq!(read(tmp.path(), "nul").err(), Some("\"nul\" is not a preview page".to_string()));
     assert_eq!(remove(tmp.path(), "com1"), Err("\"com1\" is not a preview page".to_string()));
 }
+
+#[test]
+fn concurrent_defines_cannot_pass_the_cap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = Arc::new(tmp.path().to_path_buf());
+    let handles: Vec<_> = (0..(MAX_PAGES + 30))
+        .map(|i| {
+            let dir = dir.clone();
+            std::thread::spawn(move || save_id(&dir, &format!("c{i}"), "t").is_ok())
+        })
+        .collect();
+    let saved = handles.into_iter().map(|h| h.join().unwrap()).filter(|ok| *ok).count();
+    assert_eq!(saved, MAX_PAGES);
+    assert_eq!(list(&dir).len(), MAX_PAGES);
+}

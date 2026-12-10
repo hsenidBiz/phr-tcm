@@ -4,6 +4,7 @@
 //! whoever reads it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,6 +19,9 @@ const SAVE_FAILED: &str = "the preview page could not be saved - Settings → Lo
 const REMOVE_FAILED: &str = "the preview page could not be removed - Settings → Logs has the details";
 const READ_FAILED: &str = "the preview page could not be read - Settings → Logs has the details";
 const STORED_SCHEMA: u32 = 1;
+
+/// Held across the exists / count / write of `save` and the delete of `remove`, so two definers cannot both pass the cap.
+static WRITE: Mutex<()> = Mutex::new(());
 
 /// What is kept on disk: the spec as sent (re-validated on every read) and when.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,14 +72,18 @@ pub fn save(dir: &Path, page: &PageSpec, spec_json: &Value, now: &str) -> Result
         return Err(not_a_page(&page.id));
     }
     let path = file_of(dir, &page.id);
-    let existed = path.is_file();
-    if !existed && ids(dir).len() >= MAX_PAGES {
-        return Err(PAGES_FULL.to_string());
-    }
     let stored = StoredPage { schema: STORED_SCHEMA, defined_at: now.to_string(), spec: spec_json.clone() };
     let text = serde_json::to_string_pretty(&stored).map_err(|e| failed(&format!("encode {}: {e}", page.id), SAVE_FAILED))?;
-    std::fs::create_dir_all(dir).map_err(|e| failed(&format!("create the pages folder: {e}"), SAVE_FAILED))?;
-    crate::ai_tools::atomic_write(&path, &text).map_err(|e| failed(&format!("write {}: {e}", page.id), SAVE_FAILED))?;
+    let existed = {
+        let _lock = WRITE.lock().unwrap_or_else(|p| p.into_inner());
+        let existed = path.is_file();
+        if !existed && ids(dir).len() >= MAX_PAGES {
+            return Err(PAGES_FULL.to_string());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| failed(&format!("create the pages folder: {e}"), SAVE_FAILED))?;
+        crate::ai_tools::atomic_write(&path, &text).map_err(|e| failed(&format!("write {}: {e}", page.id), SAVE_FAILED))?;
+        existed
+    };
     page_changed(&page.id);
     Ok(if existed { Saved::Replaced } else { Saved::New })
 }
@@ -113,7 +121,10 @@ pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     if !is_slug(id) || !path.is_file() {
         return Err(not_a_page(id));
     }
-    std::fs::remove_file(&path).map_err(|e| failed(&format!("remove {id}: {e}"), REMOVE_FAILED))?;
+    {
+        let _lock = WRITE.lock().unwrap_or_else(|p| p.into_inner());
+        std::fs::remove_file(&path).map_err(|e| failed(&format!("remove {id}: {e}"), REMOVE_FAILED))?;
+    }
     page_changed(id);
     Ok(())
 }

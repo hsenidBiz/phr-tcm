@@ -183,7 +183,7 @@ fn size_and_count_limits() {
     let n = serde_json::to_string(&spec).unwrap().len();
     assert_eq!(
         validate(&spec).unwrap_err(),
-        vec![format!("spec: {n} bytes - a page is at most 524288 bytes; put long text in workspace files")]
+        vec![format!("spec: {n} bytes - a page is at most 49152 bytes; put long text in workspace files")]
     );
 }
 
@@ -268,4 +268,25 @@ fn a_windows_device_name_is_not_a_page_id() {
             "{errs:?}"
         );
     }
+}
+
+#[test]
+fn a_spec_at_the_size_cap_still_fits_the_bridge_request_cap() {
+    // The bridge reads at most 64 KiB of body (`ai_bridge/server.rs`, the
+    // `65536` buffer; the constant is inline there) and answers 413 with no
+    // sentence past it, so the size error must be reachable below it.
+    const BRIDGE_BODY_CAP: usize = 65_536;
+    let mut spec = full();
+    spec["sections"][2]["source"]["value"]["detail"] = json!("");
+    let base = serde_json::to_string(&spec).unwrap().len();
+    spec["sections"][2]["source"]["value"]["detail"] = json!("y".repeat(MAX_SPEC_BYTES - base));
+    assert_eq!(serde_json::to_string(&spec).unwrap().len(), MAX_SPEC_BYTES);
+    // The relay's envelope around a tools/call for define_skill_page.
+    let message = json!({
+        "jsonrpc": "2.0", "id": 123456,
+        "method": "tools/call",
+        "params": { "name": "define_skill_page", "arguments": { "spec": spec } }
+    });
+    let body = json!({ "session": "0123456789abcdef0123456789abcdef", "message": message }).to_string();
+    assert!(body.len() + 1024 < BRIDGE_BODY_CAP, "{} bytes", body.len());
 }

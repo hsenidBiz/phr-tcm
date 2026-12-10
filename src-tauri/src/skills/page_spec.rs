@@ -10,7 +10,7 @@ use super::tcm_map::KNOWN_TOOLS;
 use super::workspace::valid_feature;
 
 pub const SPEC_SCHEMA: u64 = 1;
-pub const MAX_SPEC_BYTES: usize = 524_288;
+pub const MAX_SPEC_BYTES: usize = 49_152;
 pub const MAX_SECTIONS: usize = 20;
 pub const REFUSED_HEADER: &str =
     "The page was not saved. Fix every error and send the whole spec again:";

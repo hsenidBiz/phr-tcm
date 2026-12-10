@@ -124,7 +124,7 @@ Sent as `define_skill_page({ "spec": <object> })`. A spec given as a JSON string
 | `source.feature` | `skills::workspace::valid_feature` (Phase 2's workspace name: lowercase letters and digits in parts joined by single hyphens, at most 60 chars) |
 | `source.path` | relative, `/`-separated, no empty part, no `.` or `..` part, no `\`, no `:`, at most 256 chars; extension by block (below); `""` allowed only for `file_picker` (the feature folder itself) |
 | `source.tool` | a member of `skills::tcm_map::KNOWN_TOOLS` |
-| whole spec | `serde_json::to_string(spec).len()` at most `MAX_SPEC_BYTES = 524_288` |
+| whole spec | `serde_json::to_string(spec).len()` at most `MAX_SPEC_BYTES = 49_152` |
 
 A top-level `proposed_manifest` key is no longer a field (Ruling 10): it gets the ordinary `spec: unknown field "proposed_manifest"` error.
 
@@ -146,7 +146,7 @@ A top-level `proposed_manifest` key is no longer a field (Ruling 10): it gets th
 
 - `spec: not readable JSON - send one JSON object`
 - `spec: must be a JSON object`
-- `spec: <n> bytes - a page is at most 524288 bytes; put long text in workspace files`
+- `spec: <n> bytes - a page is at most 49152 bytes; put long text in workspace files`
 - `<field>: unknown field "<k>"`
 - `schema: must be 1`
 - `id: required - lowercase letters, digits and hyphens, 1 to 64 characters, starting with a letter or digit`
@@ -267,7 +267,7 @@ EOF
 **Interfaces:**
 ```rust
 pub const SPEC_SCHEMA: u64 = 1;
-pub const MAX_SPEC_BYTES: usize = 524_288;
+pub const MAX_SPEC_BYTES: usize = 49_152;
 pub const MAX_SECTIONS: usize = 20;
 pub const REFUSED_HEADER: &str = "The page was not saved. Fix every error and send the whole spec again:";
 
@@ -304,7 +304,7 @@ pub fn refusal_text(errors: &[String]) -> String;
     `schema: must be 1`, `id: "Bad Id" is not lowercase letters, digits and hyphens (1 to 64, starting with a letter or digit)`, `title: required, 1 to 120 characters`, `spec: unknown field "colour"`, `sections[0].block: "chart" is not a block - use one of document_viewer, file_picker, diagram_area, case_list, question_list, stage_table, review_panel, confirm_dialog, markdown`, `sections[1].source.kind: "url" is not a source - use workspace_file, tool_result or stand_in`.
   - `workspace_path_rules_are_checked_at_define_time`: for `diagram_area` with paths `../x.svg`, `/x.svg`, `C:/x.svg`, `a\\b.svg`, `a//b.svg`, `./a.svg`, `\\\\srv\\s\\a.svg` each gives `sections[0].source.path: a relative path inside the feature's workspace, with / between parts and no . or ..`; `analysis/journeys.png` gives `sections[0].source.path: a diagram_area reads .svg`; `file_picker` with `""` is accepted; `confirm_dialog` with any `workspace_file` gives `sections[0].source: a confirm_dialog holds its own question - give it as stand_in or tool_result, not workspace_file`; features `leave--carry` and `Leave` (not `valid_feature`) each give `sections[0].source.feature: the feature's workspace name, lowercase letters, digits and hyphens`.
   - `tool_results_name_a_known_tool`: `tool:"rm_rf"` → message listing `skills::tcm_map::KNOWN_TOOLS` joined by `", "`; its `result` is checked with the block's shape (`.result` in the field).
-  - `size_and_count_limits`: 21 sections → `sections: give 1 to 20 sections`; 0 sections → same; a spec over 524 288 bytes → only `spec: <n> bytes - a page is at most 524288 bytes; put long text in workspace files` (no further checks run past the size error).
+  - `size_and_count_limits`: 21 sections → `sections: give 1 to 20 sections`; 0 sections → same; a spec over 49 152 bytes → only `spec: <n> bytes - a page is at most 49152 bytes; put long text in workspace files` (no further checks run past the size error).
   - `a_proposed_manifest_is_refused_as_unknown`: the pinned example plus `"proposed_manifest": {"schema":1}` → `Err(vec!["spec: unknown field \"proposed_manifest\"".into()])` (Ruling 10).
   - `body_accepts_object_or_string`: `validate_body(r#"{"spec":{...}}"#)` and the same spec as a JSON string both `Ok`, each returning the spec object as its second value; `validate_body("nope")` → `Err(vec!["spec: not readable JSON - send one JSON object"])`; `{"spec":[1]}` → `spec: must be a JSON object`.
   - `refusal_text_lists_each_error`: `refusal_text(&["a".into(),"b".into()]) == format!("{REFUSED_HEADER}\n- a\n- b")`.
@@ -487,7 +487,7 @@ Answers: define → 400 `reply(400, &refusal_text(errors))`; 409 `reply(409, PAG
 ```rust
 {
   "name": "define_skill_page",
-  "description": "Build or replace an Experimental preview page that shows how a skill would look inside TCM, from TCM's own blocks. Give `spec`: { schema: 1, id (lowercase letters, digits, hyphens), title, skill, summary?, sections: 1 to 20 of { block, title?, source } }. block is one of document_viewer, file_picker, diagram_area, case_list, question_list, stage_table, review_panel, confirm_dialog, markdown. source is { kind: \"workspace_file\", feature, path } (a file the skill writes in its TCM workspace, read when the page is opened), { kind: \"tool_result\", tool, result } (a TCM tool's answer you already have, shown as received), or { kind: \"stand_in\", value } (invented sample data, labelled as such). review_panel and confirm_dialog take stand_in or tool_result only. Data shapes: document_viewer and markdown are markdown text; file_picker a list of file names; diagram_area SVG (no script, foreignObject, event attributes or outside links); case_list a list of { title, priority?, tags?, preconditions?, steps?: [{ action, expected? }] }; question_list [{ question, answer? }]; stage_table [{ stage, state, note? }]; review_panel { prompt, items? }; confirm_dialog { question, detail? }. At most 512 KB per spec and 50 pages. A page only shows data: it runs nothing, and its review and confirm answers stay in TCM. A refusal lists every error: fix them all and send the whole spec again. The same id replaces a page.",
+  "description": "Build or replace an Experimental preview page that shows how a skill would look inside TCM, from TCM's own blocks. Give `spec`: { schema: 1, id (lowercase letters, digits, hyphens), title, skill, summary?, sections: 1 to 20 of { block, title?, source } }. block is one of document_viewer, file_picker, diagram_area, case_list, question_list, stage_table, review_panel, confirm_dialog, markdown. source is { kind: \"workspace_file\", feature, path } (a file the skill writes in its TCM workspace, read when the page is opened), { kind: \"tool_result\", tool, result } (a TCM tool's answer you already have, shown as received), or { kind: \"stand_in\", value } (invented sample data, labelled as such). review_panel and confirm_dialog take stand_in or tool_result only. Data shapes: document_viewer and markdown are markdown text; file_picker a list of file names; diagram_area SVG (no script, foreignObject, event attributes or outside links); case_list a list of { title, priority?, tags?, preconditions?, steps?: [{ action, expected? }] }; question_list [{ question, answer? }]; stage_table [{ stage, state, note? }]; review_panel { prompt, items? }; confirm_dialog { question, detail? }. At most 48 KB per spec (put long text and drawings in workspace files) and 50 pages. A page only shows data: it runs nothing, and its review and confirm answers stay in TCM. A refusal lists every error: fix them all and send the whole spec again. The same id replaces a page.",
   "inputSchema": schema(serde_json::json!({ "spec": { "type": "object", "description": "The page spec described above." } }), &["spec"]),
 },
 {
@@ -513,7 +513,7 @@ Answers: define → 400 `reply(400, &refusal_text(errors))`; 409 `reply(409, PAG
   - `page_tools_are_listed_only_with_experimental_on`: `tools/list` with `{"disabled":[],"modules":[],"experimental":false}` has none of the three; with `{"disabled":[],"modules":[],"experimental":true}` (no `asking` needed: none of the three asks the person) has all three; the Basic-mode answer `{"disabled":[],"modules":[],"experimental":false,"app_simple_mode":true}` (the app folds Basic mode into `experimental`) has none.
   - `page_tools_are_refused_while_off_and_forward_while_on`: off → `isError: true`, nothing past `/tools`; on → `define_skill_page` reaches `("POST","/skills/page-define")` with the arguments whole (`{"spec":{...}}`), `list_skill_pages` → `("GET","/skills/pages","")`, `remove_skill_page` → `("POST","/skills/page-forget", {"id":"a"})`.
   - `page_tools_are_experimental`: each of the three is in `v2_lib::ai_tools::EXPERIMENTAL_TOOLS`; `module_of_tool` returns whatever it returns for `get_skill` (assert equal to `module_of_tool("get_skill")`).
-  - `define_skill_page_names_every_block`: the description contains each of `page_data::BLOCKS` and the words `stand_in`, `512 KB`, `50 pages`, and does not contain `tcm.json` or `proposed_manifest`.
+  - `define_skill_page_names_every_block`: the description contains each of `page_data::BLOCKS` and the words `stand_in`, `48 KB`, `50 pages`, and does not contain `tcm.json` or `proposed_manifest`.
 - [ ] **Step 2: run** `cd src-tauri && cargo test --test suite skill_page_tools::` → fails.
 - [ ] **Step 3: implement** the entries, arms and mirrors; update the count in `skill_tools.rs`.
 - [ ] **Step 4: run** → passes; then, one at a time, `cargo test --test suite skill_tools::`, `cargo test --test suite skill_gating::`, `cargo test --test suite skill_text::` (the no-map note lists every experimental tool), `cargo test --test suite tcm_mcp::` and `cargo test --test suite simple_bridge::` → pass; then `npm test -- tests/lib/mcpTools.test.ts` → passes.
