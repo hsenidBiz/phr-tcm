@@ -108,6 +108,21 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
                 "parameters": { "type": "array", "items": { "type": "string" }, "description": "Each parameter as \"Name=value,value\"." },
             }), &["parameters"]),
         },
+        {
+            "name": "define_skill_page",
+            "description": "Build or replace an Experimental preview page that shows how a skill would look inside TCM, from TCM's own blocks. Give `spec`: { schema: 1, id (lowercase letters, digits, hyphens), title, skill, summary?, sections: 1 to 20 of { block, title?, source } }. block is one of document_viewer, file_picker, diagram_area, case_list, question_list, stage_table, review_panel, confirm_dialog, markdown. source is { kind: \"workspace_file\", feature, path } (a file the skill writes in its TCM workspace, read when the page is opened), { kind: \"tool_result\", tool, result } (a TCM tool's answer you already have, shown as received), or { kind: \"stand_in\", value } (invented sample data, labelled as such). review_panel and confirm_dialog take stand_in or tool_result only. Data shapes: document_viewer and markdown are markdown text; file_picker a list of file names; diagram_area SVG (no script, foreignObject, event attributes or outside links); case_list a list of { title, priority?, tags?, preconditions?, steps?: [{ action, expected? }] }; question_list [{ question, answer? }]; stage_table [{ stage, state, note? }]; review_panel { prompt, items? }; confirm_dialog { question, detail? }. At most 512 KB per spec and 50 pages. A page only shows data: it runs nothing, and its review and confirm answers stay in TCM. A refusal lists every error: fix them all and send the whole spec again. The same id replaces a page.",
+            "inputSchema": schema(serde_json::json!({ "spec": { "type": "object", "description": "The page spec described above." } }), &["spec"]),
+        },
+        {
+            "name": "list_skill_pages",
+            "description": "The Experimental preview pages TCM holds: id, title, skill, number of sections, when each was defined, and a problem if one no longer matches the page format.",
+            "inputSchema": schema(serde_json::json!({}), &[]),
+        },
+        {
+            "name": "remove_skill_page",
+            "description": "Remove one Experimental preview page by id (list_skill_pages lists them). Only the preview goes; no skill or workspace file is touched.",
+            "inputSchema": schema(serde_json::json!({ "id": { "type": "string", "description": "The page's id." } }), &["id"]),
+        },
     ])
     .as_array()
     .cloned()

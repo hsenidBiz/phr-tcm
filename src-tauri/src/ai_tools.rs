@@ -347,6 +347,9 @@ pub const EXPERIMENTAL_TOOLS: &[&str] = &[
     "skill_sources",
     "skill_names",
     "pairwise",
+    "define_skill_page",
+    "list_skill_pages",
+    "remove_skill_page",
 ];
 
 /// `off` with every experimental tool added (no duplicates) unless they are
