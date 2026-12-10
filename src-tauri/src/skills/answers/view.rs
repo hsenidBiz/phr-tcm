@@ -51,3 +51,27 @@ pub enum QuestionsRead {
         newer_on_wiki: bool,
     },
 }
+
+/// The answers the person wrote, and the page version they were written against.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct AnswersRequest {
+    pub version: String,
+    pub answers: Vec<AnswerInput>,
+    pub role: AnswerRole,
+}
+
+/// What the page would look like with the answers filled in.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AnswersPreview {
+    Ready { page_path: String, old_text: String, new_text: String, shown: String },
+    Changed,
+}
+
+/// What saving the answers did.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum AnswersSaved {
+    Saved,
+    Changed,
+}
