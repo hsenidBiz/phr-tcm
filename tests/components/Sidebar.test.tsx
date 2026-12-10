@@ -10,6 +10,7 @@ import { ALL_MODULES, resetModulesStore, setModule, setModulesForTest, shouldLea
 import { resetAppSimpleModeStore, setAppSimpleModeForTest } from "../../src/lib/appSimpleMode";
 import { resetExperimentalStore, setExperimentalForTest } from "../../src/lib/experimental";
 import { isNewNav, noteModuleSwitch, resetNewNavForTest } from "../../src/lib/newNav";
+import { TITLE_NOTES } from "../../src/app/titles";
 
 afterEach(() => {
   clearTourExpanded();
@@ -415,4 +416,26 @@ test("Basic mode never shows the generator, even with Experimental on", () => {
   setExperimentalForTest(true);
   setAppSimpleModeForTest(true);
   expect(visibleCaseItems().map((i) => i.id)).not.toContain("test-case-generator");
+});
+
+test("the Skill previews row follows Experimental, sits after Crystal Reports and takes no Ctrl number", () => {
+  setModulesForTest([...ALL_MODULES]);
+  setExperimentalForTest(false);
+  expect(visibleCaseItems().map((i) => i.id)).not.toContain("skill-previews");
+  const before = shortcutOrder();
+
+  setExperimentalForTest(true);
+  const rows = visibleCaseItems().map((i) => i.id);
+  expect(rows.indexOf("skill-previews")).toBe(rows.indexOf("crystal-reports") + 1);
+  expect(sectionShortcut("skill-previews")).toBeUndefined();
+  expect(shortcutOrder()).toEqual(before);
+  expect(TITLE_NOTES["skill-previews"]).toBe("Experimental");
+  render(<Sidebar section="manual" onSelect={() => {}} />);
+  expect(screen.getByRole("button", { name: "Skill previews" })).toBeInTheDocument();
+});
+
+test("Basic mode never shows Skill previews, even with Experimental on", () => {
+  setExperimentalForTest(true);
+  setAppSimpleModeForTest(true);
+  expect(visibleCaseItems().map((i) => i.id)).not.toContain("skill-previews");
 });

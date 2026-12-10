@@ -55,6 +55,8 @@ export const Playwright = lazy(() => import("../screens/Playwright"));
 export const CrystalReports = lazy(() => import("../screens/CrystalReports"));
 // Experimental; loaded the first time it is opened.
 export const TestCaseGenerator = lazy(() => import("../screens/TestCaseGenerator"));
+// Experimental; loaded the first time it is opened.
+export const SkillPreviews = lazy(() => import("../screens/SkillPreviews"));
 export const Settings = lazy(() => import("../screens/Settings"));
 export const Suites = lazy(() => import("../screens/Suites"));
 export const ManageCases = lazy(() => import("../screens/ManageCases"));

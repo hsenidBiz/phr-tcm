@@ -23,6 +23,7 @@ import {
   RunTests,
   Settings,
   Suites,
+  SkillPreviews,
   TestCaseGenerator,
   ViewCases,
 } from "./lazyScreens";
@@ -99,7 +100,7 @@ export default function CaseScreens({
     // screen fades up briefly (120ms) instead of snapping in.
     // 120ms fade chosen for snappiness (user request 2026-08-22).
     <div key={section} className={
-      section === "playwright" || section === "crystal-reports" || (section === "settings" && settingsFill)
+      section === "playwright" || section === "crystal-reports" || section === "skill-previews" || (section === "settings" && settingsFill)
         ? "t-screen-in flex min-h-0 flex-1 flex-col"
         : "t-screen-in"
     }>
@@ -262,6 +263,7 @@ export default function CaseScreens({
         <Playwright org={org} project={allProjects ? homeProject : project} />
       )}
       {modules.has("crystal_reports") && section === "crystal-reports" && <CrystalReports />}
+      {experimental && section === "skill-previews" && <SkillPreviews />}
       {section === "settings" && (
         <Settings
           org={org}

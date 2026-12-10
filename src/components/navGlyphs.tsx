@@ -225,6 +225,18 @@ export function GlyphCrystalReports(p: GlyphProps) {
   );
 }
 
+/** Skill previews: a page of blocks. On hover the two blocks rise in turn;
+ *  at rest it is a plain page with two blocks. */
+export function GlyphSkillPreviews(p: GlyphProps) {
+  return (
+    <Glyph kind="skill-previews" {...p}>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <rect className="ng-block ng-block-1" width="12" height="4" x="6" y="6" rx="1" />
+      <rect className="ng-block ng-block-2" width="12" height="6" x="6" y="12" rx="1" />
+    </Glyph>
+  );
+}
+
 /** Search Suites: a bright segment runs from the tree's root out to both
  *  folders, the way the Test map's pulse runs along its lines. */
 export function GlyphSuites(p: GlyphProps) {
