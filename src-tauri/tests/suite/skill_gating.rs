@@ -215,6 +215,9 @@ fn no_skill_route_smells_like_a_write() {
         "/skills/sources",
         "/skills/names",
         "/skills/pairwise",
+        "/skills/page-define",
+        "/skills/pages",
+        "/skills/page-forget",
     ] {
         assert!(!smells_like_a_write("POST", p), "{p}");
         assert!(!smells_like_a_write("GET", p), "{p}");

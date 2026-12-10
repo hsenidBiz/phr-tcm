@@ -41,7 +41,7 @@ fn catalogue_has_the_skill_tools() {
     for t in EXPERIMENTAL_TOOLS {
         assert!(names.iter().any(|n| n == t), "{t} missing from the catalogue");
     }
-    assert_eq!(EXPERIMENTAL_TOOLS.len(), 11);
+    assert_eq!(EXPERIMENTAL_TOOLS.len(), 14);
     let listed = {
         let body = ON.to_string();
         let call = move |_: &str, _: &str, _: &str| Ok::<(u16, String), String>((200, body.clone()));

@@ -437,6 +437,17 @@ export const MCP_TOOLS: McpToolInfo[] = [
     label: "Pairwise combinations",
     summary: "Work out a pairwise set of value combinations. Computes only, writes nothing.",
   },
+  {
+    name: "define_skill_page",
+    label: "Build a skill preview",
+    summary: "Lays out a preview page from TCM's own blocks, to see how a skill would look inside TCM.",
+  },
+  { name: "list_skill_pages", label: "Skill previews", summary: "The preview pages TCM holds." },
+  {
+    name: "remove_skill_page",
+    label: "Remove a skill preview",
+    summary: "Removes one preview page; nothing else is touched.",
+  },
   { name: "validate_cases", label: "Check a draft", summary: "Check a draft with the app's real importer." },
   { name: "get_tags", label: "Project tags", summary: "Tag names this project already uses." },
   { name: "optimize_cases", label: "Build the run sheet", summary: "Reorganise a draft into a tester-ready run sheet." },
@@ -563,6 +574,9 @@ export const EXPERIMENTAL_TOOLS = [
   "skill_sources",
   "skill_names",
   "pairwise",
+  "define_skill_page",
+  "list_skill_pages",
+  "remove_skill_page",
 ] as const;
 
 /** Whether a screen in Test Case Manager can answer a question. Mirrors `skills/ask.rs`'s `SCREEN_READY` (a test

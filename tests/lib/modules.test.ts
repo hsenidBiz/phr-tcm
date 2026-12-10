@@ -234,6 +234,20 @@ test("a saved generator tab leaves when Experimental is off", () => {
   resetExperimentalStore();
 });
 
+test("a saved Skill previews tab leaves when Experimental is off", () => {
+  setExperimentalForTest(false);
+  const shown = sectionShown("skill-previews");
+  expect(shown).toBe(false);
+  expect(leaveTarget("skill-previews", shown, true, false)).toBe("manual");
+  expect(leaveTarget("skill-previews", shown, false, false)).toBeNull();
+  setExperimentalForTest(true);
+  expect(sectionShown("skill-previews")).toBe(true);
+  expect(leaveTarget("skill-previews", true, true, false)).toBeNull();
+  expect(sectionShown("skill-previews", new Set(ALL_MODULES), true, true)).toBe(false);
+  expect(shouldLeaveHidden("skill-previews", false, true)).toBe(true);
+  resetExperimentalStore();
+});
+
 test("a saved generator tab waits for the settings", () => {
   resetExperimentalStore();
   expect(experimentalSettled()).toBe(false);

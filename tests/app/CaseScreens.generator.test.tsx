@@ -12,6 +12,7 @@ vi.mock("../../src/app/lazyScreens", () => {
   return {
     AiBridge: Stub, ApiTemplates: Stub, AutoRun: Stub, CrystalReports: Stub, EditCases: Stub, ImportFile: Stub,
     ManageCases: Stub, ManualEntry: Stub, Playwright: Stub, RunTests: Stub, Settings: Stub, Suites: Stub, ViewCases: Stub,
+    SkillPreviews: Stub,
     TestCaseGenerator: (p: { pbi: unknown; project: string }) => <p>generator screen {p.project} {p.pbi ? "with PBI" : "without PBI"}</p>,
   };
 });

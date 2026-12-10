@@ -1514,6 +1514,14 @@ table {
     100% { transform: scaleY(1); }
   }
 
+  /* Skill previews: the page's two blocks rise into place, one after the other. */
+  .group:hover .ng-skill-previews .ng-block { animation: ng-block-rise 0.7s ease-out; transform-box: fill-box; transform-origin: 50% 100%; }
+  .group:hover .ng-skill-previews .ng-block-2 { animation-delay: 0.12s; }
+  @keyframes ng-block-rise {
+    0% { transform: scaleY(0.2); opacity: 0.4; }
+    100% { transform: scaleY(1); opacity: 1; }
+  }
+
   /* Update Test Cases: the line runs off along itself into the arrowhead,
      which goes with it, then draws back in from the start, and the head
      snaps on as the line reaches it. */

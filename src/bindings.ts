@@ -1814,6 +1814,9 @@ export const commands = {
 	skillDesignCases: (organization: string, feature: string, pbi: number | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi })),
 	/**  A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show. */
 	skillWorkspacePicture: (organization: string, feature: string, path: string) => typedError<SkillPicture, string>(__TAURI_INVOKE("skill_workspace_picture", { organization, feature, path })),
+	listSkillPreviews: () => typedError<SkillPageSummary[], string>(__TAURI_INVOKE("list_skill_previews")),
+	readSkillPreview: (id: string) => typedError<SkillPageView, string>(__TAURI_INVOKE("read_skill_preview", { id })),
+	removeSkillPreview: (id: string) => typedError<null, string>(__TAURI_INVOKE("remove_skill_preview", { id })),
 	/**  The settings as the app is using them now. */
 	getAppSettings: () => __TAURI_INVOKE<AppSettings>("get_app_settings"),
 	/**  Whether closing the main window keeps the app running in the tray. */
@@ -2146,6 +2149,7 @@ export const events = {
 	replayProgress: makeEvent<ReplayProgress>("replay-progress"),
 	runOrderNotSaved: makeEvent<RunOrderNotSaved>("run-order-not-saved"),
 	skillAskChanged: makeEvent<SkillAskChanged>("skill-ask-changed"),
+	skillPageChanged: makeEvent<SkillPageChanged>("skill-page-changed"),
 	skillWorkspaceChanged: makeEvent<SkillWorkspaceChanged>("skill-workspace-changed"),
 	slowdownRequested: makeEvent<SlowdownRequested>("slowdown-requested"),
 	submitProgress: makeEvent<SubmitProgress>("submit-progress"),
@@ -3737,6 +3741,10 @@ export type Because_Serialize = {
 	 */
 	provenance?: Provenance | null,
 };
+
+export type BlockData = { block: "document_viewer"; text: string } | { block: "file_picker"; files: string[] } | { block: "diagram_area"; svg: string } | { block: "case_list"; cases: PageCase[] } | { block: "question_list"; questions: PreviewQuestion[] } | { block: "stage_table"; stages: PreviewStage[] } | { block: "review_panel"; prompt: string; items: string[] } | { block: "confirm_dialog"; question: string; detail: string | null } | { block: "markdown"; text: string };
+
+export type BlockKind = "document_viewer" | "file_picker" | "diagram_area" | "case_list" | "question_list" | "stage_table" | "review_panel" | "confirm_dialog" | "markdown";
 
 export type BoardData = {
 	items: BoardItem[],
@@ -6575,6 +6583,14 @@ export type Org = {
 	url: string,
 };
 
+export type PageCase = {
+	title: string,
+	priority: number | null,
+	tags: string[],
+	preconditions: string | null,
+	steps: PreviewStep[],
+};
+
 /**  What a script does with the page's own errors. */
 export type PageErrors = 
 /**  The step fails. */
@@ -7263,6 +7279,22 @@ export type PreviewInfo = {
 	 *  render from the data saved in the report.
 	 */
 	live: string | null,
+};
+
+export type PreviewQuestion = {
+	question: string,
+	answer: string | null,
+};
+
+export type PreviewStage = {
+	stage: string,
+	state: string,
+	note: string | null,
+};
+
+export type PreviewStep = {
+	action: string,
+	expected: string | null,
 };
 
 export type Project = {
@@ -8586,6 +8618,17 @@ export type ScriptLookup_Serialize = {
 /**  Where `scroll` with no `selector` goes. */
 export type ScrollTo = "top" | "bottom";
 
+export type SectionOrigin = { kind: "workspace_file"; feature: string; path: string } | { kind: "tool_result"; tool: string } | { kind: "stand_in" };
+
+export type SectionView = {
+	block: BlockKind,
+	title: string | null,
+	origin: SectionOrigin,
+	/**  The data to draw, or `None` with the one sentence shown instead in `problem`. */
+	data: BlockData | null,
+	problem: string | null,
+};
+
 /**  A live cycle. */
 export type SeederCycle = {
 	id: number | null,
@@ -8940,6 +8983,30 @@ export type SkillNamesView = {
 	module: string | null,
 	feature: string | null,
 	area: string | null,
+};
+
+/**  A skill preview page was defined, replaced or removed (`id`); Skill previews reads its list again. */
+export type SkillPageChanged = {
+	id: string,
+};
+
+export type SkillPageSummary = {
+	id: string,
+	title: string,
+	skill: string,
+	sections: number,
+	defined_at: string,
+	problem: string | null,
+};
+
+export type SkillPageView = {
+	id: string,
+	title: string,
+	skill: string,
+	summary: string | null,
+	installed: boolean,
+	defined_at: string,
+	sections: SectionView[],
 };
 
 /**  A picture of a workspace: its mime type and its bytes, base64. */

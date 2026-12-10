@@ -14,8 +14,12 @@ export const TITLES: Record<Section, string> = {
   apitemplates: "API Templates",
   playwright: "Playwright",
   "crystal-reports": "Crystal Reports",
+  "skill-previews": "Skill previews",
   settings: "Settings",
 };
 
 /** Status pill beside the heading - features shipped before they are done. */
-export const TITLE_NOTES: Partial<Record<Section, string>> = { "test-case-generator": "Experimental" };
+export const TITLE_NOTES: Partial<Record<Section, string>> = {
+  "test-case-generator": "Experimental",
+  "skill-previews": "Experimental",
+};

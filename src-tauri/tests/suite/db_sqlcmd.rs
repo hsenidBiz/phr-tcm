@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use v2_lib::db::{
     find_sqlcmd, parse_connection, run_sql, sqlcmd_args, sqlcmd_env, sqlcmd_file_args, sqlcmd_path, Connection,
-    Output, Runner, CHAR_CAP, CUT_AT, LOGIN_TIMEOUT_SECS, NOT_INSTALLED, PASSWORD_ENV, ROW_CAP,
+    Output, Runner, CHAR_CAP, LOGIN_TIMEOUT_SECS, NOT_INSTALLED, PASSWORD_ENV, ROW_CAP,
     SQLCMD_OVERRIDE, TIMEOUT_SECS,
 };
 use v2_lib::db_defaults::DB_PRESETS;

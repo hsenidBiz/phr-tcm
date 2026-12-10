@@ -16,7 +16,7 @@
 //! refuses a post whose `__VIEWSTATE` is not the last one it issued, as a
 //! real WebForms application does.
 
-use serde_json::{json, Value};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

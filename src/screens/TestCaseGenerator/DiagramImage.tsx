@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { PanZoomControls, PanZoomViewport, usePanZoom } from "../../components/PanZoom";
 import { Button } from "../../components/ui/button";
+import { useSvgImageUrl } from "../../hooks/useSvgImageUrl";
 import { IconFullScreen } from "../../lib/actionIcons";
 import DiagramFullScreen from "./DiagramFullScreen";
 import { svgSize } from "./model";
@@ -16,12 +17,7 @@ import { svgSize } from "./model";
  * (PanZoom), opening fitted to the box; otherwise it is a plain scrolling figure.
  */
 export default function DiagramImage({ svg, label }: { svg: string; label: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const u = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [svg]);
+  const url = useSvgImageUrl(svg);
   const size = useMemo(() => svgSize(svg), [svg]);
   const [full, setFull] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);

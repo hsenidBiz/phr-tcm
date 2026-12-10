@@ -620,6 +620,7 @@ export default function App() {
               (workMode ||
                 (modules.has("playwright") && section === "playwright") ||
                 (modules.has("crystal_reports") && section === "crystal-reports") ||
+                (experimental && section === "skill-previews") ||
                 // Settings' Modules page: its board scrolls inside its own frame.
                 (section === "settings" && settingsFill))
                 ? // No bottom padding in work mode: the board's columns own

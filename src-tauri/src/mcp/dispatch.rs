@@ -602,6 +602,9 @@ pub(super) fn tools_call_outcome(params: &serde_json::Value, call: BridgeCall, h
         "skill_sources" => call("POST", "/skills/sources", &args.to_string()),
         "skill_names" => call("POST", "/skills/names", &args.to_string()),
         "pairwise" => call("POST", "/skills/pairwise", &args.to_string()),
+        "define_skill_page" => call("POST", "/skills/page-define", &args.to_string()),
+        "list_skill_pages" => call("GET", "/skills/pages", ""),
+        "remove_skill_page" => call("POST", "/skills/page-forget", &args.to_string()),
         // An unknown tool whose NAME says the assistant wanted to mutate
         // Azure DevOps gets the refusal sentence, not a bare "unknown" -
         // "unknown tool update_test_case" reads as a spelling problem and

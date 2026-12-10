@@ -482,7 +482,7 @@ pub async fn show<D: Driver>(d: &mut D, handle: &Handle, say: &Say, timing: &Tim
 /// Turn the box green or red, and let it go. Quiet by design: a page that
 /// has moved on, a tab that is gone, a dialog that holds the page - none of
 /// it is the step's business.
-pub async fn conclude<D: Driver>(d: &mut D, timing: &Timing, ok: bool) {
+pub async fn conclude<D: Driver>(d: &mut D, _timing: &Timing, ok: bool) {
     let expression = format!("({RESULT_JS})({ok})");
     let _ = d
         .call_within("Runtime.evaluate", json!({ "expression": expression, "returnByValue": true }), RESULT_WAIT)

@@ -93,7 +93,7 @@ pub use state::SubmitCancel;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         ai_bridge, ai_tools, api_templates, app_settings, auth, autorun, autorun_publish, autorun_record,
-        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_ask, skill_workspace, skills,
+        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_ask, skill_previews, skill_workspace, skills,
         test_files, testplan, upload_journal, workspace, writing_style,
     };
     Builder::<tauri::Wry>::new()
@@ -127,6 +127,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::AutorunScriptsChanged,
             events::SkillWorkspaceChanged,
             events::SkillAskChanged,
+            events::SkillPageChanged,
             events::AutorunDataChanged,
             events::AutorunEnvironmentChanged,
             events::AutorunCleanupProgress,
@@ -447,6 +448,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_workspace::skill_upload,
             skill_workspace::skill_design_cases,
             skill_workspace::skill_workspace_picture,
+            skill_previews::list_skill_previews,
+            skill_previews::read_skill_preview,
+            skill_previews::remove_skill_preview,
             app_settings::get_app_settings,
             app_settings::set_close_to_tray,
             app_settings::set_experimental,
@@ -703,7 +707,10 @@ pub fn run() {
             }
             // The skill folders, for the AI bridge, which holds no AppHandle.
             match (skills::try_root(app.handle()), app.path().app_local_data_dir()) {
-                (Some(library), Ok(data)) => skills::runtime::set_roots(library, data.join("skill-work")),
+                (Some(library), Ok(data)) => {
+                    skills::runtime::set_pages_root(skills::page_store::pages_dir(&data));
+                    skills::runtime::set_roots(library, data.join("skill-work"));
+                }
                 _ => applog::warn("skills: the library and workspace folders could not be resolved; the skill tools stay unavailable"),
             }
             // A skill's workspace changed, whoever did it: say so to the window.
@@ -712,6 +719,14 @@ pub fn run() {
                 skills::events::on_workspace_changed(move |feature| {
                     use tauri_specta::Event as _;
                     let _ = events::SkillWorkspaceChanged { feature: feature.to_string() }.emit(&app);
+                });
+            }
+            // A preview page was defined, replaced or removed, whoever did it: say so to the window.
+            {
+                let app = app.handle().clone();
+                skills::events::on_page_changed(move |id| {
+                    use tauri_specta::Event as _;
+                    let _ = events::SkillPageChanged { id: id.to_string() }.emit(&app);
                 });
             }
             // The waiting question appeared or went: say so to the window.

@@ -35,6 +35,7 @@ const SECTIONS: Section[] = [
   "apitemplates",
   "playwright",
   "crystal-reports",
+  "skill-previews",
   "settings",
 ];
 
