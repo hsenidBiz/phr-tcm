@@ -348,6 +348,7 @@ mod skill_publish;
 mod skill_upload;
 mod skill_local_only;
 mod skill_workspace_commands;
+mod skill_journeys_layout;
 mod skill_screen_reads;
 mod skill_tcm_map;
 mod skill_drift;
