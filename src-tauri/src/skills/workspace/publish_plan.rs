@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 use super::links::{attachment_name, link_targets, page_path, page_url, stage_page_links, to_wiki, unknown_links};
 use super::registry::{blocked, LOCAL_ONLY, file_sha, read_cases, refresh, stage_files, stage_of, Registry};
 use super::setup::folder_candidates;
-use super::stages::{StageSpec, STAGES};
+use super::stages::{StageSpec, ANALYSIS, STAGES};
+use crate::skills::answers::guard::answers_removed;
 use super::join_no_links;
 use crate::ado::wiki_read::{segment_ok, VersionedPage};
 use crate::ado::work_item_brief::WorkItemBrief;
@@ -58,6 +59,8 @@ pub struct PagePlan {
     pub old_text: Option<String>,
     /// Why `old_text` is missing for an `update` page.
     pub diff_omitted: Option<&'static str>,
+    /// `Q<n>` labels of answers on the wiki that this page would remove.
+    pub answers_removed: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -245,6 +248,12 @@ pub fn plan_publish(dir: &Path, reg: &Registry, stage: &StageSpec, cur: &Current
             }
         }
         let new_text = to_wiki(&texts[f], &links, &names, if f == &pages[0] { &data_files } else { &[] });
+        let answers_removed = match current {
+            Some(page) if stage.key == ANALYSIS.key && f == ANALYSIS.pages[1].0 => {
+                answers_removed(&lf(&page.content), &new_text)
+            }
+            _ => Vec::new(),
+        };
         let (action, old_text, diff_omitted) = match current {
             None => ("create", None, None),
             Some(page) => {
@@ -266,6 +275,7 @@ pub fn plan_publish(dir: &Path, reg: &Registry, stage: &StageSpec, cur: &Current
             new_text,
             old_text,
             diff_omitted,
+            answers_removed,
         });
     }
 
@@ -318,6 +328,7 @@ pub fn dry_run_json(p: &PublishPlan) -> Value {
                 "new_text": (!withheld).then_some(&pg.new_text),
                 "old_text": pg.old_text,
                 "diff_omitted": pg.diff_omitted.or(withheld.then_some(DIFF_OMITTED)),
+                "answers_removed": pg.answers_removed,
             })
         })
         .collect();

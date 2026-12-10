@@ -40,7 +40,7 @@ fn kids(node: &TreeNode) -> &[TreeNode] {
 /// read as a wiki link or a file path (`-` is a space, `%2D` a hyphen). Never an error for a page with no id.
 ///
 /// `guess` is false for a stored path (a refresh): that is a real page path, never re-read as a link.
-async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str, guess: bool) -> Result<VersionedPage, Failure> {
+pub(crate) async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str, guess: bool) -> Result<VersionedPage, Failure> {
     let given = wiki_page_path(path);
     let from_link = if guess { unfile_wiki_path(path) } else { None };
     for p in std::iter::once(&given).chain(from_link.as_ref()) {

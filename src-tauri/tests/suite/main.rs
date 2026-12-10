@@ -369,3 +369,8 @@ mod skill_folders;
 mod skill_folder_gate;
 mod skill_folder_commands;
 mod skill_folder_sync;
+mod skill_answers_text;
+mod skill_answers_guard;
+mod skill_answers_read;
+mod skill_answers_save;
+mod skill_answers_commands;
