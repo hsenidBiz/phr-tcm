@@ -48,18 +48,9 @@ export default function TestCaseGenerator({
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>("documents");
   // A journeys badge sends the person to the document line or the question it names; n counts presses.
-  const [seek, setSeek] = useState<Seek | null>(null);
+  // The seek belongs to the org and feature it was made in.
+  const [made, setMade] = useState<{ seek: Seek | null; org: string; feature: string | null } | null>(null);
   const presses = useRef(0);
-  const onBadge = useCallback((b: Badge) => {
-    const n = ++presses.current;
-    if (b.kind === "uac") {
-      setTab("documents");
-      setSeek({ kind: "uac", label: b.label, n });
-    } else {
-      setTab("analysis");
-      setSeek(b.num !== null ? { kind: "question", q: b.num, n } : null);
-    }
-  }, []);
   // The pick belongs to the organization it was made in (the screen is not remounted on a switch).
   const [picked, setPicked] = useState<{ org: string; page: AnswerPage } | null>(null);
   const page = picked && picked.org === org ? picked.page : null;
@@ -67,6 +58,7 @@ export default function TestCaseGenerator({
 
   // Switching feature always leaves a picked page, whichever control switched it.
   const showFeature = (f: string | null) => {
+    setMade(null);
     setPage(null);
     setGeneratorFeature(f);
   };
@@ -74,6 +66,21 @@ export default function TestCaseGenerator({
   const list = workspaces.data ?? [];
   const feature = saved && list.some((w) => w.feature === saved) ? saved : list.length === 1 ? list[0].feature : null;
   const status = useWorkspaceStatus(org, feature);
+  const seek = made && made.org === org && made.feature === feature ? made.seek : null;
+  const setSeek = (sk: Seek | null) => setMade({ seek: sk, org, feature });
+  const onBadge = useCallback(
+    (b: Badge) => {
+      const n = ++presses.current;
+      if (b.kind === "uac") {
+        setTab("documents");
+        setMade({ seek: { kind: "uac", label: b.label, n }, org, feature });
+      } else {
+        setTab("analysis");
+        setMade({ seek: b.num !== null ? { kind: "question", q: b.num, n } : null, org, feature });
+      }
+    },
+    [org, feature],
+  );
 
   const retry = (what: { error: Error; refetch: () => unknown }) => (
     <div className="flex flex-wrap items-center gap-2 text-sm text-danger">

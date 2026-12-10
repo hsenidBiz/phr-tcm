@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
 import { setGeneratorFeature } from "../../../src/lib/generatorFeature";
@@ -338,4 +338,35 @@ test("a UAC badge opens the Documents tab and a question badge the Analysis tab 
   expect(screen.getByRole("tab", { name: "Analysis" })).toHaveAttribute("aria-selected", "true");
   const box = await screen.findByRole("textbox", { name: "Answer to Q1" });
   await waitFor(() => expect(document.activeElement).toBe(box));
+});
+
+test("a badge seek does not follow a switch to another feature", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:tcm/x"), revokeObjectURL: vi.fn() }));
+  setGeneratorFeature("leave");
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return [...ONE, { feature: "pay", title: "Pay", feature_path: "/HR/Pay" }];
+    if (cmd === "skill_workspace_status")
+      return { ...STATUS, files: ["test-analysis/journeys.json"], inputs: [{ kind: "requirement", page: "/HR/Leave/Requirement/Doc A", file: "requirement/Doc A.md", version: null }] };
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    if (cmd === "skill_journeys_layout") return { geometry: GEOMETRY, reason: null, problems: [] };
+    if (cmd === "skill_workspace_file") return (args as { path: string }).path.startsWith("requirement") ? "# Doc A\n\nUAC 1.2 is whole days." : "";
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show Q1 in the answers (open)" }));
+  const box = await screen.findByRole("textbox", { name: "Answer to Q1" });
+  await waitFor(() => expect(document.activeElement).toBe(box));
+  act(() => setGeneratorFeature("pay"));
+  const other = await screen.findByRole("textbox", { name: "Answer to Q1" });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(document.activeElement).not.toBe(other);
+  expect(screen.queryByText(/is not on the questions page/)).toBeNull();
 });
