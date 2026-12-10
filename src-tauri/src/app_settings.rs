@@ -92,6 +92,9 @@ pub struct AppSettings {
     /// included: `MIN_AUTORUN_BROWSERS..=MAX_AUTORUN_BROWSERS`. Read through
     /// `autorun_browser_limit`, which clamps, so a hand-edited value is safe.
     pub autorun_browsers: u8,
+    /// The folders the test case generation skill is set up for
+    /// (`skill_folders`). A bad stored list reads as empty.
+    pub skill_folders: Vec<crate::skill_folders::SkillFolder>,
 }
 
 /// The fewest Auto Test browsers that can be allowed at once.
@@ -132,6 +135,7 @@ impl Default for AppSettings {
             switch_markers_migrated: false,
             page_size: DEFAULT_PAGE,
             autorun_browsers: DEFAULT_AUTORUN_BROWSERS,
+            skill_folders: Vec::new(),
         }
     }
 }
@@ -148,6 +152,7 @@ pub fn load(dir: &Path) -> AppSettings {
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .map(without_unusable_page_size)
         .map(without_unusable_browser_limit)
+        .map(without_unusable_skill_folders)
         .and_then(|v| serde_json::from_value::<AppSettings>(v).ok())
         .unwrap_or_default()
 }
@@ -174,6 +179,24 @@ fn without_unusable_browser_limit(mut settings: serde_json::Value) -> serde_json
         let usable = map.get("autorun_browsers").is_none_or(|v| v.as_u64().is_some_and(|n| n <= u64::from(u8::MAX)));
         if !usable {
             map.remove("autorun_browsers");
+        }
+    }
+    settings
+}
+
+/// `settings` with `skill_folders` cut down to the entries that read as a
+/// folder with a path; a non-list drops the key. The other settings stay.
+fn without_unusable_skill_folders(mut settings: serde_json::Value) -> serde_json::Value {
+    if let Some(map) = settings.as_object_mut() {
+        if let Some(v) = map.remove("skill_folders") {
+            if let Some(items) = v.as_array() {
+                let kept: Vec<serde_json::Value> = items
+                    .iter()
+                    .filter(|i| serde_json::from_value::<crate::skill_folders::SkillFolder>((*i).clone()).is_ok_and(|f| !f.path.trim().is_empty()))
+                    .cloned()
+                    .collect();
+                map.insert("skill_folders".into(), serde_json::Value::Array(kept));
+            }
         }
     }
     settings

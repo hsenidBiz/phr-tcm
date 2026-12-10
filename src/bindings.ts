@@ -3420,6 +3420,11 @@ export type AppSettings = {
 	 *  `autorun_browser_limit`, which clamps, so a hand-edited value is safe.
 	 */
 	autorun_browsers?: number,
+	/**
+	 *  The folders the test case generation skill is set up for
+	 *  (`skill_folders`). A bad stored list reads as empty.
+	 */
+	skill_folders?: SkillFolder[],
 };
 
 /**
@@ -8970,6 +8975,11 @@ export type SkillDesignCaseView = {
 	id: string,
 	title: string,
 	tags: string[],
+};
+
+export type SkillFolder = {
+	path: string,
+	enabled: boolean,
 };
 
 export type SkillInputView = {

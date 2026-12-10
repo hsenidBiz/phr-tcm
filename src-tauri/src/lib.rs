@@ -49,6 +49,7 @@ pub mod extras;
 pub mod modules;
 pub mod simple_mode;
 pub mod simple_view;
+pub mod skill_folders;
 pub mod skills;
 pub mod slash_commands;
 pub mod filewatch;
