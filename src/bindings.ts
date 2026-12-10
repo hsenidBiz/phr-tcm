@@ -1814,6 +1814,12 @@ export const commands = {
 	skillDesignCases: (organization: string, feature: string, pbi: number | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi })),
 	/**  A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show. */
 	skillWorkspacePicture: (organization: string, feature: string, path: string) => typedError<SkillPicture, string>(__TAURI_INVOKE("skill_workspace_picture", { organization, feature, path })),
+	/**  The feature's published questions page, for answering. */
+	skillQuestionsRead: (organization: string, target: AnswerTarget) => typedError<QuestionsRead, string>(__TAURI_INVOKE("skill_questions_read", { organization, target })),
+	/**  What the questions page would look like with the answers filled in. */
+	skillAnswersPreview: (organization: string, target: AnswerTarget, request: AnswersRequest) => typedError<AnswersPreview, string>(__TAURI_INVOKE("skill_answers_preview", { organization, target, request })),
+	/**  Save the answers to the wiki page, if it is still as the person was shown. */
+	skillAnswersSave: (organization: string, target: AnswerTarget, request: AnswersRequest, shown: string) => typedError<AnswersSaved, string>(__TAURI_INVOKE("skill_answers_save", { organization, target, request, shown })),
 	listSkillPreviews: () => typedError<SkillPageSummary[], string>(__TAURI_INVOKE("list_skill_previews")),
 	readSkillPreview: (id: string) => typedError<SkillPageView, string>(__TAURI_INVOKE("read_skill_preview", { id })),
 	removeSkillPreview: (id: string) => typedError<null, string>(__TAURI_INVOKE("remove_skill_preview", { id })),
@@ -3179,6 +3185,32 @@ export type AgentView = {
 	/**  Its slot runs an assistant's replay or a batch, which Stop ends. */
 	can_stop: boolean,
 };
+
+/**  One answer the person wrote for question `q`. */
+export type AnswerInput = {
+	q: number,
+	answer: string,
+	document_updated?: string | null,
+};
+
+/**  Which seat the person answers from. Written next to their name. */
+export type AnswerRole = "ba" | "solution_engineer";
+
+/**  Where the questions are: a workspace on this machine, or a feature page on the wiki. */
+export type AnswerTarget = { kind: "workspace"; feature: string } | { kind: "wiki"; project: string; wiki: string; path: string };
+
+/**  What the page would look like with the answers filled in. */
+export type AnswersPreview = { state: "ready"; page_path: string; old_text: string; new_text: string; shown: string } | { state: "changed" };
+
+/**  The answers the person wrote, and the page version they were written against. */
+export type AnswersRequest = {
+	version: string,
+	answers: AnswerInput[],
+	role: AnswerRole,
+};
+
+/**  What saving the answers did. */
+export type AnswersSaved = { state: "saved" } | { state: "changed" };
 
 export type Antiforgery = {
 	page: string,
@@ -7543,6 +7575,9 @@ export type PwRunning = {
 	label: string,
 	brief: boolean,
 };
+
+/**  What reading a feature's questions page found. */
+export type QuestionsRead = { state: "local_only" } | { state: "not_published" } | { state: "page"; title: string; page_path: string; text: string; version: string; answering_as: string | null; newer_on_wiki: boolean };
 
 /**
  *  Every field but `text`, `by` and `at` is `#[serde(default)]`: a file

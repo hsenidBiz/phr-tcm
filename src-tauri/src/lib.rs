@@ -95,7 +95,7 @@ pub use state::SubmitCancel;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         ai_bridge, ai_tools, api_templates, app_settings, auth, autorun, autorun_publish, autorun_record,
-        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_ask, skill_folders, skill_previews, skill_workspace, skills,
+        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_answers, skill_ask, skill_folders, skill_previews, skill_workspace, skills,
         test_files, testplan, upload_journal, workspace, writing_style,
     };
     Builder::<tauri::Wry>::new()
@@ -450,6 +450,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_workspace::skill_upload,
             skill_workspace::skill_design_cases,
             skill_workspace::skill_workspace_picture,
+            skill_answers::skill_questions_read,
+            skill_answers::skill_answers_preview,
+            skill_answers::skill_answers_save,
             skill_previews::list_skill_previews,
             skill_previews::read_skill_preview,
             skill_previews::remove_skill_preview,

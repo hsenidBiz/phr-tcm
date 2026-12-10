@@ -373,3 +373,4 @@ mod skill_answers_text;
 mod skill_answers_guard;
 mod skill_answers_read;
 mod skill_answers_save;
+mod skill_answers_commands;
