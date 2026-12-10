@@ -35,6 +35,18 @@ fn crlf_on_either_side_makes_no_difference() {
     assert_eq!(answers_removed(&crlf, FILLED), Vec::<String>::new());
 }
 
+#[test]
+fn a_reworded_local_answer_is_named() {
+    let local = FILLED.replace("Answer: Half days count as 0.5.  \n", "Answer: Half days count as 1.  \n");
+    assert_eq!(answers_removed(FILLED, &local), vec!["Q1"]);
+}
+
+#[test]
+fn whitespace_and_line_endings_alone_are_not_a_change() {
+    let local = FILLED.replace("Answer: Half days count as 0.5.  \n", "Answer: Half days count as 0.5.      \n").replace('\n', "\r\n");
+    assert_eq!(answers_removed(FILLED, &local), Vec::<String>::new());
+}
+
 fn registry() -> Registry {
     let mut reg = new_registry(WikiBlock {
         organization: "https://dev.azure.com/org".into(),
