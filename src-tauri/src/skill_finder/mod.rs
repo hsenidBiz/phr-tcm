@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod catalogue;
+pub mod claude_plugins;
 pub mod describe;
 
 /// The roles the Skill Finder asks about.
@@ -19,3 +20,13 @@ pub enum Profile {
 /// Every profile, in the order the screen shows them.
 pub const ALL_PROFILES: [Profile; 4] =
     [Profile::Developer, Profile::BusinessAnalyst, Profile::Dba, Profile::Qa];
+
+/// What the Skill Finder knows about the `claude` CLI.
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+#[serde(tag = "kind")]
+pub enum ClaudeState {
+    Missing,
+    TooOld { version: String },
+    Unreadable,
+    Ready { version: String },
+}
