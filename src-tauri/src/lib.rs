@@ -49,6 +49,7 @@ pub mod extras;
 pub mod modules;
 pub mod simple_mode;
 pub mod simple_view;
+pub mod claude_cli;
 pub mod skill_finder;
 pub mod skill_folders;
 pub mod skills;
