@@ -100,3 +100,44 @@ fn define_skill_page_names_every_block() {
     }
     assert!(!d.contains("tcm.json") && !d.contains("proposed_manifest"));
 }
+
+#[test]
+fn convert_skill_command_follows_define_skill_page() {
+    use v2_lib::ai_tools::{with_experimental, COMMAND_MARKER};
+    use v2_lib::commands::ai_tools::write_commands_with;
+
+    let off = tempfile::tempdir().unwrap();
+    write_commands_with(off.path(), &with_experimental(vec![], false)).unwrap();
+    assert!(!off.path().join("convert-skill.md").exists());
+
+    let one = tempfile::tempdir().unwrap();
+    write_commands_with(one.path(), &["define_skill_page".to_string()]).unwrap();
+    assert!(!one.path().join("convert-skill.md").exists());
+
+    let on = tempfile::tempdir().unwrap();
+    write_commands_with(on.path(), &with_experimental(vec![], true)).unwrap();
+    let text = std::fs::read_to_string(on.path().join("convert-skill.md")).unwrap();
+    for needle in ["get_skill", "define_skill_page", "stand_in", COMMAND_MARKER] {
+        assert!(text.contains(needle), "{needle}: {text}");
+    }
+    assert!(!text.contains("proposed_manifest"), "{text}");
+}
+
+#[test]
+fn convert_skill_text_names_every_block() {
+    let c = v2_lib::ai_tools::COMMANDS.iter().find(|c| c.stem == "convert-skill").expect("the command exists");
+    let body = c.body.join("\n");
+    for b in BLOCKS {
+        assert!(body.contains(b), "block {b} missing: {body}");
+    }
+    for line in c.body {
+        assert!(!line.ends_with('…') && !line.ends_with("..."), "{line}");
+    }
+    assert!(!body.contains('\u{2014}') && !body.contains('\u{2013}'), "{body}");
+    let names = v2_lib::mcp::all_tool_names();
+    for (i, part) in body.split('`').enumerate() {
+        if i % 2 == 1 && part.contains('_') {
+            assert!(names.iter().any(|n| n == part), "`{part}` is not a tool");
+        }
+    }
+}

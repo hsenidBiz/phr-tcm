@@ -934,6 +934,21 @@ pub const COMMANDS: &[CommandSpec] = &[
             "Questions for the person go through `ask_user` in TCM, and the yes to publish is given in TCM, never in the chat.",
         ],
     },
+    CommandSpec {
+        stem: "convert-skill",
+        tool: "define_skill_page",
+        desc: "Show how a skill would look inside TCM, as a preview page built from TCM's own blocks",
+        hint: "[skill name]",
+        body: &[
+            "Convert this skill into a TCM preview: $ARGUMENTS",
+            "",
+            "1. Call `get_skill` with that name and read SKILL.md and every reference it returns. If no name was given, or TCM does not have that skill, ask the person which skill they mean (Settings → Experimental → Skills lists the installed ones) and wait for their answer.",
+            "2. List each script the skill runs and each question, review or yes/no step it puts to the person in the chat. Map every step to a TCM block: document_viewer, file_picker, diagram_area, case_list, question_list, stage_table, review_panel, confirm_dialog or markdown. Name the TCM tool that does each script's job; a script with no TCM tool stays unmapped: say so, and never invent a tool.",
+            "3. Connecting a skill's scripts to TCM tools is built into TCM, one map per skill, so a new skill's map is a change to TCM that comes with a TCM release. Do not write a tcm.json or any other manifest: TCM reads none. The preview page is what you can do now.",
+            "4. Call `define_skill_page` with one section per step the person would see, in the order the skill runs them. Bind each section to a file the skill writes in its TCM workspace (workspace_file), to a TCM tool's answer you already have (tool_result), or to invented sample data (stand_in). Prefer real data; TCM labels stand-ins. If it answers with errors, fix every one and send the whole spec again.",
+            "5. Tell the person to open Skill previews in TCM, under Tools, and give them your list of each script and the TCM tool that would replace it, for whoever makes the TCM change. Do not run the skill, publish, upload or change anything else: this is only a preview.",
+        ],
+    },
 ];
 
 /// Static description of one AI tool: where its MCP config lives, how to
