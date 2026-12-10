@@ -85,6 +85,7 @@ describe("JourneyCanvas", () => {
   });
 
   test("focus reveals the card", () => {
+    vi.spyOn(Element.prototype, "matches").mockImplementation((sel: string) => sel === ":focus-visible");
     const geometry: JourneyGeometry = {
       ...GEOMETRY,
       width: 20000,
@@ -119,7 +120,7 @@ describe("JourneyCanvas", () => {
     const { container } = draw({ folded: new Set([0]) });
     // Only done->ask survives: every other edge touches a folded step or has a folded end.
     expect(polys(container)).toHaveLength(1);
-    expect(polys(container)[0].dataset.edge).toBeDefined();
+    expect(polys(container)[0].getAttribute("points")).toBe("120,306 120,350");
     expect(screen.queryByText("opens")).toBeNull();
     expect(screen.queryByText("no")).toBeNull();
   });
@@ -148,6 +149,60 @@ describe("JourneyCanvas", () => {
     props.onBadge.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Show Q1 in the answers" }));
     expect(props.onBadge).toHaveBeenCalledWith({ kind: "question", q: "1", num: 1 });
+  });
+
+  describe("keyboard focus", () => {
+    const keyboard = (on: boolean) =>
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, sel: string) {
+        return sel === ":focus-visible" ? on : false;
+      });
+
+    test("focus and lit are different treatments, and the ring is on the unclipped box", () => {
+      keyboard(true);
+      const { container } = draw();
+      const focused = card(container, "check");
+      expect(focused.className).toContain("focus-visible:ring-2");
+      expect(focused.className).toContain("focus-visible:ring-offset-2");
+      fireEvent.focus(focused);
+      const neighbour = card(container, "pick");
+      expect(neighbour).toHaveAttribute("data-lit");
+      const face = neighbour.firstElementChild as HTMLElement;
+      expect(face.className).toContain("border-accent");
+      expect(face.className).not.toContain("ring-2");
+      expect(face.className).not.toBe((focused.firstElementChild as HTMLElement).className);
+      expect((focused.firstElementChild as HTMLElement).className).not.toContain("border-accent");
+      // The diamond clip is on the face, never on the focusable box.
+      const decision = card(container, "type");
+      expect(decision.className).not.toContain("clip-path");
+      expect((decision.firstElementChild as HTMLElement).className).toContain("clip-path");
+    });
+
+    test("keyboard focus shows the notes beside the card, linked by aria-describedby", () => {
+      keyboard(true);
+      const { container } = draw();
+      const drop = card(container, "drop");
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      fireEvent.focus(drop);
+      const tip = screen.getByRole("tooltip");
+      expect(tip).toHaveTextContent("drop or browse · In the product today: Upload box");
+      expect(drop).toHaveAttribute("aria-describedby", tip.id);
+      fireEvent.blur(drop);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    test("a mouse focus neither reveals nor shows notes", () => {
+      keyboard(false);
+      const geometry: JourneyGeometry = {
+        ...GEOMETRY,
+        width: 20000,
+        nodes: GEOMETRY.nodes.map((n) => (n.id === "drop" ? { ...n, x: 19000 } : n)),
+      };
+      const { container } = draw({ geometry });
+      const before = tx(container);
+      fireEvent.focus(card(container, "drop"));
+      expect(tx(container)).toBe(before);
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
   });
 
   test("an open question shows a dot until it is answered", () => {
@@ -180,11 +235,19 @@ describe("JourneyCanvas", () => {
       refuse: "stop",
       ask: "question",
     };
+    const icons: Record<string, string> = {
+      start: "monitor",
+      pick: "user",
+      type: "split",
+      done: "circle-check-big",
+      refuse: "ban",
+      ask: "circle-question-mark",
+    };
     for (const [id, kind] of Object.entries(kinds)) {
       expect(card(container, id)).toHaveAttribute("data-kind", kind);
-      expect(card(container, id).querySelector("svg")).not.toBeNull();
+      expect(card(container, id).querySelector("svg")!.getAttribute("class")).toContain(`lucide-${icons[id]}`);
     }
-    expect(card(container, "refuse").className).toContain("danger");
+    expect(card(container, "refuse").firstElementChild!.className).toContain("danger");
     expect(card(container, "type")).toHaveAttribute("data-shape", "diamond");
     expect(card(container, "pick")).toHaveAttribute("aria-label", "User action: Pick a file");
     expect(card(container, "refuse")).toHaveAttribute("aria-label", "Not accepted: Not accepted");
