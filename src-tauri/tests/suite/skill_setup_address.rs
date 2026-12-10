@@ -204,3 +204,50 @@ async fn the_search_form_with_hyphens_and_md_finds_the_spaced_page() {
     assert_eq!(reg.wiki.feature_path, feature);
     assert_eq!(reg.wiki.feature_id, 169813);
 }
+
+#[tokio::test]
+async fn odd_percent_input_never_panics() {
+    let s = MockServer::start().await;
+    page(&s, "/", Some(1), None).await;
+    let root = tempfile::tempdir().unwrap();
+    for given in ["/Feature 1/a%€b", "/x%😀", "/y%", "/z%2"] {
+        let (code, out) = setup(&s, root.path(), json!({ "wiki_page": given, "wiki": "HRM.wiki" })).await;
+        assert_eq!(code, 404, "{given}: {out}");
+        assert!(out["error"].as_str().unwrap().contains("wiki page"), "{given}: {out}");
+    }
+}
+
+#[tokio::test]
+async fn a_refresh_keeps_its_stored_path_and_never_rebinds_to_a_spaced_twin() {
+    let first = MockServer::start().await;
+    wiki(&first, "/Feature 1/Doc-Upload", Some(77), "x.svg").await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&first, root.path(), json!({ "wiki_page": "/Feature 1/Doc%2DUpload", "wiki": "HRM.wiki" })).await;
+    assert_eq!(code, 200, "{out}");
+    let folder = out["feature"].as_str().unwrap().to_string();
+
+    // The stored page is gone; its spaced twin exists.
+    let later = MockServer::start().await;
+    page(&later, "/", Some(1), None).await;
+    wiki(&later, "/Feature 1/Doc Upload", Some(78), "x.svg").await;
+    let (code, out) = setup(&later, root.path(), json!({ "feature": folder })).await;
+    assert_eq!(code, 404, "{out}");
+    assert_eq!(out["error"], "There is no wiki page at that path.");
+    let reg = load(&only_workspace(root.path())).unwrap().unwrap();
+    assert_eq!(reg.wiki.feature_path, "/Feature 1/Doc-Upload");
+    assert_eq!(reg.wiki.feature_id, 77);
+}
+
+#[tokio::test]
+async fn a_refresh_uses_the_stored_id_when_the_wiki_gives_none() {
+    let first = MockServer::start().await;
+    wiki(&first, "/Plainly", Some(55), "x.svg").await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&first, root.path(), json!({ "wiki_page": "/Plainly", "wiki": "HRM.wiki" })).await;
+    assert_eq!(code, 200, "{out}");
+    let later = MockServer::start().await;
+    wiki(&later, "/Plainly", None, "x.svg").await;
+    let (code, out) = setup(&later, root.path(), json!({ "feature": out["feature"] })).await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(load(&only_workspace(root.path())).unwrap().unwrap().wiki.feature_id, 55);
+}

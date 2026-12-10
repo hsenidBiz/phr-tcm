@@ -1890,7 +1890,7 @@ pub(crate) fn unfile_wiki_path(raw: &str) -> Option<String> {
     let mut out = String::with_capacity(base.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 3 <= bytes.len() && base[i + 1..i + 3].eq_ignore_ascii_case("2d") {
+        if bytes[i] == b'%' && i + 3 <= bytes.len() && bytes[i + 1..i + 3].eq_ignore_ascii_case(b"2d") {
             out.push('-');
             i += 3;
         } else if bytes[i] == b'-' {

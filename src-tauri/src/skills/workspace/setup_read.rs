@@ -32,9 +32,11 @@ fn kids(node: &TreeNode) -> &[TreeNode] {
 
 /// The feature page: the path as given (a trailing `.md` dropped), then, if that is missing, the path
 /// read as a wiki link or a file path (`-` is a space, `%2D` a hyphen). Never an error for a page with no id.
-async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str) -> Result<VersionedPage, Failure> {
+///
+/// `guess` is false for a stored path (a refresh): that is a real page path, never re-read as a link.
+async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str, guess: bool) -> Result<VersionedPage, Failure> {
     let given = wiki_page_path(path);
-    let from_link = unfile_wiki_path(path);
+    let from_link = if guess { unfile_wiki_path(path) } else { None };
     for p in std::iter::once(&given).chain(from_link.as_ref()) {
         match c.wiki_page_versioned(w, p, false).await {
             Ok(Some(page)) => return Ok(page),
@@ -67,9 +69,12 @@ fn feature_id_of(feature: &VersionedPage) -> Result<i64, Failure> {
 }
 
 /// Read the feature page, its tree, the Requirement and Solution documents and the stages' pages.
-async fn read_snapshot(c: &AdoClient, w: &WikiRef, feature_path: &str) -> Result<Snapshot, Failure> {
-    let feature = find_feature_page(c, w, feature_path).await?;
-    feature_id_of(&feature)?;
+/// `stored_id` is the id a refresh already holds: the path is then taken as it is and no id is needed.
+async fn read_snapshot(c: &AdoClient, w: &WikiRef, feature_path: &str, stored_id: Option<i64>) -> Result<Snapshot, Failure> {
+    let feature = find_feature_page(c, w, feature_path, stored_id.is_none()).await?;
+    if stored_id.is_none() {
+        feature_id_of(&feature)?;
+    }
     let tree = c.wiki_tree(w, &feature.path).await.map_err(|e| ado_text(&e))?;
     let mut inputs = Vec::new();
     for kind in ["requirement", "solution"] {
@@ -186,8 +191,16 @@ async fn setup_inner(
         },
     };
 
-    let snap = read_snapshot(c, &w, &feature_path).await?;
-    let feature_id = feature_id_of(&snap.feature)?;
+    // A refresh by name (no page given) keeps its stored path and id.
+    let stored_id = match (non_empty(&req.wiki_page), &named) {
+        (None, Some((_, reg))) => Some(reg.wiki.feature_id),
+        _ => None,
+    };
+    let snap = read_snapshot(c, &w, &feature_path, stored_id).await?;
+    let feature_id = match stored_id {
+        Some(id) => id,
+        None => feature_id_of(&snap.feature)?,
+    };
     let folder = match &named {
         Some((f, _)) => f.clone(),
         None => pick_folder(work_root, &snap.feature.path, feature_id).map_err(|m| fail(400, m))?,
