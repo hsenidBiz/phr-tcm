@@ -114,7 +114,11 @@ fn a_development_build_does_not_change_the_ai_tools_settings() {
     assert_ne!(release.home, dev.home);
 
     // Every entry that writes the real settings checks first.
-    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/ai_tools.rs")).unwrap();
+    let mut src = String::new();
+    for file in ["ai_tools.rs", "command_files.rs"] {
+        src.push_str(&std::fs::read_to_string(format!("{}/src/commands/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap());
+        src.push('\n');
+    }
     for f in [
         "pub async fn register_ai_tool(",
         "pub fn set_db_auto_approve(",

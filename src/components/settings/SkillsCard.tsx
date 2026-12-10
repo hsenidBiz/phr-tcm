@@ -6,6 +6,7 @@ import { IconBrowse, IconRefresh } from "../../lib/actionIcons";
 import { useExperimental } from "../../lib/experimental";
 import { toast } from "../../lib/toast";
 import { Button } from "../ui/button";
+import SkillFoldersSection from "./SkillFoldersSection";
 import SkillItem from "./SkillItem";
 import { SettingRow, SettingsCard } from "./SettingsCard";
 
@@ -107,6 +108,7 @@ export default function SkillsCard() {
           </div>
         }
       />
+      <SkillFoldersSection />
       <div className="py-3">
         <h3 className="text-xs font-semibold text-muted">Installed</h3>
         {installedRows.length === 0 ? (

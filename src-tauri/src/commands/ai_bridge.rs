@@ -493,7 +493,7 @@ fn sync_files_after_push(
     // re-syncs even with the same toggles.
     static LAST: std::sync::Mutex<Option<SyncKey>> = std::sync::Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let key: SyncKey = (disabled_tools.clone(), working_dir.clone(), crate::modules::current());
+    let key: SyncKey = (disabled_tools.clone(), working_dir.clone(), crate::modules::current(), crate::skill_folders::current());
     // The first push of a process always syncs (nothing is remembered yet),
     // so Basic mode or a module switched while the bridge was not running
     // (signed out: nothing is pushed then) is caught up at the first push.
@@ -526,7 +526,12 @@ fn sync_files_after_push(
 
 /// What the command and agent files follow: the tools switched off (with the
 /// tools Basic mode hides added), the repository and the modules on.
-pub type SyncKey = (Vec<String>, Option<String>, std::collections::BTreeSet<crate::modules::Module>);
+pub type SyncKey = (
+    Vec<String>,
+    Option<String>,
+    std::collections::BTreeSet<crate::modules::Module>,
+    Vec<crate::skill_folders::SkillFolder>,
+);
 
 /// Whether the files must be written for `key`, given what was written last
 /// (and remember `key`). True for the first call of a process, and whenever

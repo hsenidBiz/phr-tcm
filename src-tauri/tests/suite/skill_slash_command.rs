@@ -9,7 +9,7 @@ use v2_lib::ai_tools::{
     CLAUDE_SKILL_RULES,
     CURSOR_SKILL_ENTRIES, EXPERIMENTAL_TOOLS,
 };
-use v2_lib::commands::ai_tools::write_commands_with;
+use v2_lib::commands::ai_tools::write_skill_commands_with;
 
 fn skill_state(experimental: bool) -> AllowState {
     AllowState { db: false, modules: BTreeSet::new(), disabled: Some(vec![]), experimental }
@@ -18,11 +18,11 @@ fn skill_state(experimental: bool) -> AllowState {
 #[test]
 fn command_follows_experimental() {
     let off = tempfile::tempdir().unwrap();
-    write_commands_with(off.path(), &with_experimental(vec![], false)).unwrap();
+    write_skill_commands_with(off.path(), &with_experimental(vec![], false)).unwrap();
     assert!(!off.path().join("generate-test-cases.md").exists());
 
     let on = tempfile::tempdir().unwrap();
-    write_commands_with(on.path(), &with_experimental_asking(vec![], true, true)).unwrap();
+    write_skill_commands_with(on.path(), &with_experimental_asking(vec![], true, true)).unwrap();
     let text = std::fs::read_to_string(on.path().join("generate-test-cases.md")).unwrap();
     assert!(text.contains("get_skill"), "{text}");
     assert!(text.contains(COMMAND_MARKER), "{text}");
@@ -32,17 +32,17 @@ fn command_follows_experimental() {
 fn command_is_not_written_while_no_screen_can_answer() {
     // Experimental on, but the tools that ask the person are off: the command could not get past its first question.
     let d = tempfile::tempdir().unwrap();
-    write_commands_with(d.path(), &with_experimental_asking(vec![], true, false)).unwrap();
+    write_skill_commands_with(d.path(), &with_experimental_asking(vec![], true, false)).unwrap();
     assert!(!d.path().join("generate-test-cases.md").exists());
     // Either asking tool off alone is enough.
     for t in ["ask_user", "skill_publish"] {
         let d = tempfile::tempdir().unwrap();
-        write_commands_with(d.path(), &[t.to_string()]).unwrap();
+        write_skill_commands_with(d.path(), &[t.to_string()]).unwrap();
         assert!(!d.path().join("generate-test-cases.md").exists(), "{t}");
     }
     // The production answer: the screen can answer, so the command is written.
     let d = tempfile::tempdir().unwrap();
-    write_commands_with(d.path(), &with_experimental(vec![], true)).unwrap();
+    write_skill_commands_with(d.path(), &with_experimental(vec![], true)).unwrap();
     assert!(d.path().join("generate-test-cases.md").exists(), "the screen can answer: the command is written");
 }
 

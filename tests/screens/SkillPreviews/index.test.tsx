@@ -90,7 +90,7 @@ test("Remove preview asks first, then removes; Cancel removes nothing", async ()
 test("an empty list says how to make a page and copies the command", async () => {
   mock({ list_skill_previews: () => [] });
   mount();
-  expect(await screen.findByText(/No preview pages yet\. Ask an assistant: \/tcm:convert-skill <skill name>/)).toBeInTheDocument();
+  expect(await screen.findByText(/No preview pages yet\. In a skill folder, ask an assistant: \/tcm:convert-skill <skill name>/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Copy the convert-skill command" }));
   expect(h.copyText).toHaveBeenCalledWith("/tcm:convert-skill ");
 });

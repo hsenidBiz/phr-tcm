@@ -4,6 +4,7 @@
 
 pub mod ai_bridge;
 pub mod ai_tools;
+pub mod command_files;
 pub mod api_templates;
 pub mod app_settings;
 pub mod auth;
@@ -28,6 +29,8 @@ pub mod env_copy;
 pub mod environments;
 pub mod guide;
 pub mod skill_ask;
+pub mod skill_folder_sync;
+pub mod skill_folders;
 pub mod skill_previews;
 pub mod skill_workspace;
 pub mod skills;

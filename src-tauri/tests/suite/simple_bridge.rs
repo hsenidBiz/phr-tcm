@@ -428,7 +428,7 @@ fn the_first_push_after_a_switch_made_with_no_bridge_catches_the_files_up() {
     let dir = tempfile::tempdir().unwrap();
     let has = |f: &str| dir.path().join(f).exists();
     let key = |simple: bool, on: &BTreeSet<Module>| {
-        (disabled_under(simple, &effective_disabled_under(false, &[], on)), None, on.clone())
+        (disabled_under(simple, &effective_disabled_under(false, &[], on)), None, on.clone(), Vec::new())
     };
     // An earlier run wrote the files with Basic mode off.
     write_commands_with(dir.path(), &effective_disabled_under(false, &[], &all)).unwrap();
@@ -445,6 +445,11 @@ fn the_first_push_after_a_switch_made_with_no_bridge_catches_the_files_up() {
     let mut no_playwright = all.clone();
     no_playwright.remove(&Module::Playwright);
     assert!(sync_needed(&mut last, key(false, &no_playwright)));
+    // A skill folder added while the bridge was stopped is caught up at the next push.
+    assert!(!sync_needed(&mut last, key(false, &no_playwright)));
+    let mut with_folder = key(false, &no_playwright);
+    with_folder.3.push(v2_lib::skill_folders::SkillFolder { path: "x".into(), enabled: true });
+    assert!(sync_needed(&mut last, with_folder));
 }
 
 #[test]

@@ -20,6 +20,8 @@ fn read_version() -> String {
 /// tool call over localhost, and never sees credentials. Register in an AI
 /// tool as: `claude mcp add tcm -- "<install dir>\v2.exe" --mcp`
 pub fn run_stdio_proxy() {
+    // First: every bridge request from here on names the folder this connector was started in.
+    set_start_folder(std::env::current_dir().ok().map(|p| p.to_string_lossy().into_owned()));
     let version = read_version();
     // stderr is the MCP client's log: the same sentence the assistant gets
     // in `instructions`, where a person reading the client's logs finds it.

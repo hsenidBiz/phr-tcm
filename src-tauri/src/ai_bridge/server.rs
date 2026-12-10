@@ -95,9 +95,10 @@ pub async fn start_listener(
             let make_client = make_client.clone();
             tauri::async_runtime::spawn(async move {
                 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-                // 64 KiB for the request plus a kilobyte for its head: the agent
-                // headers a proxy now sends must not take room a body had before.
-                let mut buf = vec![0u8; 65536 + 1024];
+                // 64 KiB for the request plus two kilobytes for its head: the agent
+                // headers and the folder header (up to `mcp::MAX_FOLDER_HEADER`) a
+                // proxy sends must not take room a body had before.
+                let mut buf = vec![0u8; 65536 + 2048];
                 let mut used = 0usize;
                 // Read until headers+body are complete (or the cap). Every
                 // read is bounded: a client that opens a connection, sends
@@ -110,8 +111,8 @@ pub async fn start_listener(
                     if n == 0 { return; }
                     used += n;
                     match parse_http(&buf[..used]) {
-                        Parsed::Complete { method, target, token, body, proxy_version, tool, agent } => {
-                            break (method, target, token, body, proxy_version, tool, agent)
+                        Parsed::Complete { method, target, token, body, proxy_version, tool, agent, folder } => {
+                            break (method, target, token, body, proxy_version, tool, agent, folder)
                         }
                         // Answer rather than close in silence: the proxy on
                         // the other end is waiting on a response, and "the
@@ -133,7 +134,7 @@ pub async fn start_listener(
                         return;
                     }
                 };
-                let (method, target, tok, body, proxy_version, tool, agent) = parsed;
+                let (method, target, tok, body, proxy_version, tool, agent, folder) = parsed;
                 let (status, payload) = if tok.as_deref() != Some(state.token.as_str()) {
                     (401, String::new())
                 } else if let Some(relay_path) = relay_path_of(&target) {
@@ -143,7 +144,7 @@ pub async fn start_listener(
                     note_proxy_version(proxy_version.as_deref(), &state.version);
                     let token = state.token.clone();
                     let answered = tauri::async_runtime::spawn_blocking(move || {
-                        crate::mcp_relay::route(port, &token, &method, relay_path, &body, &agent)
+                        crate::mcp_relay::route(port, &token, &method, relay_path, &body, &agent, folder.as_deref())
                     })
                     .await;
                     match answered {
@@ -165,7 +166,17 @@ pub async fn start_listener(
                     let caller = agent.caller();
                     let label = note_call_for_tool(&caller, &agent, tool.as_deref(), crate::autorun::sessions::now_ms());
                     let (status, payload) =
-                        route_timed(&caller, &ctx, client.as_ref(), &method, &target, &body, &state.version).await;
+                        route_in_folder(
+                            crate::skill_folders::here(folder.as_deref()),
+                            &caller,
+                            &ctx,
+                            client.as_ref(),
+                            &method,
+                            &target,
+                            &body,
+                            &state.version,
+                        )
+                        .await;
                     if let Some(line) = tool_call_line_for(tool.as_deref(), label.as_deref(), &target, status, &payload) {
                         crate::applog::debug(line);
                     }
@@ -223,6 +234,9 @@ pub enum Parsed {
         /// companions), each None when absent or unreadable. A bad value is
         /// ignored, never a reason to refuse the request.
         agent: crate::autorun::agents::AgentHeaders,
+        /// The `x-tcm-agent-folder` header (`mcp::AGENT_FOLDER_HEADER`), decoded: the folder the
+        /// connector was started in. None when absent or unreadable. Never logged.
+        folder: Option<String>,
     },
     Incomplete,
     Malformed,
@@ -255,6 +269,7 @@ pub fn parse_http(raw: &[u8]) -> Parsed {
     let mut proxy_version = None;
     let mut tool = None;
     let mut agent = crate::autorun::agents::AgentHeaders::default();
+    let mut folder = None;
     let mut content_len = 0usize;
     for line in lines {
         // A header we cannot read is not a reason to reject the request -
@@ -285,6 +300,9 @@ pub fn parse_http(raw: &[u8]) -> Parsed {
         if k.eq_ignore_ascii_case(crate::mcp::AGENT_NAME_HEADER) {
             agent.name = Some(v.to_string());
         }
+        if k.eq_ignore_ascii_case(crate::mcp::AGENT_FOLDER_HEADER) {
+            folder = crate::mcp::decode_folder(v);
+        }
         if k.eq_ignore_ascii_case("content-length") {
             match v.parse() {
                 Ok(n) => content_len = n,
@@ -304,6 +322,7 @@ pub fn parse_http(raw: &[u8]) -> Parsed {
         proxy_version,
         tool,
         agent,
+        folder,
     }
 }
 

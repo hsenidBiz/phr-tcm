@@ -6,7 +6,7 @@ use v2_lib::ai_tools::{
     atomic_write, atomic_write_with, claude_cli_candidates, command_dir, command_files, command_files_for, command_files_in,
     command_markdown, config_for, detect, detect_in, merge_entry, project_command_dir,
     remove_entry, renamed_command_markdown, renamed_line, tcm_server, McpServer, COMMAND_MARKER, COMMANDS,
-    LEGACY_DB_SERVER, RENAMED_COMMANDS, TCM_SERVER, TOOL_SPECS,
+    LEGACY_DB_SERVER, RENAMED_COMMANDS, TCM_SERVER, SKILL_COMMANDS, TOOL_SPECS,
 };
 use v2_lib::commands::ai_tools::{mcp_add_args, mcp_add_command, project_root, remove_legacy_db_server_now};
 
@@ -184,7 +184,7 @@ fn the_commands_land_in_their_own_namespace() {
     assert_eq!(dir, "C:/Users/Sam/.claude/commands/tcm");
 
     let files = command_files("C:/Users/Sam");
-    assert_eq!(files.len(), COMMANDS.len());
+    assert_eq!(files.len(), COMMANDS.len() - SKILL_COMMANDS.len());
     let first = files[0].0.display().to_string().replace(std::path::MAIN_SEPARATOR, "/");
     assert_eq!(first, "C:/Users/Sam/.claude/commands/tcm/begin-test-case-writing.md");
 }
@@ -530,7 +530,7 @@ fn the_repo_commands_land_under_the_repos_dot_claude() {
     let dir = project_command_dir("D:/repo").display().to_string().replace(std::path::MAIN_SEPARATOR, "/");
     assert_eq!(dir, "D:/repo/.claude/commands/tcm");
     let files = command_files_in(&project_command_dir("D:/repo"), &[]);
-    assert_eq!(files.len(), COMMANDS.len());
+    assert_eq!(files.len(), COMMANDS.len() - SKILL_COMMANDS.len());
     let first = files[0].0.display().to_string().replace(std::path::MAIN_SEPARATOR, "/");
     assert_eq!(first, "D:/repo/.claude/commands/tcm/begin-test-case-writing.md");
     assert!(files[0].1.contains(COMMAND_MARKER), "still ours to remove later");
@@ -944,7 +944,7 @@ fn guide_folder_text() -> String {
 fn every_place_that_proposes_accounts_names_the_password_lookup_and_the_user_table() {
     let flatten = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let places = [
-        ("ai_tools.rs", flatten(include_str!("../../src/ai_tools.rs").replace("\",\r\n", " ").replace("\"", "").as_str())),
+        ("ai_tools.rs + slash_commands.rs", flatten([include_str!("../../src/ai_tools.rs"), include_str!("../../src/slash_commands.rs")].concat().replace("\",\r\n", " ").replace("\"", "").as_str())),
         ("autorun/guide/", flatten(&guide_folder_text())),
         ("api_templates/guide.rs", flatten(include_str!("../../src/api_templates/guide.rs"))),
         ("roles/repo-tools.md", flatten(include_str!("../../src/autorun/roles/repo-tools.md"))),

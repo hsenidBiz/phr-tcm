@@ -104,18 +104,18 @@ fn define_skill_page_names_every_block() {
 #[test]
 fn convert_skill_command_follows_define_skill_page() {
     use v2_lib::ai_tools::{with_experimental, COMMAND_MARKER};
-    use v2_lib::commands::ai_tools::write_commands_with;
+    use v2_lib::commands::ai_tools::write_skill_commands_with;
 
     let off = tempfile::tempdir().unwrap();
-    write_commands_with(off.path(), &with_experimental(vec![], false)).unwrap();
+    write_skill_commands_with(off.path(), &with_experimental(vec![], false)).unwrap();
     assert!(!off.path().join("convert-skill.md").exists());
 
     let one = tempfile::tempdir().unwrap();
-    write_commands_with(one.path(), &["define_skill_page".to_string()]).unwrap();
+    write_skill_commands_with(one.path(), &["define_skill_page".to_string()]).unwrap();
     assert!(!one.path().join("convert-skill.md").exists());
 
     let on = tempfile::tempdir().unwrap();
-    write_commands_with(on.path(), &with_experimental(vec![], true)).unwrap();
+    write_skill_commands_with(on.path(), &with_experimental(vec![], true)).unwrap();
     let text = std::fs::read_to_string(on.path().join("convert-skill.md")).unwrap();
     for needle in ["get_skill", "define_skill_page", "stand_in", COMMAND_MARKER] {
         assert!(text.contains(needle), "{needle}: {text}");

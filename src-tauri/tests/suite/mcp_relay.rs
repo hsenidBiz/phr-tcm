@@ -54,6 +54,11 @@ impl Listener {
         *self.tools.lock().unwrap() = body.to_string();
     }
 
+    /// The raw bytes of every request seen, in order.
+    fn raw_requests(&self) -> Vec<Vec<u8>> {
+        self.seen.lock().unwrap().clone()
+    }
+
     fn requests(&self) -> Vec<AgentHeaders> {
         self.seen.lock().unwrap().iter().map(|raw| agent_of(raw)).collect()
     }
@@ -99,7 +104,7 @@ fn serve(mut stream: std::net::TcpStream, tools: &Mutex<String>, seen: &Mutex<Ve
 }
 
 fn identity(id: &str) -> RelayedIdentity {
-    RelayedIdentity { agent_id: id.repeat(32), pid: Some("4242".into()), client: Some("claude-code".into()) }
+    RelayedIdentity { agent_id: id.repeat(32), pid: Some("4242".into()), client: Some("claude-code".into()), folder: None }
 }
 
 fn relay(session: &str, message: serde_json::Value) -> String {
@@ -134,7 +139,7 @@ fn a_relayed_tools_list_equals_the_local_answer() {
 fn a_relayed_call_carries_the_connectors_identity() {
     let _agents = crate::serial::agents();
     let app = Listener::start();
-    let id = RelayedIdentity { agent_id: "a".repeat(32), pid: Some("4242".into()), client: Some("claude-code".into()) };
+    let id = RelayedIdentity { agent_id: "a".repeat(32), pid: Some("4242".into()), client: Some("claude-code".into()), folder: None };
     let answer = mcp_relay::answer(&relay("s-identity", call(2, "get_current_pbi", serde_json::json!({}))), id, &app.send()).unwrap();
     assert_eq!(text_of(&reply_of(&answer)), format!("seen {}", "a".repeat(32)));
     let requests = app.requests();
@@ -232,6 +237,40 @@ fn the_list_version_changes_with_the_tools_answer() {
     assert_eq!(mcp_relay::list_version(&app.send()).unwrap(), second);
 }
 
+#[test]
+fn the_list_version_asks_for_the_connectors_folder() {
+    let _agents = crate::serial::agents();
+    let app = Listener::start();
+    let _ = mcp_relay::list_version_for(&app.send(), Some(r"C:\Wörk")).unwrap();
+    let tools = app.raw_requests().into_iter().find(|r| r.starts_with(b"GET /tools ")).unwrap();
+    match v2_lib::ai_bridge::parse_http(&tools) {
+        v2_lib::ai_bridge::Parsed::Complete { folder, agent, .. } => {
+            assert_eq!(folder.as_deref(), Some(r"C:\Wörk"));
+            assert_eq!(agent.id, None, "a read the app makes for itself registers nobody");
+        }
+        _ => panic!(),
+    }
+}
+
+/// A relayed message's own bridge calls carry the connector's folder, every one, and none when it named none.
+#[test]
+fn a_relayed_call_carries_the_connectors_folder() {
+    let _agents = crate::serial::agents();
+    for folder in [Some(r"D:\Proj ect".to_string()), None] {
+        let app = Listener::start();
+        let id = RelayedIdentity { agent_id: "a".repeat(32), pid: Some("4242".into()), client: None, folder: folder.clone() };
+        mcp_relay::answer(&relay("s-folder", call(2, "get_current_pbi", serde_json::json!({}))), id, &app.send()).unwrap();
+        let raws = app.raw_requests();
+        assert!(raws.len() >= 2, "the policy read and the route: {}", raws.len());
+        for raw in raws {
+            match v2_lib::ai_bridge::parse_http(&raw) {
+                v2_lib::ai_bridge::Parsed::Complete { folder: seen, .. } => assert_eq!(seen, folder),
+                _ => panic!(),
+            }
+        }
+    }
+}
+
 /// The two routes on the real listener: refused without the token like any route, answered with it,
 /// and the answer's own bridge calls loop back to the same listener.
 #[test]
@@ -312,7 +351,7 @@ fn a_failing_tools_read_gives_no_version() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         l.local_addr().unwrap().port()
     };
-    let (status, text) = mcp_relay::route(dead, "tok", "GET", mcp_relay::LIST_VERSION_PATH, "", &AgentHeaders::default()).unwrap();
+    let (status, text) = mcp_relay::route(dead, "tok", "GET", mcp_relay::LIST_VERSION_PATH, "", &AgentHeaders::default(), None).unwrap();
     assert_eq!(status, 503, "{text}");
     assert!(!text.contains("version"), "{text}");
 }

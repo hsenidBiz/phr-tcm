@@ -193,6 +193,7 @@ fn every_guide_that_names_a_hidden_screen_says_what_to_do_in_simple_mode() {
         root.join("api_templates/guide.rs"),
         root.join("writing_style.rs"),
         root.join("ai_tools.rs"),
+        root.join("slash_commands.rs"),
     ];
     files_under(&root.join("mcp"), &["rs"], &mut files);
     files_under(&root.join("ai_bridge"), &["rs"], &mut files);
@@ -244,7 +245,7 @@ fn every_guide_that_names_a_hidden_screen_says_what_to_do_in_simple_mode() {
 #[test]
 fn no_tool_or_route_sets_the_app_simple_mode() {
     let root = src_dir();
-    let mut files = vec![root.join("ai_tools.rs"), root.join("simple_view.rs")];
+    let mut files = vec![root.join("ai_tools.rs"), root.join("slash_commands.rs"), root.join("simple_view.rs")];
     files_under(&root.join("mcp"), &["rs"], &mut files);
     files_under(&root.join("ai_bridge"), &["rs"], &mut files);
     assert!(files.len() > 20, "the scan found only {} files", files.len());

@@ -160,3 +160,9 @@ test("changing the project clears the picked page", async () => {
   rerender(ui("Payroll"));
   expect(screen.queryByText(/\/tcm:generate-test-cases setup/)).toBeNull();
 });
+
+test("the installed screen says where the skill is set up", async () => {
+  renderScreen({ skills_list_installed: INSTALLED, skill_workspaces: [], skill_ask_pending: null,
+    get_app_settings: { skill_folders: [{ path: "C:\\Work\\Proj", enabled: true }] } });
+  expect(await screen.findByText("Set up for: Proj")).toBeInTheDocument();
+});

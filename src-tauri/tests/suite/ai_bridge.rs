@@ -5744,7 +5744,8 @@ async fn the_agent_headers_do_not_take_room_from_the_body() {
     let fits = post(port, &token, 65536 - 100).await;
     assert!(fits.starts_with("HTTP/1.1 "), "no answer: {fits:?}");
     assert!(!fits.starts_with("HTTP/1.1 413"), "a body under the old cap was refused: {fits}");
-    let over = post(port, &token, 65536 + 1024).await;
+    // The head allowance is 2 KiB now (the folder header rides in it), so "over" is a body past that.
+    let over = post(port, &token, 65536 + 2048).await;
     assert!(over.starts_with("HTTP/1.1 413"), "a body over the cap was not refused: {over:?}");
     v2_lib::autorun::agents::clear();
 }

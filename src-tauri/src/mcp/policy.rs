@@ -151,14 +151,26 @@ pub const PREVIEW_LIVE_NO_ASK: &str = " The person has allowed database changes 
 /// The proxy's view of `/tools` for one call: what is switched off, which
 /// modules are on, and whether the held-back module is unlocked (which
 /// decides the words of a refusal).
-pub(super) fn tool_policy(call: BridgeCall) -> (Vec<String>, BTreeSet<Module>, bool, Vec<String>, bool, bool) {
+pub(super) fn tool_policy(call: BridgeCall) -> (Vec<String>, BTreeSet<Module>, bool, Vec<String>, bool, bool, bool) {
     let reply = call("GET", "/tools", "");
     let asking_pending = asking_pending_in(&reply);
     let unlocked = unlocked_from(&reply);
     let hidden = simple_hidden_in(&reply);
     let live = answer_is_live(&reply);
+    let folder_only = skill_folder_only_in(&reply);
     let (off, on) = tool_policy_from(reply);
-    (off, on, unlocked, hidden, live, asking_pending)
+    (off, on, unlocked, hidden, live, asking_pending, folder_only)
+}
+
+/// Whether the app turned the skill tools off only because this connector was not started in a skill
+/// folder: a 200 whose `skill_folder_only` is exactly `true`.
+pub fn skill_folder_only_in(reply: &Result<(u16, String), String>) -> bool {
+    match reply {
+        Ok((200, body)) => serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .is_some_and(|v| v["skill_folder_only"].as_bool() == Some(true)),
+        _ => false,
+    }
 }
 
 /// Whether the app offers the skill tools but no screen can answer the ones that ask the person.
@@ -210,6 +222,16 @@ pub fn refusal_text_asking(name: &str, on: &BTreeSet<Module>, unlocked: bool, as
         crate::skills::ask::not_yet(name)
     } else {
         refusal_text_for(name, on, unlocked)
+    }
+}
+
+/// `refusal_text_asking`, and the skill-folder sentence for a skill tool while the app says the tools are
+/// off only because this connector is outside a skill folder (`folder_only`).
+pub fn refusal_text_skill(name: &str, on: &BTreeSet<Module>, unlocked: bool, asking_pending: bool, folder_only: bool) -> String {
+    if folder_only && crate::ai_tools::EXPERIMENTAL_TOOLS.contains(&name) {
+        crate::skill_folders::NOT_A_SKILL_FOLDER.to_string()
+    } else {
+        refusal_text_asking(name, on, unlocked, asking_pending)
     }
 }
 

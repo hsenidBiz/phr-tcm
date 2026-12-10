@@ -13,6 +13,7 @@ import DocumentsPanel from "./DocumentsPanel";
 import FeaturePicker from "./FeaturePicker";
 import { generatorKeys, useGeneratorInstalled, usePendingAsk, useWorkspaces, useWorkspaceStatus, WORKSPACE_READS } from "./queries";
 import SendToQueue from "./SendToQueue";
+import SkillFolderLine from "./SkillFolderLine";
 import StageTable from "./StageTable";
 
 type Tab = "documents" | "analysis" | "design" | "queue";
@@ -118,6 +119,7 @@ export default function TestCaseGenerator({
           </p>
         </div>
       </div>
+      <SkillFolderLine onOpenSettings={onOpenSettings} />
       {asks}
       {workspaces.isLoading && <Skeleton className="h-24 w-full" />}
       {workspaces.error && retry(workspaces)}

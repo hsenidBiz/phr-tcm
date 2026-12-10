@@ -74,11 +74,19 @@ pub fn send_to_bridge_typed(
     // Who is calling: this proxy's id and process, its client, and the
     // subagent this call is for.
     let own = || (Some(proxy_agent_id().to_string()), Some(std::process::id().to_string()), client_name());
-    let (agent_id, pid, client) = match RELAYED.with(|r| r.borrow().clone()) {
-        Relayed::Own => own(),
-        Relayed::As(id) => (Some(id.agent_id), id.pid, id.client),
-        Relayed::Nobody => (None, None, None),
+    let (agent_id, pid, client, folder) = match RELAYED.with(|r| r.borrow().clone()) {
+        Relayed::Own => {
+            let (id, pid, client) = own();
+            (id, pid, client, start_folder())
+        }
+        Relayed::As(id) => (Some(id.agent_id), id.pid, id.client, id.folder),
+        Relayed::Nobody => (None, None, None, None),
+        Relayed::Folder(folder) => (None, None, None, folder),
     };
+    // The folder travels percent-encoded; one too long to send is left out. Never logged.
+    if let Some(folder) = folder.as_deref().and_then(encode_folder) {
+        req = req.header(AGENT_FOLDER_HEADER, folder);
+    }
     if let Some(agent_id) = agent_id {
         req = req.header(AGENT_HEADER, agent_id);
     }
