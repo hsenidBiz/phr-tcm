@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.10",
+    date: "2026-12-11",
+    items: [
+      "Skill Finder (Experimental, under Tools): pick your role and add the phr-foundry skills recommended for it to Claude Code in one go, or add and remove any kit on its own",
+      "Each skill shows what it does, and TCM asks before adding or removing anything",
+      "Also worth a look: superpowers, ui-ux-pro-max and unslop, ready to add",
+    ],
+  },
+  {
     version: "2.5.3-beta.9",
     date: "2026-12-10",
     items: [
