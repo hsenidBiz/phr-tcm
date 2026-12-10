@@ -39,7 +39,7 @@ test("the diagram is an image from a blob, never inline markup", () => {
   expect(img.getAttribute("src")).toBe(live);
   expect(live.startsWith("blob:")).toBe(true);
   expect(made[made.length - 1].type).toBe("image/svg+xml");
-  expect(container.querySelector("svg:not([aria-hidden]), script, [onclick]")).toBeNull();
+  expect(container.querySelector("svg:not(.lucide), script, [onclick]")).toBeNull();
   expect(container.innerHTML).not.toContain("alert");
   unmount();
   expect(revoked).toContain(live);
@@ -117,4 +117,22 @@ test("an unknown-size diagram opens full screen as a scrolling figure with the s
   expect(within(dialog).queryByRole("button", { name: "Zoom in" })).toBeNull();
   expect(within(dialog).getByRole("img", { name: "Mind map" }).closest("figure")).not.toBeNull();
   expect(urls).toHaveLength(1);
+});
+
+test("the full-screen dialog holds no inline markup either", () => {
+  render(<DiagramImage svg={HOSTILE} label="User journeys" />);
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+  expect(screen.getByRole("dialog", { name: "User journeys" })).toBeInTheDocument();
+  expect(document.body.querySelector("svg:not(.lucide), script, [onclick]")).toBeNull();
+  expect(document.body.innerHTML).not.toContain("alert");
+});
+
+test("full screen stays open when a new drawing's size becomes unreadable", () => {
+  const { rerender } = render(<DiagramImage svg={SIZED} label="User journeys" />);
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+  const dialog = screen.getByRole("dialog", { name: "User journeys" });
+  rerender(<DiagramImage svg="<svg/>" label="User journeys" />);
+  expect(screen.getByRole("dialog", { name: "User journeys" })).toBe(dialog);
+  rerender(<DiagramImage svg={SIZED} label="User journeys" />);
+  expect(screen.getByRole("dialog", { name: "User journeys" })).toBe(dialog);
 });

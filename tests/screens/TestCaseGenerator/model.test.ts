@@ -214,10 +214,11 @@ test("wikiMarkdown gives a bold or italic heading its missing space", () => {
   expect(wikiMarkdown("###**UAC 1.1 – Access Employee Attributes**")).toBe("### **UAC 1.1 – Access Employee Attributes**");
   expect(wikiMarkdown("##_Note_")).toBe("## _Note_");
   expect(wikiMarkdown("###***Both***")).toBe("### ***Both***");
-  // Still not a heading: a work item, a bare marker run, or a number in bold.
+  // Still not a heading: a work item, or a bare marker run.
   expect(wikiMarkdown("#138110")).toBe("#138110");
   expect(wikiMarkdown("#**")).toBe("#**");
-  expect(wikiMarkdown("#**42**")).toBe("#**42**");
+  expect(wikiMarkdown("#**42**")).toBe("# **42**");
+  expect(wikiMarkdown("###**1.1 Description**")).toBe("### **1.1 Description**");
 });
 
 test("wikiMarkdown gives a heading its missing space", () => {
