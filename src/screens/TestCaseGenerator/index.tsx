@@ -150,7 +150,7 @@ export default function TestCaseGenerator({
           </div>
           {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} />}
           {tab === "analysis" && <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} />}
-          {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} />}
+          {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} />}
           {tab === "queue" && (
             <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />
           )}

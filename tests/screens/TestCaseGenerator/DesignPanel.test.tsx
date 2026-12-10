@@ -16,7 +16,16 @@ const JSON_TEXT = JSON.stringify({ title: "Test design: Leave", common_precondit
 
 function renderPanel(json = JSON_TEXT) {
   const files: Record<string, string> = { "test-design/test-cases.svg": "<svg/>", "test-design/test-cases.json": json };
-  mockIPC((cmd, args) => (cmd === "skill_workspace_file" ? files[(args as { path: string }).path] : null));
+  mockIPC((cmd, args) => {
+    if (cmd === "skill_workspace_file") return files[(args as { path: string }).path];
+    if (cmd === "skill_design_cases") {
+      return [
+        { id: "TC01", title: "Document upload | My Documents | Verify a PDF is accepted", tags: ["Module: My Documents", "RTM/UAC 1.1"] },
+        { id: "TC02", title: "Document upload | My Documents | No balance", tags: [] },
+      ];
+    }
+    return null;
+  });
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <DesignPanel org="acme" feature="leave" files={Object.keys(files)} />
@@ -45,4 +54,12 @@ test("two cases with no Azure DevOps ID open one at a time", async () => {
 test("a broken test-cases.json says so instead of crashing", async () => {
   renderPanel("{ nope");
   expect(await screen.findByText(/^test-cases\.json could not be read: /)).toBeInTheDocument();
+});
+
+test("a case shows the full title and tags Rust computed, RTM tag included", async () => {
+  renderPanel();
+  expect(await screen.findByText("Document upload | My Documents | Verify a PDF is accepted")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Expand TC01 · #1234" }));
+  expect(await screen.findByText("RTM/UAC 1.1")).toBeInTheDocument();
+  expect(screen.getByText("Module: My Documents")).toBeInTheDocument();
 });

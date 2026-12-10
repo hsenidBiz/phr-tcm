@@ -1,7 +1,7 @@
 // tests/screens/TestCaseGenerator/model.test.ts
 import { expect, test } from "vitest";
 import {
-  commandLine, edgeCases, journeyCharts, questionRows, readDesign, readPublishPlan, stageLabel, stripLocalImages, toCaseRow,
+  commandLine, edgeCases, LOCAL_ONLY_SENTENCE, namesLine, journeyCharts, questionRows, readDesign, readPublishPlan, stageLabel, stripLocalImages, toCaseRow,
 } from "../../../src/screens/TestCaseGenerator/model";
 
 test("each state reads as a plain word with its tone", () => {
@@ -167,4 +167,22 @@ test("a malformed attachment or comment makes the whole plan unreadable", () => 
   expect(readPublishPlan({ ...DRY, comment: null })?.comment).toBeNull();
   const { comment: _c, ...noComment } = DRY as Record<string, unknown>;
   expect(readPublishPlan(noComment)?.comment).toBeNull();
+});
+
+test("a local-only setup line ends in --no-upload", () => {
+  expect(commandLine("setup", { featurePath: "/HR/Leave", wiki: "HR.wiki", localOnly: true }))
+    .toBe('/tcm:generate-test-cases setup "/HR/Leave" --wiki "HR.wiki" --no-upload');
+  expect(commandLine("setup", { feature: "leave", localOnly: true })).toBe("/tcm:generate-test-cases setup --dir leave --no-upload");
+  expect(commandLine("setup", { feature: "leave", localOnly: false })).toBe("/tcm:generate-test-cases setup --dir leave");
+});
+
+test("the names line shows not set for a missing name", () => {
+  expect(namesLine({ module: "My Documents", feature: null, area: "Upload" })).toBe("Module: My Documents · Feature: not set · Area: Upload");
+  expect(LOCAL_ONLY_SENTENCE).toBe("The workspace is local only. Run setup --upload to turn uploads on");
+});
+
+test("a picture under attachments stays, any other local picture goes, and the size suffix is removed", () => {
+  expect(stripLocalImages("![a](attachments/screen%201.png =400x)")).toBe("![a](attachments/screen%201.png)");
+  expect(stripLocalImages("![a](attachments/x.png =x200) ![b](other/x.png) ![c](attachments/../x.png)")).toBe("![a](attachments/x.png)  ");
+  expect(stripLocalImages("![w](https://e.com/a.png =10x10)")).toBe("![w](https://e.com/a.png)");
 });

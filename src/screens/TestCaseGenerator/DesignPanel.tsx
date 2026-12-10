@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ViewRow } from "../ViewCases/ViewRow";
 import DiagramImage from "./DiagramImage";
 import { readDesign, toCaseRow, type DesignCase } from "./model";
-import { useWorkspaceFile } from "./queries";
+import { useDesignCases, useWorkspaceFile } from "./queries";
 
 const MAP = "test-design/test-cases.svg";
 const CASES = "test-design/test-cases.json";
@@ -10,7 +10,18 @@ const CASES = "test-design/test-cases.json";
 const noop = () => {};
 
 /** The design stage: the mind map and the designed cases, read only. */
-export default function DesignPanel({ org, feature, files }: { org: string; feature: string; files: string[] }) {
+export default function DesignPanel({
+  org,
+  feature,
+  files,
+  pbiId = null,
+}: {
+  org: string;
+  feature: string;
+  files: string[];
+  /** The PBI picked in the bar, if any: the tags carry its RTM tag. */
+  pbiId?: number | null;
+}) {
   const hasMap = files.includes(MAP);
   const hasCases = files.includes(CASES);
   const map = useWorkspaceFile(org, feature, hasMap ? MAP : null);
@@ -23,6 +34,9 @@ export default function DesignPanel({ org, feature, files }: { org: string; feat
       else next.add(id);
       return next;
     });
+
+  const uploads = useDesignCases(org, feature, pbiId, hasCases);
+  const uploadById = useMemo(() => new Map((uploads.data ?? []).map((u) => [u.id, u])), [uploads.data]);
 
   const design = useMemo(() => (json.data !== undefined ? readDesign(json.data) : null), [json.data]);
 
@@ -61,12 +75,13 @@ export default function DesignPanel({ org, feature, files }: { org: string; feat
               <p className="text-sm text-muted">
                 {`${design.cases.length} test case${design.cases.length === 1 ? "" : "s"}, ${design.cases.filter((c) => c.ado !== null).length} with an Azure DevOps ID.`}
               </p>
-              {groups.map((g) => (
+              {uploads.isError && <p className="text-sm text-danger">{uploads.error.message}</p>}
+              {(uploads.isPending ? [] : groups).map((g) => (
                 <div key={g.topic} className="space-y-2">
                   <h3 className="text-sm font-medium text-text">{g.topic}</h3>
                   <ul className="space-y-2">
                     {g.cases.map((dc, i) => {
-                      const row = toCaseRow(dc, design.commonPreconditions);
+                      const row = toCaseRow(dc, design.commonPreconditions, uploadById.get(dc.id));
                       return (
                         <ViewRow
                           key={`${dc.id}-${i}`}

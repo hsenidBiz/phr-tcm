@@ -1,7 +1,7 @@
 import type { SkillWorkspaceView } from "../../bindings";
 import { cn } from "../../lib/cn";
 import CommandLine from "./CommandLine";
-import { commandLine, stageLabel, type Step, type StageTone } from "./model";
+import { commandLine, LOCAL_ONLY, namesLine, stageLabel, type Step, type StageTone } from "./model";
 
 type StageStep = Exclude<Step, "setup">;
 const ROWS: { step: StageStep; label: string }[] = [
@@ -38,6 +38,10 @@ export default function StageTable({ status, pbiId }: { status: SkillWorkspaceVi
 
   return (
     <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="min-w-0 break-words text-sm text-muted">{namesLine(status.names)}</p>
+        {status.local_only && <Pill text="Local only" tone="text-warning" />}
+      </div>
       {status.requirement_only && (
         <p className="text-sm text-muted">Requirement only: this feature has no solution pages.</p>
       )}
@@ -79,7 +83,9 @@ export default function StageTable({ status, pbiId }: { status: SkillWorkspaceVi
           })}
         </tbody>
       </table>
-      {status.next === null && <p className="text-sm text-muted">Every stage is done.</p>}
+      {status.next === null && (
+        <p className="text-sm text-muted">{status.local_only ? `nothing: ${LOCAL_ONLY}` : "Every stage is done."}</p>
+      )}
     </div>
   );
 }

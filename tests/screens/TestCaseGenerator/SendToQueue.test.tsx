@@ -91,3 +91,10 @@ test("the Module mismatch note from the command is shown as it came", async () =
   fireEvent.click(screen.getByRole("button", { name: "Send to queue" }));
   expect(await screen.findByText(note)).toBeInTheDocument();
 });
+
+test("a local-only workspace shows the sentence in place of the button", () => {
+  mockIPC(() => null);
+  render(<SendToQueue org="acme" project="HR" status={status({ local_only: true })} pbi={pbi} onOpenImport={() => {}} />);
+  expect(screen.getByText("The workspace is local only. Run setup --upload to turn uploads on")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Send to queue" })).toBeNull();
+});

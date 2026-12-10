@@ -37,3 +37,14 @@ test("workspaces show a Feature combobox", () => {
   mount([{ feature: "leave", title: "Leave", feature_path: "/x" }]);
   expect(screen.getByRole("combobox", { name: "Feature" })).toBeInTheDocument();
 });
+
+test("the Local only box adds --no-upload to the setup line", async () => {
+  mockIPC((cmd) => (cmd === "search_wiki_pages"
+    ? [{ file_name: "Leave.md", path: "/HR/Leave", wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" }]
+    : null));
+  mount([]);
+  fireEvent.change(screen.getByLabelText("Find the feature's wiki page"), { target: { value: "leave" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Leave/ }, { timeout: 2000 }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Local only (no publish or upload)" }));
+  expect(screen.getByText('/tcm:generate-test-cases setup "/HR/Leave" --wiki "HR.wiki" --no-upload')).toBeInTheDocument();
+});

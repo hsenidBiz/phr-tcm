@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import DocumentsPanel from "../../../src/screens/TestCaseGenerator/DocumentsPanel";
 
@@ -13,12 +13,14 @@ const inputs = [
 
 function renderPanel() {
   const reads: unknown[] = [];
+  const pictures: unknown[] = [];
   mockIPC((cmd, args) => {
     if (cmd === "skill_workspace_file") {
       reads.push(args);
       const path = (args as { path: string }).path;
-      return path.startsWith("requirement") ? "# Doc A\n\nUAC 1.1 <img src=x onerror=alert(1)>" : "# Design";
+      return path.startsWith("requirement") ? "# Doc A\n\nUAC 1.1 <img src=x onerror=alert(1)>\n\n![shot](attachments/screen%201.png =400x)\n\n![gone](other/x.png)" : "# Design";
     }
+    if (cmd === "skill_workspace_picture") { pictures.push(args); return { mime: "image/png", data: "AAAA" }; }
     return null;
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -27,7 +29,7 @@ function renderPanel() {
       <DocumentsPanel org="acme" feature="leave" inputs={inputs} />
     </QueryClientProvider>,
   );
-  return { reads, ...view };
+  return { reads, pictures, ...view };
 }
 
 test("documents are read from the workspace and drawn sanitised and read only", async () => {
@@ -49,4 +51,12 @@ test("no documents yet says what to run", () => {
     </QueryClientProvider>,
   );
   expect(screen.getByText("No documents yet. Run setup to download the requirement and solution pages.")).toBeInTheDocument();
+});
+
+test("a picture under attachments is fetched through the command and shown as a data URL", async () => {
+  const { pictures, container } = renderPanel();
+  await waitFor(() => expect(container.querySelector('img[src^="data:image/png"]')).not.toBeNull());
+  expect(pictures).toEqual([{ organization: "acme", feature: "leave", path: "requirement/attachments/screen 1.png" }]);
+  expect(container.querySelector('img[src^="data:image/png;base64,AAAA"]')).not.toBeNull();
+  expect(container.querySelectorAll("img")).toHaveLength(1);
 });

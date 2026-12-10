@@ -52,3 +52,16 @@ test("requirement-only and an unreadable cases file are said above the table", (
   expect(screen.getByText("Requirement only: this feature has no solution pages.")).toBeInTheDocument();
   expect(screen.getByText("The cases file could not be read.")).toBeInTheDocument();
 });
+
+test("the names line shows the three names, and not set for a missing one", () => {
+  render(<StageTable pbiId={42} status={status({ names: { module: "My Documents", feature: "Document upload", area: null } })} />);
+  expect(screen.getByText("Module: My Documents · Feature: Document upload · Area: not set")).toBeInTheDocument();
+  expect(screen.queryByText("Local only")).toBeNull();
+});
+
+test("a local-only workspace shows the badge and its done text", () => {
+  render(<StageTable pbiId={42} status={status({ local_only: true, next: null, blocked: [{ step: "upload", reason: "the workspace is local only. Run setup --upload to turn uploads on" }] })} />);
+  expect(screen.getByText("Local only")).toBeInTheDocument();
+  expect(screen.getByText("nothing: the workspace is local only. Run setup --upload to turn uploads on")).toBeInTheDocument();
+  expect(screen.queryByText("Every stage is done.")).toBeNull();
+});
