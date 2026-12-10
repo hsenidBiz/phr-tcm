@@ -357,3 +357,4 @@ mod skill_gating;
 mod skill_tools;
 mod skill_routes;
 mod skill_chain;
+mod skill_page_data;
