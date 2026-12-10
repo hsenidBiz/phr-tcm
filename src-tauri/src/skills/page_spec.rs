@@ -17,7 +17,6 @@ pub const REFUSED_HEADER: &str =
 
 const PAGE_KEYS: &[&str] = &["schema", "id", "title", "skill", "summary", "sections"];
 const SECTION_KEYS: &[&str] = &["block", "title", "source"];
-const SOURCE_KEYS: &[&str] = &["kind", "feature", "path", "tool", "result", "value"];
 const MAX_PATH_CHARS: usize = 256;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,6 +239,12 @@ fn source(
 ) -> Option<PageSource> {
     let field = format!("{section}.source");
     let kind = src.get("kind").map(shown).unwrap_or_default();
+    let allowed: &[&str] = match kind.as_str() {
+        "workspace_file" => &["kind", "feature", "path"],
+        "tool_result" => &["kind", "tool", "result"],
+        "stand_in" => &["kind", "value"],
+        _ => &["kind"],
+    };
     let parsed = match kind.as_str() {
         "workspace_file" => workspace_source(src, block, &field, errs),
         "tool_result" => tool_source(src, block, &field, errs),
@@ -254,7 +259,7 @@ fn source(
             None
         }
     };
-    unknown_keys(src, SOURCE_KEYS, &field, errs);
+    unknown_keys(src, allowed, &field, errs);
     parsed
 }
 

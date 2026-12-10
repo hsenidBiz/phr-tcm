@@ -235,3 +235,23 @@ fn refusal_text_lists_each_error() {
         format!("{REFUSED_HEADER}\n- a\n- b")
     );
 }
+
+#[test]
+fn a_source_carries_only_its_own_kind_fields() {
+    let spec = one_section(
+        "markdown",
+        json!({ "kind": "stand_in", "value": "hi", "path": "a.md" }),
+    );
+    assert_eq!(
+        validate(&spec).unwrap_err(),
+        vec!["sections[0].source: unknown field \"path\"".to_string()]
+    );
+    let spec = one_section(
+        "markdown",
+        json!({ "kind": "workspace_file", "feature": "f", "path": "a.md", "value": "x" }),
+    );
+    assert_eq!(
+        validate(&spec).unwrap_err(),
+        vec!["sections[0].source: unknown field \"value\"".to_string()]
+    );
+}
