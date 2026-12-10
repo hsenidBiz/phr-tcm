@@ -125,7 +125,7 @@ Slash commands are not in `~/.claude.json`. Claude Code turns each file in a `co
 
 - **It follows the Experimental switch.** Turning Experimental features on writes `generate-test-cases.md`. Turning it off removes it, through the same resync.
 - **Its body is short.** It tells the assistant to call `get_skill("phx-test-case-generation")`, then follow what comes back, for the step named after the command (setup, analysis, design or upload).
-- **Setup takes the sorting and local-only options.** The setup step accepts `[--no-upload|--upload]` (local only on or off; both together are refused) and the sort arguments `requirement`, `solution` and `leave_out`, which name the pages that belong to each group. The setup line on the screen carries them, so it can be pasted as is.
+- **Setup takes the sorting and local-only options.** The setup step accepts `[--no-upload|--upload]` (local only on or off; both together are refused) and the sort arguments `requirement`, `solution` and `leave_out`, which name the pages that belong to each group. The setup line on the screen carries only `--no-upload` (when the workspace is local only); the sort arguments are given to the assistant in the chat.
 - **The allow rules follow the switch too.** The read-only skill tools can be allowed automatically. `skill_publish` and `skill_upload` never are.
 
 Two limits carry over from today:
@@ -149,7 +149,7 @@ Two limits carry over from today:
 
 What setup now does:
 
-- **Pages are sorted.** The feature's pages are sorted into requirement, solution and leave out, through the `requirement`, `solution` and `leave_out` arguments. A page the person has not sorted is listed back, and setup waits for the person to sort it. Nothing is guessed from a page's name.
+- **Pages are sorted.** The feature's pages are sorted into requirement, solution and leave out, through the `requirement`, `solution` and `leave_out` arguments. A page the person has not sorted is listed back, and setup waits for the person to sort it. Only a top-level page whose name starts with Requirement or Solution is placed by its name; any other page waits for the person's choice, and a saved choice always wins.
 - **A feature page with no content of its own works.** If the page is empty and its sub-pages are, for example, `FRD-<number>`, `SDD-<number>` and `Intake-Summary-<number>`, setup succeeds and lists the three for sorting. The rule for the `FRD-` and `SDD-` names is unchanged.
 - **Nested pages at any depth** are taken in and flattened, with " - " between the names.
 - **Page paths are forgiven.** A path written with dashes for spaces, with `%2D`, or ending in `.md` finds the page. A page that Azure DevOps gives no id is found by its `Feature <number>` page in the path, and the feature id from the first setup is kept.
