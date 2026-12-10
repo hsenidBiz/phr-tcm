@@ -4,6 +4,7 @@
 
 pub mod ai_bridge;
 pub mod ai_tools;
+pub mod command_files;
 pub mod api_templates;
 pub mod app_settings;
 pub mod auth;

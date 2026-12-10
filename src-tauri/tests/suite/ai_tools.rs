@@ -944,7 +944,7 @@ fn guide_folder_text() -> String {
 fn every_place_that_proposes_accounts_names_the_password_lookup_and_the_user_table() {
     let flatten = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let places = [
-        ("ai_tools.rs", flatten(include_str!("../../src/ai_tools.rs").replace("\",\r\n", " ").replace("\"", "").as_str())),
+        ("ai_tools.rs + slash_commands.rs", flatten([include_str!("../../src/ai_tools.rs"), include_str!("../../src/slash_commands.rs")].concat().replace("\",\r\n", " ").replace("\"", "").as_str())),
         ("autorun/guide/", flatten(&guide_folder_text())),
         ("api_templates/guide.rs", flatten(include_str!("../../src/api_templates/guide.rs"))),
         ("roles/repo-tools.md", flatten(include_str!("../../src/autorun/roles/repo-tools.md"))),

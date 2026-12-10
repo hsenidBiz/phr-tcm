@@ -50,6 +50,7 @@ pub mod modules;
 pub mod simple_mode;
 pub mod simple_view;
 pub mod skills;
+pub mod slash_commands;
 pub mod filewatch;
 pub mod fs_safe;
 pub mod guide;

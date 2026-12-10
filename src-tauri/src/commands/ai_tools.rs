@@ -10,25 +10,29 @@ use std::process::Command;
 use tauri::State;
 
 use crate::ai_tools::{
-    atomic_write, command_dir, command_files_in, config_carries, config_for, detect_in, is_installed,
-    legacy_command_path, merge_entry, migrate_claude_permissions, migrate_cursor_permissions,
-    project_command_dir, agent_dir, project_agent_dir, AGENT_PREFIX,
-    remove_entry, remove_legacy_command, set_claude_allow, set_cursor_allow, superseded_by,
+    atomic_write, command_dir, config_carries, config_for, detect_in, is_installed,
+    merge_entry, migrate_claude_permissions, migrate_cursor_permissions,
+    project_command_dir, agent_dir, project_agent_dir,
+    remove_entry, set_claude_allow, set_cursor_allow, superseded_by,
     tcm_server, plan_allow_with, AllowPlan, AllowState, DetectedTool, McpServer, ToolSpec, CLAUDE_API_TEMPLATE_RULES,
     CLAUDE_AUTORUN_RULES, CLAUDE_DB_RULES, CLAUDE_SKILL_RULES, CURSOR_SKILL_ENTRIES, CURSOR_API_TEMPLATE_ENTRIES, CURSOR_AUTORUN_ENTRIES, CURSOR_DB_ENTRIES,
-    COMMAND_MARKER, LEGACY_DB_SERVER, MANAGED_SERVERS, TCM_SERVER, TOOL_SPECS,
+    LEGACY_DB_SERVER, MANAGED_SERVERS, TCM_SERVER, TOOL_SPECS,
 };
 use crate::ai_tools::{
     clear_mcpjson_approvals, local_carries, merge_local_entry, remove_local_entry,
 };
+pub use super::command_files::{
+    remove_agents_in, sync_agents, sync_commands, write_agents_in, write_agents_on, write_commands_in,
+    write_commands_with,
+};
+use super::command_files::{clone_now, remove_commands_in};
 use crate::allow_record::{scope_key, AllowRecord};
-use crate::autorun::pw_rules::without_read_dates;
 use crate::db::credentials::{self, DbCredentialsForm, DbDatabase, DbSecrets};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn home_dir() -> String {
+pub(crate) fn home_dir() -> String {
     std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_default()
@@ -81,7 +85,7 @@ fn claude_on_path() -> PathBuf {
 }
 
 /// A trimmed, non-empty working directory, or None.
-fn root_of(working_dir: Option<&str>) -> Option<&str> {
+pub(crate) fn root_of(working_dir: Option<&str>) -> Option<&str> {
     working_dir.map(str::trim).filter(|s| !s.is_empty())
 }
 
@@ -581,7 +585,7 @@ impl ToolHome {
 
 /// The refusal a development build gives for a change to the AI tools'
 /// settings, or `Ok` in a release build.
-fn not_in_dev() -> Result<(), String> {
+pub(crate) fn not_in_dev() -> Result<(), String> {
     match crate::dev_identity::ai_tools_refusal(crate::ai_tools::dev_build()) {
         Some(why) => Err(why.to_string()),
         None => Ok(()),
@@ -1277,228 +1281,6 @@ fn unregister_server(
     remove_from_file(&config_path, key, server_name)
 }
 
-/// Bring a command directory into line with which tools are on: the
-/// repository's when one is set, else the global one. A no-op unless the
-/// directory already exists - somebody who never registered should not
-/// acquire a command set because they changed an unrelated setting.
-///
-/// Public so `set_bridge_context` can call it when the AI Bridge tab's
-/// toggles move.
-pub fn sync_commands(disabled: &[String], working_dir: Option<&str>) {
-    if not_in_dev().is_err() {
-        return;
-    }
-    let (dir, _) = sync_folders(working_dir);
-    if !dir.is_dir() {
-        return;
-    }
-    if let Err(e) = write_commands_in(&dir, disabled) {
-        crate::applog::warn(format!("could not sync the Claude Code commands: {e}"));
-    }
-    sync_agents(disabled, working_dir);
-}
-
-/// The command folder and the agents folder beside it that a sync picks:
-/// the repository's when one is set, else the global ones.
-fn sync_folders(working_dir: Option<&str>) -> (PathBuf, PathBuf) {
-    match root_of(working_dir) {
-        Some(r) => (project_command_dir(r), project_agent_dir(r)),
-        None => (command_dir(&home_dir()), agent_dir(&home_dir())),
-    }
-}
-
-/// The clone set on the Playwright tab, as the app has it now.
-fn clone_now() -> String {
-    crate::app_settings::current().playwright_clone
-}
-
-/// Bring the agents folder beside the command folder `sync_commands` picks
-/// into line with the rules as they are now (the Playwright repo's files are
-/// read afresh): only a file whose content changed is rewritten. A no-op
-/// unless that command folder exists, as `sync_commands` is. A failure is
-/// logged, never returned.
-pub fn sync_agents(disabled: &[String], working_dir: Option<&str>) {
-    if not_in_dev().is_err() {
-        return;
-    }
-    let (dir, agents) = sync_folders(working_dir);
-    if !dir.is_dir() {
-        return;
-    }
-    if let Err(e) = write_agents_in(&agents, disabled, &clone_now()) {
-        crate::applog::warn(format!("could not sync the Claude Code agents: {e}"));
-    }
-}
-
-/// An agent file of ours: named `tcm-*.md` and carrying `COMMAND_MARKER`.
-/// The agents folder is shared with the person's own agents, so nothing
-/// else in it is ever overwritten or removed.
-fn is_our_agent_file(path: &std::path::Path) -> bool {
-    path.extension().and_then(|e| e.to_str()) == Some("md")
-        && path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(AGENT_PREFIX))
-        && matches!(std::fs::read_to_string(path), Ok(t) if t.contains(COMMAND_MARKER))
-}
-
-/// Write the role files into `dir` (see `agent_files_in`), sweeping an old
-/// one of ours that is no longer wanted. Same refusals as `write_commands_in`
-/// for a wanted path holding somebody else's file. A wanted file whose
-/// content already equals what is on disk is not written. Ok: the paths
-/// written.
-pub fn write_agents_in(dir: &std::path::Path, disabled: &[String], clone: &str) -> Result<Vec<PathBuf>, String> {
-    write_agents_on(dir, disabled, clone, &chrono::Local::now().format("%Y-%m-%d").to_string())
-}
-
-/// `write_agents_in` on `date` (`YYYY-MM-DD`). A file that differs from the
-/// wanted one only in the day it says it read the repo is already what it
-/// should be, so the date moves only when the rules do.
-pub fn write_agents_on(dir: &std::path::Path, disabled: &[String], clone: &str, date: &str) -> Result<Vec<PathBuf>, String> {
-    let wanted = crate::ai_tools::agent_files_on(dir, &crate::ai_tools::effective_disabled(disabled), clone, date);
-
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let keep = wanted.iter().any(|(p, _)| *p == path);
-            if !keep && is_our_agent_file(&path) {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    }
-    if wanted.is_empty() {
-        // Nothing to write: do not create the folder just to leave it empty.
-        return Ok(Vec::new());
-    }
-
-    std::fs::create_dir_all(dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
-    let mut first_error: Option<String> = None;
-    let mut written: Vec<PathBuf> = Vec::new();
-    for (path, contents) in wanted {
-        match std::fs::read_to_string(&path) {
-            Ok(t) if !t.contains(COMMAND_MARKER) => {
-                let msg = format!(
-                    "{} already exists and was not written by this app - left alone",
-                    path.display()
-                );
-                first_error.get_or_insert(msg);
-                continue;
-            }
-            // Ours, and already what it should be.
-            Ok(t) if t == contents || without_read_dates(&t) == without_read_dates(&contents) => continue,
-            _ => {}
-        }
-        match atomic_write(&path, &contents) {
-            Ok(()) => written.push(path),
-            Err(e) => {
-                first_error.get_or_insert(e);
-            }
-        }
-    }
-    match first_error {
-        Some(e) => Err(e),
-        None => Ok(written),
-    }
-}
-
-/// Take the role files away with the registration. Ours only; the folder
-/// goes only if that leaves it empty.
-pub fn remove_agents_in(dir: &std::path::Path) -> Result<(), String> {
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if is_our_agent_file(&path) {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    }
-    let _ = std::fs::remove_dir(dir);
-    Ok(())
-}
-
-/// Write the command set into `dir`, dropping ours for any tool that is
-/// switched off. Refuses to overwrite a file this app did not write - the
-/// paths are predictable and shared with whatever else the user keeps
-/// there. One failure does not abandon the rest, but the first reason is
-/// reported.
-pub fn write_commands_in(dir: &std::path::Path, disabled: &[String]) -> Result<(), String> {
-    write_commands_with(dir, &crate::ai_tools::effective_disabled(disabled))
-}
-
-/// `write_commands_in` for a disabled set already made effective
-/// (`ai_tools::effective_disabled_under`), so a caller - a test - can say
-/// whether app Basic mode is on without touching the process-wide setting.
-pub fn write_commands_with(dir: &std::path::Path, effective: &[String]) -> Result<(), String> {
-    // An earlier version wrote one top-level GLOBAL file. Leaving it would
-    // put `/tcm-testcases` in the picker beside the namespaced set. Only
-    // ours, and only when writing the global set.
-    if dir == command_dir(&home_dir()) {
-        remove_legacy_command(&home_dir());
-    }
-
-    std::fs::create_dir_all(dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
-
-    // A tool switched off loses its command; switched back on, it returns.
-    let wanted = command_files_in(dir, effective);
-
-    // Sweep the directory itself, not just the paths `COMMANDS` names
-    // today: a command that was renamed or dropped from that const (this
-    // branch trimmed 17 down to 7) still has its old `.md` file sitting in
-    // every existing install, and a loop bounded by the current `COMMANDS`
-    // can never see - let alone remove - a file no longer named by it.
-    // Ours only: a file without the marker is somebody else's and is never
-    // touched.
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("md") {
-                continue;
-            }
-            let keep = wanted.iter().any(|(p, _)| *p == path);
-            if !keep && matches!(std::fs::read_to_string(&path), Ok(t) if t.contains(COMMAND_MARKER)) {
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    }
-
-    let mut first_error: Option<String> = None;
-    for (path, contents) in wanted {
-        if matches!(std::fs::read_to_string(&path), Ok(t) if !t.contains(COMMAND_MARKER)) {
-            let msg = format!(
-                "{} already exists and was not written by this app - left alone",
-                path.display()
-            );
-            first_error.get_or_insert(msg);
-            continue;
-        }
-        if let Err(e) = atomic_write(&path, &contents) {
-            first_error.get_or_insert(e);
-        }
-    }
-    match first_error {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
-}
-
-/// Take a command set away with its registration - a command pointing at
-/// tools that are no longer connected is worse than none. Ours only.
-fn remove_commands_in(dir: &std::path::Path) -> Result<(), String> {
-    let mut paths: Vec<PathBuf> = command_files_in(dir, &[]).into_iter().map(|(p, _)| p).collect();
-    if dir == command_dir(&home_dir()) {
-        paths.push(legacy_command_path(&home_dir()));
-    }
-    for path in paths {
-        if matches!(std::fs::read_to_string(&path), Ok(t) if t.contains(COMMAND_MARKER)) {
-            let _ = std::fs::remove_file(&path);
-        }
-    }
-    // Only if empty - `remove_dir` refuses otherwise, which is exactly the
-    // guard wanted when the user has put something of their own in there.
-    let _ = std::fs::remove_dir(dir);
-    Ok(())
-}
-
 // ------------------------------------------------------------ claude code
 
 /// User scope, as before per-repo scoping: still used to retire the app's
@@ -1725,7 +1507,7 @@ fn retire_superseded_claude_now(server_name: &str, scope: &str, root: Option<&st
 /// when it is not where the installers put it, and edit `~/.claude.json`
 /// ourselves as the last resort - an extension-only install has no CLI on
 /// PATH.
-fn register_claude_code_in(root: &str, server: &McpServer) -> Result<(), String> {
+pub(crate) fn register_claude_code_in(root: &str, server: &McpServer) -> Result<(), String> {
     let cwd = std::path::Path::new(root);
     let via_file = || merge_local_into_file(&claude_json_path(), root, server);
     if let Some(cli) = claude_cli() {
