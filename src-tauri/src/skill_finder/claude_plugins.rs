@@ -136,8 +136,8 @@ impl ClaudeCli {
                         "skill finder: claude {}: exit {}, stdout {}, stderr {}",
                         args.join(" "),
                         f.code,
-                        f.stdout.trim(),
-                        f.stderr.trim()
+                        cap_log(&f.stdout),
+                        cap_log(&f.stderr)
                     ));
                 }
                 action
@@ -156,10 +156,10 @@ impl ClaudeCli {
                     "skill finder: claude {}: exit {}, stdout {}, stderr {}",
                     args.join(" "),
                     f.code,
-                    f.stdout.trim(),
-                    f.stderr.trim()
+                    cap_log(&f.stdout),
+                    cap_log(&f.stderr)
                 ));
-                Err("claude could not list its plugins".to_string())
+                Err("claude did not answer as expected".to_string())
             }
         }
     }
@@ -236,6 +236,19 @@ pub async fn probe(cli: Option<&ClaudeCli>) -> Probe {
     }
 }
 
+/// The most a log line carries of one stream of CLI output.
+pub const LOG_CAP: usize = 2000;
+
+/// `s` trimmed and cut to at most `LOG_CAP` characters, with a marker when
+/// it was cut. The raw output goes to the log only, never to the screen.
+pub fn cap_log(s: &str) -> String {
+    let s = s.trim();
+    match s.char_indices().nth(LOG_CAP) {
+        Some((end, _)) => format!("{}... (cut)", &s[..end]),
+        None => s.to_string(),
+    }
+}
+
 /// The first whitespace-separated word of the first non-empty line, as a version.
 pub fn parse_version(stdout: &str) -> Option<semver::Version> {
     let line = stdout.lines().map(str::trim).find(|l| !l.is_empty())?;
@@ -279,10 +292,7 @@ pub fn read_action(exit_ok: bool, stdout: &str, stderr: &str) -> Action {
     let outcome_ok = object
         .as_ref()
         .is_some_and(|o| o.get("outcome").and_then(Value::as_str) == Some("ok"));
-    let not_ok = match &object {
-        Some(_) => !outcome_ok,
-        None => !exit_ok,
-    } || !exit_ok;
+    let not_ok = !exit_ok || (object.is_some() && !outcome_ok);
     let refused = |s: &str| s.contains("Run this command now") || s.contains("--accept-command");
     if not_ok && (refused(stdout) || refused(stderr)) {
         return Action::NeedsTerminal;

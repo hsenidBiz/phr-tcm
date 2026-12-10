@@ -1,6 +1,6 @@
 use v2_lib::skill_finder::catalogue::{kit_target, PHR_FOUNDRY};
 use v2_lib::skill_finder::claude_plugins::{
-    json_array, last_json_object, meets_floor, parse_version, probe, read_action, Action,
+    cap_log, json_array, last_json_object, meets_floor, parse_version, probe, read_action, Action,
 };
 use v2_lib::skill_finder::ClaudeState;
 
@@ -154,4 +154,14 @@ async fn probe_states() {
     fake.answer("marketplace-list", "[]", 0);
     let p = probe(Some(&fake.cli())).await;
     assert_eq!(p.state, ClaudeState::Unreadable);
+}
+
+#[test]
+fn logged_output_is_capped_on_a_char_boundary() {
+    assert_eq!(cap_log("  short  "), "short");
+    let long = "\u{e9}".repeat(5000);
+    let cut = cap_log(&long);
+    assert!(cut.starts_with(&"\u{e9}".repeat(2000)));
+    assert!(cut.ends_with("(cut)"));
+    assert_eq!(cut.chars().count(), 2000 + "... (cut)".chars().count());
 }
