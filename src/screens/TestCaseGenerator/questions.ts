@@ -44,10 +44,17 @@ function labelAt(line: string): number {
 
 // Undo the writer's escape: one leading `\` before `#`, `|`, `>`, a label or
 // another `\` (P7). Applies to continuation lines only, never the first line.
+// Same test as the Rust writer's starts_with_label: case-insensitive, and no
+// leading whitespace is skipped.
+function startsWithLabel(line: string): boolean {
+  const low = line.toLowerCase();
+  return LABELS.some((l) => low.startsWith(l.toLowerCase()));
+}
+
 function unescapeLine(line: string): string {
   if (!line.startsWith("\\")) return line;
   const rest = line.slice(1);
-  if (/^[#|>\\]/.test(rest) || labelAt(rest) >= 0) return rest;
+  if (/^[#|>\\]/.test(rest) || startsWithLabel(rest)) return rest;
   return line;
 }
 

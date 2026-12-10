@@ -71,6 +71,12 @@ test("a typed line that starts with a backslash reads back as typed (P7)", () =>
   );
 });
 
+test("a label-looking line escaped in any case reads back as typed", () => {
+  const page =
+    "## For the BA\n\n### Q1. A?\n\nAnswer: first\n\answer: x\n\ANSWERED BY: y\n\plain\n\nAnswered by: Me\n\nAnswered on: 2026-12-10\n\nDocument updated:\n";
+  expect(readQuestions(page)[0].answer).toBe("first\nanswer: x\nANSWERED BY: y\n\plain");
+});
+
 test("blank lines inside an answer collapse (P19)", () => {
   const page =
     "## For the BA\n\n### Q1. A?\n\nAnswer: one\n\n\ntwo\n\nAnswered by:\n\nAnswered on:\n\nDocument updated:\n";
