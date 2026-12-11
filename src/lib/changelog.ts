@@ -27,6 +27,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.12",
+    date: "2026-12-11",
+    items: [
+      "Test Case Generator (Experimental): Clear moves a feature's work into History, where it stays readable",
+      "Test Case Generator (Experimental): the journeys chart's step filter and legend are in full screen too",
+      "Test Case Generator (Experimental): click a step in the journeys chart to light its path",
+      "Test Case Generator (Experimental): click a UAC in the Edge cases table or a question's table to see where it comes from in Documents",
+    ],
+  },
+  {
     version: "2.5.3-beta.11",
     date: "2026-12-11",
     items: [
