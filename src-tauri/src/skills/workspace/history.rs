@@ -17,7 +17,7 @@ pub const RECORD: &str = "history.json";
 
 pub const ASK_WAITING: &str = "The assistant is waiting for your answer on this feature. Answer or cancel it, then clear.";
 pub const IN_USE: &str = "A file of this feature is open in another program. Close it and try again.";
-pub const QUEUE_WAITING: &str = "Test cases from this feature are still waiting in the queue. Upload them, or remove them from the queue, then clear it.";
+pub const QUEUE_WAITING: &str = "Test cases from this feature are waiting in the queue. Close this and open Clear again to discard them, or upload them first.";
 pub const ALREADY_CLEARED: &str = "Another feature was cleared this same second. Try again in a moment.";
 pub const NOT_CLEARED: &str = "That cleared copy is not in History.";
 const FAILED: &str = "That could not be done. Settings → Logs has the details.";
@@ -95,11 +95,21 @@ fn entry_of(root: &Path, org: &str, feature: &str, cleared: Option<String>) -> R
     })
 }
 
-/// True while a queue file under the feature's `upload` folder holds a case
-/// with no work item id yet: queued, or waiting to be uploaded. Reads local
-/// files only. An unreadable or oversized file counts as waiting (fail closed).
-pub fn queue_waiting(live: &Path) -> bool {
-    let Ok(rd) = std::fs::read_dir(live.join("upload")) else { return false };
+/// What the queue files under the feature's `upload` folder hold that was never
+/// uploaded: `cases` entries with no work item id, and whether a file could not
+/// be read (counted as 0 for that file).
+#[derive(Serialize, Deserialize, specta::Type, Clone, Debug, Default, PartialEq, Eq)]
+pub struct QueueState {
+    pub cases: u32,
+    pub unreadable: bool,
+}
+
+/// Counts the cases with no work item id across every `pbi-*.json` under the
+/// feature's `upload` folder. Reads local files only. An unreadable or oversized
+/// file sets `unreadable` (fail closed) and adds nothing.
+pub fn queued_not_uploaded(live: &Path) -> QueueState {
+    let mut state = QueueState::default();
+    let Ok(rd) = std::fs::read_dir(live.join("upload")) else { return state };
     for e in rd.flatten() {
         let Ok(name) = e.file_name().into_string() else { continue };
         if !(name.starts_with("pbi-") && name.ends_with(".json")) {
@@ -112,14 +122,31 @@ pub fn queue_waiting(live: &Path) -> bool {
         let doc = match read_capped(&e.path(), MAX_RECORD_BYTES * 16) {
             Ok(Some(text)) => serde_json::from_str::<serde_json::Value>(crate::import_parser::strip_bom(&text)),
             Ok(None) => continue,
-            Err(_) => return true,
+            Err(_) => {
+                state.unreadable = true;
+                continue;
+            }
         };
-        let Ok(doc) = doc else { return true };
-        if super::upload::entries_of(&doc).into_iter().any(|c| crate::import_parser::case_id_of(c).is_none()) {
-            return true;
-        }
+        let Ok(doc) = doc else {
+            state.unreadable = true;
+            continue;
+        };
+        let waiting = super::upload::entries_of(&doc).into_iter().filter(|c| crate::import_parser::case_id_of(c).is_none()).count();
+        state.cases = state.cases.saturating_add(u32::try_from(waiting).unwrap_or(u32::MAX));
     }
-    false
+    state
+}
+
+/// True while a queue file holds a case with no work item id yet, or cannot be read.
+pub fn queue_waiting(live: &Path) -> bool {
+    let q = queued_not_uploaded(live);
+    q.cases > 0 || q.unreadable
+}
+
+/// The queue state of a feature's live workspace.
+pub fn queue_state(work_root: &Path, org: &str, feature: &str) -> Result<QueueState, String> {
+    let (live, _) = open_in(work_root, feature, Some(org)).map_err(|(_, m)| m)?;
+    Ok(queued_not_uploaded(&live))
 }
 
 /// The sentence refusing a clear while cases wait in the queue, or `None`.
@@ -163,7 +190,8 @@ fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Move `work_root/feature` into `history_root/<stamp>/feature`. Pure: the
+/// Move `work_root/feature` into `history_root/<stamp>/feature`. With `discard_queued` the
+/// queue refusal is skipped (the files move with the folder). Pure: the
 /// caller checks `ask_blocks`, holds the setup lock and fires the event.
 pub fn clear_in(
     work_root: &Path,
@@ -171,9 +199,12 @@ pub fn clear_in(
     org: &str,
     feature: &str,
     now: DateTime<Utc>,
+    discard_queued: bool,
 ) -> Result<SkillHistoryEntry, String> {
     let (live, _) = open_in(work_root, feature, Some(org)).map_err(|(_, m)| m)?;
-    if queue_waiting(&live) {
+    let queue = queued_not_uploaded(&live);
+    let waiting = queue.cases > 0 || queue.unreadable;
+    if waiting && !discard_queued {
         return Err(QUEUE_WAITING.to_string());
     }
     let stamp = stamp_of(now);
@@ -199,6 +230,9 @@ pub fn clear_in(
         let _ = std::fs::remove_file(&record);
         let _ = std::fs::remove_dir(&stamp_dir);
         return Err(move_failed(&e));
+    }
+    if waiting {
+        crate::applog::info(format!("skills: cleared a feature with {} queued test case(s) that were never uploaded", queue.cases));
     }
     Ok(entry)
 }
