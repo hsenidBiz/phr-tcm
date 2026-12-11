@@ -10,10 +10,12 @@ import {
   linkedTo,
   notesTitle,
   openQuestionNumbers,
+  routeThrough,
   shiftY,
   uacOptions,
   uacPattern,
 } from "../../../../src/screens/TestCaseGenerator/journeys/journeyModel";
+import { GEOMETRY } from "./geometry.fixture";
 import { WORKSPACE_READS, generatorKeys } from "../../../../src/screens/TestCaseGenerator/queries";
 
 const PAGE = readFileSync(
@@ -154,4 +156,55 @@ test("openQuestionNumbers reads the unanswered questions of a page", () => {
 test("the journeys read is a workspace read", () => {
   expect(WORKSPACE_READS.has("skill-journeys")).toBe(true);
   expect(generatorKeys.journeys("o", "f", null)).toEqual(["skill-journeys", "o", "f", null]);
+});
+
+const E = (from: string, to: string) => ({ from, to, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }], label: null });
+const graph = (edges: [string, string][]): JourneyGeometry => ({
+  ...GEOMETRY,
+  nodes: [...new Set(edges.flat())].map((id) => ({ ...GEOMETRY.nodes[0], id })),
+  edges: edges.map(([a, b]) => E(a, b)),
+});
+
+test("routeThrough keeps the route's edges and steps and nothing on a sibling branch", () => {
+  const r = routeThrough(GEOMETRY, "done");
+  expect([...r.steps].sort()).toEqual(["ask", "done", "type"]);
+  expect(r.steps.has("refuse")).toBe(false);
+  const names = [...r.edges].map((i) => `${GEOMETRY.edges[i].from}>${GEOMETRY.edges[i].to}`).sort();
+  expect(names).toContain("type>done");
+  expect(names).toContain("done>ask");
+  expect(names).toContain("type>type");
+  expect(names).not.toContain("type>refuse");
+});
+
+test("routeThrough of a middle step runs from the start to the end", () => {
+  const g = graph([["a", "b"], ["b", "c"], ["c", "d"], ["b", "x"]]);
+  const r = routeThrough(g, "c");
+  expect([...r.steps].sort()).toEqual(["a", "b", "c", "d"]);
+  expect([...r.edges].sort()).toEqual([0, 1, 2]);
+  expect([0, 1, 2].map((i) => r.depth.get(i))).toEqual([0, 1, 2]);
+});
+
+test("an edge that skips the chosen step is on no route through it", () => {
+  const g = graph([["a", "b"], ["b", "c"], ["a", "c"]]);
+  expect([...routeThrough(g, "b").edges].sort()).toEqual([0, 1]);
+});
+
+test("routeThrough depth is the longest way in, so a merge never runs backwards", () => {
+  const g = graph([["s", "a"], ["a", "b"], ["b", "m"], ["s", "m"], ["m", "e"]]);
+  const r = routeThrough(g, "m");
+  expect(r.depth.get(2)).toBe(2);
+  expect(r.depth.get(3)).toBe(0);
+  expect(r.depth.get(4)).toBe(3);
+});
+
+test("routeThrough ends on a cycle, and a pure cycle starts at the chosen step", () => {
+  const closed = graph([["a", "b"], ["b", "c"], ["c", "a"]]);
+  const r = routeThrough(closed, "b");
+  expect(r.edges.size).toBe(3);
+  for (const d of r.depth.values()) expect(Number.isFinite(d)).toBe(true);
+  expect(r.depth.get(1)).toBe(0);
+  const back = graph([["s", "m"], ["m", "e"], ["e", "s"]]);
+  const rb = routeThrough(back, "m");
+  expect(rb.edges.size).toBe(3);
+  expect([...rb.depth.values()].every((d) => Number.isFinite(d))).toBe(true);
 });
