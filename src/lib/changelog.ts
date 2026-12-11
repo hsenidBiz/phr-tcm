@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.15",
+    date: "2026-12-11",
+    items: [
+      "Test Case Generator (Experimental): after you open a UAC reference in Documents, a Back button (or Alt+Left) returns you to where you were in Analysis, with the same sections open, the same place on the page and the link you pressed highlighted",
+    ],
+  },
+  {
     version: "2.5.3-beta.14",
     date: "2026-12-11",
     items: [
