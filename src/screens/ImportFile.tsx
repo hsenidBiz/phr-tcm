@@ -408,7 +408,10 @@ export default function ImportFile({
         const r = await commands.watchFile(path);
         if (!live) return;
         if (r.status === "error") {
-          toast.error(`Could not watch ${fileName(path)}: ${r.error}`);
+          // A file that is gone (moved to History, deleted) is dropped quietly.
+          const gone = !(await commands.fileStamp(path));
+          if (!live) return;
+          if (!gone) toast.error(`Could not watch ${fileName(path)}: ${r.error}`);
           setWatches((prev) => prev.filter((w) => w.path !== path));
           continue;
         }

@@ -86,6 +86,20 @@ pub struct FileWatch {
 #[derive(Default)]
 pub struct FileWatchState(pub Mutex<std::collections::HashMap<String, FileWatch>>);
 
+/// What a failed watch tells the person: no path, no OS text. The raw kind goes to the log.
+pub const WATCH_FAILED: &str = "This file can't be followed for changes any more. It may have been moved or deleted.";
+
+fn watch_failed(step: &str, e: &notify::Error) -> String {
+    let kind = match &e.kind {
+        notify::ErrorKind::Io(io) => format!("{:?}", io.kind()),
+        notify::ErrorKind::PathNotFound => "PathNotFound".to_string(),
+        notify::ErrorKind::MaxFilesWatch => "MaxFilesWatch".to_string(),
+        _ => "Other".to_string(),
+    };
+    crate::applog::warn(format!("filewatch: could not watch ({step}): {kind}"));
+    WATCH_FAILED.to_string()
+}
+
 /// Watch `path` for content changes, emitting `WatchedFileChanged` on each
 /// one. Watching a path already watched replaces that one watch and leaves
 /// the others alone.
@@ -112,19 +126,19 @@ where
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("{path} has no folder to watch"))?
+        .ok_or_else(|| WATCH_FAILED.to_string())?
         .to_path_buf();
     let name = target
         .file_name()
-        .ok_or_else(|| format!("{path} is not a file"))?
+        .ok_or_else(|| WATCH_FAILED.to_string())?
         .to_os_string();
 
     let (tx, rx) = mpsc::channel();
     let mut watcher =
-        notify::recommended_watcher(tx).map_err(|e| format!("Could not start watching: {e}"))?;
+        notify::recommended_watcher(tx).map_err(|e| watch_failed("start", &e))?;
     watcher
         .watch(&dir, RecursiveMode::NonRecursive)
-        .map_err(|e| format!("Could not watch {}: {e}", dir.display()))?;
+        .map_err(|e| watch_failed("folder", &e))?;
 
     let emit_for = target.clone();
     let mut last = stamp(&target);

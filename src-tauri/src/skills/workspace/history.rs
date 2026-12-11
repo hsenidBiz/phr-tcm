@@ -148,6 +148,21 @@ fn move_failed(e: &std::io::Error) -> String {
     rename_error_sentence(e).to_string()
 }
 
+/// A just-released directory watch closes its handle on a background thread, so
+/// a rename can meet it for a moment: retry briefly (under half a second).
+fn rename_retrying(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if tries < 8 && (e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32)) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            other => return other,
+        }
+    }
+}
+
 /// Move `work_root/feature` into `history_root/<stamp>/feature`. Pure: the
 /// caller checks `ask_blocks`, holds the setup lock and fires the event.
 pub fn clear_in(
@@ -180,7 +195,7 @@ pub fn clear_in(
         let _ = std::fs::remove_dir(&stamp_dir);
         return Err(prepare_failed("record", &e));
     }
-    if let Err(e) = std::fs::rename(&live, stamp_dir.join(feature)) {
+    if let Err(e) = rename_retrying(&live, &stamp_dir.join(feature)) {
         let _ = std::fs::remove_file(&record);
         let _ = std::fs::remove_dir(&stamp_dir);
         return Err(move_failed(&e));

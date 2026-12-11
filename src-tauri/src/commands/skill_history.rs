@@ -25,6 +25,13 @@ pub async fn skill_workspace_clear(
     feature: String,
 ) -> Result<SkillHistoryEntry, String> {
     crate::experimental::require()?;
+    clear_with(&state, organization, feature).await
+}
+
+/// The clear itself: refuses while Experimental features are off, a question waits,
+/// or cases wait in the queue; releases the feature's file watches; then moves it.
+pub async fn clear_with(watch: &crate::filewatch::FileWatchState, organization: String, feature: String) -> Result<SkillHistoryEntry, String> {
+    crate::experimental::require()?;
     let work = crate::skills::runtime::work_root()?;
     let hist = crate::skills::runtime::history_root()?;
     let _one_at_a_time = SETUP_LOCK.lock().await;
@@ -37,7 +44,7 @@ pub async fn skill_workspace_clear(
     }
     // A watch on the feature's upload folder would make Windows refuse the rename.
     if let Ok(live) = crate::skills::workspace::feature_dir_in(&work, &feature) {
-        crate::filewatch::stop_inside(&state, &live);
+        crate::filewatch::stop_inside(watch, &live);
     }
     let name = feature.clone();
     let entry = blocking(move || history::clear_in(&work, &hist, &organization, &name, chrono::Utc::now())).await??;

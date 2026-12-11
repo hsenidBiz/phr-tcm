@@ -50,6 +50,7 @@ fn every_workspace_command_starts_with_the_experimental_check() {
 fn every_history_command_starts_with_the_experimental_check() {
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/skill_history.rs")).unwrap();
     assert_eq!(src.matches("#[tauri::command]").count(), 2);
+    // Three public async fns: the two commands and clear_with, which every one starts with the check.
     let mut seen = 0;
     for (i, _) in src.match_indices("pub async fn ") {
         let rest = &src[i..];
@@ -58,7 +59,7 @@ fn every_history_command_starts_with_the_experimental_check() {
         assert!(body.starts_with("crate::experimental::require()?;"), "a command does not start with require(): {}", &rest[..open]);
         seen += 1;
     }
-    assert_eq!(seen, 2);
+    assert_eq!(seen, 3);
 }
 
 #[tokio::test]
@@ -73,7 +74,10 @@ async fn the_commands_refuse_while_experimental_is_off() {
     };
     assert_eq!(skill_workspaces("org".into()).await, Err(NOT_ON.to_string()));
     assert_eq!(v2_lib::commands::skill_history::skill_history("org".into()).await, Err(NOT_ON.to_string()));
-    // skill_workspace_clear takes the app's watch state, which a test cannot build: its check is the source scan above.
+    assert_eq!(
+        v2_lib::commands::skill_history::clear_with(&v2_lib::filewatch::FileWatchState::default(), "org".into(), "feature".into()).await,
+        Err(NOT_ON.to_string())
+    );
     assert_eq!(skill_workspace_status("org".into(), "feature".into(), None).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_workspace_file("org".into(), "feature".into(), "x".into(), None).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_design_cases("org".into(), "feature".into(), None, None).await, Err(NOT_ON.to_string()));
