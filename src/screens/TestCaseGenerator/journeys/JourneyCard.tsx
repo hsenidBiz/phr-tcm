@@ -14,10 +14,14 @@ type Props = {
   top: number;
   lit: boolean;
   dim: boolean;
+  /** Another step is selected and this one is not on its route. */
+  faded: boolean;
   openQuestions: ReadonlySet<number>;
   onBadge: (b: Badge) => void;
   /** Hover or focus began (`true`) or ended (`false`) on this step. */
   onActive: (id: string, on: boolean) => void;
+  /** A click on the card (never on a badge): select it, or clear it when it already is. */
+  onSelect: (id: string) => void;
   /** Focus: bring the card into view. */
   onReveal: (id: string) => void;
 };
@@ -31,7 +35,7 @@ function keyboardFocus(el: EventTarget): boolean {
   }
 }
 
-function JourneyCardView({ node, top, lit, dim, openQuestions, onBadge, onActive, onReveal }: Props) {
+function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, onActive, onSelect, onReveal }: Props) {
   const kind = JOURNEY_KINDS[node.kind];
   const Glyph = kind.Icon;
   const badges = badgesOf(node);
@@ -54,11 +58,15 @@ function JourneyCardView({ node, top, lit, dim, openQuestions, onBadge, onActive
       data-shape={diamond ? "diamond" : undefined}
       data-lit={lit ? "" : undefined}
       data-dim={dim ? "" : undefined}
+      data-faded={faded ? "" : undefined}
       aria-label={`${kind.word}: ${node.label}`}
       aria-describedby={notes && showNotes ? noteId : undefined}
       title={notes}
-      style={{ left: node.x ?? 0, top, width: node.w ?? undefined, height: node.h ?? undefined }}
+      style={{ left: node.x ?? 0, top, width: node.w ?? undefined, height: node.h ?? undefined, opacity: faded ? 0.25 : undefined }}
       className="absolute rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[dim]:opacity-40"
+      onClick={() => {
+        if (!dim) onSelect(node.id);
+      }}
       onMouseEnter={() => onActive(node.id, true)}
       onMouseLeave={() => onActive(node.id, false)}
       onFocus={(e) => {
@@ -129,7 +137,10 @@ function BadgeChip({
         type="button"
         aria-label={`Open ${badge.label} in the documents`}
         className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent"
-        onClick={() => onBadge(badge)}
+        onClick={(e) => {
+          e.stopPropagation();
+          onBadge(badge);
+        }}
       >
         <span className="label-trim">{badge.text}</span>
       </button>
@@ -141,7 +152,10 @@ function BadgeChip({
       type="button"
       aria-label={`Show Q${badge.q} in the answers${open ? " (open)" : ""}`}
       className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-1.5 text-[10px] text-warning"
-      onClick={() => onBadge(badge)}
+      onClick={(e) => {
+          e.stopPropagation();
+          onBadge(badge);
+        }}
     >
       {open && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
       <span className="label-trim">{`Q${badge.q}`}</span>

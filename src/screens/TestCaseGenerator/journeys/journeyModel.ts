@@ -132,3 +132,93 @@ export function openQuestionNumbers(read: QuestionsRead | undefined): Set<number
   if (!read || read.state !== "page") return new Set();
   return new Set(readQuestions(read.text).filter((q) => !q.answered).map((q) => q.q));
 }
+
+export type Route = { edges: Set<number>; steps: Set<string>; depth: Map<number, number> };
+
+/** Every step reachable from `start` along `next` (the start itself only if a cycle returns to it). */
+function reach(start: string, next: ReadonlyMap<string, string[]>): Set<string> {
+  const seen = new Set<string>();
+  const todo = [start];
+  while (todo.length > 0) {
+    for (const to of next.get(todo.pop() as string) ?? []) {
+      if (!seen.has(to)) {
+        seen.add(to);
+        todo.push(to);
+      }
+    }
+  }
+  return seen;
+}
+
+/**
+ * The route through a step: the edges and steps that lead to it or follow it
+ * (an edge is on it only when both its ends are on the same side), and each
+ * route edge's depth, the longest distance of its `from` step from a source.
+ * Edges that close a cycle are dropped from that count, so it always ends.
+ */
+export function routeThrough(g: JourneyGeometry, id: string): Route {
+  const out = new Map<string, string[]>();
+  const into = new Map<string, string[]>();
+  for (const e of g.edges) {
+    out.set(e.from, [...(out.get(e.from) ?? []), e.to]);
+    into.set(e.to, [...(into.get(e.to) ?? []), e.from]);
+  }
+  const before = reach(id, into).add(id);
+  const after = reach(id, out).add(id);
+  const edges = new Set<number>();
+  const steps = new Set<string>([...before, ...after]);
+  g.edges.forEach((e, i) => {
+    if ((before.has(e.from) && before.has(e.to)) || (after.has(e.from) && after.has(e.to))) edges.add(i);
+  });
+
+  const next = new Map<string, number[]>();
+  const hasIncoming = new Set<string>();
+  for (const i of edges) {
+    const e = g.edges[i];
+    next.set(e.from, [...(next.get(e.from) ?? []), i]);
+    if (e.from !== e.to) hasIncoming.add(e.to);
+  }
+  let sources = [...steps].filter((s) => !hasIncoming.has(s));
+  if (sources.length === 0) sources = [id];
+
+  // Depth-first from the sources (then from anything left): an edge into a step still on the stack closes a cycle.
+  const state = new Map<string, 1 | 2>();
+  const back = new Set<number>();
+  const post: string[] = [];
+  for (const root of [...sources, ...steps]) {
+    if (state.has(root)) continue;
+    state.set(root, 1);
+    const stack: { s: string; k: number }[] = [{ s: root, k: 0 }];
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const list = next.get(top.s) ?? [];
+      if (top.k >= list.length) {
+        state.set(top.s, 2);
+        post.push(top.s);
+        stack.pop();
+        continue;
+      }
+      const i = list[top.k++];
+      const to = g.edges[i].to;
+      const seen = state.get(to);
+      if (seen === 1) back.add(i);
+      else if (seen === undefined) {
+        state.set(to, 1);
+        stack.push({ s: to, k: 0 });
+      }
+    }
+  }
+  const dist = new Map<string, number>();
+  for (const s of post.reverse()) {
+    const d = dist.get(s) ?? 0;
+    dist.set(s, d);
+    for (const i of next.get(s) ?? []) {
+      if (back.has(i)) continue;
+      const to = g.edges[i].to;
+      dist.set(to, Math.max(dist.get(to) ?? 0, d + 1));
+    }
+  }
+  const depth = new Map<number, number>();
+  for (const i of edges) depth.set(i, dist.get(g.edges[i].from) ?? 0);
+  return { edges, steps, depth };
+}

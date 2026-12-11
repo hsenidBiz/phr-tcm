@@ -1313,6 +1313,7 @@ table {
 
 /* The flow map's running pulse (below) shows only where motion is welcome. */
 .flow-pulse { display: none; }
+.journey-pulse, .journey-pulse-head { display: none; }
 
 @media (prefers-reduced-motion: no-preference) {
   /* API Templates flow map: the arrows are muted, and a short darker
@@ -1330,6 +1331,31 @@ table {
   @keyframes flow-run {
     from { stroke-dashoffset: 0.18; }
     to { stroke-dashoffset: -1; }
+  }
+
+  /* Journeys: a selected step's route, as on the Test map: ONE stretch runs
+     the route from start to end every 1.8s, each edge taking its own slot
+     of that cycle ([d/n, (d+1)/n]; JourneyEdges sets --d and --n, and a
+     dash gap long enough that only one copy of the stretch is ever on the
+     line). The path's length is 1, so the stretch is 0.18 of it, led by a
+     round dot (the second line, a dash too short to see, drawn by its cap).
+     Outside its slot the stretch sits off the line's ends. */
+  .journey-pulse, .journey-pulse-head {
+    display: inline;
+    stroke: var(--color-accent);
+    stroke-linecap: round;
+    stroke-opacity: 0.95;
+    animation: journey-run 1.8s linear infinite;
+  }
+  .journey-pulse { stroke-width: 3; }
+  .journey-pulse-head { stroke-width: 7; animation-name: journey-run-head; }
+  @keyframes journey-run {
+    from { stroke-dashoffset: calc(0.18 + 1.18 * var(--d)); }
+    to { stroke-dashoffset: calc(0.18 - 1.18 * (var(--n) - var(--d))); }
+  }
+  @keyframes journey-run-head {
+    from { stroke-dashoffset: calc(1.18 * var(--d)); }
+    to { stroke-dashoffset: calc(0 - 1.18 * (var(--n) - var(--d))); }
   }
 
   /* The context bar's bell (GlyphBell): its parts are nav glyphs, so its

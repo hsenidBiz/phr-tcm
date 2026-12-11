@@ -19,6 +19,7 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
   const questions = useQuestions(org, { kind: "workspace", feature }, { refetchOnMount: false });
   const [foldedAll, setFolded] = useState<ReadonlySet<number>>(new Set());
   const [uac, setUac] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -84,6 +85,8 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
         uac={uac}
         openQuestions={openQuestions}
         onBadge={onBadge}
+        selected={selected}
+        onSelect={setSelected}
         header={header}
       />
       {full && usable && (
@@ -97,6 +100,8 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
           onUac={setUac}
           openQuestions={openQuestions}
           onBadge={onBadge}
+          selected={selected}
+          onSelect={setSelected}
           onClose={() => { setFull(false); opener.current?.focus(); }}
         />
       )}

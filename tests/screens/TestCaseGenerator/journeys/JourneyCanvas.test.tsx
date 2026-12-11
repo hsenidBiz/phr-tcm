@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import JourneyCanvas from "../../../../src/screens/TestCaseGenerator/journeys/JourneyCanvas";
@@ -15,10 +16,47 @@ function draw(over: Partial<React.ComponentProps<typeof JourneyCanvas>> = {}) {
     uac: null as string | null,
     openQuestions: new Set<number>(),
     onBadge,
+    selected: null as string | null,
+    onSelect: vi.fn(),
     ...over,
   };
   return { ...render(<JourneyCanvas {...props} />), props: { ...props, onBadge } };
 }
+
+/** Holds the selection the way JourneysView does, and reports each change. */
+function Held(props: React.ComponentProps<typeof JourneyCanvas> & { seen: (id: string | null) => void }) {
+  const { seen, ...rest } = props;
+  const [selected, setSelected] = useState<string | null>(null);
+  return (
+    <JourneyCanvas
+      {...rest}
+      selected={selected}
+      onSelect={(id) => {
+        seen(id);
+        setSelected(id);
+      }}
+    />
+  );
+}
+function drawHeld(over: Partial<React.ComponentProps<typeof JourneyCanvas>> = {}) {
+  const seen = vi.fn<(id: string | null) => void>();
+  const props = {
+    geometry: GEOMETRY as JourneyGeometry,
+    label: "Upload map",
+    folded: new Set<number>(),
+    onToggleLane: vi.fn(),
+    uac: null as string | null,
+    openQuestions: new Set<number>(),
+    onBadge: vi.fn(),
+    selected: null,
+    onSelect: vi.fn(),
+    ...over,
+  };
+  const view = render(<Held {...props} seen={seen} />);
+  return { ...view, seen, rerenderHeld: (o: Partial<React.ComponentProps<typeof JourneyCanvas>>) => view.rerender(<Held {...props} {...o} seen={seen} />) };
+}
+const pulses = (c: HTMLElement) => [...c.querySelectorAll<SVGPolylineElement>("polyline.journey-pulse")];
+const litEdges = (c: HTMLElement) => polys(c).filter((p) => p.hasAttribute("data-lit"));
 
 const cards = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>("[data-step]")];
 const card = (c: HTMLElement, id: string) => c.querySelector<HTMLElement>(`[data-step="${id}"]`)!;
@@ -307,9 +345,91 @@ describe("JourneyCanvas", () => {
 
   test("two canvases use different arrowhead ids", () => {
     const { container } = draw();
-    const second = render(<JourneyCanvas {...({ geometry: GEOMETRY, label: "Other", folded: new Set(), onToggleLane: vi.fn(), uac: null, openQuestions: new Set(), onBadge: vi.fn() } as const)} />);
+    const second = render(<JourneyCanvas {...({ geometry: GEOMETRY, label: "Other", folded: new Set(), onToggleLane: vi.fn(), uac: null, openQuestions: new Set(), onBadge: vi.fn(), selected: null, onSelect: vi.fn() } as const)} />);
     const ids = [...container.querySelectorAll("marker"), ...second.container.querySelectorAll("marker")].map((m) => m.id);
     expect(new Set(ids).size).toBe(4);
     for (const id of ids) expect(id).toMatch(/^[a-zA-Z0-9-]+$/);
+  });
+
+  test("clicking a step lights its route, lights its cards, fades the rest and pulses each route edge once", () => {
+    const { container, seen } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    expect(seen).toHaveBeenLastCalledWith("done");
+    expect(litEdges(container)).toHaveLength(3);
+    expect(pulses(container)).toHaveLength(3);
+    for (const p of pulses(container)) {
+      expect(p).toHaveAttribute("data-pulse");
+      expect(p).toHaveAttribute("pathLength", "1");
+      expect(p.style.getPropertyValue("--n")).toBe("2");
+    }
+    expect(pulses(container).map((p) => p.style.getPropertyValue("--d")).sort()).toEqual(["0", "0", "1"]);
+    expect(polys(container)).toHaveLength(GEOMETRY.edges.length);
+    for (const id of ["type", "done", "ask"]) {
+      expect(card(container, id)).toHaveAttribute("data-lit");
+      expect(card(container, id)).not.toHaveAttribute("data-faded");
+    }
+    for (const id of ["start", "pick", "check", "refuse", "drop"]) {
+      expect(card(container, id)).toHaveAttribute("data-faded");
+      expect(card(container, id).style.opacity).toBe("0.25");
+    }
+    const fadedEdge = polys(container).find((p) => !p.hasAttribute("data-lit"))!;
+    expect(fadedEdge.closest("g")).toHaveAttribute("data-faded");
+  });
+
+  test("clicking the selected step again, empty canvas, or Escape clears the route", () => {
+    const { container, seen } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    fireEvent.click(card(container, "done"));
+    expect(seen).toHaveBeenLastCalledWith(null);
+    expect(pulses(container)).toHaveLength(0);
+    fireEvent.click(card(container, "done"));
+    expect(pulses(container)).toHaveLength(3);
+    fireEvent.click(screen.getByRole("group", { name: "Upload map" }));
+    expect(pulses(container)).toHaveLength(0);
+    expect(card(container, "start")).not.toHaveAttribute("data-faded");
+    fireEvent.click(card(container, "done"));
+    fireEvent.keyDown(screen.getByRole("group", { name: "Upload map" }), { key: "Escape" });
+    expect(pulses(container)).toHaveLength(0);
+  });
+
+  test("a badge press opens the badge and does not select", () => {
+    const onBadge = vi.fn();
+    const { container, seen } = drawHeld({ onBadge });
+    fireEvent.click(within(card(container, "pick")).getByRole("button"));
+    expect(seen).not.toHaveBeenCalled();
+    expect(onBadge).toHaveBeenCalledTimes(1);
+  });
+
+  test("a dimmed step does not select", () => {
+    const { container, seen } = drawHeld({ uac: "UAC 1.2" });
+    fireEvent.click(card(container, "check"));
+    expect(seen).not.toHaveBeenCalled();
+    fireEvent.click(card(container, "pick"));
+    expect(seen).toHaveBeenLastCalledWith("pick");
+  });
+
+  test("Enter on a card still opens its first badge and selects nothing", () => {
+    const { container, seen } = drawHeld();
+    card(container, "pick").focus();
+    fireEvent.keyDown(card(container, "pick"), { key: "Enter" });
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  test("folding the selected step's lane clears the selection", () => {
+    const { container, seen, rerenderHeld } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    seen.mockClear();
+    rerenderHeld({ folded: new Set([1]) });
+    expect(seen).toHaveBeenCalledWith(null);
+    expect(pulses(container)).toHaveLength(0);
+  });
+
+  test("choosing a UAC the selected step does not carry clears the selection", () => {
+    const { container, seen, rerenderHeld } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    seen.mockClear();
+    rerenderHeld({ uac: "UAC 1.2" });
+    expect(seen).toHaveBeenCalledWith(null);
+    expect(pulses(container)).toHaveLength(0);
   });
 });

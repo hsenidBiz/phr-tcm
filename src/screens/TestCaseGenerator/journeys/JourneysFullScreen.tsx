@@ -20,10 +20,12 @@ type Props = {
   onUac: (u: string | null) => void;
   openQuestions: ReadonlySet<number>;
   onBadge: (b: Badge) => void;
+  selected: string | null;
+  onSelect: (id: string | null) => void;
   onClose: () => void;
 };
 
-export default function JourneysFullScreen({ geometry, label, folded, onToggleLane, uac, uacs, onUac, openQuestions, onBadge, onClose }: Props) {
+export default function JourneysFullScreen({ geometry, label, folded, onToggleLane, uac, uacs, onUac, openQuestions, onBadge, selected, onSelect, onClose }: Props) {
   const titleId = useId();
   return (
     <Modal onClose={onClose} labelledBy={titleId} className="flex h-full w-full flex-col gap-2 p-3">
@@ -45,6 +47,8 @@ export default function JourneysFullScreen({ geometry, label, folded, onToggleLa
         onToggleLane={onToggleLane}
         uac={uac}
         openQuestions={openQuestions}
+        selected={selected}
+        onSelect={onSelect}
         onBadge={(b) => {
           onClose();
           onBadge(b);
