@@ -35,16 +35,34 @@ function keyboardFocus(el: EventTarget): boolean {
   }
 }
 
-function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, onActive, onSelect, onReveal }: Props) {
+function JourneyCardView({
+  node,
+  top,
+  lit,
+  dim,
+  faded,
+  openQuestions,
+  onBadge,
+  onActive,
+  onSelect,
+  onReveal,
+}: Props) {
   const kind = JOURNEY_KINDS[node.kind];
   const Glyph = kind.Icon;
   const badges = badgesOf(node);
-  const diamond = node.kind === "decision";
+  const shape = kind.shape;
+  const diamond = shape === "diamond";
+  const outlined = shape === "diamond" || shape === "manual-input";
   const notes = notesTitle(node);
   const noteId = `jn${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [showNotes, setShowNotes] = useState(false);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Enter" || e.target !== e.currentTarget || badges.length === 0) return;
+    if (
+      e.key !== "Enter" ||
+      e.target !== e.currentTarget ||
+      badges.length === 0
+    )
+      return;
     e.preventDefault();
     onBadge(badges[0]);
   };
@@ -55,15 +73,24 @@ function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, o
       tabIndex={0}
       data-step={node.id}
       data-kind={node.kind}
-      data-shape={diamond ? "diamond" : undefined}
+      data-shape={shape}
       data-lit={lit ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-faded={faded ? "" : undefined}
       aria-label={`${kind.word}: ${node.label}`}
       aria-describedby={notes && showNotes ? noteId : undefined}
-      title={notes}
-      style={{ left: node.x ?? 0, top, width: node.w ?? undefined, height: node.h ?? undefined, opacity: faded ? 0.25 : undefined }}
-      className="absolute rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[dim]:opacity-40"
+      title={notes || (diamond ? node.label : undefined)}
+      style={{
+        left: node.x ?? 0,
+        top,
+        width: node.w ?? undefined,
+        height: node.h ?? undefined,
+        opacity: faded ? 0.25 : undefined,
+      }}
+      className={cn(
+        "absolute outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[dim]:opacity-40",
+        shape === "terminator" ? "rounded-full" : "rounded-md",
+      )}
       onClick={() => {
         if (!dim) onSelect(node.id);
       }}
@@ -87,28 +114,101 @@ function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, o
           "flex size-full flex-col justify-center gap-1 overflow-hidden rounded-md border px-3 py-1.5 text-xs text-text",
           kind.tone,
           node.existing !== null && "border-dashed",
-          diamond && "rounded-none [clip-path:polygon(14px_0,calc(100%-14px)_0,100%_50%,calc(100%-14px)_100%,14px_100%,0_50%)] px-5",
+          shape === "process" && "rounded-none",
+          shape === "terminator" && "rounded-full px-4",
+          // A clipped face loses its CSS border: the outline is drawn beside it (below) instead.
+          shape === "manual-input" &&
+            "rounded-none border-transparent pl-5 pt-4 [clip-path:polygon(0_30%,100%_0,100%_100%,0_100%)]",
+          shape === "diamond" &&
+            "relative rounded-none border-transparent [clip-path:polygon(50%_0,100%_50%,50%_100%,0_50%)]",
           // Hover's quieter cue: an accent border and a tint. Focus keeps the ring.
           lit && "border-accent bg-accent-soft",
         )}
       >
-        <span className="flex items-start gap-1.5">
-          <Glyph aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          <span className="line-clamp-2 min-w-0 font-medium">{node.label}</span>
-        </span>
-        {(badges.length > 0 || node.existing !== null) && (
-          <span className="flex flex-wrap items-center gap-1">
-            {node.existing !== null && (
-              <span className="rounded-full border border-border px-1.5 text-[10px] text-faint">
-                <span className="label-trim">Existing</span>
-              </span>
+        {/* A diamond's content sits in its inscribed rectangle (half the width and height, centred), so no corner cuts it. */}
+        <div
+          data-content=""
+          className={cn(
+            diamond
+              ? "absolute left-1/4 top-1/4 flex h-1/2 w-1/2 flex-col items-center justify-center gap-0.5 overflow-hidden text-center"
+              : "contents",
+          )}
+        >
+          <span
+            className={cn(
+              "flex gap-1.5",
+              diamond
+                ? "max-w-full items-center justify-center"
+                : "items-start",
             )}
-            {badges.map((b) => (
-              <BadgeChip key={b.kind === "uac" ? `u:${b.label}` : `q:${b.q}`} badge={b} openQuestions={openQuestions} onBadge={onBadge} />
-            ))}
+          >
+            <Glyph
+              aria-hidden
+              className={cn("size-3.5 shrink-0", !diamond && "mt-0.5")}
+            />
+            <span
+              className={cn(
+                "min-w-0 font-medium",
+                diamond && badges.length + (node.existing !== null ? 1 : 0) > 0
+                  ? "line-clamp-1"
+                  : "line-clamp-2",
+              )}
+            >
+              {node.label}
+            </span>
           </span>
-        )}
+          {(badges.length > 0 || node.existing !== null) && (
+            <span
+              className={cn(
+                "flex items-center gap-1",
+                diamond
+                  ? "max-w-full flex-nowrap justify-center overflow-hidden"
+                  : "flex-wrap",
+              )}
+            >
+              {node.existing !== null && (
+                <span className="rounded-full border border-border px-1.5 text-[10px] text-faint">
+                  <span className="label-trim">Existing</span>
+                </span>
+              )}
+              {badges.map((b) => (
+                <BadgeChip
+                  key={b.kind === "uac" ? `u:${b.label}` : `q:${b.q}`}
+                  badge={b}
+                  openQuestions={openQuestions}
+                  onBadge={onBadge}
+                />
+              ))}
+            </span>
+          )}
+        </div>
       </div>
+      {outlined && (
+        <svg
+          aria-hidden
+          data-outline=""
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className={cn(
+            "pointer-events-none absolute inset-0 size-full overflow-visible",
+            lit ? "text-accent" : kind.edge,
+          )}
+        >
+          <polygon
+            points={
+              shape === "diamond"
+                ? "50,0 100,50 50,100 0,50"
+                : "0,30 100,0 100,100 0,100"
+            }
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1}
+            strokeLinejoin="round"
+            strokeDasharray={node.existing !== null ? "4 3" : undefined}
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
       {notes && showNotes && (
         <span
           id={noteId}
@@ -138,9 +238,9 @@ function BadgeChip({
         aria-label={`Open ${badge.label} in the documents`}
         className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent"
         onClick={(e) => {
-        e.stopPropagation();
-        onBadge(badge);
-      }}
+          e.stopPropagation();
+          onBadge(badge);
+        }}
       >
         <span className="label-trim">{badge.text}</span>
       </button>
@@ -157,7 +257,9 @@ function BadgeChip({
         onBadge(badge);
       }}
     >
-      {open && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
+      {open && (
+        <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+      )}
       <span className="label-trim">{`Q${badge.q}`}</span>
     </button>
   );

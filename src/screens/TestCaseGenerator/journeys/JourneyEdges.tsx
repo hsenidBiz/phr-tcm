@@ -5,6 +5,10 @@ import { memo, useId } from "react";
 import type { CSSProperties } from "react";
 import type { JourneyGeometry } from "../../../bindings";
 import { shiftY, type Band } from "./journeyModel";
+import { PULSE_SPEED, pulseTiming } from "./pulseTiming";
+
+/** The lit stretch of the pulse, in pixels (the css keyframes use the same 18). */
+const PULSE_LENGTH = 18;
 
 type Props = {
   geometry: JourneyGeometry;
@@ -32,20 +36,20 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
       <path d="M0 1 L10 5 L0 9 z" fill="currentColor" />
     </marker>
   );
-  // One stretch runs the route once per cycle: each edge has its own slot of it.
-  let slots = 1;
-  for (const d of pulseEdges.values()) slots = Math.max(slots, d + 1);
-  // Other copies of the stretch sit past the line's end, whatever the slot.
-  const dash = `0.18 ${(1.2 * slots).toFixed(3)}`;
-  // The pulses are their own layer, keyed by what they show, so they remount as one and every slot starts together.
-  const pulses: { i: number; depth: number; points: string }[] = [];
+  // The pulses are their own layer, keyed by what they show, so they remount as one and every run starts together.
+  const lines: { i: number; from: string; to: string; depth: number; points: string; length: number }[] = [];
   geometry.edges.forEach((e, i) => {
     const depth = pulseEdges.get(i);
     if (depth === undefined || hidden.has(e.from) || hidden.has(e.to)) return;
     if (e.points.length < 2 || !e.points.every((p) => finite(p.x) && finite(p.y))) return;
-    pulses.push({ i, depth, points: e.points.map((p) => `${p.x},${shiftY(p.y as number, bands)}`).join(" ") });
+    const pts = e.points.map((p) => ({ x: p.x as number, y: shiftY(p.y as number, bands) }));
+    let length = 0;
+    for (let k = 1; k < pts.length; k++) length += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y);
+    lines.push({ i, from: e.from, to: e.to, depth, points: pts.map((p) => `${p.x},${p.y}`).join(" "), length });
   });
-  const pulseKey = pulses.map((p) => `${p.i}:${p.depth}`).join(",");
+  const { timing, period } = pulseTiming(lines.map((l) => ({ index: l.i, from: l.from, to: l.to, length: l.length, depth: l.depth })));
+  const pulses = lines.map((l) => ({ ...l, ...timing.get(l.i)! }));
+  const pulseKey = `${pulses.map((p) => `${p.i}:${p.depth}`).join(",")}@${period.toFixed(3)}`;
   return (
     <svg aria-hidden data-journey-edges className="pointer-events-none absolute left-0 top-0 overflow-visible" width={width} height={height}>
       <defs>
@@ -103,13 +107,15 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
               data-pulse=""
               className={cls}
               points={p.points}
-              pathLength={1}
               fill="none"
               style={
                 {
-                  "--d": p.depth,
-                  "--n": slots,
-                  strokeDasharray: cls === "journey-pulse" ? dash : `0.0001 ${(1.2 * slots).toFixed(3)}`,
+                  "--start": p.start,
+                  "--dur": p.duration,
+                  "--period": period,
+                  animationDuration: `${period}s`,
+                  // One dash, and a gap longer than any distance it travels, so no second copy ever shows on the line.
+                  strokeDasharray: `${cls === "journey-pulse" ? PULSE_LENGTH : 0.0001} ${(PULSE_SPEED * period + p.length + 2 * PULSE_LENGTH).toFixed(1)}`,
                 } as CSSProperties
               }
             />
