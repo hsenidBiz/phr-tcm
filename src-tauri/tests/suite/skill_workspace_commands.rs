@@ -73,7 +73,7 @@ async fn the_commands_refuse_while_experimental_is_off() {
     };
     assert_eq!(skill_workspaces("org".into()).await, Err(NOT_ON.to_string()));
     assert_eq!(v2_lib::commands::skill_history::skill_history("org".into()).await, Err(NOT_ON.to_string()));
-    assert_eq!(v2_lib::commands::skill_history::skill_workspace_clear("org".into(), "feature".into()).await, Err(NOT_ON.to_string()));
+    // skill_workspace_clear takes the app's watch state, which a test cannot build: its check is the source scan above.
     assert_eq!(skill_workspace_status("org".into(), "feature".into(), None).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_workspace_file("org".into(), "feature".into(), "x".into(), None).await, Err(NOT_ON.to_string()));
     assert_eq!(skill_design_cases("org".into(), "feature".into(), None, None).await, Err(NOT_ON.to_string()));

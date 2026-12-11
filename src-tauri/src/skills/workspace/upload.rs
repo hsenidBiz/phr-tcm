@@ -113,7 +113,7 @@ struct QueuedFile {
     entries: BTreeMap<String, Option<i64>>,
 }
 
-fn entries_of(doc: &Value) -> Vec<&Value> {
+pub(super) fn entries_of(doc: &Value) -> Vec<&Value> {
     match doc {
         Value::Array(a) => a.iter().collect(),
         Value::Object(o) => o.get("test_cases").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default(),

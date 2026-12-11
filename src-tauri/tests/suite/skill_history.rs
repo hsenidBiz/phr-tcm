@@ -6,7 +6,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use v2_lib::skills::ask::{self, AskKind, NewAsk};
 use v2_lib::skills::workspace::history::{
     ask_blocks, clear_in, history_in, read_root, rename_error_sentence, stamp_of, valid_stamp, SkillHistoryEntry, ALREADY_CLEARED,
-    ASK_WAITING, IN_USE, NOT_CLEARED, RECORD,
+    ASK_WAITING, IN_USE, NOT_CLEARED, QUEUE_WAITING, RECORD,
 };
 use v2_lib::skills::workspace::view::status_in;
 use v2_lib::skills::workspace::{load, save, NO_WORKSPACE, OTHER_ORG, REGISTRY};
@@ -253,8 +253,11 @@ fn clear_with_an_unwritable_record_answers_the_general_sentence() {
     let live = named(&work, "one", "One");
     // A folder named like the record makes the write fail.
     std::fs::create_dir(live.join(RECORD)).unwrap();
+    let before = files(&live);
     let err = clear_in(&work, &hist, "org", "one", at(11, 9, 0, 0)).unwrap_err();
+    assert_eq!(err, "That could not be done. Settings → Logs has the details.");
     assert_ne!(err, IN_USE);
+    assert_eq!(files(&live), before);
     assert!(live.join(REGISTRY).exists());
     assert!(!hist.join("20261211T090000Z").exists());
 }
@@ -263,10 +266,17 @@ fn clear_with_an_unwritable_record_answers_the_general_sentence() {
 fn read_root_refuses_crafted_stamps() {
     let t = tempfile::tempdir().unwrap();
     let (work, hist) = (work_dir(&t.path().join("work")), t.path().join("hist"));
-    std::fs::create_dir_all(&hist).unwrap();
-    for bad in ["..", "20261211T093012Z/../x", "C:\\x", "", "20261211T093012", "20261211T093012Z\\..", "٢٠٢٦١٢١١T093012Z"] {
+    let outside = t.path().join("outside");
+    // Every crafted target exists, so only the stamp check can refuse it.
+    for made in ["x", "20261211T093012", "٢٠٢٦١٢١١T093012Z", "outside"] {
+        std::fs::create_dir_all(hist.join(made)).unwrap();
+    }
+    std::fs::create_dir_all(&outside).unwrap();
+    let absolute = outside.to_string_lossy().to_string();
+    for bad in ["..", "20261211T093012Z/../x", absolute.as_str(), "", "20261211T093012", "20261211T093012Z\\..", "٢٠٢٦١٢١١T093012Z"] {
         assert_eq!(read_root(work.clone(), &hist, Some(bad)), Err(NOT_CLEARED.to_string()), "{bad:?}");
     }
+    assert!(hist.join("20261211T093012").is_dir() && hist.join("x").is_dir());
     assert_eq!(read_root(work.clone(), &hist, Some("20261211T093012Z")), Err(NOT_CLEARED.to_string()));
 }
 
@@ -288,4 +298,53 @@ fn a_cleared_copy_reads_through_the_same_functions() {
     assert_eq!(copy.files, live.files);
     // The live workspace is gone.
     assert_eq!(status_in(&work, "org", "one").unwrap_err(), NO_WORKSPACE);
+}
+
+/// Writes a queue file for a PBI with the given entries.
+fn queue_file(live: &Path, entries: serde_json::Value) {
+    std::fs::create_dir_all(live.join("upload")).unwrap();
+    std::fs::write(live.join("upload").join("pbi-7.json"), serde_json::json!({ "test_cases": entries }).to_string()).unwrap();
+}
+
+#[test]
+fn clear_refuses_while_cases_wait_in_the_queue() {
+    let t = tempfile::tempdir().unwrap();
+    let (work, hist) = (work_dir(&t.path().join("work")), t.path().join("hist"));
+    let live = named(&work, "one", "One");
+    queue_file(&live, serde_json::json!([{ "design_id": "TC01", "title": "A" }]));
+    let before = files(&live);
+    assert_eq!(clear_in(&work, &hist, "org", "one", at(11, 9, 0, 0)), Err(QUEUE_WAITING.to_string()));
+    assert_eq!(QUEUE_WAITING, "Test cases from this feature are still waiting in the queue. Upload them, or remove them from the queue, then clear it.");
+    assert_eq!(files(&live), before);
+    assert!(!hist.join("20261211T090000Z").exists());
+}
+
+#[test]
+fn clear_goes_ahead_when_every_queued_case_has_its_id() {
+    let t = tempfile::tempdir().unwrap();
+    let (work, hist) = (work_dir(&t.path().join("work")), t.path().join("hist"));
+    let live = named(&work, "one", "One");
+    queue_file(&live, serde_json::json!([{ "design_id": "TC01", "title": "A", "id": 4101 }]));
+    clear_in(&work, &hist, "org", "one", at(11, 9, 0, 0)).unwrap();
+    assert!(!live.exists());
+}
+
+#[test]
+fn a_watched_upload_folder_clears_after_the_watch_is_released() {
+    use v2_lib::filewatch::{start_with, stop_inside, watched_paths, FileWatchState};
+    let t = tempfile::tempdir().unwrap();
+    let (work, hist) = (work_dir(&t.path().join("work")), t.path().join("hist"));
+    let live = named(&work, "one", "One");
+    queue_file(&live, serde_json::json!([{ "design_id": "TC01", "title": "A", "id": 4101 }]));
+    let other = t.path().join("elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("q.json"), "{}").unwrap();
+    let state = FileWatchState::default();
+    start_with(&state, &live.join("upload").join("pbi-7.json").to_string_lossy(), |_| {}).unwrap();
+    start_with(&state, &other.join("q.json").to_string_lossy(), |_| {}).unwrap();
+    assert_eq!(stop_inside(&state, &live), 1);
+    assert_eq!(watched_paths(&state), vec![other.join("q.json").to_string_lossy().to_string()]);
+    clear_in(&work, &hist, "org", "one", at(11, 9, 0, 0)).unwrap();
+    assert!(!live.exists());
+    assert!(hist.join("20261211T090000Z").join("one").join("upload").join("pbi-7.json").exists());
 }

@@ -17,6 +17,7 @@ pub const RECORD: &str = "history.json";
 
 pub const ASK_WAITING: &str = "The assistant is waiting for your answer on this feature. Answer or cancel it, then clear.";
 pub const IN_USE: &str = "A file of this feature is open in another program. Close it and try again.";
+pub const QUEUE_WAITING: &str = "Test cases from this feature are still waiting in the queue. Upload them, or remove them from the queue, then clear it.";
 pub const ALREADY_CLEARED: &str = "Another feature was cleared this same second. Try again in a moment.";
 pub const NOT_CLEARED: &str = "That cleared copy is not in History.";
 const FAILED: &str = "That could not be done. Settings → Logs has the details.";
@@ -94,6 +95,39 @@ fn entry_of(root: &Path, org: &str, feature: &str, cleared: Option<String>) -> R
     })
 }
 
+/// True while a queue file under the feature's `upload` folder holds a case
+/// with no work item id yet: queued, or waiting to be uploaded. Reads local
+/// files only. An unreadable or oversized file counts as waiting (fail closed).
+pub fn queue_waiting(live: &Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(live.join("upload")) else { return false };
+    for e in rd.flatten() {
+        let Ok(name) = e.file_name().into_string() else { continue };
+        if !(name.starts_with("pbi-") && name.ends_with(".json")) {
+            continue;
+        }
+        match std::fs::symlink_metadata(e.path()) {
+            Ok(m) if m.is_file() && !is_link(&m) => {}
+            _ => continue,
+        }
+        let doc = match read_capped(&e.path(), MAX_RECORD_BYTES * 16) {
+            Ok(Some(text)) => serde_json::from_str::<serde_json::Value>(crate::import_parser::strip_bom(&text)),
+            Ok(None) => continue,
+            Err(_) => return true,
+        };
+        let Ok(doc) = doc else { return true };
+        if super::upload::entries_of(&doc).into_iter().any(|c| crate::import_parser::case_id_of(c).is_none()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The sentence refusing a clear while cases wait in the queue, or `None`.
+pub fn queue_blocks(work_root: &Path, org: &str, feature: &str) -> Result<Option<&'static str>, String> {
+    let (live, _) = open_in(work_root, feature, Some(org)).map_err(|(_, m)| m)?;
+    Ok(queue_waiting(&live).then_some(QUEUE_WAITING))
+}
+
 /// What a failed rename tells the person: a file in use, or the general sentence.
 pub fn rename_error_sentence(e: &std::io::Error) -> &'static str {
     if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32) {
@@ -124,6 +158,9 @@ pub fn clear_in(
     now: DateTime<Utc>,
 ) -> Result<SkillHistoryEntry, String> {
     let (live, _) = open_in(work_root, feature, Some(org)).map_err(|(_, m)| m)?;
+    if queue_waiting(&live) {
+        return Err(QUEUE_WAITING.to_string());
+    }
     let stamp = stamp_of(now);
     let entry = entry_of(work_root, org, feature, Some(stamp.clone()))?;
     if let Err(e) = std::fs::create_dir_all(history_root) {
