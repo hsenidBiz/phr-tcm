@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import type { PbiHit } from "../../bindings";
+import type { AnswerDraft } from "./QuestionCard";
 import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/cn";
 import AnalysisPanel from "./AnalysisPanel";
@@ -44,18 +45,22 @@ export default function WorkspaceView({
 }) {
   const status = useWorkspaceStatus(org, feature);
   // Inside a cleared copy nothing here changes anything: no setup line, no questions, no queue.
-  const readOnly = useClearedStamp() !== null;
+  const stamp = useClearedStamp();
+  const readOnly = stamp !== null;
   const [tab, setTab] = useState<Tab>("documents");
   // A journeys badge sends the person to the document line or the question it names; n counts presses.
   // The seek belongs to the org and feature it was made in.
   const [made, setMade] = useState<{ seek: Seek | null; org: string; feature: string | null } | null>(null);
   const presses = useRef(0);
   // A switch of org or feature ends the seek for good: adjust state while rendering, so nothing replays on the way back.
-  const scope = `${org}|${feature ?? ""}`;
+  // The answers being typed live here too: a UAC link switches tabs, which unmounts the answers panel.
+  const [drafts, setDrafts] = useState<Record<number, AnswerDraft>>({});
+  const scope = `${org}|${feature ?? ""}|${stamp ?? ""}`;
   const [scopeSeen, setScopeSeen] = useState(scope);
   if (scopeSeen !== scope) {
     setScopeSeen(scope);
     setMade(null);
+    setDrafts({});
   }
   const seek = made && made.org === org && made.feature === feature ? made.seek : null;
   const setSeek = (sk: Seek | null) => setMade({ seek: sk, org, feature });
@@ -111,6 +116,8 @@ export default function WorkspaceView({
               org={org}
               target={{ kind: "workspace", feature }}
               focus={seek?.kind === "question" ? seek : null}
+              drafts={drafts}
+              setDrafts={setDrafts}
               onUac={(label) => onBadge({ kind: "uac", label, text: label })}
             />
           )}

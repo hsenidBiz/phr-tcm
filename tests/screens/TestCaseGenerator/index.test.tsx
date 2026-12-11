@@ -524,3 +524,63 @@ test("a UAC link on the Analysis tab switches to the Documents tab", async () =>
   fireEvent.click(await screen.findByRole("button", { name: "Show UAC 1.2 in Documents" }));
   expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
 });
+
+test("a UAC link in a question card keeps the answer being typed", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_workspace_status") return STATUS;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes, half days count" } });
+  // The UAC links sit in Q2's edge case table, which the Answered view shows.
+  fireEvent.click(screen.getByRole("combobox", { name: "Show" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Answered" }));
+  fireEvent.click((await screen.findAllByRole("button", { name: /^Show UAC .* in Documents$/ }))[0]);
+  expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("textbox", { name: "Answer to Q1" })).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  expect(await screen.findByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes, half days count");
+});
+
+test("a cleared copy's journeys carry the stamp, draw no question dot and never read the questions", async () => {
+  const layoutArgs: unknown[] = [];
+  const questionReads: unknown[] = [];
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_history") return [hrow("leave", "Leave", null), hrow("old", "Old", STAMP)];
+    if (cmd === "skill_workspace_status") return { ...STATUS, feature: (args as { feature: string }).feature, files: ["test-analysis/test-analysis.md", "test-analysis/journeys.json"] };
+    if (cmd === "skill_workspace_file") return "### Apply\n\nNothing else.";
+    if (cmd === "skill_journeys_layout") { layoutArgs.push(args); return { geometry: GEOMETRY, reason: null, problems: [] }; }
+    if (cmd === "skill_questions_read") { questionReads.push(args); return PAGE_READ; }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("table", { name: "Stages" });
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Old/ }));
+  await screen.findByText(/^Cleared on .+\. Read-only\.$/);
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  await waitFor(() => expect(layoutArgs).toContainEqual({ organization: "acme", feature: "old", cleared: STAMP }));
+  await screen.findByRole("button", { name: /^Open UAC .* in the documents$/ });
+  // The chart is drawn (its question badges are there) but no badge carries the open-question dot.
+  expect(screen.getAllByRole("button", { name: /^Show Q\d+ in the answers/ }).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: /in the answers \(open\)$/ })).toBeNull();
+  expect(questionReads).toEqual([]);
+});

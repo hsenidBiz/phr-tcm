@@ -118,6 +118,8 @@ export default function TestCaseGenerator({
     const at = list.findIndex((w) => w.feature === feature);
     const next = at < 0 ? null : (list[at + 1] ?? list[at - 1] ?? null);
     setClearing(false);
+    // Drop the cleared row now, so nothing reads the folder that just moved while the list is read again.
+    qc.setQueryData(generatorKeys.workspaces(org), list.filter((w) => w.feature !== feature));
     void qc.invalidateQueries({ queryKey: generatorKeys.workspaces(org) });
     void qc.invalidateQueries({ queryKey: ["skill-history"] });
     showFeature(next?.feature ?? null);
