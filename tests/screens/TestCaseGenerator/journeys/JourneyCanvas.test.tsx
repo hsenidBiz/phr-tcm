@@ -314,8 +314,10 @@ describe("JourneyCanvas", () => {
       expect(card(container, id).querySelector("svg")!.getAttribute("class")).toContain(`lucide-${icons[id]}`);
     }
     expect(card(container, "refuse").firstElementChild!.className).toContain("danger");
-    expect(card(container, "type")).toHaveAttribute("data-shape", "diamond");
-    expect(card(container, "pick")).toHaveAttribute("aria-label", "User action: Pick a file");
+    const shapes: Record<string, string> = { start: "process", pick: "manual-input", type: "diamond", done: "terminator", refuse: "terminator", ask: "terminator" };
+    for (const [id, shape] of Object.entries(shapes)) expect(card(container, id)).toHaveAttribute("data-shape", shape);
+    expect(card(container, "pick")).toHaveAttribute("aria-label", "User input: Pick a file");
+    expect(card(container, "start")).toHaveAttribute("aria-label", "Process: Page opens");
     expect(card(container, "refuse")).toHaveAttribute("aria-label", "Not accepted: Not accepted");
   });
 
@@ -359,10 +361,8 @@ describe("JourneyCanvas", () => {
     expect(pulses(container)).toHaveLength(2);
     for (const p of pulses(container)) {
       expect(p).toHaveAttribute("data-pulse");
-      expect(p).toHaveAttribute("pathLength", "1");
-      expect(p.style.getPropertyValue("--n")).toBe("1");
+      expect(p).not.toHaveAttribute("pathLength");
     }
-    expect(pulses(container).map((p) => p.style.getPropertyValue("--d")).sort()).toEqual(["0", "0"]);
     expect(polys(container)).toHaveLength(GEOMETRY.edges.length);
     for (const id of ["type", "done"]) {
       expect(card(container, id)).toHaveAttribute("data-lit");
@@ -442,6 +442,19 @@ describe("JourneyCanvas", () => {
     rerenderHeld({ uac: "UAC 1.2" });
     expect(seen).toHaveBeenCalledWith(null);
     expect(pulses(container)).toHaveLength(0);
+  });
+
+  test("the pulses carry timing from the real line lengths: one speed, one shared period", () => {
+    const { container } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    // type -> done is 140 + 132 px long; the self-link is 62 px.
+    const byLen = pulses(container).map((p) => ({ dur: Number(p.style.getPropertyValue("--dur")), start: Number(p.style.getPropertyValue("--start")), anim: p.style.animationDuration }));
+    const long = byLen.find((x) => Math.abs(x.dur - 272 / 240) < 1e-6);
+    const short = byLen.find((x) => Math.abs(x.dur - 62 / 240) < 1e-6);
+    expect(long).toBeDefined();
+    expect(short).toBeDefined();
+    expect(long!.start).toBe(0);
+    for (const x of byLen) expect(Number.parseFloat(x.anim)).toBeCloseTo(272 / 240 + 0.4, 6);
   });
 
   test("moving the selection from one step to another redraws the pulses as one new layer", () => {

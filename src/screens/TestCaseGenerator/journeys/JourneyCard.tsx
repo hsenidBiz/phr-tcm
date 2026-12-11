@@ -39,7 +39,8 @@ function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, o
   const kind = JOURNEY_KINDS[node.kind];
   const Glyph = kind.Icon;
   const badges = badgesOf(node);
-  const diamond = node.kind === "decision";
+  const shape = kind.shape;
+  const outlined = shape === "diamond" || shape === "manual-input";
   const notes = notesTitle(node);
   const noteId = `jn${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [showNotes, setShowNotes] = useState(false);
@@ -55,7 +56,7 @@ function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, o
       tabIndex={0}
       data-step={node.id}
       data-kind={node.kind}
-      data-shape={diamond ? "diamond" : undefined}
+      data-shape={shape}
       data-lit={lit ? "" : undefined}
       data-dim={dim ? "" : undefined}
       data-faded={faded ? "" : undefined}
@@ -63,7 +64,7 @@ function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, o
       aria-describedby={notes && showNotes ? noteId : undefined}
       title={notes}
       style={{ left: node.x ?? 0, top, width: node.w ?? undefined, height: node.h ?? undefined, opacity: faded ? 0.25 : undefined }}
-      className="absolute rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[dim]:opacity-40"
+      className={cn("absolute outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[dim]:opacity-40", shape === "terminator" ? "rounded-full" : "rounded-md")}
       onClick={() => {
         if (!dim) onSelect(node.id);
       }}
@@ -87,7 +88,11 @@ function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, o
           "flex size-full flex-col justify-center gap-1 overflow-hidden rounded-md border px-3 py-1.5 text-xs text-text",
           kind.tone,
           node.existing !== null && "border-dashed",
-          diamond && "rounded-none [clip-path:polygon(14px_0,calc(100%-14px)_0,100%_50%,calc(100%-14px)_100%,14px_100%,0_50%)] px-5",
+          shape === "process" && "rounded-none",
+          shape === "terminator" && "rounded-full px-4",
+          // A clipped face loses its CSS border: the outline is drawn beside it (below) instead.
+          shape === "manual-input" && "rounded-none border-transparent pt-[18%] [clip-path:polygon(0_30%,100%_0,100%_100%,0_100%)]",
+          shape === "diamond" && "rounded-none border-transparent px-[18%] [clip-path:polygon(50%_0,100%_50%,50%_100%,0_50%)]",
           // Hover's quieter cue: an accent border and a tint. Focus keeps the ring.
           lit && "border-accent bg-accent-soft",
         )}
@@ -109,6 +114,25 @@ function JourneyCardView({ node, top, lit, dim, faded, openQuestions, onBadge, o
           </span>
         )}
       </div>
+      {outlined && (
+        <svg
+          aria-hidden
+          data-outline=""
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className={cn("pointer-events-none absolute inset-0 size-full overflow-visible", lit ? "text-accent" : kind.edge)}
+        >
+          <polygon
+            points={shape === "diamond" ? "50,0 100,50 50,100 0,50" : "0,30 100,0 100,100 0,100"}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1}
+            strokeLinejoin="round"
+            strokeDasharray={node.existing !== null ? "4 3" : undefined}
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
       {notes && showNotes && (
         <span
           id={noteId}

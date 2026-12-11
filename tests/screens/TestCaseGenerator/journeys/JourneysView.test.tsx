@@ -58,7 +58,7 @@ test("the UAC filter lists each UAC once, in number order", async () => {
 test("a legend lists the kinds present, and the subtitle shows", async () => {
   setup(ok({ ...GEOMETRY, subtitle: "How a file gets in" }));
   const legend = await screen.findByRole("list", { name: "Legend" });
-  expect(within(legend).getByText("User action")).toBeInTheDocument();
+  expect(within(legend).getByText("User input")).toBeInTheDocument();
   expect(within(legend).getByText("Not accepted")).toBeInTheDocument();
   expect(screen.getByText("How a file gets in")).toBeInTheDocument();
 });
