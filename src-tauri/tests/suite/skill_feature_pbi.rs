@@ -238,3 +238,17 @@ async fn the_tool_without_pbi_and_none_found_says_to_pass_it() {
     let said = parse(&text)["error"].as_str().unwrap().to_string();
     assert!(said.contains("No PBI was found under the feature") && said.contains("pbi"), "{said}");
 }
+
+#[tokio::test]
+async fn a_missing_batch_read_names_work_items_not_the_wiki() {
+    let root = tempfile::tempdir().unwrap();
+    workspace_at(root.path(), "/Feature-169813-Employee-Attributes", None);
+    let s = MockServer::start().await;
+    let mut feature = item(FEATURE_ITEM, "Feature", "Active", "F");
+    feature["relations"] = json!([forward(PBI_A)]);
+    Mock::given(method("GET")).and(path(format!("/org/_apis/wit/workitems/{FEATURE_ITEM}"))).respond_with(ResponseTemplate::new(200).set_body_json(feature)).mount(&s).await;
+    Mock::given(method("GET")).and(path("/org/_apis/wit/workitems")).respond_with(ResponseTemplate::new(404)).mount(&s).await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let e = upload_target(&c, root.path(), "org", "feature").await.unwrap_err();
+    assert!(!e.to_lowercase().contains("wiki"), "{e}");
+}

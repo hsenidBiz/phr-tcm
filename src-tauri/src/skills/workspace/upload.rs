@@ -104,7 +104,7 @@ async fn resolved_pbi(c: &AdoClient, work_root: &Path, org: &str, feature: &str)
             let list = candidates.iter().map(|p| format!("#{} {}", p.id, p.title).trim().to_string()).collect::<Vec<_>>().join("; ");
             Err(fail(409, format!("More than one PBI is under the feature: {list}. Do not pick one: ask the person which one, then call skill_upload again with pbi.")))
         }
-        UploadTarget::NotFound { reason } => Err(fail(404, format!("No PBI was found under the feature: {reason} Call skill_upload again with pbi."))),
+        UploadTarget::NotFound { reason } => Err(fail(404, format!("{reason} Call skill_upload again with pbi."))),
     }
 }
 

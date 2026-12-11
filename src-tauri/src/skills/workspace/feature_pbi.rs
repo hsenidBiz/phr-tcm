@@ -17,9 +17,9 @@ use crate::ado::{AdoClient, AdoError, PbiHit};
 const PBI_TYPE: &str = "Product Backlog Item";
 const FEATURE_TYPE: &str = "Feature";
 const REMOVED: &str = "Removed";
-const NO_ID: &str = "The feature page's name carries no Feature work item number, so its PBI could not be looked up.";
-const NOT_FOUND: &str = "The feature's work item was not found.";
-const NOT_A_FEATURE: &str = "The work item in the feature page's name is neither a Feature nor a PBI.";
+const NO_ID: &str = "No PBI was found under the feature: its page name carries no Feature work item number.";
+const NOT_FOUND: &str = "No PBI was found under the feature: its work item was not found.";
+const NOT_A_FEATURE: &str = "No PBI was found under the feature: the work item in its page name is neither a Feature nor a PBI.";
 const NO_PBI: &str = "No PBI was found under the feature's work item.";
 const FAILED: &str = "That could not be done. Settings → Logs has the details.";
 
@@ -55,6 +55,7 @@ fn hit(n: &WorkItemNode, fallback_project: &str) -> PbiHit {
 
 fn said(e: &AdoError) -> String {
     match e {
+        AdoError::NotFound => "The feature's work items were not found.".to_string(),
         AdoError::Forbidden => "Your account is not allowed to read that work item.".to_string(),
         AdoError::Http { .. } => ado_text(e).1,
         other => {

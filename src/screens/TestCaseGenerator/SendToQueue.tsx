@@ -3,7 +3,7 @@ import { commands, type PbiHit, type SkillWorkspaceView } from "../../bindings";
 import ModuleField from "../../components/ModuleField";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
-import { IconSendToQueue } from "../../lib/actionIcons";
+import { IconRefresh, IconSendToQueue } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import CommandLine from "./CommandLine";
@@ -53,11 +53,8 @@ export default function SendToQueue({
   // Where the cases go: the feature's own PBI, else (none found) the PBI in the bar.
   const found = useUploadTarget(org, status.feature, !status.local_only);
   const target = found.data;
-  const lookup: { reason: string } | null = found.isError
-    ? { reason: found.error.message }
-    : target?.state === "not_found"
-      ? { reason: target.reason }
-      : null;
+  // Only "no PBI under the feature" falls back to the bar's PBI; a failed look-up sends nothing anywhere.
+  const lookup: { reason: string } | null = target?.state === "not_found" ? { reason: target.reason } : null;
   const [picked, setPicked] = useState<{ feature: string; id: number | null }>({ feature: status.feature, id: null });
   const pickedId = picked.feature === status.feature ? picked.id : null;
   const candidates = target?.state === "choose" ? target.candidates : [];
@@ -71,12 +68,15 @@ export default function SendToQueue({
           : null;
   const cases = useDesignCases(org, status.feature, chosen?.id ?? null, chosen !== null);
   const count = cases.data?.length ?? 0;
-  const deciding = target === undefined && !found.isError;
+  const failed = found.isError;
+  const deciding = target === undefined && !failed;
 
   const blockedUpload = status.blocked.find((b) => b.step === "upload");
   const disabledReason = blockedUpload
     ? blockedUpload.reason
-    : deciding
+    : failed
+      ? "The feature's PBI could not be looked up"
+      : deciding
       ? "Looking for the feature's PBI"
       : target?.state === "choose" && !chosen
         ? "Pick the PBI first"
@@ -139,6 +139,15 @@ export default function SendToQueue({
         Adds the test design's cases to the upload queue of the feature's PBI. You review and upload them in Import Test
         Cases, as with any import.
       </p>
+      {failed && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">
+          <span>{found.error.message}</span>
+          <Button variant="outline" size="sm" onClick={() => void found.refetch()}>
+            <IconRefresh aria-hidden />
+            Retry
+          </Button>
+        </div>
+      )}
       {lookup && (
         <p className="text-sm text-muted">
           {lookup.reason} The PBI in the bar is used.

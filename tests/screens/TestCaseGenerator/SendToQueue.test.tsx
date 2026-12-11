@@ -194,3 +194,25 @@ test("sending to the bar's own PBI does not switch anything", async () => {
   await waitFor(() => expect(screen.getByRole("button", { name: "Send to PBI #42" })).toBeEnabled());
   expect(pick).not.toHaveBeenCalled();
 });
+
+test("a failed look-up disables Send, never uploads, and Retry reads again", async () => {
+  let reads = 0;
+  const sent: unknown[] = [];
+  mockIPC((cmd) => {
+    if (cmd === "skill_upload_target") {
+      reads += 1;
+      return reads === 1 ? Promise.reject("Azure DevOps is limiting requests: try again in a minute.") : { state: "from_feature", pbi: hit(170204, "Employee list") };
+    }
+    if (cmd === "skill_upload") { sent.push(1); return { done: false, queued: 1, waiting: 0, ado_ids_text: "", notes: [] }; }
+    return null;
+  });
+  view(<SendToQueue {...props} status={status()} />);
+  expect(await screen.findByText("Azure DevOps is limiting requests: try again in a minute.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Send to queue" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Send to queue" }));
+  expect(sent).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("button", { name: /Send .*PBI #170204/ })).toBeEnabled();
+  expect(reads).toBe(2);
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
