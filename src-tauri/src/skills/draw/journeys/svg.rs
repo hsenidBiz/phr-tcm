@@ -302,8 +302,8 @@ pub fn draw(layout: &Layout) -> Drawn {
             };
             boxed(&mut shapes, kind, cx - bw2, cy - bh2, BW as f64, BH as f64, dash);
             if kind == Kind::Human {
-                badge(&mut shapes, cx - bw2 + 18.0, cy + 2.0, 1.0);
-                t(&mut shapes, cx + 11.0, cy + 6.5, &label);
+                badge(&mut shapes, cx - bw2 + 18.0, cy + 9.0, 1.0);
+                t(&mut shapes, cx + 11.0, cy + 10.5, &label);
                 room = BW - 46;
             } else if kind == Kind::Question {
                 let qs: Vec<String> = n.q.iter().map(py_str).collect();

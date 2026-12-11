@@ -117,37 +117,105 @@ fn drawn(spec: Value) -> v2_lib::skills::draw::journeys::Drawn {
 }
 
 /// The standard flowchart shapes and the new legend deliberately differ from
-/// flowkit.py's output. Everything else stays pinned to it: the header and
-/// legend band, the lane frames (their width follows the legend), the node
-/// shapes and the page size are left out of the comparison, and a text or chip
-/// line may differ only in its numbers (the human node's text, badge and chip
-/// sit a little lower inside the sloped top). Lines (`<polyline>`) and every
-/// word, colour and font stay byte-for-byte.
+/// flowkit.py's output. Everything else stays pinned to it: the words and
+/// every number on every line must match exactly, except
+/// - the legend band is not compared (its entries changed);
+/// - the system rectangles' corner radius, and the human nodes' box (a
+///   polygon now, so those lines are left out of both sides);
+/// - a human node's badge (+9 down), label (+6 down) and left chip (down onto
+///   the slope, 0..=13.2, its text moving with it);
+/// - when the layout has an `existing` node the legend widens the page, so the
+///   page, its background and the lane frames may be wider, all by the same
+///   amount, and by nothing else.
+/// `<polyline>` lines and the diamonds have no allowance at all.
 pub fn same_but_for_shapes(mine: &str, gold: &str) {
-    fn keep(svg: &str) -> Vec<String> {
-        let lines: Vec<&str> = svg.split('\n').collect();
-        let from = lines.iter().position(|l| l.contains("font-size=\"12\"")).unwrap();
+    /// Splits a line into its words and its numbers (hex colours are words).
+    fn split(l: &str) -> (String, Vec<f64>) {
+        let (mut words, mut nums) = (String::new(), Vec::new());
+        let c: Vec<char> = l.chars().collect();
+        let mut i = 0;
+        while i < c.len() {
+            if c[i] == '#' {
+                while i < c.len() && (c[i] == '#' || c[i].is_ascii_alphanumeric()) {
+                    words.push(c[i]);
+                    i += 1;
+                }
+            } else if c[i].is_ascii_digit() || (c[i] == '-' && c.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
+                let st = i;
+                i += 1;
+                while i < c.len() && (c[i].is_ascii_digit() || c[i] == '.') {
+                    i += 1;
+                }
+                nums.push(c[st..i].iter().collect::<String>().parse().unwrap());
+                words.push('\u{0}');
+            } else {
+                words.push(c[i]);
+                i += 1;
+            }
+        }
+        (words, nums)
+    }
+    fn rect_of_human(l: &str) -> bool {
+        l.contains("fill=\"#DCEBFF\"") && l.contains("stroke-width=\"1.5\"")
+    }
+    let band = |lines: &[&str]| {
+        let from = lines.iter().position(|l| l.contains("stroke-width=\"1.5\"")).unwrap();
         let to = lines.iter().position(|l| l.contains("rx=\"10\"")).unwrap();
+        (from, to)
+    };
+    let (ml, gl): (Vec<&str>, Vec<&str>) = (mine.split('\n').collect(), gold.split('\n').collect());
+    let (mb, gb) = (band(&ml), band(&gl));
+    let kept = |lines: &[&str], b: (usize, usize)| -> Vec<String> {
         lines
             .iter()
             .enumerate()
-            .filter(|(i, l)| {
-                !(*i >= from && *i < to)
-                    && !l.starts_with("<svg")
-                    && !l.starts_with("<rect width=")
-                    && !l.contains("rx=\"10\"")
-                    && !(l.starts_with("<rect x=") && l.contains("stroke-width=\"1.5\""))
-                    && !l.starts_with("<polygon")
-            })
+            .filter(|(i, l)| !(*i >= b.0 && *i < b.1) && !(l.starts_with("<rect x=") && rect_of_human(l)) && !(l.starts_with("<polygon") && rect_of_human(l)))
             .map(|(_, l)| l.to_string())
             .collect()
-    }
-    let digitless = |l: &str| l.chars().filter(|c| !c.is_ascii_digit() && *c != '.' && *c != '-').collect::<String>();
-    let (m, g) = (keep(mine), keep(gold));
+    };
+    let (m, g) = (kept(&ml, mb), kept(&gl, gb));
     assert_eq!(m.len(), g.len(), "a different number of drawn lines");
+
+    let width_of = |svg_line: &str| { let n = split(svg_line).1; n[n.len() - 4] };
+    let delta = width_of(&m[0]) - width_of(&g[0]);
+    let widens = gold.contains(">Existing<");
+    assert!(if widens { delta >= 0.0 } else { delta == 0.0 }, "the page width changed by {delta}");
+
+    let mut chip_shift = 0.0;
     for (i, (a, b)) in m.iter().zip(&g).enumerate() {
-        let loose = !a.starts_with("<polyline");
-        assert!(a == b || (loose && digitless(a) == digitless(b)), "difference at kept line {i}:\n  rust:   {a:?}\n  golden: {b:?}");
+        let (aw, an) = split(a);
+        let (bw, bn) = split(b);
+        let here = format!("difference at kept line {i}:\n  rust:   {a:?}\n  golden: {b:?}");
+        // a system rectangle's corner radius is the one number allowed to change on its own
+        if a.starts_with("<rect x=") && a.contains("fill=\"#F1F3F5\"") && a.contains("stroke-width=\"1.5\"") {
+            let strip = |w: &str| w.replace("rx=\"\u{0}\"", "");
+            assert_eq!(strip(&aw), strip(&bw), "{here}");
+            let (mut an2, mut bn2) = (an.clone(), bn.clone());
+            an2.remove(4);
+            bn2.remove(4);
+            assert_eq!(an2, bn2, "{here}");
+            continue;
+        }
+        assert_eq!(aw, bw, "{here}");
+        assert_eq!(an.len(), bn.len(), "{here}");
+        let diffs: Vec<(usize, f64)> = an.iter().zip(&bn).enumerate().filter(|(_, (x, y))| x != y).map(|(k, (x, y))| (k, x - y)).collect();
+        if diffs.is_empty() {
+            continue;
+        }
+        let is_page = a.starts_with("<svg") || a.starts_with("<rect width=") || a.contains("rx=\"10\"");
+        if is_page {
+            assert!(delta != 0.0 && diffs.iter().all(|(_, d)| *d == delta), "{here}");
+        } else if a.starts_with("<g transform=\"translate(") && a.contains("scale(1.0)") {
+            assert!(diffs.len() == 1 && diffs[0] == (1, 9.0), "{here}");
+        } else if a.starts_with("<text") && diffs.len() == 1 && diffs[0] == (1, 6.0) && a.contains("font-size=\"13\"") {
+            // a human node's label
+        } else if a.starts_with("<rect x=") && a.contains("height=\"16\"") && diffs.len() == 1 && diffs[0].0 == 1 && (0.0..=13.2).contains(&diffs[0].1) {
+            chip_shift = diffs[0].1;
+        } else if a.starts_with("<text") && a.contains("font-size=\"10\"") && diffs.len() == 1 && diffs[0] == (1, chip_shift) {
+            // the chip's text moves with its chip
+        } else {
+            panic!("{here}");
+        }
     }
 }
 
@@ -296,7 +364,6 @@ fn ids_equal_as_text_are_duplicates() {
     assert_eq!(errs(spec), vec!["node id used twice: 1"]);
 }
 
-
 fn kinds_svg() -> String {
     let spec = json!({
         "title": "Kinds",
@@ -401,4 +468,74 @@ fn the_legend_names_every_kind() {
         assert!(svg.contains(&format!(">{label}</text>")), "legend lacks {label}");
     }
     assert!(!svg.contains(">User action<") && !svg.contains(">System response<"));
+}
+
+/// On a User input node the left UAC chip rides the sloped top; the badge
+/// circle must sit below it (or beside it), never under it.
+#[test]
+fn the_chip_on_a_user_input_clears_its_badge() {
+    let svg = kinds_svg();
+    let node = shapes_with(&svg, "<polygon", "#DCEBFF")
+        .into_iter()
+        .map(points)
+        .find(|p| p[1].0 - p[0].0 == 200.0)
+        .expect("the human node polygon");
+    let (x0, top) = (node[0].0, node[1].1);
+    let chip = svg
+        .split('\n')
+        .find(|l| l.starts_with("<rect x=") && l.contains("height=\"16\"") && attr(l, "x").unwrap().parse::<f64>().unwrap() == x0 + 6.0)
+        .expect("the UAC chip");
+    let (cy0, cy1) = {
+        let y: f64 = attr(chip, "y").unwrap().parse().unwrap();
+        (y, y + 16.0)
+    };
+    let badge = svg
+        .split('\n')
+        .find(|l| l.starts_with(&format!("<g transform=\"translate({:?},", x0 + 18.0)) && l.contains("scale(1.0)"))
+        .expect("the badge");
+    let by: f64 = badge["<g transform=\"translate(".len()..].split(',').nth(1).unwrap().split(')').next().unwrap().parse().unwrap();
+    let (b0, b1) = (by - 10.0, by + 10.0);
+    assert!(cy1 <= b0 || b1 <= cy0, "chip {cy0}..{cy1} overlaps the badge {b0}..{b1}");
+    assert!(b1 <= top + 44.0 && cy0 >= top - 8.0, "everything stays in the box");
+}
+
+fn catches(mutate: impl Fn(&str) -> String) -> bool {
+    let spec: Value = serde_json::from_str(EXAMPLE).unwrap();
+    let svg = draw(&validate(&spec).unwrap()).svg;
+    let gold = mutate(GOLDEN_SVG);
+    assert_ne!(gold, GOLDEN_SVG, "the mutation changed nothing");
+    std::panic::catch_unwind(|| same_but_for_shapes(&svg, &gold)).is_err()
+}
+
+#[test]
+fn the_golden_comparison_catches_a_changed_word() {
+    assert!(catches(|g| g.replacen(">UAC 1.4<", ">UAC 1.5<", 1)));
+}
+
+#[test]
+fn the_golden_comparison_catches_a_moved_note() {
+    assert!(catches(|g| {
+        g.split('\n')
+            .map(|l| if l.contains(">newest first<") { l.replacen(" y=\"", " y=\"1", 1) } else { l.to_string() })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }));
+}
+
+#[test]
+fn the_golden_comparison_catches_a_moved_diamond() {
+    assert!(catches(|g| {
+        let mut done = false;
+        g.split('\n')
+            .map(|l| {
+                if !done && l.starts_with("<polygon") && l.contains("#FFF3CF") && l.contains("stroke-width=\"1.5\"") && !l.contains(",104 ") {
+                    done = true;
+                    l.replacen("points=\"", "points=\"1", 1)
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }));
 }
