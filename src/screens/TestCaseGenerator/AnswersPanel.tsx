@@ -13,6 +13,7 @@ import { setAnswerRole, useAnswerRole } from "../../lib/answerRole";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import AnswersConfirm from "./AnswersConfirm";
+import AnswerStoreLine from "./AnswerStoreLine";
 import CommandLine from "./CommandLine";
 import { commandLine } from "./model";
 import QuestionCard, { type AnswerDraft } from "./QuestionCard";
@@ -174,7 +175,8 @@ export default function AnswersPanel({
       )}
       {read && (
         <>
-          {read.newer_on_wiki && target.kind === "workspace" && (
+          <AnswerStoreLine store={read.store} />
+          {read.store === "wiki" && read.newer_on_wiki && target.kind === "workspace" && (
             <div className="flex flex-col gap-1">
               <p className="text-sm text-muted">Answers were added on the wiki. Run setup to bring them down.</p>
               <CommandLine line={commandLine("setup", { feature: target.feature }) ?? ""} label="setup" />

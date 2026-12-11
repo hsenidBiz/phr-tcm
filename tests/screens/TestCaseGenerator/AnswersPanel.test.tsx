@@ -263,3 +263,43 @@ test("a focus on a closed question says so", async () => {
   setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 3, n: 1 });
   expect(await screen.findByText("Q3 is not on the questions page, or it is closed.")).toBeInTheDocument();
 });
+
+const LOCAL_ONLY = "Answers are saved in this feature's workspace on this computer.";
+const NOT_PUBLISHED =
+  "Answers are saved in this feature's workspace on this computer. They go to the wiki when the analysis is published.";
+const ON_THE_WIKI = "Answers were added on the wiki. Run setup to bring them down.";
+
+test("a local-only workspace says answers stay on this computer", async () => {
+  setup({ skill_questions_read: { ...PAGE_READ, store: "workspace_local_only" } });
+  expect(await screen.findByText(LOCAL_ONLY)).toBeInTheDocument();
+  expect(screen.queryByText(NOT_PUBLISHED)).toBeNull();
+  expect(screen.queryByText(ON_THE_WIKI)).toBeNull();
+  expect(screen.queryByText("setup")).toBeNull();
+});
+
+test("an unpublished workspace says answers go to the wiki on publish", async () => {
+  setup({ skill_questions_read: { ...PAGE_READ, store: "workspace" } });
+  expect(await screen.findByText(NOT_PUBLISHED)).toBeInTheDocument();
+});
+
+test("a published workspace shows no store line", async () => {
+  setup({ skill_questions_read: PAGE_READ });
+  await screen.findByRole("article", { name: /^Q1\./ });
+  expect(screen.queryByText(LOCAL_ONLY)).toBeNull();
+  expect(screen.queryByText(NOT_PUBLISHED)).toBeNull();
+});
+
+test("answering a local workspace saves through the same preview and save", async () => {
+  setup({
+    skill_questions_read: { ...PAGE_READ, store: "workspace" },
+    skill_answers_preview: READY,
+    skill_answers_save: { state: "saved" },
+  });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Yes, save to the wiki" }));
+  await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Answers saved to the wiki."));
+  expect(calls.find((c) => c.cmd === "skill_answers_save")!.args).toEqual({
+    organization: "acme", target: TARGET, request: REQUEST, shown: "abc",
+  });
+});
