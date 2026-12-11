@@ -1,5 +1,6 @@
 import { Input, Textarea } from "../../components/ui/input";
 import type { QuestionItem, QuestionTable } from "./questions";
+import UacLinks from "./UacLinks";
 
 export type AnswerDraft = { answer: string; doc: string };
 
@@ -14,7 +15,9 @@ function metaLine(item: QuestionItem): string {
     .join(" · ");
 }
 
-function TableView({ q, table }: { q: number; table: QuestionTable }) {
+const UAC_HEADERS = new Set(["uacs", "uac", "source"]);
+
+function TableView({ q, table, onUac }: { q: number; table: QuestionTable; onUac?: (label: string) => void }) {
   const label = table.header.includes("Edge case") ? `Edge cases for Q${q}` : `Table for Q${q}`;
   return (
     <table aria-label={label} className="w-full text-left text-sm">
@@ -32,7 +35,7 @@ function TableView({ q, table }: { q: number; table: QuestionTable }) {
           <tr key={i} className="border-t border-border">
             {r.map((c, j) => (
               <td key={j} className="px-2 py-1 align-top">
-                {c}
+                {UAC_HEADERS.has((table.header[j] ?? "").trim().toLowerCase()) ? <UacLinks text={c} onUac={onUac} /> : c}
               </td>
             ))}
           </tr>
@@ -47,11 +50,14 @@ export default function QuestionCard({
   draft,
   onDraft,
   disabled,
+  onUac,
 }: {
   item: QuestionItem;
   draft: AnswerDraft;
   onDraft: (d: AnswerDraft) => void;
   disabled: boolean;
+  /** Open a UAC reference in Documents; absent where there is no Documents tab. */
+  onUac?: (label: string) => void;
 }) {
   const meta = metaLine(item);
   const docWithoutAnswer = draft.doc.trim() !== "" && draft.answer.trim() === "";
@@ -75,7 +81,7 @@ export default function QuestionCard({
         </ul>
       )}
       {item.tables.map((t, i) => (
-        <TableView key={i} q={item.q} table={t} />
+        <TableView key={i} q={item.q} table={t} onUac={onUac} />
       ))}
       {item.answered && (
         <div className="flex flex-col gap-1 text-sm">

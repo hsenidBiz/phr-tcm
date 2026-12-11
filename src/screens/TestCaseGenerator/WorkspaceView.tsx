@@ -111,6 +111,7 @@ export default function WorkspaceView({
               org={org}
               target={{ kind: "workspace", feature }}
               focus={seek?.kind === "question" ? seek : null}
+              onUac={(label) => onBadge({ kind: "uac", label, text: label })}
             />
           )}
           <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} onBadge={onBadge} />

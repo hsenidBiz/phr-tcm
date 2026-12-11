@@ -6,6 +6,7 @@ import JourneysView from "./journeys/JourneysView";
 import type { Badge } from "./journeys/journeyModel";
 import { edgeCases, journeyCharts, questionRows, stripLocalImages } from "./model";
 import { useWorkspaceFile } from "./queries";
+import UacLinks from "./UacLinks";
 
 const ANALYSIS = "test-analysis/test-analysis.md";
 const QUESTIONS = "test-analysis/questions-and-answers.md";
@@ -108,7 +109,7 @@ export default function AnalysisPanel({ org, feature, files, onBadge = NO_BADGE 
                     <td className={TD}>{e.no}</td>
                     <td className={TD}>{e.journey}</td>
                     <td className={TD}>{e.text}</td>
-                    <td className={TD}>{e.uacs}</td>
+                    <td className={TD}><UacLinks text={e.uacs} onUac={(label) => onBadge({ kind: "uac", label, text: label })} /></td>
                     <td className={TD}>{e.kind}</td>
                   </tr>
                 ))}

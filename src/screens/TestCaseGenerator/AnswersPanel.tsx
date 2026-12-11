@@ -33,11 +33,14 @@ export default function AnswersPanel({
   org,
   target,
   focus = null,
+  onUac,
 }: {
   org: string;
   target: AnswerTarget;
   /** A question badge pressed on the journeys: show that card and put the cursor in its answer. */
   focus?: { q: number; n: number } | null;
+  /** A UAC reference in a question table: open its source in Documents. Only where that tab exists. */
+  onUac?: (label: string) => void;
 }) {
   const client = useQueryClient();
   const q = useQuestions(org, target);
@@ -215,6 +218,7 @@ export default function AnswersPanel({
                       item={item}
                       draft={draftOf(item.q)}
                       disabled={busy}
+                      onUac={onUac}
                       onDraft={(d) => setDrafts((all) => ({ ...all, [item.q]: d }))}
                     />
                   ))}

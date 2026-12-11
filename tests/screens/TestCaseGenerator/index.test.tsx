@@ -504,3 +504,23 @@ test("a cleared copy shows the banner, reads through the stamp and offers nothin
   await waitFor(() => expect(screen.queryByText(/^Cleared on/)).toBeNull());
   expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
 });
+
+test("a UAC link on the Analysis tab switches to the Documents tab", async () => {
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return [{ feature: "leave", title: "Leave", feature_path: "/HR/Leave" }];
+    if (cmd === "skill_workspace_status") return { ...STATUS, files: ["test-analysis/test-analysis.md"] };
+    if (cmd === "skill_workspace_file") return "### Apply\n#### Edge cases\n| No. | Edge case | UACs | Derived or stated |\n|---|---|---|---|\n| EC1 | No balance. | UAC 1.2 | Stated |\n";
+    if (cmd === "skill_questions_read") return { state: "not_published" };
+    void args;
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show UAC 1.2 in Documents" }));
+  expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
+});

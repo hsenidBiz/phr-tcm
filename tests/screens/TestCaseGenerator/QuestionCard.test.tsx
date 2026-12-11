@@ -72,3 +72,25 @@ test("the question is a level 4 heading, under the panel's level 3", () => {
   render(<QuestionCard item={readQuestions(PAGE)[0]} draft={empty} onDraft={vi.fn()} disabled={false} />);
   expect(screen.getByRole("heading", { level: 4, name: "Q1. Do half days count against the balance?" })).toBeInTheDocument();
 });
+
+test("a UAC cell in a Source or UACs column is a link only when onUac is given", () => {
+  const item: QuestionItem = {
+    ...readQuestions(PAGE)[0],
+    tables: [{ header: ["Source", "What it says"], rows: [["UAC 1.2", "Whole days."], ["Solution 3.1", "Stored in hours."]] }],
+  };
+  const { rerender } = render(<QuestionCard item={item} draft={empty} onDraft={vi.fn()} disabled={false} />);
+  expect(screen.queryByRole("button", { name: /in Documents/ })).toBeNull();
+  const onUac = vi.fn();
+  rerender(<QuestionCard item={item} draft={empty} onDraft={vi.fn()} disabled={false} onUac={onUac} />);
+  fireEvent.click(screen.getByRole("button", { name: "Show UAC 1.2 in Documents" }));
+  expect(onUac).toHaveBeenCalledWith("UAC 1.2");
+  expect(screen.getAllByRole("button", { name: /in Documents/ })).toHaveLength(1);
+  expect(screen.getByText("Solution 3.1")).toBeInTheDocument();
+});
+
+test("the UACs column of an edge case table links too", () => {
+  const onUac = vi.fn();
+  render(<QuestionCard item={readQuestions(PAGE)[1]} draft={empty} onDraft={vi.fn()} disabled={false} onUac={onUac} />);
+  fireEvent.click(screen.getAllByRole("button", { name: /^Show UAC .* in Documents$/ })[0]);
+  expect(onUac).toHaveBeenCalledTimes(1);
+});
