@@ -10,6 +10,7 @@ import { unwrap } from "../../lib/ipc";
 import CommandLine from "./CommandLine";
 import { commandLine } from "./model";
 import type { AnswerPage } from "./questions";
+import { isTemplatePage, wikiCrumb } from "./wikiCrumb";
 
 const stripMd = (name: string) => name.replace(/\.md$/i, "");
 
@@ -55,6 +56,7 @@ export default function FeaturePicker({
     enabled: !!query && !!org && !!project,
   });
 
+  const shown = hits.data?.filter((h) => !isTemplatePage(h.path));
   const hasWorkspaces = workspaces.length > 0;
   const showSearch = !hasWorkspaces || open;
   const toggle = () => {
@@ -105,19 +107,21 @@ export default function FeaturePicker({
             }}
           />
           {query && hits.isError && <p className="text-sm text-danger">{hits.error?.message}</p>}
-          {query && hits.data && hits.data.length === 0 && (
+          {query && shown && shown.length === 0 && (
             <p className="text-sm text-muted">No wiki pages match "{query}".</p>
           )}
-          {query && hits.data && hits.data.length > 0 && (
-            <ul className="max-h-60 overflow-y-auto">
-              {hits.data.map((hit) => (
+          {query && shown && shown.length > 0 && (
+            <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded border border-border">
+              {shown.map((hit) => (
                 <li key={`${hit.wiki_name}${hit.path}`}>
                   <button
-                    className="flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-left text-sm text-text hover:bg-accent-soft"
+                    className="flex w-full min-w-0 flex-col gap-0.5 px-2 py-1.5 text-left hover:bg-accent-soft"
+                    aria-label={stripMd(hit.file_name)}
+                    title={hit.path}
                     onClick={() => pick(hit)}
                   >
-                    <span>{stripMd(hit.file_name)}</span>
-                    <span className="min-w-0 truncate text-xs text-faint">{hit.path}</span>
+                    <span className="text-sm text-text">{stripMd(hit.file_name)}</span>
+                    <span className="w-full truncate text-xs text-faint">{wikiCrumb(hit.path, hit.wiki_name)}</span>
                   </button>
                 </li>
               ))}
