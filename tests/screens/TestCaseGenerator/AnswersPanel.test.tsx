@@ -297,9 +297,23 @@ test("answering a local workspace saves through the same preview and save", asyn
   });
   await typeAnswer(1, "Yes");
   fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Yes, save to the wiki" }));
-  await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Answers saved to the wiki."));
+  const dialog = await screen.findByRole("dialog", { name: "Save these answers in the workspace?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Yes, save in the workspace" }));
+  await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Answers saved in the workspace."));
+  expect(toastSuccess).not.toHaveBeenCalledWith("Answers saved to the wiki.");
   expect(calls.find((c) => c.cmd === "skill_answers_save")!.args).toEqual({
     organization: "acme", target: TARGET, request: REQUEST, shown: "abc",
   });
+});
+
+test("a local save that finds the file changed does not mention the wiki", async () => {
+  setup({
+    skill_questions_read: { ...PAGE_READ, store: "workspace_local_only" },
+    skill_answers_preview: { state: "changed" },
+  });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  expect(
+    await screen.findByText("The answers file changed since it was opened. It has been read again, and your answers are kept."),
+  ).toBeInTheDocument();
 });
