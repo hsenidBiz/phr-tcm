@@ -5,8 +5,9 @@
 //!
 //! Where each value comes from:
 //! - the organization: only the signed-in one (the registry must agree);
-//! - the PBI: the one in the request, which must be the PBI selected in TCM.
-//!   The registry only refuses a different one: it never chooses;
+//! - the PBI: the one in the request, which must be the PBI selected in TCM;
+//!   without one, the recorded PBI or the one under the feature's work item
+//!   (`feature_pbi`). The registry only refuses a different one: it never chooses;
 //! - the queued file: written by TCM under the workspace's `upload` folder,
 //!   named `pbi-<number>.json` by TCM. No path is ever read from the registry;
 //! - which work item belongs to which design case: each entry TCM writes
@@ -20,7 +21,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::registry::{blocked, LOCAL_ONLY, case_id, known_ids, log, read_cases, refresh, save, sha, Registry};
+use super::registry::{blocked, LOCAL_ONLY, case_id, known_ids, log, read_cases_expanded, refresh, save, sha, Registry};
 use super::setup::describe;
 use super::common::{ado_text, blocking, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
@@ -84,12 +85,48 @@ fn case_title(spec: &Value, case: &Value) -> String {
 }
 
 /// The queued file's name for a PBI: TCM's own, never one from a file or a record.
-fn queued_name(pbi: i32) -> String {
+pub(super) fn queued_name(pbi: i32) -> String {
     format!("pbi-{pbi}.json")
 }
 
 fn parse_pbi(v: &Option<Value>) -> Option<i32> {
     v.as_ref()?.as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| *n > 0)
+}
+
+/// The PBI when the request names none: the recorded one, or the PBI under the feature.
+async fn resolved_pbi(c: &AdoClient, work_root: &Path, org: &str, feature: &str) -> Result<i32, Failure> {
+    use super::feature_pbi::{upload_target, UploadTarget};
+    // A missing or foreign workspace keeps its own status; the target reads it again.
+    open_in(work_root, feature, Some(org))?;
+    match upload_target(c, work_root, org, feature).await.map_err(|e| fail(502, e))? {
+        UploadTarget::Recorded { pbi } | UploadTarget::FromFeature { pbi } => Ok(pbi.id),
+        UploadTarget::Choose { candidates, .. } => {
+            let list = candidates.iter().map(|p| format!("#{} {}", p.id, p.title).trim().to_string()).collect::<Vec<_>>().join("; ");
+            Err(fail(409, format!("More than one PBI is under the feature: {list}. Do not pick one: ask the person which one, then call skill_upload again with pbi.")))
+        }
+        UploadTarget::NotFound { reason } => Err(fail(404, format!("{reason} Call skill_upload again with pbi."))),
+    }
+}
+
+/// The assistant named a PBI: it must be the one the feature's cases go to. Only a feature with no PBI found accepts any.
+async fn checked_given(c: &AdoClient, work_root: &Path, org: &str, feature: &str, given: i32) -> Result<(), Failure> {
+    use super::feature_pbi::{upload_target, UploadTarget};
+    let (_, reg) = open_in(work_root, feature, Some(org))?;
+    // A local-only workspace uploads nothing: the later check says so, with no read of the PBI first.
+    if reg.local_only {
+        return Ok(());
+    }
+    match upload_target(c, work_root, org, feature).await.map_err(|e| fail(502, e))? {
+        UploadTarget::Recorded { pbi } | UploadTarget::FromFeature { pbi } if pbi.id != given => Err(fail(
+            409,
+            format!("PBI {given} is not the feature's PBI: its cases go to PBI {}. Do not use the PBI in the bar: ask the person, then call skill_upload again without pbi.", pbi.id),
+        )),
+        UploadTarget::Choose { candidates, .. } if !candidates.iter().any(|p| p.id == given) => {
+            let list = candidates.iter().map(|p| format!("#{} {}", p.id, p.title).trim().to_string()).collect::<Vec<_>>().join("; ");
+            Err(fail(409, format!("PBI {given} is not one of the PBIs under the feature: {list}. Do not pick one: ask the person which one, then call skill_upload again with pbi.")))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn save_registry(dir: &Path, reg: &mut Registry) -> Result<(), Failure> {
@@ -168,10 +205,20 @@ fn appended(existing: Option<Value>, new: Vec<Value>) -> Value {
 async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body: &str) -> Result<Value, Failure> {
     let req: UploadBody = serde_json::from_str(body).map_err(|_| fail(400, BAD_REQUEST))?;
     let feature = req.feature.trim();
-    let pbi = parse_pbi(&req.pbi).ok_or_else(|| fail(400, BAD_REQUEST))?;
+    let given = match &req.pbi {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(parse_pbi(&req.pbi).ok_or_else(|| fail(400, BAD_REQUEST))?),
+    };
     if ctx.org.trim().is_empty() {
         return Err(fail(503, SIGN_IN_FIRST));
     }
+    let pbi = match given {
+        Some(pbi) => {
+            checked_given(c, work_root, &ctx.org, feature, pbi).await?;
+            pbi
+        }
+        None => resolved_pbi(c, work_root, &ctx.org, feature).await?,
+    };
     // The queue that receives the cases is the selected PBI's: nothing is read or written otherwise.
     if ctx.current_pbi.as_ref().map(|p| p.id) != Some(pbi) {
         return Err(fail(409, SELECT_PBI_FIRST.replace("{pbi}", &pbi.to_string())));
@@ -194,7 +241,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     if let Some(why) = blocked(&reg).get("upload") {
         return Err(fail(409, format!("Cannot upload the test cases: {why}")));
     }
-    let (spec, cases) = read_cases(&dir).map_err(|e| fail(400, e))?;
+    let (spec, cases) = read_cases_expanded(&dir).map_err(|e| fail(400, e))?;
     let spec = spec.unwrap_or(Value::Null);
     if cases.is_empty() {
         return Err(fail(400, NO_CASES));
@@ -345,7 +392,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     }
     save_registry(&dir, &mut reg)?;
     if !todo.is_empty() || !waiting.is_empty() {
-        crate::ai_bridge::announce_intake_path(&file.to_string_lossy());
+        crate::ai_bridge::announce_intake_path(&file.to_string_lossy(), Some(pbi));
     }
     crate::skills::events::workspace_changed(&feature);
 

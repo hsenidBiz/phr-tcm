@@ -58,7 +58,7 @@ test("the UAC filter lists each UAC once, in number order", async () => {
 test("a legend lists the kinds present, and the subtitle shows", async () => {
   setup(ok({ ...GEOMETRY, subtitle: "How a file gets in" }));
   const legend = await screen.findByRole("list", { name: "Legend" });
-  expect(within(legend).getByText("User action")).toBeInTheDocument();
+  expect(within(legend).getByText("User input")).toBeInTheDocument();
   expect(within(legend).getByText("Not accepted")).toBeInTheDocument();
   expect(screen.getByText("How a file gets in")).toBeInTheDocument();
 });
@@ -170,10 +170,10 @@ test("a selection carries into full screen; Escape clears it first, then closes 
   setup(ok(GEOMETRY));
   await screen.findByRole("list", { name: "Legend" });
   fireEvent.click(document.querySelector('[data-step="done"]')!);
-  expect(document.querySelectorAll("polyline.journey-pulse")).toHaveLength(3);
+  expect(document.querySelectorAll("polyline.journey-pulse")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
   const dialog = await screen.findByRole("dialog", { name: "User journeys" });
-  expect(dialog.querySelectorAll("polyline.journey-pulse")).toHaveLength(3);
+  expect(dialog.querySelectorAll("polyline.journey-pulse")).toHaveLength(2);
   const step = dialog.querySelector<HTMLElement>('[data-step="done"]')!;
   step.focus();
   fireEvent.keyDown(step, { key: "Escape" });

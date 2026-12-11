@@ -1,6 +1,8 @@
 // The publish question's body: every wiki page's changes, the files that go
 // with them, and the task comment, so the person sees it all before the yes.
-// All of it is assistant-written, so it is drawn as text, never as markup.
+// All of it is assistant-written: the diff rows are drawn as text, never as
+// markup, and a new page's content is rendered through MarkdownView, which
+// sanitizes it (marked + DOMPurify).
 
 import { Badge } from "../../components/ui/badge";
 import { isSavedAgain, type PublishView } from "./model";

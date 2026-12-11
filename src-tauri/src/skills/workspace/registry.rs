@@ -357,13 +357,27 @@ fn collect(spec: &Value, topics: Option<&Value>, branch: &[Value], out: &mut Vec
 /// The test cases of `test-design/test-cases.json` in file order, with the
 /// whole file. (None, []) when there is no file.
 pub fn read_cases(dir: &Path) -> Result<(Option<Value>, Vec<Value>), String> {
+    read_cases_with(dir, false)
+}
+
+/// `read_cases`, with shared step blocks written out in full first (as the draw does), so a
+/// file still holding `blocks` / `use` reads as the full steps it stands for.
+pub fn read_cases_expanded(dir: &Path) -> Result<(Option<Value>, Vec<Value>), String> {
+    read_cases_with(dir, true)
+}
+
+fn read_cases_with(dir: &Path, expand: bool) -> Result<(Option<Value>, Vec<Value>), String> {
     let path = dir.join(DESIGN.folder).join(CASES_FILE);
     let text = match read_capped(&path, MAX_LAYOUT_BYTES as u64) {
         Ok(Some(t)) => t,
         Ok(None) => return Ok((None, Vec::new())),
         Err(e) => return Err(read_error(e, "test-design/test-cases.json")),
     };
-    let spec: Value = serde_json::from_str(&text).map_err(|_| "test-design/test-cases.json is not valid JSON.".to_string())?;
+    let mut spec: Value = serde_json::from_str(&text).map_err(|_| "test-design/test-cases.json is not valid JSON.".to_string())?;
+    if expand {
+        crate::skills::draw::mindmap::expand_blocks(&mut spec)
+            .map_err(|_| "test-design/test-cases.json has step blocks that cannot be expanded: draw the test design again.".to_string())?;
+    }
     let mut cases = Vec::new();
     collect(&spec, spec.get("topics"), &[], &mut cases, 0);
     Ok((Some(spec), cases))

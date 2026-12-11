@@ -13,6 +13,7 @@ import { setAnswerRole, useAnswerRole } from "../../lib/answerRole";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import AnswersConfirm from "./AnswersConfirm";
+import AnswerStoreLine from "./AnswerStoreLine";
 import CommandLine from "./CommandLine";
 import { commandLine } from "./model";
 import QuestionCard, { type AnswerDraft } from "./QuestionCard";
@@ -21,6 +22,7 @@ import { readQuestions, visibleCards, type StateFilter, type WhoFilter } from ".
 
 const EMPTY: AnswerDraft = { answer: "", doc: "" };
 const CHANGED = "The page changed on the wiki since it was opened. It has been read again, and your answers are kept.";
+const CHANGED_LOCAL = "The answers file changed since it was opened. It has been read again, and your answers are kept.";
 const SHOWN_MOVED = "The answers changed since they were shown. Look at the changes again, then save.";
 const NO_NAME =
   "Your Azure DevOps account has no display name to sign the answers with, so answers cannot be saved.";
@@ -135,7 +137,7 @@ export default function AnswersPanel({
       if (r.state === "saved") {
         const sent = new Set(pending.request.answers.map((a) => a.q));
         setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([n]) => !sent.has(Number(n)))));
-        toast.success("Answers saved to the wiki.");
+        toast.success(read?.store === "wiki" ? "Answers saved to the wiki." : "Answers saved in the workspace.");
         setPending(null);
         void client.invalidateQueries({ queryKey: key });
       } else {
@@ -169,25 +171,19 @@ export default function AnswersPanel({
           </Button>
         </div>
       )}
-      {q.data?.state === "local_only" && (
-        <p className="text-sm text-muted">
-          The analysis is local only: its questions are not on the wiki, so there is nothing to answer here.
-        </p>
-      )}
-      {q.data?.state === "not_published" && (
-        <p className="text-sm text-muted">
-          The questions are not on the wiki yet. They can be answered here once the analysis is published.
-        </p>
+      {q.data?.state === "no_questions_yet" && (
+        <p className="text-sm text-muted">The analysis has not written its questions yet.</p>
       )}
       {read && (
         <>
-          {read.newer_on_wiki && target.kind === "workspace" && (
+          <AnswerStoreLine store={read.store} />
+          {read.store === "wiki" && read.newer_on_wiki && target.kind === "workspace" && (
             <div className="flex flex-col gap-1">
               <p className="text-sm text-muted">Answers were added on the wiki. Run setup to bring them down.</p>
               <CommandLine line={commandLine("setup", { feature: target.feature }) ?? ""} label="setup" />
             </div>
           )}
-          {changed && <p className="text-sm text-warning">{CHANGED}</p>}
+          {changed && <p className="text-sm text-warning">{read.store === "wiki" ? CHANGED : CHANGED_LOCAL}</p>}
           {sought && !sought.found && (
             <p className="text-sm text-muted">{`Q${sought.q} is not on the questions page, or it is closed.`}</p>
           )}
@@ -266,6 +262,7 @@ export default function AnswersPanel({
         <AnswersConfirm
           preview={pending}
           questions={pending.request.answers.map((a) => a.q)}
+          store={read?.store ?? "wiki"}
           busy={busy}
           error={saveError}
           onYes={() => void onYes()}

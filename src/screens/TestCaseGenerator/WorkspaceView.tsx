@@ -33,6 +33,7 @@ export default function WorkspaceView({
   project,
   feature,
   pbi,
+  onPickPbi,
   hidden,
   onOpenImport,
 }: {
@@ -40,6 +41,7 @@ export default function WorkspaceView({
   project: string;
   feature: string | null;
   pbi: PbiHit | null;
+  onPickPbi?: (p: PbiHit) => void;
   hidden: boolean;
   onOpenImport: () => void;
 }) {
@@ -126,7 +128,7 @@ export default function WorkspaceView({
       )}
       {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}
       {tab === "queue" && !readOnly && (
-        <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />
+        <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onPickPbi={onPickPbi} onOpenImport={onOpenImport} />
       )}
     </>
   );

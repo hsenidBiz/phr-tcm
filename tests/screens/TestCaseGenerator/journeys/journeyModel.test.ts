@@ -10,7 +10,7 @@ import {
   linkedTo,
   notesTitle,
   openQuestionNumbers,
-  routeThrough,
+  routeTo,
   shiftY,
   uacOptions,
   uacPattern,
@@ -146,10 +146,10 @@ test("uacPattern matches the whole label only", () => {
 
 test("openQuestionNumbers reads the unanswered questions of a page", () => {
   const page: QuestionsRead = {
-    state: "page", title: "t", page_path: "/p", text: PAGE, version: "v", answering_as: null, newer_on_wiki: false,
+    state: "page", title: "t", page_path: "/p", text: PAGE, version: "v", answering_as: null, newer_on_wiki: false, store: "wiki",
   };
   expect(openQuestionNumbers(page)).toEqual(new Set([1, 4]));
-  expect(openQuestionNumbers({ state: "local_only" }).size).toBe(0);
+  expect(openQuestionNumbers({ state: "no_questions_yet" }).size).toBe(0);
   expect(openQuestionNumbers(undefined).size).toBe(0);
 });
 
@@ -165,46 +165,74 @@ const graph = (edges: [string, string][]): JourneyGeometry => ({
   edges: edges.map(([a, b]) => E(a, b)),
 });
 
-test("routeThrough keeps the route's edges and steps and nothing on a sibling branch", () => {
-  const r = routeThrough(GEOMETRY, "done");
-  expect([...r.steps].sort()).toEqual(["ask", "done", "type"]);
+test("routeTo keeps the steps that lead to the clicked step and nothing on a sibling branch", () => {
+  const r = routeTo(GEOMETRY, "done");
+  expect([...r.steps].sort()).toEqual(["done", "type"]);
   expect(r.steps.has("refuse")).toBe(false);
+  expect(r.steps.has("ask")).toBe(false);
   const names = [...r.edges].map((i) => `${GEOMETRY.edges[i].from}>${GEOMETRY.edges[i].to}`).sort();
   expect(names).toContain("type>done");
-  expect(names).toContain("done>ask");
   expect(names).toContain("type>type");
+  expect(names).not.toContain("done>ask");
   expect(names).not.toContain("type>refuse");
 });
 
-test("routeThrough of a middle step runs from the start to the end", () => {
-  const g = graph([["a", "b"], ["b", "c"], ["c", "d"], ["b", "x"]]);
-  const r = routeThrough(g, "c");
+test("routeTo lights only the steps that lead to the clicked step", () => {
+  const g = graph([["a", "b"], ["b", "c"], ["c", "d"]]);
+  const r = routeTo(g, "c");
+  expect([...r.steps].sort()).toEqual(["a", "b", "c"]);
+  expect([...r.edges].sort()).toEqual([0, 1]);
+  expect(r.steps.has("d")).toBe(false);
+  expect(r.edges.has(2)).toBe(false);
+  expect([0, 1].map((i) => r.depth.get(i))).toEqual([0, 1]);
+});
+
+test("branches after the clicked step are not lit", () => {
+  const g = graph([["a", "b"], ["b", "c"], ["b", "d"]]);
+  const r = routeTo(g, "b");
+  expect([...r.steps].sort()).toEqual(["a", "b"]);
+  expect([...r.edges]).toEqual([0]);
+});
+
+test("a step reached by two branches lights both", () => {
+  const g = graph([["a", "b"], ["a", "c"], ["b", "d"], ["c", "d"]]);
+  const r = routeTo(g, "d");
   expect([...r.steps].sort()).toEqual(["a", "b", "c", "d"]);
-  expect([...r.edges].sort()).toEqual([0, 1, 2]);
-  expect([0, 1, 2].map((i) => r.depth.get(i))).toEqual([0, 1, 2]);
+  expect([...r.edges].sort()).toEqual([0, 1, 2, 3]);
 });
 
-test("an edge that skips the chosen step is on no route through it", () => {
+test("a first step lights only itself", () => {
+  const g = graph([["a", "b"], ["b", "c"]]);
+  const r = routeTo(g, "a");
+  expect([...r.steps]).toEqual(["a"]);
+  expect(r.edges.size).toBe(0);
+});
+
+test("an edge that skips the chosen step is on no route to it", () => {
   const g = graph([["a", "b"], ["b", "c"], ["a", "c"]]);
-  expect([...routeThrough(g, "b").edges].sort()).toEqual([0, 1]);
+  expect([...routeTo(g, "b").edges]).toEqual([0]);
 });
 
-test("routeThrough depth is the longest way in, so a merge never runs backwards", () => {
+test("routeTo depth is the longest way in, so a merge never runs backwards", () => {
   const g = graph([["s", "a"], ["a", "b"], ["b", "m"], ["s", "m"], ["m", "e"]]);
-  const r = routeThrough(g, "m");
+  const r = routeTo(g, "m");
   expect(r.depth.get(2)).toBe(2);
   expect(r.depth.get(3)).toBe(0);
-  expect(r.depth.get(4)).toBe(3);
+  expect(r.edges.has(4)).toBe(false);
 });
 
-test("routeThrough ends on a cycle, and a pure cycle starts at the chosen step", () => {
-  const closed = graph([["a", "b"], ["b", "c"], ["c", "a"]]);
-  const r = routeThrough(closed, "b");
+test("a cycle through the clicked step ends", () => {
+  const g = graph([["a", "b"], ["b", "c"], ["c", "b"]]);
+  const r = routeTo(g, "c");
+  expect([...r.steps].sort()).toEqual(["a", "b", "c"]);
   expect(r.edges.size).toBe(3);
   for (const d of r.depth.values()) expect(Number.isFinite(d)).toBe(true);
-  expect(r.depth.get(1)).toBe(0);
+  const closed = graph([["a", "b"], ["b", "c"], ["c", "a"]]);
+  const rc = routeTo(closed, "b");
+  expect(rc.edges.size).toBe(3);
+  expect(rc.depth.get(1)).toBe(0);
   const back = graph([["s", "m"], ["m", "e"], ["e", "s"]]);
-  const rb = routeThrough(back, "m");
+  const rb = routeTo(back, "m");
   expect(rb.edges.size).toBe(3);
   expect([...rb.depth.values()].every((d) => Number.isFinite(d))).toBe(true);
 });

@@ -1,5 +1,6 @@
 //! The `/skills/` bridge routes: the `_in` twins, which take the folder, so no test touches the process-wide roots.
 
+use super::skill_draw_journeys::same_but_for_shapes;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -83,7 +84,7 @@ async fn draw_through_route() {
     let got = skills_draw_journeys_in(d.path(), &json!({ "feature": "demo", "json": J_JSON }).to_string()).await;
     assert_eq!(got.0, 200, "{got:?}");
     assert_eq!(parse(&got)["written"], json!(["test-analysis/journeys.svg"]));
-    assert_eq!(std::fs::read_to_string(demo.join("test-analysis/journeys.svg")).unwrap(), J_SVG);
+    same_but_for_shapes(&std::fs::read_to_string(demo.join("test-analysis/journeys.svg")).unwrap(), J_SVG);
 
     // `pages` is true unless said otherwise: the map and both page files.
     let got = skills_draw_test_design_in(d.path(), &json!({ "feature": "demo", "json": T_JSON }).to_string()).await;

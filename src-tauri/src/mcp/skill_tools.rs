@@ -38,7 +38,7 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "draw_journeys",
-            "description": "Draw the feature's user journeys from its layout into the workspace. Pass the layout as json, or leave json out to use the workspace's own file; for a large layout, write it to the workspace file and call without json. Writes only the workspace folder.",
+            "description": "Draw the feature's user journeys from its layout into the workspace. Pass the layout as json, or leave json out to use the workspace's own file; for a large layout, write it to the workspace file and call without json. Each node's kind is one of `human` (a user action, drawn as User input), `system` (a system response, drawn as Process), `decision` (a question with labelled branches, drawn as a diamond), `outcome` (a successful end), `stop` (an end the system does not accept, drawn red as Not accepted) or `question` (an end at an open question; it needs its question number or numbers in `q`). Writes only the workspace folder.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
                 "json": { "type": "string", "description": "The layout as JSON text. Leave out to use the workspace file." },
@@ -46,7 +46,7 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "draw_test_design",
-            "description": "Draw the feature's test design from its layout into the workspace, optionally as pages too. Pass the layout as json, or leave json out to use the workspace's own file; for a large layout, write it to the workspace file and call without json. Writes only the workspace folder.",
+            "description": "Draw the feature's test design from its layout into the workspace, optionally as pages too. Pass the layout as json, or leave json out to use the workspace's own file; for a large layout, write it to the workspace file and call without json. Shared steps can be written once under a top-level \"blocks\" object and used in a case's steps as {\"use\": \"NAME\"}, with an optional \"expect\" that replaces the last step's expected result; there is no need to write a script to repeat steps. Writes only the workspace folder.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
                 "json": { "type": "string", "description": "The layout as JSON text. Leave out to use the workspace file." },
@@ -64,12 +64,12 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "skill_upload",
-            "description": "Take a feature's designed test cases to a PBI. Puts the cases into the selected PBI's queue in Test Case Manager; the person reviews and uploads them there. Call again after they uploaded to get the ADO ids.",
+            "description": "Take a feature's designed test cases to a PBI. Puts the cases into the selected PBI's queue in Test Case Manager; the person reviews and uploads them there. Call again after they uploaded to get the ADO ids. pbi is optional: without it, the PBI is the one recorded for the feature or the PBI under the feature's work item. A pbi that is not the feature's is refused.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
-                "pbi": { "type": "integer", "description": "The PBI's id." },
+                "pbi": { "type": "integer", "description": "The PBI's id. Leave it out to use the feature's own PBI." },
                 "module": { "type": "string", "description": "The module to set on the cases." },
-            }), &["feature", "pbi"]),
+            }), &["feature"]),
         },
         {
             "name": "ask_user",

@@ -240,12 +240,14 @@ export function useIntakeWatch(signedIn: boolean, org: string, pbiId: number | u
       .listen((e) => {
         const path = e.payload.path?.trim();
         if (!path) return;
-        const list = loadWatches(org, pbiId);
+        // A queued upload names the PBI its file belongs to; that PBI may not be the bar's yet.
+        const scope = e.payload.pbi ?? pbiId;
+        const list = loadWatches(org, scope);
         // Re-running begin with the same answers must not reset a file
         // already being followed - that would drop its snapshot and make
         // the next edit read as though the whole file were new.
         if (list.some((w) => w.path === path)) return;
-        saveWatches(org, pbiId, upsertWatch(list, { path, stamp: "", snapshot: [] }));
+        saveWatches(org, scope, upsertWatch(list, { path, stamp: "", snapshot: [] }));
         toast.info(`Watching ${fileName(path)} - it will import itself when written.`);
       })
       .then((f) => {

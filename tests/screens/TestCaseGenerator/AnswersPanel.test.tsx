@@ -18,7 +18,7 @@ const FILLED = readFileSync(resolve(FIX, "questions-page.filled.md"), "utf8");
 const PAGE_PATH = "/HR/Leave/Test Analysis/Questions and answers";
 const PAGE_READ = {
   state: "page", title: "Leave", page_path: PAGE_PATH, text: PAGE, version: '"v1"',
-  answering_as: "Avin Alwis", newer_on_wiki: false,
+  answering_as: "Avin Alwis", newer_on_wiki: false, store: "wiki",
 };
 const TARGET: AnswerTarget = { kind: "workspace", feature: "leave" };
 const REQUEST = { version: '"v1"', answers: [{ q: 1, answer: "Yes", document_updated: null }], role: "ba" };
@@ -188,19 +188,9 @@ test("with_no_name_save_is_unavailable", async () => {
   expect(screen.getByRole("button", { name: "Save answers" })).toBeDisabled();
 });
 
-test("local only, not published and newer on the wiki say so", async () => {
-  setup({ skill_questions_read: { state: "local_only" } });
-  expect(await screen.findByText(
-    "The analysis is local only: its questions are not on the wiki, so there is nothing to answer here.",
-  )).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Save answers" })).toBeNull();
-});
-
-test("not published says so", async () => {
-  setup({ skill_questions_read: { state: "not_published" } });
-  expect(await screen.findByText(
-    "The questions are not on the wiki yet. They can be answered here once the analysis is published.",
-  )).toBeInTheDocument();
+test("no questions yet says so", async () => {
+  setup({ skill_questions_read: { state: "no_questions_yet" } });
+  expect(await screen.findByText("The analysis has not written its questions yet.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save answers" })).toBeNull();
 });
 
@@ -272,4 +262,58 @@ test("a focus on a closed question says so", async () => {
   Element.prototype.scrollIntoView = vi.fn();
   setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 3, n: 1 });
   expect(await screen.findByText("Q3 is not on the questions page, or it is closed.")).toBeInTheDocument();
+});
+
+const LOCAL_ONLY = "Answers are saved in this feature's workspace on this computer.";
+const NOT_PUBLISHED =
+  "Answers are saved in this feature's workspace on this computer. They go to the wiki when the analysis is published.";
+const ON_THE_WIKI = "Answers were added on the wiki. Run setup to bring them down.";
+
+test("a local-only workspace says answers stay on this computer", async () => {
+  setup({ skill_questions_read: { ...PAGE_READ, store: "workspace_local_only" } });
+  expect(await screen.findByText(LOCAL_ONLY)).toBeInTheDocument();
+  expect(screen.queryByText(NOT_PUBLISHED)).toBeNull();
+  expect(screen.queryByText(ON_THE_WIKI)).toBeNull();
+  expect(screen.queryByText("setup")).toBeNull();
+});
+
+test("an unpublished workspace says answers go to the wiki on publish", async () => {
+  setup({ skill_questions_read: { ...PAGE_READ, store: "workspace" } });
+  expect(await screen.findByText(NOT_PUBLISHED)).toBeInTheDocument();
+});
+
+test("a published workspace shows no store line", async () => {
+  setup({ skill_questions_read: PAGE_READ });
+  await screen.findByRole("article", { name: /^Q1\./ });
+  expect(screen.queryByText(LOCAL_ONLY)).toBeNull();
+  expect(screen.queryByText(NOT_PUBLISHED)).toBeNull();
+});
+
+test("answering a local workspace saves through the same preview and save", async () => {
+  setup({
+    skill_questions_read: { ...PAGE_READ, store: "workspace" },
+    skill_answers_preview: READY,
+    skill_answers_save: { state: "saved" },
+  });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  const dialog = await screen.findByRole("dialog", { name: "Save these answers in the workspace?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Yes, save in the workspace" }));
+  await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Answers saved in the workspace."));
+  expect(toastSuccess).not.toHaveBeenCalledWith("Answers saved to the wiki.");
+  expect(calls.find((c) => c.cmd === "skill_answers_save")!.args).toEqual({
+    organization: "acme", target: TARGET, request: REQUEST, shown: "abc",
+  });
+});
+
+test("a local save that finds the file changed does not mention the wiki", async () => {
+  setup({
+    skill_questions_read: { ...PAGE_READ, store: "workspace_local_only" },
+    skill_answers_preview: { state: "changed" },
+  });
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  expect(
+    await screen.findByText("The answers file changed since it was opened. It has been read again, and your answers are kept."),
+  ).toBeInTheDocument();
 });

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { commands, type AskAnswer, type PendingAsk } from "../../bindings";
+import MarkdownView from "../../components/MarkdownView";
 import { Button } from "../../components/ui/button";
 import { Textarea } from "../../components/ui/input";
 import { IconCancel, IconConfirm, IconEdit, IconGoTo, IconPost } from "../../lib/actionIcons";
@@ -47,7 +48,7 @@ function AskBody({ ask }: { ask: PendingAsk }) {
   return (
     <section role="region" aria-label={ask.title} className="space-y-3 rounded-md border border-accent bg-accent-soft p-3">
       <h3 className="text-sm font-semibold text-text">{ask.title}</h3>
-      <p className="whitespace-pre-wrap text-sm text-text">{ask.text}</p>
+      <MarkdownView text={ask.text} />
       {ask.kind === "review" && (
         <>
           {ask.files.length > 0 && (

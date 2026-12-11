@@ -89,3 +89,25 @@ test("without set up, a pick goes straight to answering", async () => {
   expect(screen.queryByRole("checkbox", { name: /Local only/ })).toBeNull();
   expect(screen.queryByText(/generate-test-cases setup/)).toBeNull();
 });
+
+const hit = (file_name: string, path: string) => ({ file_name, path, wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" });
+
+test("a template hit is not listed; a normal hit shows its name and location and still picks", async () => {
+  mockIPC((cmd) => (cmd === "search_wiki_pages"
+    ? [hit("FRD-{ID}.md", "/X/Feature-{ID}-Multishift/FRD-{ID}.md"), hit("FRD-1.md", "/X/Leave/FRD-1.md")]
+    : null));
+  mount([]);
+  fireEvent.change(screen.getByLabelText("Find the feature's wiki page"), { target: { value: "frd" } });
+  const row = await screen.findByRole("button", { name: "FRD-1" }, { timeout: 2000 });
+  expect(screen.queryByRole("button", { name: /\{ID\}/ })).toBeNull();
+  expect(screen.getByText("HR.wiki › X › Leave")).toBeInTheDocument();
+  fireEvent.click(row);
+  expect(screen.getByText('/tcm:generate-test-cases setup "/X/Leave/FRD-1.md" --wiki "HR.wiki"')).toBeInTheDocument();
+});
+
+test("when every hit is a template the no-match line shows", async () => {
+  mockIPC((cmd) => (cmd === "search_wiki_pages" ? [hit("FRD-{ID}.md", "/X/Feature-{ID}/FRD-{ID}.md")] : null));
+  mount([]);
+  fireEvent.change(screen.getByLabelText("Find the feature's wiki page"), { target: { value: "frd" } });
+  expect(await screen.findByText(/No wiki pages match/, {}, { timeout: 2000 })).toBeInTheDocument();
+});

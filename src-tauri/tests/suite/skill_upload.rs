@@ -443,26 +443,25 @@ async fn the_registry_cannot_choose_the_pbi() {
     let (_s, c) = mock_pbi(&[]).await;
     let (code, text) = skill_upload_in(&ctx(7), &c, root.path(), &body(json!({"pbi": 7, "module": MODULE}))).await;
     assert_eq!(code, 409, "{text}");
-    assert!(parse(&text)["error"].as_str().unwrap().contains(&format!("uploaded for PBI {PBI}: use that PBI")));
+    assert!(parse(&text)["error"].as_str().unwrap().contains(&format!("its cases go to PBI {PBI}")));
     assert!(!dir.join("upload").exists());
 }
 
 #[tokio::test]
-async fn switching_pbi_before_any_case_exists_drops_the_old_queue_records() {
+async fn a_recorded_pbi_with_no_cases_still_holds_the_queue_to_that_pbi() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), &two_cases());
     let mut reg = load(&dir).unwrap().unwrap();
     reg.stages.upload.pbi = Some(1);
     reg.stages.upload.queued.insert("TC01".into(), "1:abc".into());
-    reg.stages.upload.queued.insert("TC02".into(), "1:def".into());
     save(&dir, &mut reg).unwrap();
-    let out = first_call(root.path()).await;
-    // Not "removed from the queue" of the new PBI: they were never in it.
-    assert!(out.get("removed_from_queue").is_none(), "{out}");
-    assert_eq!(out["queued"], 2);
+    let (_s, c) = mock_pbi(&[]).await;
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
+    assert_eq!(code, 409, "{text}");
+    assert!(parse(&text)["error"].as_str().unwrap().contains("its cases go to PBI 1"));
     let reg = load(&dir).unwrap().unwrap();
-    assert!(reg.stages.upload.queued.values().all(|v| v.starts_with(&format!("{PBI}:"))));
-    assert_eq!(reg.stages.upload.pbi, None);
+    assert_eq!(reg.stages.upload.queued.get("TC01").map(String::as_str), Some("1:abc"));
+    assert!(!dir.join("upload").exists());
 }
 
 #[tokio::test]
@@ -532,13 +531,16 @@ async fn an_unpublished_design_is_blocked_and_another_org_refused() {
 async fn bad_requests_and_a_bad_feature_are_refused() {
     let root = tempfile::tempdir().unwrap();
     let (_s, c) = mock_pbi(&[]).await;
-    for b in ["not json", r#"{"feature":"feature"}"#, r#"{"feature":"feature","pbi":"x"}"#, r#"{"feature":"feature","pbi":-1}"#] {
+    for b in ["not json", r#"{"feature":"feature","pbi":"x"}"#, r#"{"feature":"feature","pbi":-1}"#] {
         let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), b).await;
         assert_eq!(code, 400, "{b}");
     }
     let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"feature": "../x"}))).await;
     assert_eq!(code, 400);
     let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
+    assert_eq!(code, 404);
+    // No pbi and no workspace: the same refusal, before any PBI is looked for.
+    let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), r#"{"feature":"feature"}"#).await;
     assert_eq!(code, 404);
 }
 
@@ -628,4 +630,27 @@ async fn the_answer_names_the_common_tags_and_a_module_mismatch() {
     workspace(root2.path(), &full_cases().replace("Documents", MODULE));
     let out = first_call(root2.path()).await;
     assert_eq!(out["notes"], json!([]));
+}
+
+#[tokio::test]
+async fn a_file_still_holding_step_blocks_uploads_full_steps() {
+    let root = tempfile::tempdir().unwrap();
+    let cases = json!({
+        "feature_slug": "document-upload",
+        "blocks": {"OPEN": [{"do": "Open it.", "expect": "It opens."}]},
+        "topics": [{"label": "T", "cases": [
+            {"id": "TC01", "title": "First case", "scenario": "One.",
+             "steps": [{"use": "OPEN"}, {"do": "Close it.", "expect": "It closes."}]}
+        ]}]
+    })
+    .to_string();
+    let dir = workspace(root.path(), &cases);
+    let (_s, c) = mock_pbi(&[]).await;
+    let (code, text) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"module": MODULE}))).await;
+    assert_eq!(code, 200, "{text}");
+    let entry = read_queue(&dir)["test_cases"][0].clone();
+    let steps = entry["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2, "{entry}");
+    assert_eq!(steps[0]["action"], "Open it.");
+    assert_eq!(steps[0]["expected"], "It opens.");
 }

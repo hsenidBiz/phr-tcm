@@ -1814,6 +1814,8 @@ export const commands = {
 	skillWorkspaceFile: (organization: string, feature: string, path: string, cleared: string | null) => typedError<string, string>(__TAURI_INVOKE("skill_workspace_file", { organization, feature, path, cleared })),
 	/**  Queue the feature's test cases for the PBI selected in the app, or read their ids back. */
 	skillUpload: (organization: string, project: string, feature: string, pbi: CurrentPbi, module: string | null) => typedError<SkillUploadView, string>(__TAURI_INVOKE("skill_upload", { organization, project, feature, pbi, module })),
+	/**  The PBI the feature's cases go to: the recorded one, or the PBI under the feature's work item. */
+	skillUploadTarget: (organization: string, feature: string) => typedError<UploadTarget, string>(__TAURI_INVOKE("skill_upload_target", { organization, feature })),
 	/**  The design's test cases with the title and tags the upload sends. `pbi` None leaves the PBI tag out. */
 	skillDesignCases: (organization: string, feature: string, pbi: number | null, cleared: string | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi, cleared })),
 	/**  A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show. */
@@ -2172,6 +2174,7 @@ export const events = {
 	runOrderNotSaved: makeEvent<RunOrderNotSaved>("run-order-not-saved"),
 	skillAskChanged: makeEvent<SkillAskChanged>("skill-ask-changed"),
 	skillPageChanged: makeEvent<SkillPageChanged>("skill-page-changed"),
+	skillPublishProgress: makeEvent<SkillPublishProgress>("skill-publish-progress"),
 	skillWorkspaceChanged: makeEvent<SkillWorkspaceChanged>("skill-workspace-changed"),
 	slowdownRequested: makeEvent<SlowdownRequested>("slowdown-requested"),
 	submitProgress: makeEvent<SubmitProgress>("submit-progress"),
@@ -3205,6 +3208,15 @@ export type AnswerInput = {
 
 /**  Which seat the person answers from. Written next to their name. */
 export type AnswerRole = "ba" | "solution_engineer";
+
+/**  Where the questions were read from, and so where the answers are written. */
+export type AnswerStore = 
+/**  The feature's page on the wiki. */
+"wiki" | 
+/**  The workspace's own file, because the wiki has no questions page yet. */
+"workspace" | 
+/**  The workspace's own file, because the analysis is local only. */
+"workspace_local_only";
 
 /**  Where the questions are: a workspace on this machine, or a feature page on the wiki. */
 export type AnswerTarget = { kind: "workspace"; feature: string } | { kind: "wiki"; project: string; wiki: string; path: string };
@@ -6061,6 +6073,8 @@ export type InstallOutcome = {
  */
 export type IntakeOutputPath = {
 	path: string,
+	/**  The PBI the file belongs to when the sender knows it (a queued upload); `None` means the PBI in the bar. */
+	pbi: number | null,
 };
 
 /**  An iteration path plus its sprint window, for DevOps-style pickers. */
@@ -7614,6 +7628,9 @@ export type PublishResult = {
 	status: "sent",
 } & PublishReport | { status: "refused"; why: string };
 
+/**  What the next write of a publish is. */
+export type PublishStep = "files" | "pages" | "comment" | "done";
+
 /**
  *  Recorded once a run has been sent to Azure DevOps, so a stale review
  *  screen can never erase the fact that it happened.
@@ -7718,7 +7735,9 @@ export type PwRunning = {
 };
 
 /**  What reading a feature's questions page found. */
-export type QuestionsRead = { state: "local_only" } | { state: "not_published" } | { state: "page"; title: string; page_path: string; text: string; version: string; answering_as: string | null; newer_on_wiki: boolean };
+export type QuestionsRead = 
+/**  A workspace with no local questions file and no questions page on the wiki. */
+{ state: "no_questions_yet" } | { state: "page"; title: string; page_path: string; text: string; version: string; answering_as: string | null; newer_on_wiki: boolean; store: AnswerStore };
 
 /**
  *  Every field but `text`, `by` and `at` is `#[serde(default)]`: a file
@@ -9157,6 +9176,8 @@ export type SkillDesignCaseView = {
 	id: string,
 	title: string,
 	tags: string[],
+	/**  The case already has an Azure DevOps id (it is not queued again). */
+	uploaded: boolean,
 };
 
 export type SkillFolder = {
@@ -9236,6 +9257,19 @@ export type SkillPageView = {
 export type SkillPicture = {
 	mime: string,
 	data: string,
+};
+
+/**
+ *  How far a publish to the wiki has got, after the person's yes: `done` of
+ *  `total` writes, `step` what the next one is. `finished` comes once, last,
+ *  on success and on every failure. Names no path, file, page text or address.
+ */
+export type SkillPublishProgress = {
+	feature: string,
+	done: number,
+	total: number,
+	step: PublishStep,
+	finished: boolean,
 };
 
 export type SkillRow = {
@@ -10550,6 +10584,20 @@ export type UploadJournal = {
 	/**  Ids of the PBI's linked cases that existed before the upload. */
 	ids: number[],
 };
+
+/**  What the upload goes to. */
+export type UploadTarget = 
+/**  The PBI recorded for this workspace by an earlier upload. */
+{ state: "recorded"; pbi: PbiHit } | 
+/**  The PBI under (or named by) the feature's work item. */
+{ state: "from_feature"; pbi: PbiHit } | 
+/**
+ *  Several PBIs under the feature: the person picks, in id order.
+ *  `queued` is the candidate whose queue file already exists in the workspace (a pick made earlier), if any.
+ */
+{ state: "choose"; candidates: PbiHit[]; queued: number | null } | 
+/**  None found: the reason, a sentence naming no path or URL. */
+{ state: "not_found"; reason: string };
 
 /**
  *  What the screens need to know about a failed case's video before they

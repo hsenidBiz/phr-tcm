@@ -131,6 +131,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::AutorunScriptsChanged,
             events::SkillWorkspaceChanged,
             events::SkillAskChanged,
+            events::SkillPublishProgress,
             events::SkillPageChanged,
             events::AutorunDataChanged,
             events::AutorunEnvironmentChanged,
@@ -452,6 +453,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_workspace::skill_workspace_status,
             skill_workspace::skill_workspace_file,
             skill_workspace::skill_upload,
+            skill_workspace::skill_upload_target,
             skill_workspace::skill_design_cases,
             skill_workspace::skill_workspace_picture,
             skill_workspace::skill_journeys_layout,
@@ -737,6 +739,21 @@ pub fn run() {
                 skills::events::on_workspace_changed(move |feature| {
                     use tauri_specta::Event as _;
                     let _ = events::SkillWorkspaceChanged { feature: feature.to_string() }.emit(&app);
+                });
+            }
+            // A publish to the wiki moved on: say so to the window.
+            {
+                let app = app.handle().clone();
+                skills::events::on_publish_progress(move |p| {
+                    use tauri_specta::Event as _;
+                    let _ = events::SkillPublishProgress {
+                        feature: p.feature.clone(),
+                        done: p.done,
+                        total: p.total,
+                        step: p.step,
+                        finished: p.finished,
+                    }
+                    .emit(&app);
                 });
             }
             // A preview page was defined, replaced or removed, whoever did it: say so to the window.

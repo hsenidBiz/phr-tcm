@@ -865,6 +865,77 @@ mod publish_run {
         assert!(reg.ledger.iter().any(|l| l.contains("analysis: published test-analysis.md, questions-and-answers.md")));
     }
 
+    /// Listen for publish progress: every event from now on, in order.
+    fn listen() -> std::sync::Arc<std::sync::Mutex<Vec<v2_lib::skills::events::PublishProgress>>> {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        v2_lib::skills::events::on_publish_progress(move |p| sink.lock().unwrap().push(p.clone()));
+        seen
+    }
+
+    /// The wiki already holds the parent page, so the writes are the two files, two pages and the comment.
+    async fn wiki_with_parent() -> MockServer {
+        let s = wiki().await;
+        get_page(&s, PARENT, None, "\"parent1\"").await;
+        s
+    }
+
+    #[tokio::test]
+    async fn a_publish_reports_how_far_it_has_got() {
+        let _e = serial::skill_events();
+        let _g = serial::skill_ask();
+        let seen = listen();
+        let s = wiki_with_parent().await;
+        let (t, _dir) = root();
+        let answerer = answer_when_asked(true);
+        let body = r#"{"feature":"feature","stage":"analysis","task":5}"#;
+        let (code, out) = run(&s, t.path(), body, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        let ev = seen.lock().unwrap().clone();
+        let first = &ev[0];
+        assert_eq!((first.feature.as_str(), first.done, first.total, first.finished), ("feature", 0, 5, false));
+        assert_eq!(first.step, v2_lib::skills::events::PublishStep::Files);
+        assert!(ev.windows(2).all(|w| w[1].done > w[0].done || w[1].finished), "{ev:?}");
+        let last = ev.last().unwrap();
+        assert_eq!((last.done, last.total, last.finished), (5, 5, true));
+        assert_eq!(ev.iter().filter(|e| e.finished).count(), 1);
+        let steps: Vec<_> = ev.iter().map(|e| e.step).collect();
+        use v2_lib::skills::events::PublishStep::{Comment, Done, Files, Pages};
+        assert_eq!(steps, vec![Files, Files, Pages, Pages, Comment, Done, Done]);
+        // Nothing the wiki or the disk holds is named.
+        let text = format!("{ev:?}");
+        assert!(!text.contains(&t.path().to_string_lossy().to_string()), "{text}");
+        assert!(!text.contains("/Feature") && !text.contains(".svg") && !text.contains(".md"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_page_write_still_ends_the_progress() {
+        let _e = serial::skill_events();
+        let _g = serial::skill_ask();
+        let seen = listen();
+        let s = MockServer::start().await;
+        feature_id(&s).await;
+        get_page(&s, "/", None, "\"r\"").await;
+        get_page(&s, PARENT, None, "\"parent1\"").await;
+        put_page(&s, A_PAGE, 201, "\"p1\"").await;
+        put_page(&s, A_QA, 412, "\"x\"").await;
+        Mock::given(method("PUT"))
+            .and(path(ATTACH))
+            .respond_with(ResponseTemplate::new(201).set_body_json(serde_json::json!({"path": "/.attachments/x"})))
+            .mount(&s)
+            .await;
+        let (t, _dir) = root();
+        let answerer = answer_when_asked(true);
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 502, "{out}");
+        let ev = seen.lock().unwrap().clone();
+        assert_eq!(ev.iter().filter(|e| e.finished).count(), 1, "{ev:?}");
+        let last = ev.last().unwrap();
+        assert!(last.finished && last.done < last.total, "{ev:?}");
+    }
+
     #[tokio::test]
     async fn publishing_the_analysis_again_marks_the_design_stale() {
         let _g = serial::skill_ask();

@@ -4,6 +4,7 @@
 //! `workspace.py`. Skill files are data; nothing here runs them.
 
 pub mod comment;
+pub mod feature_pbi;
 pub mod common;
 pub mod history;
 pub mod journeys_read;
@@ -12,6 +13,7 @@ pub mod links;
 pub mod names;
 pub mod publish;
 pub mod publish_plan;
+pub mod publish_progress;
 pub mod registry;
 pub mod screen_reads;
 pub mod setup;
@@ -136,7 +138,7 @@ pub(crate) fn join_no_links(base: &Path, parts: &[&str]) -> Result<PathBuf, Stri
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                crate::applog::warn(format!("skills: could not inspect {}: {e}", cur.display()));
+                crate::applog::warn(format!("skills: could not inspect a workspace path: {:?}", e.kind()));
                 return Err("A workspace file could not be read.".to_string());
             }
         }

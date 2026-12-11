@@ -4,6 +4,7 @@
 
 use crate::skills::workspace::journeys_read::{self, SkillJourneys};
 use crate::skills::workspace::history::read_root;
+use crate::skills::workspace::feature_pbi::UploadTarget;
 use crate::skills::workspace::screen_reads;
 use crate::skills::workspace::view::{self, SkillDesignCaseView, SkillPicture, SkillUploadView, SkillWorkspaceSummary, SkillWorkspaceView};
 
@@ -80,6 +81,17 @@ pub async fn skill_journeys_layout(organization: String, feature: String, cleare
     blocking(move || journeys_read::journeys_in(&root, &organization, &feature)).await?
 }
 
+/// The PBI the feature's cases go to: the recorded one, or the PBI under the feature's work item.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_upload_target(app: tauri::AppHandle, organization: String, feature: String) -> Result<UploadTarget, String> {
+    crate::experimental::require()?;
+    let root = crate::skills::runtime::work_root()?;
+    let token = crate::state::get_fresh_token(&app).await.map_err(|e| crate::skills::workspace::common::ado_text(&e).1)?;
+    let client = crate::ado::AdoClient::new(token);
+    crate::skills::workspace::feature_pbi::upload_target(&client, &root, &organization, &feature).await
+}
+
 /// Queue the feature's test cases for the PBI selected in the app, or read their ids back.
 #[tauri::command]
 #[specta::specta]
@@ -95,11 +107,12 @@ pub async fn skill_upload(
     let root = crate::skills::runtime::work_root()?;
     let token = crate::state::get_fresh_token(&app).await.map_err(|e| crate::skills::workspace::common::ado_text(&e).1)?;
     let client = crate::ado::AdoClient::new(token);
+    let target_pbi = pbi.id;
     let ctx = crate::ai_bridge::BridgeContext { org: organization, project, current_pbi: Some(pbi), ..Default::default() };
     let out = view::upload_in(&ctx, &client, &root, &feature, module.as_deref()).await?;
     if let Some(path) = out.file.filter(|_| out.view.queued + out.view.waiting > 0) {
         use tauri_specta::Event as _;
-        let _ = crate::events::IntakeOutputPath { path }.emit(&app);
+        let _ = crate::events::IntakeOutputPath { path, pbi: Some(target_pbi) }.emit(&app);
     }
     Ok(out.view)
 }

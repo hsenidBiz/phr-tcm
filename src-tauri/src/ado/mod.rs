@@ -11,6 +11,7 @@
 
 pub mod attachments;
 pub mod bugs;
+pub mod feature_children;
 pub mod endpoints;
 pub mod fanout;
 pub mod field_rules;

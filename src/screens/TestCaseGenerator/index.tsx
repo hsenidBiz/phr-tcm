@@ -7,6 +7,7 @@ import { IconCancel, IconHistory, IconMoveToHistory, IconRefresh, IconSettings }
 import { setGeneratorFeature, useGeneratorFeature } from "../../lib/generatorFeature";
 import AnswersPanel from "./AnswersPanel";
 import AskPanels from "./AskPanels";
+import PublishProgressBar from "./PublishProgressBar";
 import ClearConfirm from "./ClearConfirm";
 import { ClearedCopy, stampDate } from "./clearedCopy";
 import FeaturePicker from "./FeaturePicker";
@@ -21,6 +22,7 @@ export default function TestCaseGenerator({
   org,
   project,
   pbi,
+  onPickPbi,
   onOpenImport,
   onOpenSettings,
 }: {
@@ -28,6 +30,8 @@ export default function TestCaseGenerator({
   /** The bridge's project (R14). */
   project: string;
   pbi: PbiHit | null;
+  /** Makes a PBI the app's current one (after a send to a PBI the bar does not hold). */
+  onPickPbi?: (p: PbiHit) => void;
   onOpenImport: () => void;
   onOpenSettings: () => void;
 }) {
@@ -78,7 +82,12 @@ export default function TestCaseGenerator({
     );
   };
 
-  const asks = <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={showFeature} />;
+  const asks = (
+    <>
+      <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={showFeature} />
+      <PublishProgressBar feature={feature} />
+    </>
+  );
 
   if (installed.isLoading) {
     return (
@@ -149,7 +158,7 @@ export default function TestCaseGenerator({
         </div>
         {asks}
         <ClearedCopy.Provider value={copy.cleared}>
-          <WorkspaceView org={org} project={project} feature={copy.feature} pbi={pbi} hidden={false} onOpenImport={onOpenImport} />
+          <WorkspaceView org={org} project={project} feature={copy.feature} pbi={pbi} onPickPbi={onPickPbi} hidden={false} onOpenImport={onOpenImport} />
         </ClearedCopy.Provider>
       </div>
     );
@@ -209,7 +218,7 @@ export default function TestCaseGenerator({
         </p>
       )}
       {page && questions(page, () => setPage(null))}
-      <WorkspaceView org={org} project={project} feature={feature} pbi={pbi} hidden={page !== null || showHistory} onOpenImport={onOpenImport} />
+      <WorkspaceView org={org} project={project} feature={feature} pbi={pbi} onPickPbi={onPickPbi} hidden={page !== null || showHistory} onOpenImport={onOpenImport} />
     </div>
   );
 }

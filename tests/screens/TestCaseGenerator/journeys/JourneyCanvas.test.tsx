@@ -314,9 +314,20 @@ describe("JourneyCanvas", () => {
       expect(card(container, id).querySelector("svg")!.getAttribute("class")).toContain(`lucide-${icons[id]}`);
     }
     expect(card(container, "refuse").firstElementChild!.className).toContain("danger");
-    expect(card(container, "type")).toHaveAttribute("data-shape", "diamond");
-    expect(card(container, "pick")).toHaveAttribute("aria-label", "User action: Pick a file");
+    const shapes: Record<string, string> = { start: "process", pick: "manual-input", type: "diamond", done: "terminator", refuse: "terminator", ask: "terminator" };
+    for (const [id, shape] of Object.entries(shapes)) expect(card(container, id)).toHaveAttribute("data-shape", shape);
+    expect(card(container, "pick")).toHaveAttribute("aria-label", "User input: Pick a file");
+    expect(card(container, "start")).toHaveAttribute("aria-label", "Process: Page opens");
     expect(card(container, "refuse")).toHaveAttribute("aria-label", "Not accepted: Not accepted");
+  });
+
+  test("a decision's content is centred and inset to the diamond's inscribed rectangle", () => {
+    const { container } = draw();
+    const box = card(container, "type").querySelector<HTMLElement>("[data-content]")!;
+    for (const cls of ["left-1/4", "top-1/4", "w-1/2", "h-1/2", "items-center", "justify-center", "text-center", "overflow-hidden"]) expect(box.className).toContain(cls);
+    expect(card(container, "type")).toHaveAttribute("title", "Allowed type?");
+    // Other shapes keep their content in the face.
+    expect(card(container, "start").querySelector("[data-content]")!.className).toBe("contents");
   });
 
   test("duplicate edges and a self-link render without a crash", () => {
@@ -351,29 +362,38 @@ describe("JourneyCanvas", () => {
     for (const id of ids) expect(id).toMatch(/^[a-zA-Z0-9-]+$/);
   });
 
-  test("clicking a step lights its route, lights its cards, fades the rest and pulses each route edge once", () => {
+  test("clicking a step lights the path that leads to it, lights its cards, fades the rest and pulses each route edge once", () => {
     const { container, seen } = drawHeld();
     fireEvent.click(card(container, "done"));
     expect(seen).toHaveBeenLastCalledWith("done");
-    expect(litEdges(container)).toHaveLength(3);
-    expect(pulses(container)).toHaveLength(3);
+    expect(litEdges(container)).toHaveLength(2);
+    expect(pulses(container)).toHaveLength(2);
     for (const p of pulses(container)) {
       expect(p).toHaveAttribute("data-pulse");
-      expect(p).toHaveAttribute("pathLength", "1");
-      expect(p.style.getPropertyValue("--n")).toBe("2");
+      expect(p).not.toHaveAttribute("pathLength");
     }
-    expect(pulses(container).map((p) => p.style.getPropertyValue("--d")).sort()).toEqual(["0", "0", "1"]);
     expect(polys(container)).toHaveLength(GEOMETRY.edges.length);
-    for (const id of ["type", "done", "ask"]) {
+    for (const id of ["type", "done"]) {
       expect(card(container, id)).toHaveAttribute("data-lit");
       expect(card(container, id)).not.toHaveAttribute("data-faded");
     }
-    for (const id of ["start", "pick", "check", "refuse", "drop"]) {
+    for (const id of ["start", "pick", "check", "refuse", "drop", "ask"]) {
       expect(card(container, id)).toHaveAttribute("data-faded");
       expect(card(container, id).style.opacity).toBe("0.25");
     }
     const fadedEdge = polys(container).find((p) => !p.hasAttribute("data-lit"))!;
     expect(fadedEdge.closest("g")).toHaveAttribute("data-faded");
+  });
+
+  test("after clicking a middle step, a step after it is dimmed like any off-route step", () => {
+    const { container } = drawHeld();
+    fireEvent.click(card(container, "pick"));
+    for (const id of ["start", "pick"]) expect(card(container, id)).toHaveAttribute("data-lit");
+    for (const id of ["check", "type", "done", "ask"]) {
+      expect(card(container, id)).toHaveAttribute("data-faded");
+      expect(card(container, id)).not.toHaveAttribute("data-lit");
+    }
+    expect(litEdges(container)).toHaveLength(1);
   });
 
   test("clicking the selected step again, empty canvas, or Escape clears the route", () => {
@@ -383,7 +403,7 @@ describe("JourneyCanvas", () => {
     expect(seen).toHaveBeenLastCalledWith(null);
     expect(pulses(container)).toHaveLength(0);
     fireEvent.click(card(container, "done"));
-    expect(pulses(container)).toHaveLength(3);
+    expect(pulses(container)).toHaveLength(2);
     fireEvent.click(screen.getByRole("group", { name: "Upload map" }));
     expect(pulses(container)).toHaveLength(0);
     expect(card(container, "start")).not.toHaveAttribute("data-faded");
@@ -431,6 +451,19 @@ describe("JourneyCanvas", () => {
     rerenderHeld({ uac: "UAC 1.2" });
     expect(seen).toHaveBeenCalledWith(null);
     expect(pulses(container)).toHaveLength(0);
+  });
+
+  test("the pulses carry timing from the real line lengths: one speed, one shared period", () => {
+    const { container } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    // type -> done is 140 + 132 px long; the self-link is 62 px.
+    const byLen = pulses(container).map((p) => ({ dur: Number(p.style.getPropertyValue("--dur")), start: Number(p.style.getPropertyValue("--start")), anim: p.style.animationDuration }));
+    const long = byLen.find((x) => Math.abs(x.dur - 272 / 240) < 1e-6);
+    const short = byLen.find((x) => Math.abs(x.dur - 62 / 240) < 1e-6);
+    expect(long).toBeDefined();
+    expect(short).toBeDefined();
+    expect(long!.start).toBe(0);
+    for (const x of byLen) expect(Number.parseFloat(x.anim)).toBeCloseTo(272 / 240 + 0.4, 6);
   });
 
   test("moving the selection from one step to another redraws the pulses as one new layer", () => {

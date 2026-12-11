@@ -506,6 +506,31 @@ test("an intake path announced while the tab is open is watched at once", async 
   ]);
 });
 
+test("an intake path announced for another PBI is not watched by this tab", async () => {
+  const watched: string[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "file_stamp") return null;
+    if (cmd === "watch_file") {
+      watched.push((args as { path: string }).path);
+      return null;
+    }
+    if (cmd === "unwatch_file") return null;
+    if (cmd === "unwatch_all_files") return null;
+    if (cmd === "list_test_case_fields") return [];
+    if (cmd === "pbi_test_cases") return [];
+    if (cmd === "test_case_field_values") return [];
+  }, { shouldMockEvents: true });
+  renderScreen();
+  expect(await screen.findByRole("button", { name: "Import JSON" })).toBeInTheDocument();
+  await act(async () => {
+    await emit("intake-output-path", { path: "D:\\q\\pbi-7.json", pbi: 7 });
+  });
+  await act(async () => {
+    await emit("intake-output-path", { path: "D:\\q\\pbi-42.json", pbi: 42 });
+  });
+  await waitFor(() => expect(watched).toEqual(["D:\\q\\pbi-42.json"]));
+});
+
 test("a stored watch is re-armed on mount and named on screen", async () => {
   seedWatchedImport();
   mockWatched([jsonCase("Login works")], "stamp-1"); // unchanged

@@ -68,13 +68,13 @@ pub fn read_bytes_capped(path: &Path, max: u64) -> Result<Option<Vec<u8>>, ReadE
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
-            crate::applog::warn(format!("skills: could not open {}: {e}", path.display()));
+            crate::applog::warn(format!("skills: could not open a file: {:?}", e.kind()));
             return Err(ReadError::Io);
         }
     };
     let mut bytes = Vec::new();
     if let Err(e) = file.take(max + 1).read_to_end(&mut bytes) {
-        crate::applog::warn(format!("skills: could not read {}: {e}", path.display()));
+        crate::applog::warn(format!("skills: could not read a file: {:?}", e.kind()));
         return Err(ReadError::Io);
     }
     if bytes.len() as u64 > max {

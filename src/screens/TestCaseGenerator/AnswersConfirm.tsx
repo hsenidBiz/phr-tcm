@@ -1,7 +1,8 @@
-// The question before answers go to the wiki: the page, and every line that
+// The question before answers are saved (to the wiki, or in the local workspace): the page, and every line that
 // changes. The text is wiki text, so it is drawn as text, never as markup.
 
 import { useId } from "react";
+import type { AnswerStore } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/modal";
 import { IconCancel, IconConfirm } from "../../lib/actionIcons";
@@ -10,12 +11,14 @@ import WikiPageDiff from "./WikiPageDiff";
 export default function AnswersConfirm({
   preview,
   questions,
+  store,
   busy,
   error,
   onYes,
   onNo,
 }: {
   questions: number[];
+  store: AnswerStore;
   preview: { page_path: string; old_text: string; new_text: string };
   busy: boolean;
   error: string | null;
@@ -23,6 +26,7 @@ export default function AnswersConfirm({
   onNo: () => void;
 }) {
   const titleId = useId();
+  const wiki = store === "wiki";
   return (
     <Modal
       onClose={busy ? () => undefined : onNo}
@@ -30,7 +34,7 @@ export default function AnswersConfirm({
       className="flex max-h-[85vh] w-full max-w-3xl flex-col gap-3 p-5"
     >
       <h2 id={titleId} className="text-base font-semibold text-text">
-        Save these answers to the wiki?
+        {wiki ? "Save these answers to the wiki?" : "Save these answers in the workspace?"}
       </h2>
       <p className="text-sm text-muted">
         Page <span className="break-all font-mono text-xs text-text">{preview.page_path}</span>
@@ -61,7 +65,7 @@ export default function AnswersConfirm({
         </Button>
         <Button disabled={busy} onClick={onYes}>
           <IconConfirm aria-hidden />
-          Yes, save to the wiki
+          {wiki ? "Yes, save to the wiki" : "Yes, save in the workspace"}
         </Button>
       </div>
     </Modal>

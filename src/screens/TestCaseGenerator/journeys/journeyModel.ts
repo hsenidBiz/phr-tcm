@@ -151,24 +151,21 @@ function reach(start: string, next: ReadonlyMap<string, string[]>): Set<string> 
 }
 
 /**
- * The route through a step: the edges and steps that lead to it or follow it
- * (an edge is on it only when both its ends are on the same side), and each
+ * The route to a step: the step and every step that leads to it, and the
+ * edges between them (nothing after the step is on it), and each
  * route edge's depth, the longest distance of its `from` step from a source.
  * Edges that close a cycle are dropped from that count, so it always ends.
  */
-export function routeThrough(g: JourneyGeometry, id: string): Route {
-  const out = new Map<string, string[]>();
+export function routeTo(g: JourneyGeometry, id: string): Route {
   const into = new Map<string, string[]>();
   for (const e of g.edges) {
-    (out.get(e.from) ?? out.set(e.from, []).get(e.from)!).push(e.to);
     (into.get(e.to) ?? into.set(e.to, []).get(e.to)!).push(e.from);
   }
   const before = reach(id, into).add(id);
-  const after = reach(id, out).add(id);
   const edges = new Set<number>();
-  const steps = new Set<string>([...before, ...after]);
+  const steps = new Set<string>(before);
   g.edges.forEach((e, i) => {
-    if ((before.has(e.from) && before.has(e.to)) || (after.has(e.from) && after.has(e.to))) edges.add(i);
+    if (before.has(e.from) && before.has(e.to)) edges.add(i);
   });
 
   const next = new Map<string, number[]>();

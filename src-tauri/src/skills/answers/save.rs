@@ -1,19 +1,19 @@
-//! Previewing the answers on the questions page and saving them to the wiki.
-//!
-//! Nothing here touches a workspace folder: the wiki page is the only thing
-//! written, through the one audited page write, with the version that was
-//! read. No answer text is ever logged.
+//! Previewing the answers and saving them: to the wiki page through the one
+//! audited page write, with the version that was read, or into the
+//! workspace's own questions file (`local.rs`). No answer text is ever logged.
 
 use std::path::Path;
 
 use super::fill::fill_answers;
-use super::target::{questions_path, resolve, wiki_failure, NO_QUESTIONS_PAGE, NO_VERSION};
+use super::local::{read_local, save_local, LOCAL_PAGE};
+use super::store::{locate, Located};
+use super::target::wiki_failure;
 use super::view::{AnswerTarget, AnswersPreview, AnswersRequest, AnswersSaved};
 use crate::ado::wiki_write::WikiWriteError;
 use crate::ado::{AdoClient, AdoError};
 use crate::skills::workspace::text_sha;
 
-pub const LOCAL_ONLY_SAVE: &str = "The analysis is local only, so nothing is saved to the wiki.";
+pub const NO_QUESTIONS_LOCAL: &str = "The analysis has not written its questions yet.";
 pub const SHOWN_MOVED: &str = "The answers changed since they were shown. Look at the changes again, then save.";
 pub const SAVE_FAILED: &str = "The answers could not be saved. Settings → Logs has the details.";
 pub const FORBIDDEN_WRITE: &str = "Your account is not allowed to change that wiki page.";
@@ -24,15 +24,21 @@ pub struct Signer {
     pub date: String,
 }
 
-/// The page as read and the page as it would be, or `None` when it moved.
+/// Where the filled text goes: a wiki page, or the workspace's own file.
+enum Dest {
+    Wiki { w: crate::ado::wiki_read::WikiRef, feature_path: String },
+    Workspace { feature: String },
+}
+
+/// The page as read and the page as it would be.
 struct Prepared {
-    w: crate::ado::wiki_read::WikiRef,
-    feature_path: String,
+    dest: Dest,
     page_path: String,
     old: String,
     new: String,
 }
 
+/// `None` when the text moved since the person read it.
 async fn prepare(
     c: &AdoClient,
     work_root: &Path,
@@ -41,23 +47,23 @@ async fn prepare(
     req: &AnswersRequest,
     signer: &Signer,
 ) -> Result<Option<Prepared>, String> {
-    let r = resolve(c, work_root, org.trim(), target).await?;
-    if r.local_only {
-        return Err(LOCAL_ONLY_SAVE.to_string());
-    }
-    let page_path = questions_path(&r.feature_path);
-    let page = match c.wiki_page_versioned(&r.w, &page_path, true).await {
-        Ok(Some(p)) => p,
-        Ok(None) => return Err(NO_QUESTIONS_PAGE.to_string()),
-        Err(e) => return Err(wiki_failure(&e, SAVE_FAILED)),
+    let org = org.trim();
+    let (dest, page_path, raw, version) = match locate(c, work_root, org, target, SAVE_FAILED).await? {
+        Located::Wiki { r, page_path, content, version } => {
+            (Dest::Wiki { w: r.w, feature_path: r.feature_path }, page_path, content, version)
+        }
+        Located::Workspace { feature, .. } => {
+            let raw = read_local(work_root, org, &feature)?.ok_or_else(|| NO_QUESTIONS_LOCAL.to_string())?;
+            let version = text_sha(&raw);
+            (Dest::Workspace { feature }, LOCAL_PAGE.to_string(), raw, version)
+        }
     };
-    let version = page.version.ok_or_else(|| NO_VERSION.to_string())?;
     if version != req.version {
         return Ok(None);
     }
-    let old = page.content.replace("\r\n", "\n");
+    let old = raw.replace("\r\n", "\n");
     let new = fill_answers(&old, &req.answers, &signer.name, req.role, &signer.date)?;
-    Ok(Some(Prepared { w: r.w, feature_path: r.feature_path, page_path, old, new }))
+    Ok(Some(Prepared { dest, page_path, old, new }))
 }
 
 pub async fn preview_answers(
@@ -92,7 +98,13 @@ pub async fn save_answers(
     if text_sha(&p.new) != shown {
         return Err(SHOWN_MOVED.to_string());
     }
-    match c.put_wiki_page(&p.w, &p.feature_path, &p.page_path, &p.new, Some(&req.version)).await {
+    let (w, feature_path) = match &p.dest {
+        Dest::Wiki { w, feature_path } => (w, feature_path),
+        Dest::Workspace { feature } => {
+            return save_local(work_root, org.trim(), feature, &req.version, &p.new).await;
+        }
+    };
+    match c.put_wiki_page(w, feature_path, &p.page_path, &p.new, Some(&req.version)).await {
         Ok(_) => {
             crate::applog::info(format!("skills: answers saved for {} question(s)", req.answers.len()));
             Ok(AnswersSaved::Saved)

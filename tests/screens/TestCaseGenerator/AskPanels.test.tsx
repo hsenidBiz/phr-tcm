@@ -48,8 +48,8 @@ test("the publish question shows every page's changes before the yes", () => {
   answers();
   render(<AskPanels feature="leave" ask={publish} onShowFeature={() => {}} />);
   const created = screen.getByRole("region", { name: "Changes to /HR/Leave/Test Analysis/Test analysis" });
-  expect(within(created).getByText("New page, 2 lines.")).toBeInTheDocument();
-  expect(within(created).getByText("# Analysis").closest("[data-kind]")).toHaveAttribute("data-kind", "added");
+  expect(within(created).getByText("This page will be added.")).toBeInTheDocument();
+  expect(within(created).getByRole("heading", { name: "Analysis" })).toBeInTheDocument();
   const updated = screen.getByRole("region", { name: "Changes to /HR/Leave/Test Analysis/Questions and answers" });
   expect(updated.querySelectorAll('[data-kind="changed"]')).toHaveLength(1);
   expect(screen.getByRole("table", { name: "Files attached" })).toHaveTextContent("journeys-1a2b.svg");
@@ -180,4 +180,24 @@ test("a publish that removes or changes answers given on the wiki says so above 
   const other = screen.getByRole("region", { name: "Changes to /HR/Leave/Test Analysis/Test analysis" });
   expect(within(other).queryByText(/answers given on the wiki/)).toBeNull();
   expect(screen.getByRole("button", { name: "Yes, upload to the wiki" })).toBeEnabled();
+});
+
+test("a markdown table in the ask text renders as a table", () => {
+  answers();
+  const ask: PendingAsk = { ...review, text: "Intro.\n\n| Folder | File | Version |\n|---|---|---|\n| requirement | FRD 169813.md | V.1.2 |" };
+  const { container } = render(<AskPanels feature="leave" ask={ask} onShowFeature={() => {}} />);
+  const region = screen.getByRole("region", { name: ask.title });
+  expect(within(region).getByRole("table")).toBeTruthy();
+  expect(within(region).getByRole("cell", { name: "FRD 169813.md" })).toBeTruthy();
+  expect(container.textContent).not.toContain("|---|");
+});
+
+test("script in the ask text is not run or kept", () => {
+  answers();
+  const ask: PendingAsk = { ...review, text: "<script>window.__x=1</script>hi" };
+  render(<AskPanels feature="leave" ask={ask} onShowFeature={() => {}} />);
+  const region = screen.getByRole("region", { name: ask.title });
+  expect(region.querySelector("script")).toBeNull();
+  expect((window as unknown as { __x?: number }).__x).toBeUndefined();
+  expect(within(region).getByText("hi")).toBeTruthy();
 });

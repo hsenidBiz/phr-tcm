@@ -17,13 +17,31 @@ const twenty = (change?: number) =>
   Array.from({ length: 20 }, (_, i) => (i + 1 === change ? `changed ${i + 1}` : `line ${i + 1}`)).join("\n");
 
 describe("WikiPageDiff", () => {
-  it("a new page shows every line as added", () => {
+  it("a new page shows its content, not a diff", () => {
     const { container } = render(
-      <WikiPageDiff page={page({ action: "create", newText: "# Leave\nApply here." })} />,
+      <WikiPageDiff
+        page={page({ action: "create", newText: "# Test analysis\n\n| A | B |\n|---|---|\n| 1 | 2 |" })}
+      />,
     );
-    expect(screen.getByText("New page, 2 lines.")).toBeTruthy();
-    expect(screen.getByText("# Leave").closest("[data-kind]")?.getAttribute("data-kind")).toBe("added");
-    expect(container.querySelector('[data-kind="removed"]')).toBeNull();
+    expect(screen.getByText("This page will be added.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Test analysis" })).toBeTruthy();
+    expect(screen.getByRole("table")).toBeTruthy();
+    expect(container.querySelector('[data-kind="added"]')).toBeNull();
+    expect(container.querySelector("[data-kind]")).toBeNull();
+    expect(screen.queryByText("+")).toBeNull();
+  });
+
+  it("a changed page still shows its diff", () => {
+    const { container } = render(<WikiPageDiff page={page({ oldText: "A\nB", newText: "A\nC" })} />);
+    expect(container.querySelectorAll("[data-kind]").length).toBeGreaterThan(0);
+  });
+
+  it("script in a new page is not kept", () => {
+    const { container } = render(
+      <WikiPageDiff page={page({ action: "create", newText: "<script>window.__p=1</script>ok" })} />,
+    );
+    expect(container.querySelector("script")).toBeNull();
+    expect((window as unknown as { __p?: number }).__p).toBeUndefined();
   });
 
   it("an update shows only the moved words", () => {
@@ -80,25 +98,11 @@ describe("WikiPageDiff", () => {
     expect(container.querySelector("[data-kind]")).toBeNull();
   });
 
-  it("a new page with a trailing newline counts its real lines", () => {
-    const { container } = render(<WikiPageDiff page={page({ action: "create", newText: "a\nb\n" })} />);
-    expect(screen.getByText("New page, 2 lines.")).toBeTruthy();
-    expect(container.querySelectorAll("[data-kind]")).toHaveLength(2);
-  });
-
   it("a changed row keeps its indentation", () => {
     const { container } = render(
       <WikiPageDiff page={page({ oldText: "  - item one", newText: "  - item two" })} />,
     );
     const row = container.querySelector('[data-kind="changed"]')!;
     expect(row.textContent).toContain("  - item");
-  });
-
-  it("renders page text as text, never markup", () => {
-    const { container } = render(
-      <WikiPageDiff page={page({ action: "create", newText: "<img src=x onerror=alert(1)>" })} />,
-    );
-    expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
   });
 });

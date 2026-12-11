@@ -1,13 +1,16 @@
 // One wiki page's changes before a publish, one line per row, in the same
 // style the queue uses for a test case's changes. The page text is
-// assistant-written, so every line is drawn as text, never as markup.
+// assistant-written. The diff rows are drawn as text, never as markup; a new
+// page has nothing to diff against, so its content is rendered through
+// MarkdownView, which sanitizes it (marked + DOMPurify).
 
 import { useMemo, useState } from "react";
 import { InlineSegments } from "../../components/InlineDiff";
+import MarkdownView from "../../components/MarkdownView";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/cn";
 import { diffCounts, foldUnchanged, lineDiff, type DiffLine, type LineRow } from "../../lib/lineDiff";
-import { isSavedAgain, type PublishPage } from "./model";
+import { isSavedAgain, stripLocalImages, type PublishPage } from "./model";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -55,9 +58,9 @@ export default function WikiPageDiff({ page }: { page: PublishPage }) {
   const omitted = page.omitted !== null;
   const rows = useMemo(
     () =>
-      omitted || page.action === "unchanged"
+      omitted || page.action === "unchanged" || page.action === "create"
         ? []
-        : lineDiff(page.action === "create" ? "" : (page.oldText ?? ""), page.newText ?? ""),
+        : lineDiff(page.oldText ?? "", page.newText ?? ""),
     [omitted, page.action, page.oldText, page.newText],
   );
   const lines = useMemo(() => foldUnchanged(rows), [rows]);
@@ -66,6 +69,16 @@ export default function WikiPageDiff({ page }: { page: PublishPage }) {
     return <p className="text-sm text-muted">The changes to this page are too large to show here.</p>;
   }
   if (page.action === "unchanged") return <p className="text-sm text-muted">No change.</p>;
+  if (page.action === "create") {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted">This page will be added.</p>
+        <div className="max-h-96 overflow-auto rounded border border-border px-2 py-1">
+          <MarkdownView text={stripLocalImages(page.newText ?? "")} />
+        </div>
+      </div>
+    );
+  }
 
   const c = diffCounts(rows);
   const alone = !c.added && !c.removed;
@@ -74,19 +87,16 @@ export default function WikiPageDiff({ page }: { page: PublishPage }) {
     c.removed ? `${plural(c.removed, "line", "lines")} removed` : "",
     c.changed ? (alone ? `${plural(c.changed, "line", "lines")} changed` : `${c.changed} changed`) : "",
   ].filter(Boolean);
-  const isNew = page.action === "create";
-  const summary = isNew
-    ? `New page, ${plural(rows.length, "line", "lines")}.`
-    : parts.length
-      ? `${parts.join(", ")}.`
-      : isSavedAgain(page)
-        ? "Saved again with the same text."
-        : "No change.";
+  const summary = parts.length
+    ? `${parts.join(", ")}.`
+    : isSavedAgain(page)
+      ? "Saved again with the same text."
+      : "No change.";
 
   return (
     <div className="space-y-1">
       <p className="text-sm text-muted">{summary}</p>
-      {rows.length > 0 && (isNew || parts.length > 0) && (
+      {rows.length > 0 && parts.length > 0 && (
         <div className="max-h-96 overflow-auto rounded border border-border font-mono text-xs">
           {lines.map((l, i) => (l.kind === "fold" ? <Fold key={i} line={l} /> : <RowView key={i} row={l} />))}
         </div>

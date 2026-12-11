@@ -365,6 +365,8 @@ export default function ImportFile({
       .listen((e) => {
         const path = e.payload.path?.trim();
         if (!path) return;
+        // A file queued for another PBI belongs to that PBI's tab.
+        if (e.payload.pbi != null && e.payload.pbi !== pbiId) return;
         setWatches((prev) =>
           prev.some((w) => w.path === path) ? prev : upsertWatch(prev, { path, stamp: "", snapshot: [] }),
         );

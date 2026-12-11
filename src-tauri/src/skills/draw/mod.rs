@@ -160,9 +160,21 @@ pub fn draw_test_design_in(dir: &Path, json: Option<&str>, pages: bool) -> (u16,
         Ok(t) => t,
         Err(a) => return a,
     };
-    let spec = match parse(&text) {
+    let mut spec = match parse(&text) {
         Ok(v) => v,
         Err(a) => return a,
+    };
+    // Shared steps written once as blocks are laid out in full; a layout with
+    // none is left as it was written.
+    let before = spec.clone();
+    if let Err(errors) = mindmap::expand_blocks(&mut spec) {
+        return bad(errors);
+    }
+    let expanded = spec != before;
+    let text = if expanded {
+        serde_json::to_string_pretty(&spec).unwrap_or(text)
+    } else {
+        text
     };
     let checked = match mindmap::check(&spec, pages) {
         Ok(c) => c,
@@ -179,7 +191,7 @@ pub fn draw_test_design_in(dir: &Path, json: Option<&str>, pages: bool) -> (u16,
         None
     };
     let svg = map.svg.replace("\r\n", "\n");
-    if json.is_some() {
+    if json.is_some() || expanded {
         if let Err(a) = write_all(dir, DESIGN_DIR, &[(CASES_JSON, &text)]) {
             return a;
         }
