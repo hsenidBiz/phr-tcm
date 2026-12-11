@@ -342,7 +342,7 @@ fn a_watched_upload_folder_clears_after_the_watch_is_released() {
     let state = FileWatchState::default();
     start_with(&state, &live.join("upload").join("pbi-7.json").to_string_lossy(), |_| {}).unwrap();
     start_with(&state, &other.join("q.json").to_string_lossy(), |_| {}).unwrap();
-    assert_eq!(stop_inside(&state, &live), 1);
+    assert_eq!(stop_inside(&state, &live), vec![live.join("upload").join("pbi-7.json").to_string_lossy().to_string()]);
     assert_eq!(watched_paths(&state), vec![other.join("q.json").to_string_lossy().to_string()]);
     clear_in(&work, &hist, "org", "one", at(11, 9, 0, 0), false).unwrap();
     assert!(!live.exists());
@@ -436,4 +436,36 @@ fn the_clear_check_has_the_shape_the_confirm_reads() {
     assert_eq!(json, serde_json::json!({ "asking": ASK_WAITING, "queued": 3, "queued_unreadable": true }));
     let none = serde_json::to_value(ClearCheck { asking: None, queued: 0, queued_unreadable: false }).unwrap();
     assert_eq!(none["asking"], serde_json::Value::Null);
+}
+
+#[test]
+fn clearing_tells_the_webview_which_watches_it_stopped() {
+    // The roots are process-wide, so the command is read: it takes what clear_with
+    // stopped and raises WatchesStopped with exactly those paths, after the clear worked.
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/skill_history.rs")).unwrap();
+    let cmd = &src[src.find("pub async fn skill_workspace_clear(").unwrap()..src.find("pub async fn clear_with(").unwrap()];
+    assert!(cmd.contains("clear_with(&state, organization, feature, discard_queued).await?"));
+    assert!(cmd.contains("WatchesStopped { paths: stopped }.emit(&app)"));
+    let events = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/events.rs")).unwrap();
+    assert!(events.contains("pub struct WatchesStopped"));
+    let lib = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).unwrap();
+    assert!(lib.contains("events::WatchesStopped,"));
+}
+
+#[test]
+fn stop_inside_reports_only_the_watches_inside_the_folder() {
+    use v2_lib::filewatch::{start_with, stop_inside, FileWatchState};
+    let t = tempfile::tempdir().unwrap();
+    let inside = work_dir(&t.path().join("feature").join("upload"));
+    let outside = work_dir(&t.path().join("elsewhere"));
+    std::fs::write(inside.join("pbi-1.json"), "{}").unwrap();
+    std::fs::write(inside.join("pbi-2.json"), "{}").unwrap();
+    std::fs::write(outside.join("q.json"), "{}").unwrap();
+    let state = FileWatchState::default();
+    for p in [inside.join("pbi-2.json"), inside.join("pbi-1.json"), outside.join("q.json")] {
+        start_with(&state, &p.to_string_lossy(), |_| {}).unwrap();
+    }
+    let got = stop_inside(&state, &t.path().join("feature"));
+    assert_eq!(got, vec![inside.join("pbi-1.json").to_string_lossy().to_string(), inside.join("pbi-2.json").to_string_lossy().to_string()]);
+    assert!(stop_inside(&state, &t.path().join("feature")).is_empty());
 }

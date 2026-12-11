@@ -42,13 +42,19 @@ pub async fn skill_workspace_clear_check(organization: String, feature: String) 
 #[tauri::command]
 #[specta::specta]
 pub async fn skill_workspace_clear(
+    app: tauri::AppHandle,
     state: tauri::State<'_, crate::filewatch::FileWatchState>,
     organization: String,
     feature: String,
     discard_queued: bool,
 ) -> Result<SkillHistoryEntry, String> {
     crate::experimental::require()?;
-    clear_with(&state, organization, feature, discard_queued).await
+    let (entry, stopped) = clear_with(&state, organization, feature, discard_queued).await?;
+    if !stopped.is_empty() {
+        use tauri_specta::Event;
+        let _ = crate::events::WatchesStopped { paths: stopped }.emit(&app);
+    }
+    Ok(entry)
 }
 
 /// The clear itself: refuses while Experimental features are off, a question waits,
@@ -58,7 +64,7 @@ pub async fn clear_with(
     organization: String,
     feature: String,
     discard_queued: bool,
-) -> Result<SkillHistoryEntry, String> {
+) -> Result<(SkillHistoryEntry, Vec<String>), String> {
     crate::experimental::require()?;
     let work = crate::skills::runtime::work_root()?;
     let hist = crate::skills::runtime::history_root()?;
@@ -73,11 +79,12 @@ pub async fn clear_with(
         }
     }
     // A watch on the feature's upload folder would make Windows refuse the rename.
-    if let Ok(live) = crate::skills::workspace::feature_dir_in(&work, &feature) {
-        crate::filewatch::stop_inside(watch, &live);
-    }
+    let stopped = match crate::skills::workspace::feature_dir_in(&work, &feature) {
+        Ok(live) => crate::filewatch::stop_inside(watch, &live),
+        Err(_) => Vec::new(),
+    };
     let name = feature.clone();
     let entry = blocking(move || history::clear_in(&work, &hist, &organization, &name, chrono::Utc::now(), discard_queued)).await??;
     crate::skills::events::workspace_changed(&feature);
-    Ok(entry)
+    Ok((entry, stopped))
 }

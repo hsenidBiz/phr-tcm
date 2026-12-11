@@ -359,7 +359,15 @@ export function patchWatch(
   return list.map((w) => (w.path === path ? { ...w, ...fields } : w));
 }
 
-const watchKey = (org: string, pbiId: number) => `tcm-v2-watch:${org}/${pbiId}`;
+export const WATCH_KEY_PREFIX = "tcm-v2-watch:";
+const watchKey = (org: string, pbiId: number) => `${WATCH_KEY_PREFIX}${org}/${pbiId}`;
+
+/** Two spellings of the same file. Windows paths compare case-insensitively
+ * and either separator reaches us (the picker, a recent-imports entry, a
+ * path the copy command returned), so a plain `===` would miss a watch that
+ * is genuinely on the same file. */
+export const samePath = (a: string, b: string) =>
+  a.replace(/\//g, "\\").toLowerCase() === b.replace(/\//g, "\\").toLowerCase();
 
 /** Every file being followed for this PBI. A queue is often assembled from
  * several JSON files - one per feature - and each is tracked separately so

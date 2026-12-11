@@ -111,6 +111,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             events::SuiteNotCreated,
             events::RunOrderNotSaved,
             events::WatchedFileChanged,
+            events::WatchesStopped,
             events::DraftCommentSaved,
             events::DraftGeneralCommentSaved,
             events::WorkAssigned,

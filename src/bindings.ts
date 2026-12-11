@@ -2188,6 +2188,7 @@ export const events = {
 	updateProgress: makeEvent<UpdateProgress>("update-progress"),
 	uploadEnded: makeEvent<UploadEnded>("upload-ended"),
 	watchedFileChanged: makeEvent<WatchedFileChanged>("watched-file-changed"),
+	watchesStopped: makeEvent<WatchesStopped>("watches-stopped"),
 	workAssigned: makeEvent<WorkAssigned>("work-assigned"),
 };
 
@@ -10713,6 +10714,16 @@ export type WaitingTarget = { kind: "accounts" } | { kind: "sign_in" };
 export type WatchedFileChanged = {
 	path: string,
 	stamp: string,
+};
+
+/**
+ *  Emitted when a clear of a feature stopped the file watches inside it. The
+ *  webview drops each watch and the queue rows it owns, so a case moved to
+ *  History cannot be uploaded afterwards. `paths` are the watched files as the
+ *  webview keys them.
+ */
+export type WatchesStopped = {
+	paths: string[],
 };
 
 /**  A prompt that may or may not appear. Recipe only. */

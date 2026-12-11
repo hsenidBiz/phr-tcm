@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { commands, events } from "../bindings";
 import { toast } from "../lib/toast";
 import { fileName, loadWatches, saveWatches, upsertWatch } from "../lib/fileSync";
+import { dropStoppedWatches } from "../lib/stoppedWatches";
 import { saveNote } from "../lib/caseNotes";
 import { addWorkAlerts } from "../lib/workAlerts";
 import { noteAssigned, noteInterruptedUploads, noteWaiting } from "../lib/notifications";
@@ -27,6 +28,15 @@ const SLOWDOWN_TOAST_MIN_GAP_MS = 5 * 60 * 1000;
 /** Events Rust raises that need no screen to be open: saved report notes
  * and the Azure DevOps slowdown notice. */
 export function useGlobalBackendEvents() {
+  // A clear stopped the file watches inside a feature: drop them and the queue
+  // rows they own, whichever screen is open (and when Import mounts later).
+  useEffect(() => {
+    const un = events.watchesStopped.listen((e) => dropStoppedWatches(e.payload.paths));
+    return () => {
+      un.then((f) => f()).catch(() => {});
+    };
+  }, []);
+
   // Comments typed in the "View in browser" report autosave here over the
   // loopback note listener - persist them into the local notes store.
   useEffect(() => {

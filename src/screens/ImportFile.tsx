@@ -20,6 +20,7 @@ import { Modal } from "../components/ui/modal";
 import {
   fileName,
   loadWatches,
+  samePath,
   saveWatches,
   syncFromFile,
   syncNotification,
@@ -42,13 +43,6 @@ import {
 } from "../lib/actionIcons";
 import { cn } from "../lib/cn";
 import { unwrapStr } from "../lib/ipc";
-
-/** Two spellings of the same file. Windows paths compare case-insensitively
- * and either separator reaches us (the picker, a recent-imports entry, a
- * path the copy command returned), so a plain `===` would miss a watch that
- * is genuinely on the same file. */
-const samePath = (a: string, b: string) =>
-  a.replace(/\//g, "\\").toLowerCase() === b.replace(/\//g, "\\").toLowerCase();
 
 /** A picked spec path as it is stored: relative when it lives under the
  * JSON file's directory (so the pair travels together), else absolute. */
