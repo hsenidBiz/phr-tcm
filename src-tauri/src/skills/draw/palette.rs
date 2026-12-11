@@ -28,10 +28,13 @@ pub const TYPES: [(&str, (&str, &str)); 3] = [
 ];
 
 /// flowkit.py `STYLE`: node kind -> (fill, stroke, corner radius), in the
-/// script's order.
+/// script's order. The radii are the published picture's, not the script's:
+/// standard flowchart shapes (the Journeys tab draws the same), so a Process is
+/// square cornered, a User input is a polygon (its radius is unused) and every
+/// end is a pill (radius = half the box height).
 pub const STYLE: [(&str, (&str, &str, i64)); 5] = [
-    ("human", ("#DCEBFF", "#2F6FDE", 6)),
-    ("system", ("#F1F3F5", "#7B848E", 6)),
+    ("human", ("#DCEBFF", "#2F6FDE", 0)),
+    ("system", ("#F1F3F5", "#7B848E", 0)),
     ("outcome", ("#DFF3E4", "#2E8B57", 22)),
     ("stop", ("#FDE7E7", "#C94A4A", 22)),
     ("question", ("#FFF4EC", ORANGE, 22)),

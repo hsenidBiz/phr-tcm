@@ -116,24 +116,47 @@ fn drawn(spec: Value) -> v2_lib::skills::draw::journeys::Drawn {
     draw(&validate(&spec).unwrap())
 }
 
+/// The standard flowchart shapes and the new legend deliberately differ from
+/// flowkit.py's output. Everything else stays pinned to it: the header and
+/// legend band, the lane frames (their width follows the legend), the node
+/// shapes and the page size are left out of the comparison, and a text or chip
+/// line may differ only in its numbers (the human node's text, badge and chip
+/// sit a little lower inside the sloped top). Lines (`<polyline>`) and every
+/// word, colour and font stay byte-for-byte.
+pub fn same_but_for_shapes(mine: &str, gold: &str) {
+    fn keep(svg: &str) -> Vec<String> {
+        let lines: Vec<&str> = svg.split('\n').collect();
+        let from = lines.iter().position(|l| l.contains("font-size=\"12\"")).unwrap();
+        let to = lines.iter().position(|l| l.contains("rx=\"10\"")).unwrap();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(i, l)| {
+                !(*i >= from && *i < to)
+                    && !l.starts_with("<svg")
+                    && !l.starts_with("<rect width=")
+                    && !l.contains("rx=\"10\"")
+                    && !(l.starts_with("<rect x=") && l.contains("stroke-width=\"1.5\""))
+                    && !l.starts_with("<polygon")
+            })
+            .map(|(_, l)| l.to_string())
+            .collect()
+    }
+    let digitless = |l: &str| l.chars().filter(|c| !c.is_ascii_digit() && *c != '.' && *c != '-').collect::<String>();
+    let (m, g) = (keep(mine), keep(gold));
+    assert_eq!(m.len(), g.len(), "a different number of drawn lines");
+    for (i, (a, b)) in m.iter().zip(&g).enumerate() {
+        let loose = !a.starts_with("<polyline");
+        assert!(a == b || (loose && digitless(a) == digitless(b)), "difference at kept line {i}:\n  rust:   {a:?}\n  golden: {b:?}");
+    }
+}
+
 #[test]
 fn example_matches_golden() {
     assert!(!GOLDEN_SVG.contains('\r'));
     let spec: Value = serde_json::from_str(EXAMPLE).unwrap();
     let svg = draw(&validate(&spec).unwrap()).svg;
-    if svg != GOLDEN_SVG {
-        let mine: Vec<&str> = svg.split('\n').collect();
-        let gold: Vec<&str> = GOLDEN_SVG.split('\n').collect();
-        let at = (0..mine.len().max(gold.len()))
-            .find(|&i| mine.get(i) != gold.get(i))
-            .unwrap();
-        panic!(
-            "first difference at line {}:\n  rust:   {:?}\n  golden: {:?}",
-            at + 1,
-            mine.get(at),
-            gold.get(at)
-        );
-    }
+    same_but_for_shapes(&svg, GOLDEN_SVG);
 }
 
 #[test]
@@ -142,11 +165,14 @@ fn example_counts_match_script_output() {
     let d = draw(&validate(&spec).unwrap());
     let mut lines = GOLDEN_OUT.lines();
     let first = lines.next().unwrap();
+    // The page is wider than the script's: the legend now has six entries.
     let expect = format!(
-        "written journeys-example.svg: {} steps ({} existing), {} lines, {}x{}",
-        d.steps, d.existing, d.lines, d.width, d.height
+        "written journeys-example.svg: {} steps ({} existing), {} lines, ",
+        d.steps, d.existing, d.lines
     );
-    assert_eq!(first, expect);
+    assert!(first.starts_with(&expect), "{first}");
+    assert!(first.ends_with(&format!("x{}", d.height)), "{first}");
+    assert!(d.width >= 1464);
     let bullets: Vec<String> = lines
         .filter_map(|l| l.strip_prefix("  - ").map(str::to_string))
         .collect();
@@ -191,24 +217,13 @@ const ROUTES_OUT: &str = include_str!("../fixtures/skills/journeys-routes.out.tx
 fn routes_example_matches_golden() {
     let spec: Value = serde_json::from_str(ROUTES).unwrap();
     let d = draw(&validate(&spec).unwrap());
-    let mine: Vec<&str> = d.svg.split('\n').collect();
-    let gold: Vec<&str> = ROUTES_SVG.split('\n').collect();
-    let at = (0..mine.len().max(gold.len())).find(|&i| mine.get(i) != gold.get(i));
-    assert!(
-        at.is_none(),
-        "first difference at line {:?}:\n  rust:   {:?}\n  golden: {:?}",
-        at.map(|i| i + 1),
-        at.and_then(|i| mine.get(i)),
-        at.and_then(|i| gold.get(i))
-    );
+    same_but_for_shapes(&d.svg, ROUTES_SVG);
     let mut lines = ROUTES_OUT.lines();
-    assert_eq!(
-        lines.next().unwrap(),
-        format!(
-            "written journeys-routes.svg: {} steps ({} existing), {} lines, {}x{}",
-            d.steps, d.existing, d.lines, d.width, d.height
-        )
-    );
+    // The page is wider than the script's: the legend now has six entries.
+    let first = lines.next().unwrap();
+    assert!(first.starts_with(&format!("written journeys-routes.svg: {} steps ({} existing), {} lines, ", d.steps, d.existing, d.lines)), "{first}");
+    assert!(first.ends_with(&format!("x{}", d.height)), "{first}");
+    assert!(d.width >= 1464);
     let bullets: Vec<String> = lines
         .filter_map(|l| l.strip_prefix("  - ").map(str::to_string))
         .collect();
@@ -279,4 +294,111 @@ fn ids_equal_as_text_are_duplicates() {
         "edges": []
     });
     assert_eq!(errs(spec), vec!["node id used twice: 1"]);
+}
+
+
+fn kinds_svg() -> String {
+    let spec = json!({
+        "title": "Kinds",
+        "nodes": [
+            {"id":"h","kind":"human","col":0,"row":0,"label":"Do it","uac":["U"]},
+            {"id":"s","kind":"system","col":1,"row":0,"label":"Reply","uac":["U"]},
+            {"id":"d","kind":"decision","col":2,"row":0,"label":"Ok?","uac":["U"]},
+            {"id":"o","kind":"outcome","col":3,"row":0,"label":"Done","uac":["U"]},
+            {"id":"x","kind":"stop","col":3,"row":1,"label":"Refused","uac":["U"]},
+            {"id":"q","kind":"question","col":3,"row":2,"q":[1]}
+        ],
+        "edges": [
+            {"from":"h","to":"s"},{"from":"s","to":"d"},
+            {"from":"d","to":"o","label":"Yes"},{"from":"d","to":"x","label":"No"},{"from":"d","to":"q","label":"Maybe"}
+        ]
+    });
+    drawn(spec).svg
+}
+
+fn attr(line: &str, name: &str) -> Option<String> {
+    let key = format!(" {name}=\"");
+    let at = line.find(&key)? + key.len();
+    Some(line[at..].split('"').next()?.to_string())
+}
+
+/// The drawn lines that carry this fill, with their shape tag.
+fn shapes_with<'a>(svg: &'a str, tag: &str, fill: &str) -> Vec<&'a str> {
+    let fill = format!("fill=\"{fill}\"");
+    svg.split('\n').filter(|l| l.starts_with(tag) && l.contains(&fill)).collect()
+}
+
+fn points(line: &str) -> Vec<(f64, f64)> {
+    attr(line, "points")
+        .unwrap()
+        .split(' ')
+        .map(|p| {
+            let (x, y) = p.split_once(',').unwrap();
+            (x.parse().unwrap(), y.parse().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn user_input_is_a_manual_input_shape_with_a_sloped_top() {
+    let svg = kinds_svg();
+    let found = shapes_with(&svg, "<polygon", "#DCEBFF");
+    assert_eq!(found.len(), 2, "a legend swatch and the human node: {found:?}");
+    for l in found {
+        let p = points(l);
+        assert_eq!(p.len(), 4);
+        assert!(p[0].1 > p[1].1, "top-left must sit lower than top-right: {l}");
+        assert_eq!(p[0].0, p[3].0);
+        assert_eq!(p[1].0, p[2].0);
+        assert_eq!(p[2].1, p[3].1, "flat bottom");
+    }
+    assert!(shapes_with(&svg, "<rect x=", "#DCEBFF").is_empty());
+}
+
+#[test]
+fn process_is_a_square_cornered_rectangle() {
+    let svg = kinds_svg();
+    let found = shapes_with(&svg, "<rect x=", "#F1F3F5");
+    assert_eq!(found.len(), 2);
+    for l in found {
+        assert!(matches!(attr(l, "rx").as_deref(), None | Some("0")), "{l}");
+    }
+}
+
+#[test]
+fn decision_is_a_four_point_diamond() {
+    let svg = kinds_svg();
+    let found = shapes_with(&svg, "<polygon", "#FFF3CF");
+    assert_eq!(found.len(), 2);
+    for l in found {
+        let p = points(l);
+        assert_eq!(p.len(), 4);
+        assert_eq!(p[0].1, p[2].1);
+        assert_eq!(p[1].0, p[3].0);
+    }
+}
+
+#[test]
+fn every_end_kind_is_a_pill() {
+    let svg = kinds_svg();
+    for fill in ["#DFF3E4", "#FDE7E7", "#FFF4EC"] {
+        let found = shapes_with(&svg, "<rect x=", fill);
+        assert_eq!(found.len(), 2, "a legend swatch and a node for {fill}");
+        for l in found {
+            let h: f64 = attr(l, "height").unwrap().parse().unwrap();
+            let rx: f64 = attr(l, "rx").unwrap().parse().unwrap();
+            assert_eq!(rx, h / 2.0, "{l}");
+        }
+    }
+    let q = shapes_with(&svg, "<rect x=", "#FFF4EC");
+    assert!(q.iter().all(|l| l.contains("stroke-dasharray")), "the open question keeps its dash in the legend and on the node");
+}
+
+#[test]
+fn the_legend_names_every_kind() {
+    let svg = kinds_svg();
+    for label in ["User input", "Process", "Decision", "Outcome", "Not accepted", "Open question"] {
+        assert!(svg.contains(&format!(">{label}</text>")), "legend lacks {label}");
+    }
+    assert!(!svg.contains(">User action<") && !svg.contains(">System response<"));
 }

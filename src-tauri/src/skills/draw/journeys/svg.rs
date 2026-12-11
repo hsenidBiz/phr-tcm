@@ -42,6 +42,42 @@ fn t(layer: &mut Vec<String>, x: f64, y: f64, s: &str) {
     text(layer, x, y, s, "13", "middle", "400", INK, FONT, false);
 }
 
+/// How far a User input's left top corner sits below its right one, as a
+/// share of the box height (the manual-input flowchart shape).
+const SLOPE: f64 = 0.3;
+
+/// One box in its flowchart shape: a User input is the manual-input polygon
+/// (top edge rising left to right), every other kind a rectangle whose corner
+/// radius is the palette's (0 for a Process, half the height for an end).
+fn boxed(layer: &mut Vec<String>, kind: Kind, x: f64, y: f64, w: f64, h: f64, dash: &str) {
+    let (fill, stroke, rx) = style(kind);
+    if kind == Kind::Human {
+        let s = h * SLOPE;
+        layer.push(format!(
+            "<polygon points=\"{},{} {},{} {},{} {},{}\" fill=\"{fill}\" stroke=\"{stroke}\" stroke-width=\"1.5\"{dash}/>",
+            py_float(x),
+            py_float(y + s),
+            py_float(x + w),
+            py_float(y),
+            py_float(x + w),
+            py_float(y + h),
+            py_float(x),
+            py_float(y + h)
+        ));
+    } else {
+        let rx = if rx == 0 { 0 } else { (h / 2.0) as i64 };
+        layer.push(format!(
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{fill}\" \
+             stroke=\"{stroke}\" stroke-width=\"1.5\"{dash}/>",
+            py_float(x),
+            py_float(y),
+            py_float(w),
+            py_float(h),
+            rx
+        ));
+    }
+}
+
 fn badge(layer: &mut Vec<String>, x: f64, y: f64, scale: f64) {
     layer.push(format!(
         "<g transform=\"translate({},{}) scale({})\"><circle r=\"10\" fill=\"#2F6FDE\"/>\
@@ -111,35 +147,28 @@ pub fn draw(layout: &Layout) -> Drawn {
 
     let (mut lx, ly): (i64, i64) = (X0, 104);
     for (kind, label) in [
-        ("human", "User action"),
-        ("system", "System response"),
-        ("decision", "Decision"),
-        ("outcome", "Outcome"),
-        ("stop", "Not accepted"),
+        (Some(Kind::Human), "User input"),
+        (Some(Kind::System), "Process"),
+        (None, "Decision"),
+        (Some(Kind::Outcome), "Outcome"),
+        (Some(Kind::Stop), "Not accepted"),
+        (Some(Kind::Question), "Open question"),
     ] {
-        if kind == "decision" {
-            bg.push(format!(
+        match kind {
+            None => bg.push(format!(
                 "<polygon points=\"{lx},{ly} {},{} {},{ly} {},{}\" fill=\"#FFF3CF\" stroke=\"#C6951A\" stroke-width=\"1.5\"/>",
                 lx + 23,
                 ly - 13,
                 lx + 46,
                 lx + 23,
                 ly + 13
-            ));
-        } else {
-            let (fill, stroke, rx) = STYLE
-                .iter()
-                .find(|(k, _)| *k == kind)
-                .map(|(_, v)| *v)
-                .unwrap();
-            bg.push(format!(
-                "<rect x=\"{lx}\" y=\"{}\" width=\"46\" height=\"24\" rx=\"{}\" fill=\"{fill}\" \
-                 stroke=\"{stroke}\" stroke-width=\"1.5\"/>",
-                ly - 12,
-                rx.min(12)
-            ));
-            if kind == "human" {
-                badge(&mut bg, (lx + 13) as f64, ly as f64, 0.8);
+            )),
+            Some(k) => {
+                let dash = if k == Kind::Question { " stroke-dasharray=\"5 4\"" } else { "" };
+                boxed(&mut bg, k, lx as f64, (ly - 12) as f64, 46.0, 24.0, dash);
+                if k == Kind::Human {
+                    badge(&mut bg, (lx + 13) as f64, ly as f64 + 2.0, 0.8);
+                }
             }
         }
         text(
@@ -175,7 +204,7 @@ pub fn draw(layout: &Layout) -> Drawn {
         &mut bg,
         lx as f64,
         ly as f64 + 4.5,
-        "Open question",
+        "Question number",
         "12",
         "start",
         "400",
@@ -184,7 +213,7 @@ pub fn draw(layout: &Layout) -> Drawn {
         false,
     );
     if layout.nodes.iter().any(|n| n.existing.is_some()) {
-        lx = py_round(lx as f64 + 13.0 * 6.6 + 26.0);
+        lx = py_round(lx as f64 + 15.0 * 6.6 + 26.0);
         lx = py_round(lx as f64 + chip(&mut bg, lx as f64, ly as f64, "Existing", GREY) + 8.0);
         text(
             &mut bg,
@@ -266,21 +295,15 @@ pub fn draw(layout: &Layout) -> Drawn {
             t(&mut shapes, cx, cy + 4.5, &label);
             room = BW - 56;
         } else {
-            let (fill, stroke, rx) = style(kind);
             let dash = if kind == Kind::Question || n.existing.is_some() {
                 " stroke-dasharray=\"5 4\""
             } else {
                 ""
             };
-            shapes.push(format!(
-                "<rect x=\"{}\" y=\"{}\" width=\"{BW}\" height=\"{BH}\" rx=\"{rx}\" fill=\"{fill}\" \
-                 stroke=\"{stroke}\" stroke-width=\"1.5\"{dash}/>",
-                py_float(cx - bw2),
-                py_float(cy - bh2)
-            ));
+            boxed(&mut shapes, kind, cx - bw2, cy - bh2, BW as f64, BH as f64, dash);
             if kind == Kind::Human {
-                badge(&mut shapes, cx - bw2 + 18.0, cy, 1.0);
-                t(&mut shapes, cx + 11.0, cy + 4.5, &label);
+                badge(&mut shapes, cx - bw2 + 18.0, cy + 2.0, 1.0);
+                t(&mut shapes, cx + 11.0, cy + 6.5, &label);
                 room = BW - 46;
             } else if kind == Kind::Question {
                 let qs: Vec<String> = n.q.iter().map(py_str).collect();
@@ -342,7 +365,13 @@ pub fn draw(layout: &Layout) -> Drawn {
                 120.0
             } else {
                 let fill = if n.existing.is_some() { GREY } else { PURPLE };
-                chip(&mut top, cx - bw2 + 6.0, cy - bh2, &u, fill);
+                // A User input's top edge slopes, so its left chip rides the slope.
+                let on_slope = if kind == Kind::Human {
+                    BH as f64 * SLOPE * (1.0 - (6.0 + chip_w(&u) / 2.0) / BW as f64)
+                } else {
+                    0.0
+                };
+                chip(&mut top, cx - bw2 + 6.0, cy - bh2 + on_slope, &u, fill);
                 (BW - 12 - 34 * n.q.len() as i64) as f64
             };
             if chip_w(&u) > limit {
