@@ -80,7 +80,7 @@ export default function DocumentsPanel({
     return <p className="text-sm text-muted">No documents yet. Run setup to download the requirement and solution pages.</p>;
   }
 
-  const refresh = commandLine("setup", { feature });
+  const refresh = cleared === null ? commandLine("setup", { feature }) : null;
   return (
     <div className="flex gap-4">
       <nav aria-label="Documents" className="w-56 shrink-0 space-y-3">
@@ -113,7 +113,7 @@ export default function DocumentsPanel({
       </nav>
       <div className="min-w-0 flex-1 space-y-3">
         <div className="space-y-1.5">
-          <p className="text-sm text-muted">Read only. Downloaded from the wiki. Change it there, then run setup again.</p>
+          <p className="text-sm text-muted">{cleared === null ? "Read only. Downloaded from the wiki. Change it there, then run setup again." : "Read only. Downloaded from the wiki before this copy was cleared."}</p>
           {refresh && <CommandLine line={refresh} label="refresh" />}
         </div>
         {read.isError ? (

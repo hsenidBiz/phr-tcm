@@ -7,18 +7,20 @@ import AnswersPanel from "./AnswersPanel";
 import DesignPanel from "./DesignPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import type { Badge, Seek } from "./journeys/journeyModel";
+import { useClearedStamp } from "./clearedCopy";
 import { answerTargetKey, useWorkspaceStatus } from "./queries";
 import RetryLine from "./RetryLine";
 import SendToQueue from "./SendToQueue";
 import StageTable from "./StageTable";
 
 type Tab = "documents" | "analysis" | "design" | "queue";
-const TABS: { id: Tab; label: string }[] = [
+const ALL_TABS: { id: Tab; label: string }[] = [
   { id: "documents", label: "Documents" },
   { id: "analysis", label: "Analysis" },
   { id: "design", label: "Design" },
   { id: "queue", label: "Send to queue" },
 ];
+const READ_ONLY_TABS = ALL_TABS.filter((t) => t.id !== "queue");
 
 /**
  * One feature's workspace: the stage table and its tabs. It reads its own status, so a
@@ -41,6 +43,8 @@ export default function WorkspaceView({
   onOpenImport: () => void;
 }) {
   const status = useWorkspaceStatus(org, feature);
+  // Inside a cleared copy nothing here changes anything: no setup line, no questions, no queue.
+  const readOnly = useClearedStamp() !== null;
   const [tab, setTab] = useState<Tab>("documents");
   // A journeys badge sends the person to the document line or the question it names; n counts presses.
   // The seek belongs to the org and feature it was made in.
@@ -76,9 +80,9 @@ export default function WorkspaceView({
   if (!view) return null;
   return (
     <>
-      <StageTable status={view} pbiId={pbi?.id ?? null} />
+      <StageTable status={view} pbiId={pbi?.id ?? null} readOnly={readOnly} />
       <div role="tablist" aria-label="Workspace" className="flex gap-1 border-b border-border">
-        {TABS.map(({ id, label }) => (
+        {(readOnly ? READ_ONLY_TABS : ALL_TABS).map(({ id, label }) => (
           <button
             key={id}
             role="tab"
@@ -99,17 +103,19 @@ export default function WorkspaceView({
       {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} seek={seek?.kind === "uac" ? seek : null} />}
       {tab === "analysis" && (
         <div className="space-y-5">
-          <AnswersPanel
-            key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`}
-            org={org}
-            target={{ kind: "workspace", feature }}
-            focus={seek?.kind === "question" ? seek : null}
-          />
+          {!readOnly && (
+            <AnswersPanel
+              key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`}
+              org={org}
+              target={{ kind: "workspace", feature }}
+              focus={seek?.kind === "question" ? seek : null}
+            />
+          )}
           <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} onBadge={onBadge} />
         </div>
       )}
       {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}
-      {tab === "queue" && (
+      {tab === "queue" && !readOnly && (
         <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />
       )}
     </>

@@ -83,6 +83,7 @@ export function useSkillEvents(onGenerator: boolean, openGenerator: () => void):
     const un = events.skillWorkspaceChanged.listen((e) => {
       const feature = e.payload.feature;
       void qc.invalidateQueries({ queryKey: ["skill-workspaces"] });
+      void qc.invalidateQueries({ queryKey: ["skill-history"] });
       void qc.invalidateQueries({ predicate: (q) => WORKSPACE_READS.has(q.queryKey[0] as string) && q.queryKey[2] === feature });
     });
     return () => {

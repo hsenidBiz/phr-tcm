@@ -68,3 +68,8 @@ test("a cleared copy does not see the live feature's cached questions", async ()
   expect(r.result.current.data).toBeUndefined();
   expect(questions).not.toHaveBeenCalled();
 });
+
+test("stampDate reads the stamp as UTC", async () => {
+  const { stampDate } = await import("../../../src/screens/TestCaseGenerator/clearedCopy");
+  expect(stampDate(STAMP).toISOString()).toBe("2026-12-11T09:30:12.000Z");
+});

@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { commands, type AnswerTarget, type SkillJourneys, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
+import { commands, type AnswerTarget, type SkillHistoryEntry, type SkillJourneys, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { useClearedStamp } from "./clearedCopy";
 import { SKILL_NAME } from "./model";
@@ -13,6 +13,7 @@ export const generatorKeys = {
   journeys: (org: string, feature: string, cleared: string | null) => ["skill-journeys", org, feature, cleared] as const,
   picture: (org: string, feature: string, path: string, cleared: string | null) => ["skill-picture", org, feature, path, cleared] as const,
   questions: (org: string, key: string) => ["skill-questions", org, key] as const,
+  history: (org: string) => ["skill-history", org] as const,
   ask: () => ["skill-ask"] as const,
   installed: () => ["skills-installed"] as const,
 };
@@ -24,6 +25,16 @@ export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary
   return useQuery({
     queryKey: generatorKeys.workspaces(org),
     queryFn: () => unwrapStr(commands.skillWorkspaces(org)),
+    enabled: !!org,
+    staleTime: 0,
+  });
+}
+
+/** Every feature the organization has had: live ones and cleared copies, newest first. Files only, no network. */
+export function useHistory(org: string): UseQueryResult<SkillHistoryEntry[], Error> {
+  return useQuery({
+    queryKey: generatorKeys.history(org),
+    queryFn: () => unwrapStr(commands.skillHistory(org)),
     enabled: !!org,
     staleTime: 0,
   });

@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, expect, test, vi } from "vitest";
 import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
 import { setGeneratorFeature } from "../../../src/lib/generatorFeature";
+import { stampDate } from "../../../src/screens/TestCaseGenerator/clearedCopy";
 import { GEOMETRY } from "./journeys/geometry.fixture";
 
 afterEach(() => { clearMocks(); localStorage.clear(); setGeneratorFeature(null); });
@@ -400,4 +401,99 @@ test("a badge seek is gone for good after a switch, so coming back does not repl
   await new Promise((r) => setTimeout(r, 50));
   expect(document.activeElement).not.toBe(back);
   expect(screen.getByRole("combobox", { name: "Show" })).toHaveTextContent("Open");
+});
+
+// ---- Clear to History ----
+const STAMP = "20261211T093012Z";
+const THREE = [
+  { feature: "a", title: "Alpha", feature_path: "/HR/Alpha" },
+  { feature: "b", title: "Beta", feature_path: "/HR/Beta" },
+  { feature: "c", title: "Gamma", feature_path: "/HR/Gamma" },
+];
+const hrow = (feature: string, title: string, cleared: string | null) => ({
+  feature, title, feature_path: `/HR/${title}`, wiki: "HR.wiki", local_only: false, module: null, feature_name: null, area: null,
+  analysis: "pending", design: "pending", upload: "pending", case_ids: [], cleared,
+});
+
+function renderClear(over: { fileArgs?: unknown[]; statusArgs?: unknown[]; clearArgs?: unknown[]; workspaces?: unknown[]; history?: unknown[]; status?: object } = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated: unknown[] = [];
+  const orig = qc.invalidateQueries.bind(qc);
+  qc.invalidateQueries = ((f: { queryKey?: unknown }) => { invalidated.push(f?.queryKey); return orig(f as never); }) as never;
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return over.workspaces ?? THREE;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_history") return over.history ?? [hrow("a", "Alpha", null), hrow("old", "Old", STAMP)];
+    if (cmd === "skill_workspace_status") { over.statusArgs?.push(args); return { ...STATUS, ...(over.status ?? {}), feature: (args as { feature: string }).feature }; }
+    if (cmd === "skill_workspace_file") { over.fileArgs?.push(args); return "Some text"; }
+    if (cmd === "skill_workspace_clear") { over.clearArgs?.push(args); return hrow((args as { feature: string }).feature, "x", STAMP); }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  return { invalidated };
+}
+
+test("Clear and confirm invalidates the lists and selects the row after the cleared one", async () => {
+  setGeneratorFeature("b");
+  const clearArgs: unknown[] = [];
+  const { invalidated } = renderClear({ clearArgs });
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Move to History" }));
+  await waitFor(() => expect(clearArgs).toEqual([{ organization: "acme", feature: "b" }]));
+  await waitFor(() => expect(localStorage.getItem("tcm-v2-generator-feature")).toBe("c"));
+  expect(invalidated).toContainEqual(["skill-workspaces", "acme"]);
+  expect(invalidated).toContainEqual(["skill-history"]);
+});
+
+test("clearing the last row selects the one before; clearing the only one shows the empty line", async () => {
+  setGeneratorFeature("c");
+  renderClear();
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Move to History" }));
+  await waitFor(() => expect(localStorage.getItem("tcm-v2-generator-feature")).toBe("b"));
+});
+
+test("clearing the only feature leaves no selection", async () => {
+  renderClear({ workspaces: ONE });
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Move to History" }));
+  await waitFor(() => expect(localStorage.getItem("tcm-v2-generator-feature")).toBeNull());
+});
+
+test("Cancel on the confirm keeps everything", async () => {
+  const clearArgs: unknown[] = [];
+  renderClear({ workspaces: ONE, clearArgs });
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("button", { name: "Move to History" })).toBeNull();
+  expect(clearArgs).toEqual([]);
+});
+
+test("a cleared copy shows the banner, reads through the stamp and offers nothing to change", async () => {
+  const statusArgs: unknown[] = [];
+  const fileArgs: unknown[] = [];
+  renderClear({ workspaces: ONE, statusArgs, fileArgs, status: { inputs: [{ kind: "requirement", page: "p", file: "requirement/A.md", version: null }] } });
+  await screen.findByRole("table", { name: "Stages" });
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Old/ }));
+  expect(await screen.findByText(/^Cleared on .+\. Read-only\.$/)).toBeInTheDocument();
+  expect(screen.getByText(`Cleared on ${stampDate(STAMP).toLocaleString()}. Read-only.`)).toBeInTheDocument();
+  await waitFor(() => expect(statusArgs).toContainEqual({ organization: "acme", feature: "old", cleared: STAMP }));
+  await waitFor(() => expect(fileArgs).toContainEqual({ organization: "acme", feature: "old", path: "requirement/A.md", cleared: STAMP }));
+  expect(screen.queryByRole("tab", { name: "Send to queue" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Set up another feature" })).toBeNull();
+  expect(screen.queryByText(/generate-test-cases/)).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  expect(screen.queryByRole("heading", { name: "Waiting on an answer" })).toBeNull();
+  expect(screen.queryByRole("region", { name: /Questions/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByText(/^Cleared on/)).toBeNull());
+  expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
 });

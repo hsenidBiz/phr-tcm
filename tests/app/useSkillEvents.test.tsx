@@ -31,6 +31,7 @@ function Host({ onGenerator = true }: { onGenerator?: boolean }) {
       <Probe k={generatorKeys.picture("acme", "a", "requirement/attachments/x.png", null)} label="picture-a" />
       <Probe k={generatorKeys.workspaces("acme")} label="list" />
       <Probe k={generatorKeys.ask()} label="ask" />
+      <Probe k={generatorKeys.history("acme")} label="history" />
     </>
   );
 }
@@ -44,13 +45,14 @@ test("a workspace event re-reads only that feature", async () => {
   );
   await waitFor(() => expect(screen.getByTestId("status-a").textContent).not.toBe(""));
   const now = (id: string) => screen.getByTestId(id).textContent;
-  const [a, b, f, l, ask, design, designB, picture] = ["status-a", "status-b", "file-a", "list", "ask", "design-a", "design-b", "picture-a"].map(now);
+  const [a, b, f, l, ask, design, designB, picture, hist] = ["status-a", "status-b", "file-a", "list", "ask", "design-a", "design-b", "picture-a", "history"].map(now);
   await act(async () => {
     await emit("skill-workspace-changed", { feature: "a" });
   });
   await waitFor(() => expect(now("status-a")).not.toBe(a));
   await waitFor(() => expect(now("file-a")).not.toBe(f));
   await waitFor(() => expect(now("list")).not.toBe(l));
+  await waitFor(() => expect(now("history")).not.toBe(hist));
   expect(now("status-b")).toBe(b);
   expect(now("ask")).toBe(ask);
   // The titles, tags and pictures the screen shows come from the files too.
