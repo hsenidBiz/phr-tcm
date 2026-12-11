@@ -50,6 +50,8 @@ function JourneyCardView({
   const kind = JOURNEY_KINDS[node.kind];
   const Glyph = kind.Icon;
   const badges = badgesOf(node);
+  // A 44 px card holds one label line plus its chip row, so a card with chips keeps its label to one line.
+  const chips = badges.length + (node.existing !== null ? 1 : 0) > 0;
   const shape = kind.shape;
   const diamond = shape === "diamond";
   const outlined = shape === "diamond" || shape === "manual-input";
@@ -79,7 +81,7 @@ function JourneyCardView({
       data-faded={faded ? "" : undefined}
       aria-label={`${kind.word}: ${node.label}`}
       aria-describedby={notes && showNotes ? noteId : undefined}
-      title={notes || (diamond ? node.label : undefined)}
+      title={notes || (diamond || chips ? node.label : undefined)}
       style={{
         left: node.x ?? 0,
         top,
@@ -149,9 +151,7 @@ function JourneyCardView({
             <span
               className={cn(
                 "min-w-0 font-medium",
-                diamond && badges.length + (node.existing !== null ? 1 : 0) > 0
-                  ? "line-clamp-1"
-                  : "line-clamp-2",
+                chips ? "line-clamp-1" : "line-clamp-2",
               )}
             >
               {node.label}
@@ -236,7 +236,7 @@ function BadgeChip({
       <button
         type="button"
         aria-label={`Open ${badge.label} in the documents`}
-        className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent"
+        className="shrink-0 whitespace-nowrap rounded-full bg-accent-soft px-1.5 text-[10px] text-accent"
         onClick={(e) => {
           e.stopPropagation();
           onBadge(badge);
@@ -251,7 +251,7 @@ function BadgeChip({
     <button
       type="button"
       aria-label={`Show Q${badge.q} in the answers${open ? " (open)" : ""}`}
-      className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-1.5 text-[10px] text-warning"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning/15 px-1.5 text-[10px] text-warning"
       onClick={(e) => {
         e.stopPropagation();
         onBadge(badge);
