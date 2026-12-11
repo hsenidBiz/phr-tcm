@@ -34,7 +34,7 @@ impl Drop for SwitchOff {
 #[test]
 fn every_workspace_command_starts_with_the_experimental_check() {
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/skill_workspace.rs")).unwrap();
-    assert_eq!(src.matches("#[tauri::command]").count(), 7);
+    assert_eq!(src.matches("#[tauri::command]").count(), 8);
     let mut seen = 0;
     for (i, _) in src.match_indices("pub async fn ") {
         let rest = &src[i..];
@@ -43,7 +43,7 @@ fn every_workspace_command_starts_with_the_experimental_check() {
         assert!(body.starts_with("crate::experimental::require()?;"), "a command does not start with require(): {}", &rest[..open]);
         seen += 1;
     }
-    assert_eq!(seen, 7);
+    assert_eq!(seen, 8);
 }
 
 #[test]

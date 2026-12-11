@@ -453,6 +453,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_workspace::skill_workspace_status,
             skill_workspace::skill_workspace_file,
             skill_workspace::skill_upload,
+            skill_workspace::skill_upload_target,
             skill_workspace::skill_design_cases,
             skill_workspace::skill_workspace_picture,
             skill_workspace::skill_journeys_layout,

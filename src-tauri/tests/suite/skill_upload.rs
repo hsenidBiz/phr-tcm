@@ -532,13 +532,16 @@ async fn an_unpublished_design_is_blocked_and_another_org_refused() {
 async fn bad_requests_and_a_bad_feature_are_refused() {
     let root = tempfile::tempdir().unwrap();
     let (_s, c) = mock_pbi(&[]).await;
-    for b in ["not json", r#"{"feature":"feature"}"#, r#"{"feature":"feature","pbi":"x"}"#, r#"{"feature":"feature","pbi":-1}"#] {
+    for b in ["not json", r#"{"feature":"feature","pbi":"x"}"#, r#"{"feature":"feature","pbi":-1}"#] {
         let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), b).await;
         assert_eq!(code, 400, "{b}");
     }
     let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({"feature": "../x"}))).await;
     assert_eq!(code, 400);
     let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), &body(json!({}))).await;
+    assert_eq!(code, 404);
+    // No pbi and no workspace: the same refusal, before any PBI is looked for.
+    let (code, _) = skill_upload_in(&ctx(PBI), &c, root.path(), r#"{"feature":"feature"}"#).await;
     assert_eq!(code, 404);
 }
 

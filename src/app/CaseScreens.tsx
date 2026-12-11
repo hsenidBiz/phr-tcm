@@ -249,6 +249,7 @@ export default function CaseScreens({
           org={org}
           project={allProjects ? homeProject : project}
           pbi={pbi}
+          onPickPbi={setPbi}
           onOpenImport={() => goToSection("import")}
           onOpenSettings={() => goToSection("settings")}
         />

@@ -4,6 +4,7 @@
 //! `workspace.py`. Skill files are data; nothing here runs them.
 
 pub mod comment;
+pub mod feature_pbi;
 pub mod common;
 pub mod history;
 pub mod journeys_read;

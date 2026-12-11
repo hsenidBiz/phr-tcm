@@ -64,12 +64,12 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "skill_upload",
-            "description": "Take a feature's designed test cases to a PBI. Puts the cases into the selected PBI's queue in Test Case Manager; the person reviews and uploads them there. Call again after they uploaded to get the ADO ids.",
+            "description": "Take a feature's designed test cases to a PBI. Puts the cases into the selected PBI's queue in Test Case Manager; the person reviews and uploads them there. Call again after they uploaded to get the ADO ids. pbi is optional: without it, the PBI is the one recorded for the feature or the PBI under the feature's work item.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
-                "pbi": { "type": "integer", "description": "The PBI's id." },
+                "pbi": { "type": "integer", "description": "The PBI's id. Leave it out to use the feature's own PBI." },
                 "module": { "type": "string", "description": "The module to set on the cases." },
-            }), &["feature", "pbi"]),
+            }), &["feature"]),
         },
         {
             "name": "ask_user",

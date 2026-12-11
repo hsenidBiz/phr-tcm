@@ -1814,6 +1814,8 @@ export const commands = {
 	skillWorkspaceFile: (organization: string, feature: string, path: string, cleared: string | null) => typedError<string, string>(__TAURI_INVOKE("skill_workspace_file", { organization, feature, path, cleared })),
 	/**  Queue the feature's test cases for the PBI selected in the app, or read their ids back. */
 	skillUpload: (organization: string, project: string, feature: string, pbi: CurrentPbi, module: string | null) => typedError<SkillUploadView, string>(__TAURI_INVOKE("skill_upload", { organization, project, feature, pbi, module })),
+	/**  The PBI the feature's cases go to: the recorded one, or the PBI under the feature's work item. */
+	skillUploadTarget: (organization: string, feature: string) => typedError<UploadTarget, string>(__TAURI_INVOKE("skill_upload_target", { organization, feature })),
 	/**  The design's test cases with the title and tags the upload sends. `pbi` None leaves the PBI tag out. */
 	skillDesignCases: (organization: string, feature: string, pbi: number | null, cleared: string | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi, cleared })),
 	/**  A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show. */
@@ -10578,6 +10580,17 @@ export type UploadJournal = {
 	/**  Ids of the PBI's linked cases that existed before the upload. */
 	ids: number[],
 };
+
+/**  What the upload goes to. */
+export type UploadTarget = 
+/**  The PBI recorded for this workspace by an earlier upload. */
+{ state: "recorded"; pbi: PbiHit } | 
+/**  The PBI under (or named by) the feature's work item. */
+{ state: "from_feature"; pbi: PbiHit } | 
+/**  Several PBIs under the feature: the person picks, in id order. */
+{ state: "choose"; candidates: PbiHit[] } | 
+/**  None found: the reason, a sentence naming no path or URL. */
+{ state: "not_found"; reason: string };
 
 /**
  *  What the screens need to know about a failed case's video before they

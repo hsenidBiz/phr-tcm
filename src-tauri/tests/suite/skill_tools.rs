@@ -59,7 +59,7 @@ fn catalogue_has_the_skill_tools() {
     assert_eq!(required("draw_journeys"), ["feature"]);
     assert_eq!(required("draw_test_design"), ["feature"]);
     assert_eq!(required("skill_publish"), ["feature", "stage"]);
-    assert_eq!(required("skill_upload"), ["feature", "pbi"]);
+    assert_eq!(required("skill_upload"), ["feature"]);
     assert_eq!(required("ask_user"), ["kind", "title"]);
     assert_eq!(required("skill_sources"), ["feature"]);
     assert_eq!(required("skill_names"), ["feature"]);
@@ -73,6 +73,7 @@ fn catalogue_has_the_skill_tools() {
     }
     assert!(desc("draw_journeys").contains("Not accepted"));
     assert!(desc("skill_upload").contains("Call again after they uploaded to get the ADO ids."));
+    assert!(desc("skill_upload").contains("pbi is optional: without it, the PBI is the one recorded for the feature or the PBI under the feature's work item."));
 }
 
 #[test]

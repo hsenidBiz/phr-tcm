@@ -5,8 +5,9 @@
 //!
 //! Where each value comes from:
 //! - the organization: only the signed-in one (the registry must agree);
-//! - the PBI: the one in the request, which must be the PBI selected in TCM.
-//!   The registry only refuses a different one: it never chooses;
+//! - the PBI: the one in the request, which must be the PBI selected in TCM;
+//!   without one, the recorded PBI or the one under the feature's work item
+//!   (`feature_pbi`). The registry only refuses a different one: it never chooses;
 //! - the queued file: written by TCM under the workspace's `upload` folder,
 //!   named `pbi-<number>.json` by TCM. No path is ever read from the registry;
 //! - which work item belongs to which design case: each entry TCM writes
@@ -92,6 +93,21 @@ fn parse_pbi(v: &Option<Value>) -> Option<i32> {
     v.as_ref()?.as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| *n > 0)
 }
 
+/// The PBI when the request names none: the recorded one, or the PBI under the feature.
+async fn resolved_pbi(c: &AdoClient, work_root: &Path, org: &str, feature: &str) -> Result<i32, Failure> {
+    use super::feature_pbi::{upload_target, UploadTarget};
+    // A missing or foreign workspace keeps its own status; the target reads it again.
+    open_in(work_root, feature, Some(org))?;
+    match upload_target(c, work_root, org, feature).await.map_err(|e| fail(502, e))? {
+        UploadTarget::Recorded { pbi } | UploadTarget::FromFeature { pbi } => Ok(pbi.id),
+        UploadTarget::Choose { candidates } => {
+            let list = candidates.iter().map(|p| format!("#{} {}", p.id, p.title).trim().to_string()).collect::<Vec<_>>().join("; ");
+            Err(fail(409, format!("More than one PBI is under the feature: {list}. Do not pick one: ask the person which one, then call skill_upload again with pbi.")))
+        }
+        UploadTarget::NotFound { reason } => Err(fail(404, format!("No PBI was found under the feature: {reason} Call skill_upload again with pbi."))),
+    }
+}
+
 fn save_registry(dir: &Path, reg: &mut Registry) -> Result<(), Failure> {
     save(dir, reg).map_err(|e| fail(500, e))
 }
@@ -168,10 +184,17 @@ fn appended(existing: Option<Value>, new: Vec<Value>) -> Value {
 async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body: &str) -> Result<Value, Failure> {
     let req: UploadBody = serde_json::from_str(body).map_err(|_| fail(400, BAD_REQUEST))?;
     let feature = req.feature.trim();
-    let pbi = parse_pbi(&req.pbi).ok_or_else(|| fail(400, BAD_REQUEST))?;
+    let given = match &req.pbi {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(parse_pbi(&req.pbi).ok_or_else(|| fail(400, BAD_REQUEST))?),
+    };
     if ctx.org.trim().is_empty() {
         return Err(fail(503, SIGN_IN_FIRST));
     }
+    let pbi = match given {
+        Some(pbi) => pbi,
+        None => resolved_pbi(c, work_root, &ctx.org, feature).await?,
+    };
     // The queue that receives the cases is the selected PBI's: nothing is read or written otherwise.
     if ctx.current_pbi.as_ref().map(|p| p.id) != Some(pbi) {
         return Err(fail(409, SELECT_PBI_FIRST.replace("{pbi}", &pbi.to_string())));

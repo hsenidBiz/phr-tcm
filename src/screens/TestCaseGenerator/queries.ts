@@ -11,6 +11,7 @@ export const generatorKeys = {
   file: (org: string, feature: string, path: string, cleared: string | null) => ["skill-file", org, feature, path, cleared] as const,
   designCases: (org: string, feature: string, pbi: number | null, cleared: string | null) => ["skill-design-cases", org, feature, pbi, cleared] as const,
   journeys: (org: string, feature: string, cleared: string | null) => ["skill-journeys", org, feature, cleared] as const,
+  uploadTarget: (org: string, feature: string) => ["skill-upload-target", org, feature] as const,
   picture: (org: string, feature: string, path: string, cleared: string | null) => ["skill-picture", org, feature, path, cleared] as const,
   questions: (org: string, key: string) => ["skill-questions", org, key] as const,
   history: (org: string) => ["skill-history", org] as const,
@@ -19,7 +20,7 @@ export const generatorKeys = {
 };
 
 /** The first key part of every read of one workspace's files: what a change to the workspace makes stale. */
-export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture", "skill-journeys"]);
+export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture", "skill-journeys", "skill-upload-target"]);
 
 export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary[], Error> {
   return useQuery({
