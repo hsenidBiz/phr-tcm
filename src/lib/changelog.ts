@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.14",
+    date: "2026-12-11",
+    items: [
+      "Test Case Generator (Experimental): Clear no longer gets stuck on test cases that were sent to the queue but never uploaded: it says how many there are and offers to discard them and move the feature to History",
+      "Test Case Generator (Experimental): clearing a feature also takes its queued test cases out of Import Test Cases, so they cannot be uploaded afterwards",
+    ],
+  },
+  {
     version: "2.5.3-beta.13",
     date: "2026-12-11",
     items: [
