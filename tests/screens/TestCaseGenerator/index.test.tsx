@@ -33,7 +33,7 @@ function renderScreen(answers: Record<string, unknown>, over: Partial<Parameters
 const PAGE = readFileSync(resolve(__dirname, "../../../src-tauri/tests/fixtures/answers/questions-page.md"), "utf8");
 const PAGE_READ = {
   state: "page", title: "Leave", page_path: "/HR/Leave/Test Analysis/Questions and answers", text: PAGE, version: '"v1"',
-  answering_as: "Avin Alwis", newer_on_wiki: false,
+  answering_as: "Avin Alwis", newer_on_wiki: false, store: "wiki",
 };
 const HIT = { file_name: "Leave.md", path: "/HR/Leave", wiki_name: "HR.wiki", wiki_id: "w", project: "HR", highlights: "" };
 

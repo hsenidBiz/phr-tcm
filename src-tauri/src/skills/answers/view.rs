@@ -40,8 +40,8 @@ pub enum AnswerTarget {
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum QuestionsRead {
-    LocalOnly,
-    NotPublished,
+    /// A workspace with no local questions file and no questions page on the wiki.
+    NoQuestionsYet,
     Page {
         title: String,
         page_path: String,
@@ -49,7 +49,20 @@ pub enum QuestionsRead {
         version: String,
         answering_as: Option<String>,
         newer_on_wiki: bool,
+        store: AnswerStore,
     },
+}
+
+/// Where the questions were read from, and so where the answers are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerStore {
+    /// The feature's page on the wiki.
+    Wiki,
+    /// The workspace's own file, because the wiki has no questions page yet.
+    Workspace,
+    /// The workspace's own file, because the analysis is local only.
+    WorkspaceLocalOnly,
 }
 
 /// The answers the person wrote, and the page version they were written against.

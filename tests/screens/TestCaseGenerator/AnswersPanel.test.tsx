@@ -18,7 +18,7 @@ const FILLED = readFileSync(resolve(FIX, "questions-page.filled.md"), "utf8");
 const PAGE_PATH = "/HR/Leave/Test Analysis/Questions and answers";
 const PAGE_READ = {
   state: "page", title: "Leave", page_path: PAGE_PATH, text: PAGE, version: '"v1"',
-  answering_as: "Avin Alwis", newer_on_wiki: false,
+  answering_as: "Avin Alwis", newer_on_wiki: false, store: "wiki",
 };
 const TARGET: AnswerTarget = { kind: "workspace", feature: "leave" };
 const REQUEST = { version: '"v1"', answers: [{ q: 1, answer: "Yes", document_updated: null }], role: "ba" };
@@ -188,19 +188,9 @@ test("with_no_name_save_is_unavailable", async () => {
   expect(screen.getByRole("button", { name: "Save answers" })).toBeDisabled();
 });
 
-test("local only, not published and newer on the wiki say so", async () => {
-  setup({ skill_questions_read: { state: "local_only" } });
-  expect(await screen.findByText(
-    "The analysis is local only: its questions are not on the wiki, so there is nothing to answer here.",
-  )).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Save answers" })).toBeNull();
-});
-
-test("not published says so", async () => {
-  setup({ skill_questions_read: { state: "not_published" } });
-  expect(await screen.findByText(
-    "The questions are not on the wiki yet. They can be answered here once the analysis is published.",
-  )).toBeInTheDocument();
+test("no questions yet says so", async () => {
+  setup({ skill_questions_read: { state: "no_questions_yet" } });
+  expect(await screen.findByText("The analysis has not written its questions yet.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Save answers" })).toBeNull();
 });
 

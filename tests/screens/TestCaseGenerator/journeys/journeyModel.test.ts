@@ -146,10 +146,10 @@ test("uacPattern matches the whole label only", () => {
 
 test("openQuestionNumbers reads the unanswered questions of a page", () => {
   const page: QuestionsRead = {
-    state: "page", title: "t", page_path: "/p", text: PAGE, version: "v", answering_as: null, newer_on_wiki: false,
+    state: "page", title: "t", page_path: "/p", text: PAGE, version: "v", answering_as: null, newer_on_wiki: false, store: "wiki",
   };
   expect(openQuestionNumbers(page)).toEqual(new Set([1, 4]));
-  expect(openQuestionNumbers({ state: "local_only" }).size).toBe(0);
+  expect(openQuestionNumbers({ state: "no_questions_yet" }).size).toBe(0);
   expect(openQuestionNumbers(undefined).size).toBe(0);
 });
 

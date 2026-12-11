@@ -5,7 +5,7 @@ use std::path::Path;
 use v2_lib::ado::AdoClient;
 use v2_lib::skills::answers::fill::not_open;
 use v2_lib::skills::answers::save::{
-    preview_answers, save_answers, Signer, FORBIDDEN_WRITE, LOCAL_ONLY_SAVE, SAVE_FAILED, SHOWN_MOVED,
+    preview_answers, save_answers, Signer, FORBIDDEN_WRITE, SAVE_FAILED, SHOWN_MOVED,
 };
 use v2_lib::skills::answers::view::{
     AnswerInput, AnswerRole, AnswerTarget, AnswersPreview, AnswersRequest, AnswersSaved,
@@ -191,18 +191,6 @@ async fn answers_that_differ_from_what_was_shown_are_refused() {
     workspace(tmp.path(), false);
     let r = save_answers(&client(&s), tmp.path(), "org", &ws(), &req(), &text_sha(PAGE), &signer()).await;
     assert_eq!(r, Err(SHOWN_MOVED.to_string()));
-}
-
-#[tokio::test]
-async fn a_local_only_workspace_saves_nothing() {
-    let s = MockServer::start().await;
-    let tmp = tempfile::tempdir().unwrap();
-    workspace(tmp.path(), true);
-    let r = save_answers(&client(&s), tmp.path(), "org", &ws(), &req(), &text_sha(FILLED), &signer()).await;
-    assert_eq!(r, Err(LOCAL_ONLY_SAVE.to_string()));
-    let p = preview_answers(&client(&s), tmp.path(), "org", &ws(), &req(), &signer()).await;
-    assert_eq!(p, Err(LOCAL_ONLY_SAVE.to_string()));
-    assert!(s.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]

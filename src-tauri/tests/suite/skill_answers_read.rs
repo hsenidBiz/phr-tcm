@@ -5,7 +5,7 @@ use std::path::Path;
 use v2_lib::ado::AdoClient;
 use v2_lib::skills::answers::read::read_questions;
 use v2_lib::skills::answers::target::{NO_FEATURE_PAGE, NO_QUESTIONS_PAGE, NO_VERSION};
-use v2_lib::skills::answers::view::{AnswerTarget, QuestionsRead};
+use v2_lib::skills::answers::view::{AnswerStore, AnswerTarget, QuestionsRead};
 use v2_lib::skills::workspace::{new_registry, save, PageRec, WikiBlock, OTHER_ORG};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -84,7 +84,8 @@ async fn a_workspace_reads_the_page_its_registry_names() {
             text: PAGE.into(),
             version: "\"v2\"".into(),
             answering_as: Some("Avin Alwis".into()),
-            newer_on_wiki: true
+            newer_on_wiki: true,
+            store: AnswerStore::Wiki
         }
     );
 }
@@ -105,22 +106,22 @@ async fn the_same_version_as_the_registry_is_not_newer() {
 }
 
 #[tokio::test]
-async fn a_local_only_workspace_reads_nothing() {
+async fn a_local_only_workspace_with_no_file_has_no_questions_yet() {
     let s = MockServer::start().await;
     let tmp = tempfile::tempdir().unwrap();
     workspace(tmp.path(), true, None);
     let r = read_questions(&client(&s), tmp.path(), "org", &ws(), None).await.unwrap();
-    assert_eq!(r, QuestionsRead::LocalOnly);
+    assert_eq!(r, QuestionsRead::NoQuestionsYet);
     assert!(s.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn a_workspace_with_no_questions_page_on_the_wiki_is_not_published() {
+async fn a_workspace_with_no_questions_page_anywhere_has_no_questions_yet() {
     let s = MockServer::start().await;
     let tmp = tempfile::tempdir().unwrap();
     workspace(tmp.path(), false, None);
     let r = read_questions(&client(&s), tmp.path(), "org", &ws(), None).await.unwrap();
-    assert_eq!(r, QuestionsRead::NotPublished);
+    assert_eq!(r, QuestionsRead::NoQuestionsYet);
 }
 
 #[tokio::test]
@@ -149,7 +150,8 @@ async fn a_picked_feature_page_reads_its_questions_child() {
             text: PAGE.into(),
             version: "\"v7\"".into(),
             answering_as: None,
-            newer_on_wiki: false
+            newer_on_wiki: false,
+            store: AnswerStore::Wiki
         }
     );
 }

@@ -169,15 +169,8 @@ export default function AnswersPanel({
           </Button>
         </div>
       )}
-      {q.data?.state === "local_only" && (
-        <p className="text-sm text-muted">
-          The analysis is local only: its questions are not on the wiki, so there is nothing to answer here.
-        </p>
-      )}
-      {q.data?.state === "not_published" && (
-        <p className="text-sm text-muted">
-          The questions are not on the wiki yet. They can be answered here once the analysis is published.
-        </p>
+      {q.data?.state === "no_questions_yet" && (
+        <p className="text-sm text-muted">The analysis has not written its questions yet.</p>
       )}
       {read && (
         <>

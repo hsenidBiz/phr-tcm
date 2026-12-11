@@ -3206,6 +3206,15 @@ export type AnswerInput = {
 /**  Which seat the person answers from. Written next to their name. */
 export type AnswerRole = "ba" | "solution_engineer";
 
+/**  Where the questions were read from, and so where the answers are written. */
+export type AnswerStore = 
+/**  The feature's page on the wiki. */
+"wiki" | 
+/**  The workspace's own file, because the wiki has no questions page yet. */
+"workspace" | 
+/**  The workspace's own file, because the analysis is local only. */
+"workspace_local_only";
+
 /**  Where the questions are: a workspace on this machine, or a feature page on the wiki. */
 export type AnswerTarget = { kind: "workspace"; feature: string } | { kind: "wiki"; project: string; wiki: string; path: string };
 
@@ -7718,7 +7727,9 @@ export type PwRunning = {
 };
 
 /**  What reading a feature's questions page found. */
-export type QuestionsRead = { state: "local_only" } | { state: "not_published" } | { state: "page"; title: string; page_path: string; text: string; version: string; answering_as: string | null; newer_on_wiki: boolean };
+export type QuestionsRead = 
+/**  A workspace with no local questions file and no questions page on the wiki. */
+{ state: "no_questions_yet" } | { state: "page"; title: string; page_path: string; text: string; version: string; answering_as: string | null; newer_on_wiki: boolean; store: AnswerStore };
 
 /**
  *  Every field but `text`, `by` and `at` is `#[serde(default)]`: a file

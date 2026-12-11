@@ -8,6 +8,8 @@
 pub mod blocks;
 pub mod fill;
 pub mod guard;
+pub mod local;
+pub mod store;
 pub mod signer;
 pub mod view;
 pub mod read;
