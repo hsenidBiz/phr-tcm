@@ -34,7 +34,11 @@ test("the path matches however it is spelled, and every PBI's list is checked", 
   saveDraftQueue("acme", 1, [tc("A")]);
   saveWatches("acme", 2, [watch(OTHER, [tc("Z")])]);
   saveDraftQueue("acme", 2, [tc("Z")]);
+  saveWatches("acme", 3, [watch(CLEARED, [tc("Y")])]);
+  saveDraftQueue("acme", 3, [tc("Y")]);
   dropStoppedWatches(["c:/work/FEATURE/upload/pbi-138110.json"]);
+  expect(loadWatches("acme", 3)).toEqual([]);
+  expect(loadDraftQueue("acme", 3)).toEqual([]);
   expect(loadWatches("acme", 1)).toEqual([]);
   expect(loadDraftQueue("acme", 1)).toEqual([]);
   expect(loadWatches("acme", 2)).toHaveLength(1);

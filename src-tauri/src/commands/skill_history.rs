@@ -79,8 +79,13 @@ pub async fn clear_with(
         }
     }
     // A watch on the feature's upload folder would make Windows refuse the rename.
+    // The webview drops these (and the queue rows they own) after the clear: the queue files
+    // name them even when no watch is live, which is the usual case once Import has closed.
     let stopped = match crate::skills::workspace::feature_dir_in(&work, &feature) {
-        Ok(live) => crate::filewatch::stop_inside(watch, &live),
+        Ok(live) => {
+            let stopped = crate::filewatch::stop_inside(watch, &live);
+            history::paths_to_drop(&live, stopped)
+        }
         Err(_) => Vec::new(),
     };
     let name = feature.clone();

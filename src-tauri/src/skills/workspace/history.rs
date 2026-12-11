@@ -104,22 +104,45 @@ pub struct QueueState {
     pub unreadable: bool,
 }
 
-/// Counts the cases with no work item id across every `pbi-*.json` under the
-/// feature's `upload` folder. Reads local files only. An unreadable or oversized
-/// file sets `unreadable` (fail closed) and adds nothing.
-pub fn queued_not_uploaded(live: &Path) -> QueueState {
-    let mut state = QueueState::default();
-    let Ok(rd) = std::fs::read_dir(live.join("upload")) else { return state };
+/// The feature's queue files: the regular `upload/pbi-*.json` files (not links, not folders).
+pub fn queue_files(live: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(live.join("upload")) else { return Vec::new() };
+    let mut out = Vec::new();
     for e in rd.flatten() {
         let Ok(name) = e.file_name().into_string() else { continue };
         if !(name.starts_with("pbi-") && name.ends_with(".json")) {
             continue;
         }
         match std::fs::symlink_metadata(e.path()) {
-            Ok(m) if m.is_file() && !is_link(&m) => {}
-            _ => continue,
+            Ok(m) if m.is_file() && !is_link(&m) => out.push(e.path()),
+            _ => {}
         }
-        let doc = match read_capped(&e.path(), MAX_RECORD_BYTES * 16) {
+    }
+    out
+}
+
+/// What the webview must forget when the feature is cleared: the watches that were
+/// stopped, plus every queue file's path (the paths the intake handed the webview),
+/// whether or not a watch was live. A file already named by another spelling is not repeated.
+pub fn paths_to_drop(live: &Path, stopped: Vec<String>) -> Vec<String> {
+    let key = |p: &str| p.replace('/', "\\").to_lowercase();
+    let mut out = stopped;
+    for f in queue_files(live) {
+        let path = f.to_string_lossy().to_string();
+        if !out.iter().any(|o| key(o) == key(&path)) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// Counts the cases with no work item id across every `pbi-*.json` under the
+/// feature's `upload` folder. Reads local files only. An unreadable or oversized
+/// file sets `unreadable` (fail closed) and adds nothing.
+pub fn queued_not_uploaded(live: &Path) -> QueueState {
+    let mut state = QueueState::default();
+    for path in queue_files(live) {
+        let doc = match read_capped(&path, MAX_RECORD_BYTES * 16) {
             Ok(Some(text)) => serde_json::from_str::<serde_json::Value>(crate::import_parser::strip_bom(&text)),
             Ok(None) => continue,
             Err(_) => {

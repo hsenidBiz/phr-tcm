@@ -6,7 +6,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use v2_lib::skills::ask::{self, AskKind, NewAsk};
 use v2_lib::skills::workspace::history::{
     ask_blocks, clear_in, history_in, read_root, rename_error_sentence, stamp_of, valid_stamp, SkillHistoryEntry, ALREADY_CLEARED,
-    ASK_WAITING, IN_USE, NOT_CLEARED, QUEUE_WAITING, RECORD, queued_not_uploaded, queue_waiting, QueueState,
+    ASK_WAITING, IN_USE, NOT_CLEARED, QUEUE_WAITING, RECORD, queued_not_uploaded, queue_waiting, QueueState, paths_to_drop, queue_files,
 };
 use v2_lib::skills::workspace::view::status_in;
 use v2_lib::skills::workspace::{load, save, NO_WORKSPACE, OTHER_ORG, REGISTRY};
@@ -468,4 +468,36 @@ fn stop_inside_reports_only_the_watches_inside_the_folder() {
     let got = stop_inside(&state, &t.path().join("feature"));
     assert_eq!(got, vec![inside.join("pbi-1.json").to_string_lossy().to_string(), inside.join("pbi-2.json").to_string_lossy().to_string()]);
     assert!(stop_inside(&state, &t.path().join("feature")).is_empty());
+}
+
+#[test]
+fn the_queue_files_listed_are_the_pbi_json_files_only() {
+    let t = tempfile::tempdir().unwrap();
+    let live = named(&work_dir(&t.path().join("work")), "one", "One");
+    queue_file_for(&live, 5, serde_json::json!([]));
+    queue_file_for(&live, 8, serde_json::json!([]));
+    let up = live.join("upload");
+    std::fs::write(up.join("notes.json"), "{}").unwrap();
+    std::fs::write(up.join("pbi-9.txt"), "x").unwrap();
+    std::fs::create_dir(up.join("pbi-10.json")).unwrap();
+    let mut got = queue_files(&live);
+    got.sort();
+    assert_eq!(got, vec![up.join("pbi-5.json"), up.join("pbi-8.json")]);
+}
+
+#[test]
+fn the_drop_list_comes_from_the_files_even_when_no_watch_was_live() {
+    let t = tempfile::tempdir().unwrap();
+    let live = named(&work_dir(&t.path().join("work")), "one", "One");
+    queue_file_for(&live, 5, serde_json::json!([{ "design_id": "TC01", "title": "A" }]));
+    let up = live.join("upload");
+    let want = up.join("pbi-5.json").to_string_lossy().to_string();
+    // Import has unmounted, so nothing was stopped: the file still names the path.
+    assert_eq!(paths_to_drop(&live, Vec::new()), vec![want.clone()]);
+    // A stopped watch on the same file (spelled differently) is not listed twice; another one is kept.
+    let spelled = want.replace('\\', "/").to_uppercase();
+    assert_eq!(paths_to_drop(&live, vec![spelled.clone(), "D:/else/q.json".into()]), vec![spelled, "D:/else/q.json".to_string(), ]);
+    // No queue files, no watches: nothing to emit.
+    let bare = named(&work_dir(&t.path().join("work2")), "two", "Two");
+    assert!(paths_to_drop(&bare, Vec::new()).is_empty());
 }

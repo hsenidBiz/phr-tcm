@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useState } from "react";
 import { afterEach, expect, test } from "vitest";
 import ImportFile, { specEntryFor } from "../../src/screens/ImportFile";
+import { useGlobalBackendEvents } from "../../src/app/useBackendEvents";
 import { Toaster } from "../../src/components/ui/toaster";
 import { resetFileWriteQueueForTests } from "../../src/lib/draftWriteQueue";
 
@@ -1553,4 +1554,42 @@ test("while a spec removal is being saved the other remove buttons are disabled"
   expect(first).toBeDisabled();
   finish("stamp-2");
   await waitFor(() => expect(second).toBeEnabled());
+});
+
+function GlobalEvents() {
+  useGlobalBackendEvents();
+  return null;
+}
+
+/// Clearing a feature moves its queue files to History. Import is not on screen
+/// then (it has unwatched everything), so the drop works on what Import left stored.
+test("rows from a cleared feature's queue file are gone when Import mounts again", async () => {
+  const FILE = String.raw`C:\work\feature\upload\pbi-42.json`;
+  // What Import leaves behind after it unmounts: a stored watch, its rows, and one typed row.
+  localStorage.setItem(
+    "tcm-v2-draft:acme/42",
+    JSON.stringify([jsonCase("From the file"), jsonCase("Typed by hand")]),
+  );
+  localStorage.setItem(
+    "tcm-v2-watch:acme/42",
+    JSON.stringify([{ path: FILE, stamp: "s", snapshot: [jsonCase("From the file")] }]),
+  );
+  mockIPC((cmd) => {
+    if (cmd === "file_stamp") return null;
+    if (cmd === "watch_file") return null;
+    if (cmd === "unwatch_file" || cmd === "unwatch_all_files") return null;
+    if (cmd === "list_test_case_fields" || cmd === "pbi_test_cases" || cmd === "test_case_field_values") return [];
+  }, { shouldMockEvents: true });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = render(<QueryClientProvider client={qc}><GlobalEvents /></QueryClientProvider>);
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    await emit("watches-stopped", { paths: [FILE] });
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  host.unmount();
+  renderScreen();
+  expect(await screen.findByText("Typed by hand")).toBeInTheDocument();
+  expect(screen.queryByText("From the file")).toBeNull();
+  expect(localStorage.getItem("tcm-v2-watch:acme/42")).toBeNull();
 });
