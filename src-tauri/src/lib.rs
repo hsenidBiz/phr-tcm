@@ -97,7 +97,7 @@ pub use state::SubmitCancel;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         ai_bridge, ai_tools, api_templates, app_settings, auth, autorun, autorun_publish, autorun_record,
-        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_answers, skill_ask, skill_finder, skill_folders, skill_previews, skill_workspace, skills,
+        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_answers, skill_ask, skill_finder, skill_folders, skill_history, skill_previews, skill_workspace, skills,
         test_files, testplan, upload_journal, workspace, writing_style,
     };
     Builder::<tauri::Wry>::new()
@@ -447,6 +447,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_ask::skill_ask_pending,
             skill_ask::skill_ask_answer,
             skill_workspace::skill_workspaces,
+            skill_history::skill_history,
+            skill_history::skill_workspace_clear,
             skill_workspace::skill_workspace_status,
             skill_workspace::skill_workspace_file,
             skill_workspace::skill_upload,
@@ -724,6 +726,7 @@ pub fn run() {
             match (skills::try_root(app.handle()), app.path().app_local_data_dir()) {
                 (Some(library), Ok(data)) => {
                     skills::runtime::set_pages_root(skills::page_store::pages_dir(&data));
+                    skills::runtime::set_history_root(data.join("skill-history"));
                     skills::runtime::set_roots(library, data.join("skill-work"));
                 }
                 _ => applog::warn("skills: the library and workspace folders could not be resolved; the skill tools stay unavailable"),

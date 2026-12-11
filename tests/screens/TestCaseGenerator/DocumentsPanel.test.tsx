@@ -35,7 +35,7 @@ function renderPanel() {
 test("documents are read from the workspace and drawn sanitised and read only", async () => {
   const { reads, container } = renderPanel();
   expect(await screen.findByRole("heading", { name: "Doc A" })).toBeInTheDocument();
-  expect(reads).toEqual([{ organization: "acme", feature: "leave", path: "requirement/Doc A.md" }]);
+  expect(reads).toEqual([{ organization: "acme", feature: "leave", path: "requirement/Doc A.md", cleared: null }]);
   expect(container.querySelector("[onerror]")).toBeNull();
   expect(screen.getByRole("button", { name: /Doc A/ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText("/tcm:generate-test-cases setup --dir leave")).toBeInTheDocument();
@@ -65,7 +65,7 @@ test("no documents yet says what to run", () => {
 test("a picture under attachments is fetched through the command and shown as a data URL", async () => {
   const { pictures, container } = renderPanel();
   await waitFor(() => expect(container.querySelector('img[src^="data:image/png"]')).not.toBeNull());
-  expect(pictures).toEqual([{ organization: "acme", feature: "leave", path: "requirement/attachments/screen 1.png" }]);
+  expect(pictures).toEqual([{ organization: "acme", feature: "leave", path: "requirement/attachments/screen 1.png", cleared: null }]);
   expect(container.querySelector('img[src^="data:image/png;base64,AAAA"]')).not.toBeNull();
   expect(container.querySelectorAll("img")).toHaveLength(1);
 });

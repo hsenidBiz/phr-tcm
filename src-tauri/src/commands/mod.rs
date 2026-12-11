@@ -33,6 +33,7 @@ pub mod skill_ask;
 pub mod skill_finder;
 pub mod skill_folder_sync;
 pub mod skill_folders;
+pub mod skill_history;
 pub mod skill_previews;
 pub mod skill_workspace;
 pub mod skills;

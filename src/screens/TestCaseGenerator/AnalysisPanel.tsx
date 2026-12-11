@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import MarkdownView from "../../components/MarkdownView";
 import { IconHideDetails, IconShowDetails } from "../../lib/actionIcons";
 import Chart from "./Chart";
@@ -6,6 +6,7 @@ import JourneysView from "./journeys/JourneysView";
 import type { Badge } from "./journeys/journeyModel";
 import { edgeCases, journeyCharts, questionRows, stripLocalImages } from "./model";
 import { useWorkspaceFile } from "./queries";
+import UacLinks from "./UacLinks";
 
 const ANALYSIS = "test-analysis/test-analysis.md";
 const QUESTIONS = "test-analysis/questions-and-answers.md";
@@ -48,7 +49,7 @@ const TH = "px-2 py-1 text-left text-xs font-medium text-muted";
 const TD = "px-2 py-1 align-top text-sm text-text";
 
 /** The analysis stage: journey diagrams, edge cases, questions, read only. */
-export default function AnalysisPanel({ org, feature, files, onBadge = NO_BADGE }: { org: string; feature: string; files: string[]; onBadge?: (b: Badge) => void }) {
+function AnalysisPanelView({ org, feature, files, onBadge = NO_BADGE }: { org: string; feature: string; files: string[]; onBadge?: (b: Badge) => void }) {
   const native = files.includes(JOURNEYS_JSON);
   const charts = journeyCharts(files);
   // The layout is drawn natively; its svg is only the fallback picture.
@@ -108,7 +109,7 @@ export default function AnalysisPanel({ org, feature, files, onBadge = NO_BADGE 
                     <td className={TD}>{e.no}</td>
                     <td className={TD}>{e.journey}</td>
                     <td className={TD}>{e.text}</td>
-                    <td className={TD}>{e.uacs}</td>
+                    <td className={TD}><UacLinks text={e.uacs} onUac={(label) => onBadge({ kind: "uac", label, text: label })} /></td>
                     <td className={TD}>{e.kind}</td>
                   </tr>
                 ))}
@@ -167,3 +168,7 @@ export default function AnalysisPanel({ org, feature, files, onBadge = NO_BADGE 
     </div>
   );
 }
+
+// Typing an answer re-renders the workspace; this panel (and the journeys under it) does not need to re-parse for that.
+const AnalysisPanel = memo(AnalysisPanelView);
+export default AnalysisPanel;

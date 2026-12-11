@@ -4,7 +4,7 @@
 // is kept in state here, so a re-read of the page never clears it.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { commands, type AnswerRole, type AnswerTarget, type AnswersRequest } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
@@ -33,18 +33,28 @@ export default function AnswersPanel({
   org,
   target,
   focus = null,
+  onUac,
+  drafts: heldDrafts,
+  setDrafts: setHeldDrafts,
 }: {
   org: string;
   target: AnswerTarget;
   /** A question badge pressed on the journeys: show that card and put the cursor in its answer. */
   focus?: { q: number; n: number } | null;
+  /** A UAC reference in a question table: open its source in Documents. Only where that tab exists. */
+  onUac?: (label: string) => void;
+  /** What the person typed, kept by a parent that outlives this panel (a tab switch unmounts it). Local when absent. */
+  drafts?: Record<number, AnswerDraft>;
+  setDrafts?: Dispatch<SetStateAction<Record<number, AnswerDraft>>>;
 }) {
   const client = useQueryClient();
   const q = useQuestions(org, target);
   const role = useAnswerRole();
   const [who, setWho] = useState<WhoFilter>("all");
   const [state, setState] = useState<StateFilter>("open");
-  const [drafts, setDrafts] = useState<Record<number, AnswerDraft>>({});
+  const [ownDrafts, setOwnDrafts] = useState<Record<number, AnswerDraft>>({});
+  const drafts = heldDrafts && setHeldDrafts ? heldDrafts : ownDrafts;
+  const setDrafts = heldDrafts && setHeldDrafts ? setHeldDrafts : setOwnDrafts;
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -215,6 +225,7 @@ export default function AnswersPanel({
                       item={item}
                       draft={draftOf(item.q)}
                       disabled={busy}
+                      onUac={onUac}
                       onDraft={(d) => setDrafts((all) => ({ ...all, [item.q]: d }))}
                     />
                   ))}

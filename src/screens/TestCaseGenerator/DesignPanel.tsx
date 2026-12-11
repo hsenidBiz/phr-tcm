@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { ViewRow } from "../ViewCases/ViewRow";
 import DiagramImage from "./DiagramImage";
 import { readDesign, toCaseRow, type DesignCase } from "./model";
+import { useClearedStamp } from "./clearedCopy";
 import { useDesignCases, useWorkspaceFile } from "./queries";
 
 const MAP = "test-design/test-cases.svg";
@@ -25,6 +26,7 @@ export default function DesignPanel({
   /** A Module is saved with the workspace: the upload tags every case with it (or the design's own). */
   moduleSaved?: boolean;
 }) {
+  const cleared = useClearedStamp();
   const hasMap = files.includes(MAP);
   const hasCases = files.includes(CASES);
   const map = useWorkspaceFile(org, feature, hasMap ? MAP : null);
@@ -78,7 +80,7 @@ export default function DesignPanel({
               <p className="text-sm text-muted">
                 {`${design.cases.length} test case${design.cases.length === 1 ? "" : "s"}, ${design.cases.filter((c) => c.ado !== null).length} with an Azure DevOps ID.`}
               </p>
-              {!moduleSaved && design.module === "" && design.cases.length > 0 && (
+              {!moduleSaved && cleared === null && design.module === "" && design.cases.length > 0 && (
                 <p className="text-sm text-muted">The Module tag is added once a Module is saved. The first upload asks for it.</p>
               )}
               {uploads.isError && <p className="text-sm text-danger">{uploads.error.message}</p>}

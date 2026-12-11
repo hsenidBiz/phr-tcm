@@ -88,6 +88,10 @@ export {
   MoveHorizontal as IconFitWidth,
   ArrowRightLeft as IconMoveToPbi,
   Eraser as IconClear,
+  // Moving a Generator feature out of the way into its dated History: an archive box, since nothing is deleted.
+  Archive as IconMoveToHistory,
+  // Opening the list of every Generator feature, live and cleared.
+  History as IconHistory,
   // The magnifier at the start of every search box (components/ui/search-input).
   Search as IconSearch,
   Trash2 as IconRemove,

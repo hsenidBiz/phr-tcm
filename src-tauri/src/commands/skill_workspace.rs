@@ -3,16 +3,27 @@
 //! every one refuses while Experimental features are off.
 
 use crate::skills::workspace::journeys_read::{self, SkillJourneys};
+use crate::skills::workspace::history::read_root;
 use crate::skills::workspace::screen_reads;
 use crate::skills::workspace::view::{self, SkillDesignCaseView, SkillPicture, SkillUploadView, SkillWorkspaceSummary, SkillWorkspaceView};
 
 const FAILED: &str = "That could not be done. Settings → Logs has the details.";
 
-async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+pub(crate) async fn blocking<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(job).await.map_err(|e| {
         crate::applog::warn(format!("skills: a workspace read stopped: {e}"));
         FAILED.to_string()
     })
+}
+
+/// The folder a read looks in: the live workspaces, or a cleared copy's stamp folder.
+/// The history folder is only resolved when a stamp is given.
+fn read_root_of(cleared: Option<&str>) -> Result<std::path::PathBuf, String> {
+    let work = crate::skills::runtime::work_root()?;
+    match cleared {
+        None => Ok(work),
+        Some(_) => read_root(work, &crate::skills::runtime::history_root()?, cleared),
+    }
 }
 
 /// The organization's workspaces, by title.
@@ -27,45 +38,45 @@ pub async fn skill_workspaces(organization: String) -> Result<Vec<SkillWorkspace
 /// One workspace: its stages, the next step, the steps that wait, its files.
 #[tauri::command]
 #[specta::specta]
-pub async fn skill_workspace_status(organization: String, feature: String) -> Result<SkillWorkspaceView, String> {
+pub async fn skill_workspace_status(organization: String, feature: String, cleared: Option<String>) -> Result<SkillWorkspaceView, String> {
     crate::experimental::require()?;
-    let root = crate::skills::runtime::work_root()?;
+    let root = read_root_of(cleared.as_deref())?;
     blocking(move || view::status_in(&root, &organization, &feature)).await?
 }
 
 /// A text file of a workspace, by its path inside the workspace folder.
 #[tauri::command]
 #[specta::specta]
-pub async fn skill_workspace_file(organization: String, feature: String, path: String) -> Result<String, String> {
+pub async fn skill_workspace_file(organization: String, feature: String, path: String, cleared: Option<String>) -> Result<String, String> {
     crate::experimental::require()?;
-    let root = crate::skills::runtime::work_root()?;
+    let root = read_root_of(cleared.as_deref())?;
     blocking(move || view::file_in(&root, &organization, &feature, &path)).await?
 }
 
 /// The design's test cases with the title and tags the upload sends. `pbi` None leaves the PBI tag out.
 #[tauri::command]
 #[specta::specta]
-pub async fn skill_design_cases(organization: String, feature: String, pbi: Option<i32>) -> Result<Vec<SkillDesignCaseView>, String> {
+pub async fn skill_design_cases(organization: String, feature: String, pbi: Option<i32>, cleared: Option<String>) -> Result<Vec<SkillDesignCaseView>, String> {
     crate::experimental::require()?;
-    let root = crate::skills::runtime::work_root()?;
+    let root = read_root_of(cleared.as_deref())?;
     blocking(move || screen_reads::design_cases_in(&root, &organization, &feature, pbi)).await?
 }
 
 /// A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show.
 #[tauri::command]
 #[specta::specta]
-pub async fn skill_workspace_picture(organization: String, feature: String, path: String) -> Result<SkillPicture, String> {
+pub async fn skill_workspace_picture(organization: String, feature: String, path: String, cleared: Option<String>) -> Result<SkillPicture, String> {
     crate::experimental::require()?;
-    let root = crate::skills::runtime::work_root()?;
+    let root = read_root_of(cleared.as_deref())?;
     blocking(move || screen_reads::picture_in(&root, &organization, &feature, &path)).await?
 }
 
 /// The analysis journeys layout as placed geometry, or the reason to show the picture instead.
 #[tauri::command]
 #[specta::specta]
-pub async fn skill_journeys_layout(organization: String, feature: String) -> Result<SkillJourneys, String> {
+pub async fn skill_journeys_layout(organization: String, feature: String, cleared: Option<String>) -> Result<SkillJourneys, String> {
     crate::experimental::require()?;
-    let root = crate::skills::runtime::work_root()?;
+    let root = read_root_of(cleared.as_deref())?;
     blocking(move || journeys_read::journeys_in(&root, &organization, &feature)).await?
 }
 

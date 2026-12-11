@@ -93,3 +93,16 @@ test("a layout that fails its checks shows the picture with the check's sentence
   expect(within(screen.getByRole("list", { name: "Journeys layout checks" })).getByText("no nodes")).toBeInTheDocument();
   expect(await screen.findByRole("img", { name: "User journeys" })).toBeInTheDocument();
 });
+
+test("a UAC in the edge cases opens its source through onBadge", async () => {
+  const onBadge = vi.fn();
+  mockIPC((cmd, args) => (cmd === "skill_workspace_file" ? FILES[(args as { path: string }).path] : null));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AnalysisPanel org="acme" feature="leave" files={["test-analysis/test-analysis.md"]} onBadge={onBadge} />
+    </QueryClientProvider>,
+  );
+  const edge = await screen.findByRole("table", { name: "Edge cases" });
+  fireEvent.click(within(edge).getByRole("button", { name: "Show UAC 1.2 in Documents" }));
+  expect(onBadge).toHaveBeenCalledWith({ kind: "uac", label: "UAC 1.2", text: "UAC 1.2" });
+});

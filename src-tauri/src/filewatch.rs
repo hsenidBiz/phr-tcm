@@ -86,6 +86,20 @@ pub struct FileWatch {
 #[derive(Default)]
 pub struct FileWatchState(pub Mutex<std::collections::HashMap<String, FileWatch>>);
 
+/// What a failed watch tells the person: no path, no OS text. The raw kind goes to the log.
+pub const WATCH_FAILED: &str = "This file can't be followed for changes any more. It may have been moved or deleted.";
+
+fn watch_failed(step: &str, e: &notify::Error) -> String {
+    let kind = match &e.kind {
+        notify::ErrorKind::Io(io) => format!("{:?}", io.kind()),
+        notify::ErrorKind::PathNotFound => "PathNotFound".to_string(),
+        notify::ErrorKind::MaxFilesWatch => "MaxFilesWatch".to_string(),
+        _ => "Other".to_string(),
+    };
+    crate::applog::warn(format!("filewatch: could not watch ({step}): {kind}"));
+    WATCH_FAILED.to_string()
+}
+
 /// Watch `path` for content changes, emitting `WatchedFileChanged` on each
 /// one. Watching a path already watched replaces that one watch and leaves
 /// the others alone.
@@ -112,19 +126,19 @@ where
     let dir = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| format!("{path} has no folder to watch"))?
+        .ok_or_else(|| WATCH_FAILED.to_string())?
         .to_path_buf();
     let name = target
         .file_name()
-        .ok_or_else(|| format!("{path} is not a file"))?
+        .ok_or_else(|| WATCH_FAILED.to_string())?
         .to_os_string();
 
     let (tx, rx) = mpsc::channel();
     let mut watcher =
-        notify::recommended_watcher(tx).map_err(|e| format!("Could not start watching: {e}"))?;
+        notify::recommended_watcher(tx).map_err(|e| watch_failed("start", &e))?;
     watcher
         .watch(&dir, RecursiveMode::NonRecursive)
-        .map_err(|e| format!("Could not watch {}: {e}", dir.display()))?;
+        .map_err(|e| watch_failed("folder", &e))?;
 
     let emit_for = target.clone();
     let mut last = stamp(&target);
@@ -234,4 +248,26 @@ pub fn watched_paths(state: &FileWatchState) -> Vec<String> {
     let mut out: Vec<String> = state.0.lock().unwrap().keys().cloned().collect();
     out.sort();
     out
+}
+
+/// Stop every watch whose file lies inside `dir` (compared on the canonical
+/// path where both exist, else as written). A directory watch on a folder
+/// inside `dir` makes Windows refuse to rename `dir`. Returns how many stopped.
+pub fn stop_inside(state: &FileWatchState, dir: &Path) -> usize {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let root = canon(dir);
+    let mut map = state.0.lock().unwrap();
+    let inside: Vec<String> = map
+        .keys()
+        .filter(|k| {
+            let p = Path::new(k.as_str());
+            let parent = p.parent().map(canon).unwrap_or_else(|| p.to_path_buf());
+            parent.starts_with(&root)
+        })
+        .cloned()
+        .collect();
+    for k in &inside {
+        map.remove(k);
+    }
+    inside.len()
 }

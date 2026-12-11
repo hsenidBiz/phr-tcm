@@ -2,16 +2,14 @@
 // Rust returns, or, when the layout fails its checks, the picture as before
 // with the reason and the checks' own sentences.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { JourneyGeometry } from "../../../bindings";
 import { Button } from "../../../components/ui/button";
-import { Select } from "../../../components/ui/select";
 import { IconFullScreen } from "../../../lib/actionIcons";
 import Chart from "../Chart";
 import { useJourneys, useQuestions } from "../queries";
 import JourneyCanvas from "./JourneyCanvas";
-import { JOURNEY_KINDS } from "./journeyKinds";
 import { openQuestionNumbers, uacOptions, type Badge } from "./journeyModel";
 import JourneysFullScreen from "./JourneysFullScreen";
+import JourneysToolbar from "./JourneysToolbar";
 
 type Props = { org: string; feature: string; svgPath: string | null; label: string; onBadge: (b: Badge) => void };
 
@@ -21,6 +19,7 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
   const questions = useQuestions(org, { kind: "workspace", feature }, { refetchOnMount: false });
   const [foldedAll, setFolded] = useState<ReadonlySet<number>>(new Set());
   const [uac, setUac] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -67,10 +66,7 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
 
   const header = (
     <div className="flex flex-wrap items-center gap-2">
-      <Select aria-label="Show steps for" className="w-44" value={uac ?? ""} onChange={(e) => setUac(e.target.value === "" ? null : e.target.value)}>
-        <option value="">Every UAC</option>
-        {uacs.map((u) => <option key={u} value={u}>{u}</option>)}
-      </Select>
+      <JourneysToolbar geometry={geometry} uacs={uacs} uac={uac} onUac={setUac} />
       <Button ref={opener} size="sm" variant="ghost" onClick={() => setFull(true)}>
         <IconFullScreen aria-hidden />
         Full screen
@@ -81,7 +77,6 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
   return (
     <div className="space-y-2">
       {geometry.subtitle && <p className="text-sm text-muted">{geometry.subtitle}</p>}
-      <Legend geometry={geometry} />
       <JourneyCanvas
         geometry={geometry}
         label={label}
@@ -90,6 +85,8 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
         uac={uac}
         openQuestions={openQuestions}
         onBadge={onBadge}
+        selected={selected}
+        onSelect={setSelected}
         header={header}
       />
       {full && usable && (
@@ -99,29 +96,15 @@ export default function JourneysView({ org, feature, svgPath, label, onBadge }: 
           folded={folded}
           onToggleLane={toggle}
           uac={uac}
+          uacs={uacs}
+          onUac={setUac}
           openQuestions={openQuestions}
           onBadge={onBadge}
+          selected={selected}
+          onSelect={setSelected}
           onClose={() => { setFull(false); opener.current?.focus(); }}
         />
       )}
     </div>
-  );
-}
-
-function Legend({ geometry }: { geometry: JourneyGeometry }) {
-  const present = new Set(geometry.nodes.map((n) => n.kind));
-  const kinds = (Object.keys(JOURNEY_KINDS) as (keyof typeof JOURNEY_KINDS)[]).filter((k) => present.has(k));
-  return (
-    <ul aria-label="Legend" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-      {kinds.map((k) => {
-        const Glyph = JOURNEY_KINDS[k].Icon;
-        return (
-          <li key={k} className="flex items-center gap-1.5">
-            <Glyph aria-hidden className="size-3.5" />
-            {JOURNEY_KINDS[k].word}
-          </li>
-        );
-      })}
-    </ul>
   );
 }

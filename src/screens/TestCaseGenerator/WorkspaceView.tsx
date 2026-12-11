@@ -1,0 +1,133 @@
+import { useCallback, useRef, useState } from "react";
+import type { PbiHit } from "../../bindings";
+import type { AnswerDraft } from "./QuestionCard";
+import { Skeleton } from "../../components/ui/skeleton";
+import { cn } from "../../lib/cn";
+import AnalysisPanel from "./AnalysisPanel";
+import AnswersPanel from "./AnswersPanel";
+import DesignPanel from "./DesignPanel";
+import DocumentsPanel from "./DocumentsPanel";
+import type { Badge, Seek } from "./journeys/journeyModel";
+import { useClearedStamp } from "./clearedCopy";
+import { answerTargetKey, useWorkspaceStatus } from "./queries";
+import RetryLine from "./RetryLine";
+import SendToQueue from "./SendToQueue";
+import StageTable from "./StageTable";
+
+type Tab = "documents" | "analysis" | "design" | "queue";
+const ALL_TABS: { id: Tab; label: string }[] = [
+  { id: "documents", label: "Documents" },
+  { id: "analysis", label: "Analysis" },
+  { id: "design", label: "Design" },
+  { id: "queue", label: "Send to queue" },
+];
+const READ_ONLY_TABS = ALL_TABS.filter((t) => t.id !== "queue");
+
+/**
+ * One feature's workspace: the stage table and its tabs. It reads its own status, so a
+ * ClearedCopy provider above it makes every read come from that copy.
+ * `hidden` keeps the state (tab, seek) while something else is on screen in its place.
+ */
+export default function WorkspaceView({
+  org,
+  project,
+  feature,
+  pbi,
+  hidden,
+  onOpenImport,
+}: {
+  org: string;
+  project: string;
+  feature: string | null;
+  pbi: PbiHit | null;
+  hidden: boolean;
+  onOpenImport: () => void;
+}) {
+  const status = useWorkspaceStatus(org, feature);
+  // Inside a cleared copy nothing here changes anything: no setup line, no questions, no queue.
+  const stamp = useClearedStamp();
+  const readOnly = stamp !== null;
+  const [tab, setTab] = useState<Tab>("documents");
+  // A journeys badge sends the person to the document line or the question it names; n counts presses.
+  // The seek belongs to the org and feature it was made in.
+  const [made, setMade] = useState<{ seek: Seek | null; org: string; feature: string | null } | null>(null);
+  const presses = useRef(0);
+  // A switch of org or feature ends the seek for good: adjust state while rendering, so nothing replays on the way back.
+  // The answers being typed live here too: a UAC link switches tabs, which unmounts the answers panel.
+  const [drafts, setDrafts] = useState<Record<number, AnswerDraft>>({});
+  const scope = `${org}|${feature ?? ""}|${stamp ?? ""}`;
+  const [scopeSeen, setScopeSeen] = useState(scope);
+  if (scopeSeen !== scope) {
+    setScopeSeen(scope);
+    setMade(null);
+    setDrafts({});
+  }
+  const seek = made && made.org === org && made.feature === feature ? made.seek : null;
+  const setSeek = (sk: Seek | null) => setMade({ seek: sk, org, feature });
+  const onBadge = useCallback(
+    (b: Badge) => {
+      const n = ++presses.current;
+      if (b.kind === "uac") {
+        setTab("documents");
+        setMade({ seek: { kind: "uac", label: b.label, n }, org, feature });
+      } else {
+        setTab("analysis");
+        setMade({ seek: b.num !== null ? { kind: "question", q: b.num, n } : null, org, feature });
+      }
+    },
+    [org, feature],
+  );
+
+  // Something else is on screen: drop a pending seek so it cannot replay when this comes back.
+  if (hidden && made !== null) setMade(null);
+  if (hidden || !feature) return null;
+  if (status.isLoading) return <Skeleton className="h-24 w-full" />;
+  if (status.error) return <RetryLine error={status.error} refetch={status.refetch} />;
+  const view = status.data;
+  if (!view) return null;
+  return (
+    <>
+      <StageTable status={view} pbiId={pbi?.id ?? null} readOnly={readOnly} />
+      <div role="tablist" aria-label="Workspace" className="flex gap-1 border-b border-border">
+        {(readOnly ? READ_ONLY_TABS : ALL_TABS).map(({ id, label }) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={tab === id}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-1.5 text-sm font-medium transition-colors",
+              tab === id ? "border-accent text-text" : "border-transparent text-muted hover:text-accent",
+            )}
+            onClick={() => {
+              setTab(id);
+              setSeek(null);
+            }}
+          >
+            <span className="label-trim">{label}</span>
+          </button>
+        ))}
+      </div>
+      {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} seek={seek?.kind === "uac" ? seek : null} />}
+      {tab === "analysis" && (
+        <div className="space-y-5">
+          {!readOnly && (
+            <AnswersPanel
+              key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`}
+              org={org}
+              target={{ kind: "workspace", feature }}
+              focus={seek?.kind === "question" ? seek : null}
+              drafts={drafts}
+              setDrafts={setDrafts}
+              onUac={(label) => onBadge({ kind: "uac", label, text: label })}
+            />
+          )}
+          <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} onBadge={onBadge} />
+        </div>
+      )}
+      {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}
+      {tab === "queue" && !readOnly && (
+        <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onOpenImport={onOpenImport} />
+      )}
+    </>
+  );
+}

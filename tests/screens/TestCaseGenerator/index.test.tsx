@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, expect, test, vi } from "vitest";
 import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
 import { setGeneratorFeature } from "../../../src/lib/generatorFeature";
+import { stampDate } from "../../../src/screens/TestCaseGenerator/clearedCopy";
 import { GEOMETRY } from "./journeys/geometry.fixture";
 
 afterEach(() => { clearMocks(); localStorage.clear(); setGeneratorFeature(null); });
@@ -400,4 +401,186 @@ test("a badge seek is gone for good after a switch, so coming back does not repl
   await new Promise((r) => setTimeout(r, 50));
   expect(document.activeElement).not.toBe(back);
   expect(screen.getByRole("combobox", { name: "Show" })).toHaveTextContent("Open");
+});
+
+// ---- Clear to History ----
+const STAMP = "20261211T093012Z";
+const THREE = [
+  { feature: "a", title: "Alpha", feature_path: "/HR/Alpha" },
+  { feature: "b", title: "Beta", feature_path: "/HR/Beta" },
+  { feature: "c", title: "Gamma", feature_path: "/HR/Gamma" },
+];
+const hrow = (feature: string, title: string, cleared: string | null) => ({
+  feature, title, feature_path: `/HR/${title}`, wiki: "HR.wiki", local_only: false, module: null, feature_name: null, area: null,
+  analysis: "pending", design: "pending", upload: "pending", case_ids: [], cleared,
+});
+
+function renderClear(over: { fileArgs?: unknown[]; statusArgs?: unknown[]; clearArgs?: unknown[]; workspaces?: unknown[]; history?: unknown[]; status?: object } = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated: unknown[] = [];
+  let cleared = false;
+  const orig = qc.invalidateQueries.bind(qc);
+  qc.invalidateQueries = ((f: { queryKey?: unknown }) => { invalidated.push(f?.queryKey); return orig(f as never); }) as never;
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return cleared ? [] : (over.workspaces ?? THREE);
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_history") return over.history ?? [hrow("a", "Alpha", null), hrow("old", "Old", STAMP)];
+    if (cmd === "skill_workspace_status") { over.statusArgs?.push(args); return { ...STATUS, ...(over.status ?? {}), feature: (args as { feature: string }).feature }; }
+    if (cmd === "skill_workspace_file") { over.fileArgs?.push(args); return "Some text"; }
+    if (cmd === "skill_workspace_clear") { cleared = true; over.clearArgs?.push(args); return hrow((args as { feature: string }).feature, "x", STAMP); }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  return { invalidated };
+}
+
+test("Clear and confirm invalidates the lists and selects the row after the cleared one", async () => {
+  setGeneratorFeature("b");
+  const clearArgs: unknown[] = [];
+  const { invalidated } = renderClear({ clearArgs });
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Move to History" }));
+  await waitFor(() => expect(clearArgs).toEqual([{ organization: "acme", feature: "b" }]));
+  await waitFor(() => expect(localStorage.getItem("tcm-v2-generator-feature")).toBe("c"));
+  expect(invalidated).toContainEqual(["skill-workspaces", "acme"]);
+  expect(invalidated).toContainEqual(["skill-history"]);
+});
+
+test("clearing the last row selects the one before; clearing the only one shows the empty line", async () => {
+  setGeneratorFeature("c");
+  renderClear();
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Move to History" }));
+  await waitFor(() => expect(localStorage.getItem("tcm-v2-generator-feature")).toBe("b"));
+});
+
+test("clearing the only feature runs the clear and shows the empty state", async () => {
+  setGeneratorFeature("leave");
+  const clearArgs: unknown[] = [];
+  renderClear({ workspaces: ONE, clearArgs });
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Move to History" }));
+  await waitFor(() => expect(clearArgs).toEqual([{ organization: "acme", feature: "leave" }]));
+  expect(await screen.findByText(/No workspace yet/)).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Stages" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Move to History" })).toBeNull();
+  expect(localStorage.getItem("tcm-v2-generator-feature")).toBeNull();
+});
+
+test("Cancel on the confirm keeps everything", async () => {
+  const clearArgs: unknown[] = [];
+  renderClear({ workspaces: ONE, clearArgs });
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("button", { name: "Move to History" })).toBeNull();
+  expect(clearArgs).toEqual([]);
+});
+
+test("a cleared copy shows the banner, reads through the stamp and offers nothing to change", async () => {
+  const statusArgs: unknown[] = [];
+  const fileArgs: unknown[] = [];
+  renderClear({ workspaces: ONE, statusArgs, fileArgs, status: { inputs: [{ kind: "requirement", page: "p", file: "requirement/A.md", version: null }] } });
+  await screen.findByRole("table", { name: "Stages" });
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Old/ }));
+  expect(await screen.findByText(/^Cleared on .+\. Read-only\.$/)).toBeInTheDocument();
+  expect(screen.getByText(`Cleared on ${stampDate(STAMP).toLocaleString()}. Read-only.`)).toBeInTheDocument();
+  await waitFor(() => expect(statusArgs).toContainEqual({ organization: "acme", feature: "old", cleared: STAMP }));
+  await waitFor(() => expect(fileArgs).toContainEqual({ organization: "acme", feature: "old", path: "requirement/A.md", cleared: STAMP }));
+  expect(screen.queryByRole("tab", { name: "Send to queue" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Set up another feature" })).toBeNull();
+  expect(screen.queryByText(/generate-test-cases/)).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  expect(screen.queryByRole("heading", { name: "Waiting on an answer" })).toBeNull();
+  expect(screen.queryByRole("region", { name: /Questions/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByText(/^Cleared on/)).toBeNull());
+  expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
+});
+
+test("a UAC link on the Analysis tab switches to the Documents tab", async () => {
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return [{ feature: "leave", title: "Leave", feature_path: "/HR/Leave" }];
+    if (cmd === "skill_workspace_status") return { ...STATUS, files: ["test-analysis/test-analysis.md"] };
+    if (cmd === "skill_workspace_file") return "### Apply\n#### Edge cases\n| No. | Edge case | UACs | Derived or stated |\n|---|---|---|---|\n| EC1 | No balance. | UAC 1.2 | Stated |\n";
+    if (cmd === "skill_questions_read") return { state: "not_published" };
+    void args;
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show UAC 1.2 in Documents" }));
+  expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("a UAC link in a question card keeps the answer being typed", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  mockIPC((cmd) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_workspace_status") return STATUS;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_questions_read") return PAGE_READ;
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes, half days count" } });
+  // The UAC links sit in Q2's edge case table, which the Answered view shows.
+  fireEvent.click(screen.getByRole("combobox", { name: "Show" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Answered" }));
+  fireEvent.click((await screen.findAllByRole("button", { name: /^Show UAC .* in Documents$/ }))[0]);
+  expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("textbox", { name: "Answer to Q1" })).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  expect(await screen.findByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes, half days count");
+});
+
+test("a cleared copy's journeys carry the stamp, draw no question dot and never read the questions", async () => {
+  const layoutArgs: unknown[] = [];
+  const questionReads: unknown[] = [];
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mockIPC((cmd, args) => {
+    if (cmd === "skills_list_installed") return INSTALLED;
+    if (cmd === "skill_workspaces") return ONE;
+    if (cmd === "skill_ask_pending") return null;
+    if (cmd === "skill_history") return [hrow("leave", "Leave", null), hrow("old", "Old", STAMP)];
+    if (cmd === "skill_workspace_status") return { ...STATUS, feature: (args as { feature: string }).feature, files: ["test-analysis/test-analysis.md", "test-analysis/journeys.json"] };
+    if (cmd === "skill_workspace_file") return "### Apply\n\nNothing else.";
+    if (cmd === "skill_journeys_layout") { layoutArgs.push(args); return { geometry: GEOMETRY, reason: null, problems: [] }; }
+    if (cmd === "skill_questions_read") { questionReads.push(args); return PAGE_READ; }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("table", { name: "Stages" });
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Old/ }));
+  await screen.findByText(/^Cleared on .+\. Read-only\.$/);
+  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  await waitFor(() => expect(layoutArgs).toContainEqual({ organization: "acme", feature: "old", cleared: STAMP }));
+  await screen.findByRole("button", { name: /^Open UAC .* in the documents$/ });
+  // The chart is drawn (its question badges are there) but no badge carries the open-question dot.
+  expect(screen.getAllByRole("button", { name: /^Show Q\d+ in the answers/ }).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: /in the answers \(open\)$/ })).toBeNull();
+  expect(questionReads).toEqual([]);
 });

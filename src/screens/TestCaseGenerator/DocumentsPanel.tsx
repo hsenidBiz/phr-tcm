@@ -7,6 +7,7 @@ import CommandLine from "./CommandLine";
 import { commandLine, stripLocalImages, wikiMarkdown } from "./model";
 import { useWorkspacePictures } from "./pictures";
 import { uacPattern } from "./journeys/journeyModel";
+import { useClearedStamp } from "./clearedCopy";
 import { useWorkspaceFile, workspaceFileQuery } from "./queries";
 
 const GROUPS: { kind: string; label: string }[] = [
@@ -38,6 +39,7 @@ export default function DocumentsPanel({
   const markedN = useRef(0);
   const body = useRef<HTMLDivElement>(null);
   const picked = inputs.find((i) => i.file === pickedFile) ?? inputs[0] ?? null;
+  const cleared = useClearedStamp();
   const read = useWorkspaceFile(org, feature, picked?.file ?? null);
   const pictures = useWorkspacePictures(org, feature, picked?.kind ?? "requirement");
 
@@ -45,7 +47,7 @@ export default function DocumentsPanel({
   const pending = seek !== null && seek.n !== doneN ? seek : null;
   const ordered = [...inputs.filter((i) => i.kind === "requirement"), ...inputs.filter((i) => i.kind !== "requirement")];
   const all = useQueries({
-    queries: ordered.map((i) => ({ ...workspaceFileQuery(org, feature, i.file), enabled: pending !== null })),
+    queries: ordered.map((i) => ({ ...workspaceFileQuery(org, feature, i.file, cleared), enabled: pending !== null })),
   });
   const settled = all.every((r) => !r.isPending);
   useEffect(() => {
@@ -78,7 +80,7 @@ export default function DocumentsPanel({
     return <p className="text-sm text-muted">No documents yet. Run setup to download the requirement and solution pages.</p>;
   }
 
-  const refresh = commandLine("setup", { feature });
+  const refresh = cleared === null ? commandLine("setup", { feature }) : null;
   return (
     <div className="flex gap-4">
       <nav aria-label="Documents" className="w-56 shrink-0 space-y-3">
@@ -111,7 +113,7 @@ export default function DocumentsPanel({
       </nav>
       <div className="min-w-0 flex-1 space-y-3">
         <div className="space-y-1.5">
-          <p className="text-sm text-muted">Read only. Downloaded from the wiki. Change it there, then run setup again.</p>
+          <p className="text-sm text-muted">{cleared === null ? "Read only. Downloaded from the wiki. Change it there, then run setup again." : "Read only. Downloaded from the wiki before this copy was cleared."}</p>
           {refresh && <CommandLine line={refresh} label="refresh" />}
         </div>
         {read.isError ? (

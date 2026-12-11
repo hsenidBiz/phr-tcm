@@ -5,6 +5,7 @@
 
 pub mod comment;
 pub mod common;
+pub mod history;
 pub mod journeys_read;
 pub mod linked;
 pub mod links;
@@ -62,7 +63,7 @@ pub fn feature_dir_in(work_root: &Path, feature: &str) -> Result<PathBuf, String
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(dir),
         Err(e) => {
-            crate::applog::warn(format!("skills: could not inspect {}: {e}", dir.display()));
+            crate::applog::warn(format!("skills: could not inspect a feature folder ({:?})", e.kind()));
             Err("That feature's folder could not be read.".to_string())
         }
     }

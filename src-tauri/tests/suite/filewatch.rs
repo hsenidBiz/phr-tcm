@@ -310,3 +310,14 @@ fn write_watched_replaces_the_file_instead_of_rewriting_it_in_place() {
         .collect();
     assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
 }
+
+/// A watch that cannot start says so in one fixed sentence: no folder path, no OS text.
+#[test]
+fn a_failed_watch_names_no_path() {
+    let dir = temp_dir("gone");
+    let missing = dir.0.join("moved-to-history").join("upload").join("pbi-7.json");
+    let state = FileWatchState::default();
+    let err = start_with(&state, &missing.to_string_lossy(), |_| {}).unwrap_err();
+    assert_eq!(err, v2_lib::filewatch::WATCH_FAILED);
+    assert!(!err.contains("moved-to-history") && !err.contains("pbi-7") && !err.contains(&*dir.0.to_string_lossy()));
+}

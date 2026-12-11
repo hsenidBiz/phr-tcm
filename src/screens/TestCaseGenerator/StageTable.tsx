@@ -25,7 +25,7 @@ function Pill({ text, tone }: { text: string; tone: string }) {
   );
 }
 
-export default function StageTable({ status, pbiId }: { status: SkillWorkspaceView; pbiId: number | null }) {
+export default function StageTable({ status, pbiId, readOnly = false }: { status: SkillWorkspaceView; pbiId: number | null; readOnly?: boolean }) {
   const next = (cell: StageStep, label: string) => {
     const blocked = status.blocked.find((b) => b.step === cell);
     if (blocked) return <span className="text-sm text-muted">{sentence(blocked.reason)}</span>;
@@ -51,14 +51,14 @@ export default function StageTable({ status, pbiId }: { status: SkillWorkspaceVi
           <tr className="border-b border-border text-xs text-muted">
             <th scope="col" className="py-1.5 pr-3 font-medium">Stage</th>
             <th scope="col" className="py-1.5 pr-3 font-medium">State</th>
-            <th scope="col" className="py-1.5 font-medium">Next</th>
+            {!readOnly && <th scope="col" className="py-1.5 font-medium">Next</th>}
           </tr>
         </thead>
         <tbody>
           {ROWS.map(({ step, label }) => {
             const stage = status[step];
             const pill = stageLabel(stage.state, step === "upload");
-            const isNext = status.next === step;
+            const isNext = !readOnly && status.next === step;
             return (
               <tr
                 key={step}
@@ -77,13 +77,13 @@ export default function StageTable({ status, pbiId }: { status: SkillWorkspaceVi
                   <Pill text={pill.text} tone={TONE[pill.tone]} />
                   {stage.because && <p className="mt-1 text-xs text-muted">{sentence(stage.because)}</p>}
                 </td>
-                <td className="py-2">{next(step, label)}</td>
+                {!readOnly && <td className="py-2">{next(step, label)}</td>}
               </tr>
             );
           })}
         </tbody>
       </table>
-      {status.next === null && (
+      {!readOnly && status.next === null && (
         <p className="text-sm text-muted">{status.local_only ? `Nothing left to run here. ${LOCAL_ONLY_SENTENCE}` : "Every stage is done."}</p>
       )}
     </div>
