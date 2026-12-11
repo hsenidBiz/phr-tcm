@@ -75,3 +75,37 @@ Considered:
 - How the read result says which store it came from (a field on the page
   result, or a separate state), as long as the webview never sees a path.
 - The size cap on the local read (reuse the workspace's existing caps).
+
+## Addendum: owner additions built in the same round (2026-12-11)
+
+The owner asked for these during the round; each was agreed in the
+conversation before it was built, and ships in the same beta.
+
+- **Neater feature search.** Two-line results (page name, then a
+  `HRMWiki › … › parent` breadcrumb), a bordered list with dividers,
+  `{ID}` template pages hidden.
+- **Assistant questions as markdown.** The ask panel renders its text as
+  markdown, so tables and lists read as such.
+- **Journeys.** Clicking a step lights only the steps before it. The
+  pulse travels at a constant 240 px/s. Standard flowchart shapes in the
+  app and the published picture: system is a Process rectangle, human a
+  User input (manual input) shape, decision a diamond, outcome / stop /
+  question a terminator. Legend words: User input, Process, Decision,
+  Outcome, Not accepted, Open question. The drawing tool's description
+  names every kind, including the red "Not accepted" end.
+- **New wiki pages.** A page the publish will create shows "This page will
+  be added." and its contents rendered, not a diff of added lines.
+- **Publish progress.** While a publish writes, a progress bar replaces the
+  question: uploading files, updating pages, posting the task comment,
+  with a count. It closes on every way out.
+- **Step blocks.** The test-design layout may define named step blocks once
+  (`blocks`) and use them in a case's steps (`{"use": NAME}`, with an
+  optional `expect` that replaces the block's last expected result). TCM
+  expands them before checking; the saved file holds full steps.
+- **The feature's own PBI.** Send to queue uses the PBI recorded for the
+  feature, else the PBI under the feature's work item (the number in the
+  feature page's name); several PBIs give a choice of just those; none
+  falls back to the bar's PBI with a sentence saying so. A failed look-up
+  never falls back: it shows the error with Retry. After a send, the bar
+  switches to that PBI. The assistant's upload may leave out the PBI and
+  is resolved the same way, and still needs that PBI selected in TCM.

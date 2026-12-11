@@ -124,3 +124,18 @@
   6. `git diff --exit-code src/bindings.ts`
 
   All must pass. No commit: the controller writes the changelog line at bump time.
+
+### Tasks 4-12: owner additions (built in this round)
+
+Each had its own brief in the plan workspace and its own task review; see
+the spec's addendum for what each delivers.
+
+- Task 4: neater feature search (webview).
+- Task 5: assistant questions rendered as markdown (webview).
+- Task 6: clicking a step lights only the steps before it (webview).
+- Task 7: flowchart shapes and a constant-speed pulse on the Journeys tab (webview).
+- Task 8: flowchart shapes in the published picture; the drawing tool names every kind (Rust).
+- Task 9: a new wiki page shows its contents, not a diff (webview).
+- Task 10: a progress bar while a publish writes (Rust event + webview).
+- Task 11: reusable step blocks in the test-design layout (Rust).
+- Task 12: Send to queue finds the PBI under the feature (Rust + webview).
