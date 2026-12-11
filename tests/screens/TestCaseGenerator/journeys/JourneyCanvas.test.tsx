@@ -432,4 +432,23 @@ describe("JourneyCanvas", () => {
     expect(seen).toHaveBeenCalledWith(null);
     expect(pulses(container)).toHaveLength(0);
   });
+
+  test("moving the selection from one step to another redraws the pulses as one new layer", () => {
+    const { container } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    const before = pulses(container);
+    expect(before.length).toBeGreaterThan(0);
+    fireEvent.click(card(container, "type"));
+    const after = pulses(container);
+    expect(after.length).toBeGreaterThan(0);
+    for (const p of after) expect(before).not.toContain(p);
+  });
+
+  test("a selection whose step leaves the layout is cleared", () => {
+    const { container, seen, rerenderHeld } = drawHeld();
+    fireEvent.click(card(container, "done"));
+    seen.mockClear();
+    rerenderHeld({ geometry: { ...GEOMETRY, nodes: GEOMETRY.nodes.filter((n) => n.id !== "done") } });
+    expect(seen).toHaveBeenCalledWith(null);
+  });
 });

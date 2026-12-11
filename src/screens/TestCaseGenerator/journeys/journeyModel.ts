@@ -160,8 +160,8 @@ export function routeThrough(g: JourneyGeometry, id: string): Route {
   const out = new Map<string, string[]>();
   const into = new Map<string, string[]>();
   for (const e of g.edges) {
-    out.set(e.from, [...(out.get(e.from) ?? []), e.to]);
-    into.set(e.to, [...(into.get(e.to) ?? []), e.from]);
+    (out.get(e.from) ?? out.set(e.from, []).get(e.from)!).push(e.to);
+    (into.get(e.to) ?? into.set(e.to, []).get(e.to)!).push(e.from);
   }
   const before = reach(id, into).add(id);
   const after = reach(id, out).add(id);

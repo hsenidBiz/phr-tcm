@@ -47,7 +47,7 @@ export default function JourneyCanvas({ geometry, label, folded, onToggleLane, u
 
   const route = useMemo(() => (selected === null ? null : routeThrough(geometry, selected)), [geometry, selected]);
   // A fold or the UAC filter that hides the selected step takes the selection with it.
-  const gone = selected !== null && (hidden.has(selected) || dimmed.has(selected));
+  const gone = selected !== null && (hidden.has(selected) || dimmed.has(selected) || !geometry.nodes.some((n) => n.id === selected));
   useEffect(() => {
     if (gone) onSelect(null);
   }, [gone, onSelect]);

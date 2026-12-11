@@ -138,9 +138,9 @@ function BadgeChip({
         aria-label={`Open ${badge.label} in the documents`}
         className="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent"
         onClick={(e) => {
-          e.stopPropagation();
-          onBadge(badge);
-        }}
+        e.stopPropagation();
+        onBadge(badge);
+      }}
       >
         <span className="label-trim">{badge.text}</span>
       </button>
@@ -153,9 +153,9 @@ function BadgeChip({
       aria-label={`Show Q${badge.q} in the answers${open ? " (open)" : ""}`}
       className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-1.5 text-[10px] text-warning"
       onClick={(e) => {
-          e.stopPropagation();
-          onBadge(badge);
-        }}
+        e.stopPropagation();
+        onBadge(badge);
+      }}
     >
       {open && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
       <span className="label-trim">{`Q${badge.q}`}</span>

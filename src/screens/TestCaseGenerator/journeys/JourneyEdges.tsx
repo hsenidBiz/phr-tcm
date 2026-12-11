@@ -37,6 +37,15 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
   for (const d of pulseEdges.values()) slots = Math.max(slots, d + 1);
   // Other copies of the stretch sit past the line's end, whatever the slot.
   const dash = `0.18 ${(1.2 * slots).toFixed(3)}`;
+  // The pulses are their own layer, keyed by what they show, so they remount as one and every slot starts together.
+  const pulses: { i: number; depth: number; points: string }[] = [];
+  geometry.edges.forEach((e, i) => {
+    const depth = pulseEdges.get(i);
+    if (depth === undefined || hidden.has(e.from) || hidden.has(e.to)) return;
+    if (e.points.length < 2 || !e.points.every((p) => finite(p.x) && finite(p.y))) return;
+    pulses.push({ i, depth, points: e.points.map((p) => `${p.x},${shiftY(p.y as number, bands)}`).join(" ") });
+  });
+  const pulseKey = pulses.map((p) => `${p.i}:${p.depth}`).join(",");
   return (
     <svg aria-hidden data-journey-edges className="pointer-events-none absolute left-0 top-0 overflow-visible" width={width} height={height}>
       <defs>
@@ -49,7 +58,6 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
         const lit = litEdges.has(i);
         const dim = dimmed.has(e.from) && dimmed.has(e.to);
         const fade = faded && !lit;
-        const depth = pulseEdges.get(i);
         const points = e.points.map((p) => `${p.x},${shiftY(p.y as number, bands)}`).join(" ");
         const label = e.label && finite(e.label.x) && finite(e.label.y) ? e.label : null;
         return (
@@ -71,24 +79,6 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
               markerEnd={`url(#${lit ? arrowLit : arrow})`}
               className={lit ? "text-accent" : "text-faint"}
             />
-            {depth !== undefined &&
-              ["journey-pulse", "journey-pulse-head"].map((cls) => (
-                <polyline
-                  key={cls}
-                  data-pulse=""
-                  className={cls}
-                  points={points}
-                  pathLength={1}
-                  fill="none"
-                  style={
-                    {
-                      "--d": depth,
-                      "--n": slots,
-                      strokeDasharray: cls === "journey-pulse" ? dash : `0.0001 ${(1.2 * slots).toFixed(3)}`,
-                    } as CSSProperties
-                  }
-                />
-              ))}
             {label && (
               <text
                 x={label.x as number}
@@ -105,6 +95,27 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
           </g>
         );
       })}
+      <g key={pulseKey}>
+        {pulses.flatMap((p) =>
+          ["journey-pulse", "journey-pulse-head"].map((cls) => (
+            <polyline
+              key={`${p.i}:${cls}`}
+              data-pulse=""
+              className={cls}
+              points={p.points}
+              pathLength={1}
+              fill="none"
+              style={
+                {
+                  "--d": p.depth,
+                  "--n": slots,
+                  strokeDasharray: cls === "journey-pulse" ? dash : `0.0001 ${(1.2 * slots).toFixed(3)}`,
+                } as CSSProperties
+              }
+            />
+          )),
+        )}
+      </g>
     </svg>
   );
 }

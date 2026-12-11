@@ -1350,12 +1350,12 @@ table {
   .journey-pulse { stroke-width: 3; }
   .journey-pulse-head { stroke-width: 7; animation-name: journey-run-head; }
   @keyframes journey-run {
-    from { stroke-dashoffset: calc(0.18 + 1.18 * var(--d)); }
-    to { stroke-dashoffset: calc(0.18 - 1.18 * (var(--n) - var(--d))); }
+    from { stroke-dashoffset: calc((0.18 + 1.18 * var(--d)) * 1px); }
+    to { stroke-dashoffset: calc((0.18 - 1.18 * (var(--n) - var(--d))) * 1px); }
   }
   @keyframes journey-run-head {
-    from { stroke-dashoffset: calc(1.18 * var(--d)); }
-    to { stroke-dashoffset: calc(0 - 1.18 * (var(--n) - var(--d))); }
+    from { stroke-dashoffset: calc((1.18 * var(--d)) * 1px); }
+    to { stroke-dashoffset: calc((0 - 1.18 * (var(--n) - var(--d))) * 1px); }
   }
 
   /* The context bar's bell (GlyphBell): its parts are nav glyphs, so its
