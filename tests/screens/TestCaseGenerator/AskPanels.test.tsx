@@ -181,3 +181,23 @@ test("a publish that removes or changes answers given on the wiki says so above 
   expect(within(other).queryByText(/answers given on the wiki/)).toBeNull();
   expect(screen.getByRole("button", { name: "Yes, upload to the wiki" })).toBeEnabled();
 });
+
+test("a markdown table in the ask text renders as a table", () => {
+  answers();
+  const ask: PendingAsk = { ...review, text: "Intro.\n\n| Folder | File | Version |\n|---|---|---|\n| requirement | FRD 169813.md | V.1.2 |" };
+  const { container } = render(<AskPanels feature="leave" ask={ask} onShowFeature={() => {}} />);
+  const region = screen.getByRole("region", { name: ask.title });
+  expect(within(region).getByRole("table")).toBeTruthy();
+  expect(within(region).getByRole("cell", { name: "FRD 169813.md" })).toBeTruthy();
+  expect(container.textContent).not.toContain("|---|");
+});
+
+test("script in the ask text is not run or kept", () => {
+  answers();
+  const ask: PendingAsk = { ...review, text: "<script>window.__x=1</script>hi" };
+  render(<AskPanels feature="leave" ask={ask} onShowFeature={() => {}} />);
+  const region = screen.getByRole("region", { name: ask.title });
+  expect(region.querySelector("script")).toBeNull();
+  expect((window as unknown as { __x?: number }).__x).toBeUndefined();
+  expect(within(region).getByText("hi")).toBeTruthy();
+});
