@@ -100,7 +100,7 @@ test("a template hit is not listed; a normal hit shows its name and location and
   fireEvent.change(screen.getByLabelText("Find the feature's wiki page"), { target: { value: "frd" } });
   const row = await screen.findByRole("button", { name: "FRD-1" }, { timeout: 2000 });
   expect(screen.queryByRole("button", { name: /\{ID\}/ })).toBeNull();
-  expect(screen.getByText("X › Leave")).toBeInTheDocument();
+  expect(screen.getByText("HR.wiki › X › Leave")).toBeInTheDocument();
   fireEvent.click(row);
   expect(screen.getByText('/tcm:generate-test-cases setup "/X/Leave/FRD-1.md" --wiki "HR.wiki"')).toBeInTheDocument();
 });

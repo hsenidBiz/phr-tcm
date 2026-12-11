@@ -171,6 +171,8 @@ pub struct UpdateProgress {
 #[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
 pub struct IntakeOutputPath {
     pub path: String,
+    /// The PBI the file belongs to when the sender knows it (a queued upload); `None` means the PBI in the bar.
+    pub pbi: Option<i32>,
 }
 
 /// Emitted when the HTML report's comment box autosaves a note back over

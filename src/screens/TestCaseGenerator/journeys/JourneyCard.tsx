@@ -118,7 +118,7 @@ function JourneyCardView({
           shape === "terminator" && "rounded-full px-4",
           // A clipped face loses its CSS border: the outline is drawn beside it (below) instead.
           shape === "manual-input" &&
-            "rounded-none border-transparent pl-5 pt-4 [clip-path:polygon(0_30%,100%_0,100%_100%,0_100%)]",
+            "gap-0.5 rounded-none border-transparent pb-0.5 pl-5 pt-2 [clip-path:polygon(0_20%,100%_0,100%_100%,0_100%)]",
           shape === "diamond" &&
             "relative rounded-none border-transparent [clip-path:polygon(50%_0,100%_50%,50%_100%,0_50%)]",
           // Hover's quieter cue: an accent border and a tint. Focus keeps the ring.
@@ -198,7 +198,7 @@ function JourneyCardView({
             points={
               shape === "diamond"
                 ? "50,0 100,50 50,100 0,50"
-                : "0,30 100,0 100,100 0,100"
+                : "0,20 100,0 100,100 0,100"
             }
             fill="none"
             stroke="currentColor"

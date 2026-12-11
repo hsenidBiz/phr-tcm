@@ -8,7 +8,7 @@ use std::path::Path;
 use base64::Engine as _;
 use serde_json::Value;
 
-use super::registry::{case_id, read_cases};
+use super::registry::{case_id, known_ids, read_cases};
 use super::setup::input_parts;
 use super::upload_map::{case_full_title, case_tags, common_tags};
 use super::view::{SkillDesignCaseView, SkillPicture, BAD_PATH, NO_FILE, TOO_BIG};
@@ -26,12 +26,14 @@ pub fn design_cases_in(work_root: &Path, org: &str, feature: &str, pbi: Option<i
     let (spec, cases) = read_cases(&dir)?;
     let spec = spec.unwrap_or(Value::Null);
     let common = common_tags(&spec, pbi.unwrap_or(0), reg.module.as_deref().map(str::trim).unwrap_or_default());
+    let have = known_ids(&reg, &cases);
     Ok(cases
         .iter()
         .map(|c| SkillDesignCaseView {
             id: case_id(c).unwrap_or_default(),
             title: case_full_title(&spec, c),
             tags: case_tags(c, &common),
+            uploaded: case_id(c).is_some_and(|id| have.contains_key(&id)),
         })
         .collect())
 }

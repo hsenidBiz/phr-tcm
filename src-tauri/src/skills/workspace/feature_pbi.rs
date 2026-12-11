@@ -32,7 +32,8 @@ pub enum UploadTarget {
     /// The PBI under (or named by) the feature's work item.
     FromFeature { pbi: PbiHit },
     /// Several PBIs under the feature: the person picks, in id order.
-    Choose { candidates: Vec<PbiHit> },
+    /// `queued` is the candidate whose queue file already exists in the workspace (a pick made earlier), if any.
+    Choose { candidates: Vec<PbiHit>, queued: Option<i32> },
     /// None found: the reason, a sentence naming no path or URL.
     NotFound { reason: String },
 }
@@ -72,7 +73,7 @@ fn not_found(reason: &str) -> UploadTarget {
 /// The PBI the feature's cases go to. Errors are sentences for the person.
 pub async fn upload_target(c: &AdoClient, work_root: &Path, org: &str, feature: &str) -> Result<UploadTarget, String> {
     let (root, org_owned, feature_owned) = (work_root.to_path_buf(), org.to_string(), feature.to_string());
-    let (_dir, reg) = blocking(move || open_in(&root, &feature_owned, Some(&org_owned)))
+    let (dir, reg) = blocking(move || open_in(&root, &feature_owned, Some(&org_owned)))
         .await
         .map_err(|(_, m)| m)?
         .map_err(|(_, m)| m)?;
@@ -127,6 +128,9 @@ pub async fn upload_target(c: &AdoClient, work_root: &Path, org: &str, feature: 
     Ok(match pbis.len() {
         0 => not_found(NO_PBI),
         1 => UploadTarget::FromFeature { pbi: pbis.remove(0) },
-        _ => UploadTarget::Choose { candidates: pbis },
+        _ => {
+            let queued = pbis.iter().map(|p| p.id).find(|id| dir.join("upload").join(super::upload::queued_name(*id)).is_file());
+            UploadTarget::Choose { candidates: pbis, queued }
+        }
     })
 }

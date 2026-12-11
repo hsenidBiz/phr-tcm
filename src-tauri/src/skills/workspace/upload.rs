@@ -21,7 +21,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::registry::{blocked, LOCAL_ONLY, case_id, known_ids, log, read_cases, refresh, save, sha, Registry};
+use super::registry::{blocked, LOCAL_ONLY, case_id, known_ids, log, read_cases_expanded, refresh, save, sha, Registry};
 use super::setup::describe;
 use super::common::{ado_text, blocking, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
@@ -85,7 +85,7 @@ fn case_title(spec: &Value, case: &Value) -> String {
 }
 
 /// The queued file's name for a PBI: TCM's own, never one from a file or a record.
-fn queued_name(pbi: i32) -> String {
+pub(super) fn queued_name(pbi: i32) -> String {
     format!("pbi-{pbi}.json")
 }
 
@@ -100,11 +100,32 @@ async fn resolved_pbi(c: &AdoClient, work_root: &Path, org: &str, feature: &str)
     open_in(work_root, feature, Some(org))?;
     match upload_target(c, work_root, org, feature).await.map_err(|e| fail(502, e))? {
         UploadTarget::Recorded { pbi } | UploadTarget::FromFeature { pbi } => Ok(pbi.id),
-        UploadTarget::Choose { candidates } => {
+        UploadTarget::Choose { candidates, .. } => {
             let list = candidates.iter().map(|p| format!("#{} {}", p.id, p.title).trim().to_string()).collect::<Vec<_>>().join("; ");
             Err(fail(409, format!("More than one PBI is under the feature: {list}. Do not pick one: ask the person which one, then call skill_upload again with pbi.")))
         }
         UploadTarget::NotFound { reason } => Err(fail(404, format!("{reason} Call skill_upload again with pbi."))),
+    }
+}
+
+/// The assistant named a PBI: it must be the one the feature's cases go to. Only a feature with no PBI found accepts any.
+async fn checked_given(c: &AdoClient, work_root: &Path, org: &str, feature: &str, given: i32) -> Result<(), Failure> {
+    use super::feature_pbi::{upload_target, UploadTarget};
+    let (_, reg) = open_in(work_root, feature, Some(org))?;
+    // A local-only workspace uploads nothing: the later check says so, with no read of the PBI first.
+    if reg.local_only {
+        return Ok(());
+    }
+    match upload_target(c, work_root, org, feature).await.map_err(|e| fail(502, e))? {
+        UploadTarget::Recorded { pbi } | UploadTarget::FromFeature { pbi } if pbi.id != given => Err(fail(
+            409,
+            format!("PBI {given} is not the feature's PBI: its cases go to PBI {}. Do not use the PBI in the bar: ask the person, then call skill_upload again without pbi.", pbi.id),
+        )),
+        UploadTarget::Choose { candidates, .. } if !candidates.iter().any(|p| p.id == given) => {
+            let list = candidates.iter().map(|p| format!("#{} {}", p.id, p.title).trim().to_string()).collect::<Vec<_>>().join("; ");
+            Err(fail(409, format!("PBI {given} is not one of the PBIs under the feature: {list}. Do not pick one: ask the person which one, then call skill_upload again with pbi.")))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -192,7 +213,10 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
         return Err(fail(503, SIGN_IN_FIRST));
     }
     let pbi = match given {
-        Some(pbi) => pbi,
+        Some(pbi) => {
+            checked_given(c, work_root, &ctx.org, feature, pbi).await?;
+            pbi
+        }
         None => resolved_pbi(c, work_root, &ctx.org, feature).await?,
     };
     // The queue that receives the cases is the selected PBI's: nothing is read or written otherwise.
@@ -217,7 +241,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     if let Some(why) = blocked(&reg).get("upload") {
         return Err(fail(409, format!("Cannot upload the test cases: {why}")));
     }
-    let (spec, cases) = read_cases(&dir).map_err(|e| fail(400, e))?;
+    let (spec, cases) = read_cases_expanded(&dir).map_err(|e| fail(400, e))?;
     let spec = spec.unwrap_or(Value::Null);
     if cases.is_empty() {
         return Err(fail(400, NO_CASES));
@@ -368,7 +392,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     }
     save_registry(&dir, &mut reg)?;
     if !todo.is_empty() || !waiting.is_empty() {
-        crate::ai_bridge::announce_intake_path(&file.to_string_lossy());
+        crate::ai_bridge::announce_intake_path(&file.to_string_lossy(), Some(pbi));
     }
     crate::skills::events::workspace_changed(&feature);
 

@@ -10,9 +10,9 @@ test("a deep path keeps the first and last parent around an ellipsis", () => {
   ).toBe("HRMWiki › … › Feature-169813-Employee-Attributes");
 });
 
-test("two or fewer parents are all shown", () => {
-  expect(wikiCrumb("/A/B/page.md", "W")).toBe("A › B");
-  expect(wikiCrumb("/A/page.md", "W")).toBe("A");
+test("two or fewer parents follow the wiki name", () => {
+  expect(wikiCrumb("/A/B/page.md", "W")).toBe("W › A › B");
+  expect(wikiCrumb("/A/page.md", "W")).toBe("W › A");
 });
 
 test("no parents falls back to the wiki name", () => {
@@ -20,7 +20,7 @@ test("no parents falls back to the wiki name", () => {
 });
 
 test("trailing and duplicate slashes are ignored", () => {
-  expect(wikiCrumb("//A///B//page.md//", "W")).toBe("A › B");
+  expect(wikiCrumb("//A///B//page.md//", "W")).toBe("W › A › B");
 });
 
 test("a placeholder segment marks a template page", () => {

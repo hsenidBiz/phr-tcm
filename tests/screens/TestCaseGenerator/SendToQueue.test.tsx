@@ -31,10 +31,10 @@ const view = (ui: ReactElement) => {
   return { ...out, rerender: (next: ReactElement) => out.rerender(<QueryClientProvider client={qc}>{next}</QueryClientProvider>) };
 };
 /** The target the app reads, the design's cases, and whatever else a test answers. */
-const ipc = (target: unknown, extra: (cmd: string, args: unknown) => unknown = () => undefined, cases = 0) =>
+const ipc = (target: unknown, extra: (cmd: string, args: unknown) => unknown = () => undefined, cases = 0, done = 0) =>
   mockIPC((cmd, args) => {
     if (cmd === "skill_upload_target") return target;
-    if (cmd === "skill_design_cases") return Array.from({ length: cases }, (_, i) => ({ id: `TC${i}` }));
+    if (cmd === "skill_design_cases") return Array.from({ length: cases }, (_, i) => ({ id: `TC${i}`, uploaded: i < done }));
     return extra(cmd, args) ?? null;
   });
 const props = { org: "acme", project: "HR", pbi, onOpenImport: () => {}, onPickPbi: () => {} };
@@ -215,4 +215,32 @@ test("a failed look-up disables Send, never uploads, and Retry reads again", asy
   expect(await screen.findByRole("button", { name: /Send .*PBI #170204/ })).toBeEnabled();
   expect(reads).toBe(2);
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+test("the button counts only the cases without an id, and one reads in the singular", async () => {
+  ipc({ state: "from_feature", pbi: hit(170204, "Employee list") }, () => undefined, 68, 60);
+  const { unmount } = view(<SendToQueue {...props} status={status()} />);
+  expect(await screen.findByRole("button", { name: "Send 8 test cases to PBI #170204" })).toBeEnabled();
+  unmount();
+  ipc({ state: "from_feature", pbi: hit(170204, "Employee list") }, () => undefined, 5, 4);
+  view(<SendToQueue {...props} status={status()} />);
+  expect(await screen.findByRole("button", { name: "Send 1 test case to PBI #170204" })).toBeEnabled();
+});
+
+test("the bar is switched to the feature's PBI before the send, not after it", async () => {
+  const order: string[] = [];
+  ipc({ state: "from_feature", pbi: hit(170204, "Employee list") }, (cmd) => {
+    if (cmd === "skill_upload") { order.push("send"); return { done: false, queued: 3, waiting: 0, ado_ids_text: "", notes: [] }; }
+  });
+  view(<SendToQueue {...props} status={status()} onPickPbi={() => order.push("pick")} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Send to PBI #170204" }));
+  await waitFor(() => expect(order).toContain("send"));
+  expect(order).toEqual(["pick", "send"]);
+});
+
+test("a choice preselects the candidate whose queue file already exists", async () => {
+  ipc({ state: "choose", candidates: [hit(170204, "First one"), hit(170300, "Second one")], queued: 170300 });
+  view(<SendToQueue {...props} status={status()} />);
+  expect(await screen.findByRole("button", { name: "Send to PBI #170300" })).toBeEnabled();
+  expect(screen.getByRole("combobox", { name: "PBI" })).toHaveTextContent("#170300 Second one");
 });

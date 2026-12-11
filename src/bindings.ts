@@ -6073,6 +6073,8 @@ export type InstallOutcome = {
  */
 export type IntakeOutputPath = {
 	path: string,
+	/**  The PBI the file belongs to when the sender knows it (a queued upload); `None` means the PBI in the bar. */
+	pbi: number | null,
 };
 
 /**  An iteration path plus its sprint window, for DevOps-style pickers. */
@@ -9174,6 +9176,8 @@ export type SkillDesignCaseView = {
 	id: string,
 	title: string,
 	tags: string[],
+	/**  The case already has an Azure DevOps id (it is not queued again). */
+	uploaded: boolean,
 };
 
 export type SkillFolder = {
@@ -10587,8 +10591,11 @@ export type UploadTarget =
 { state: "recorded"; pbi: PbiHit } | 
 /**  The PBI under (or named by) the feature's work item. */
 { state: "from_feature"; pbi: PbiHit } | 
-/**  Several PBIs under the feature: the person picks, in id order. */
-{ state: "choose"; candidates: PbiHit[] } | 
+/**
+ *  Several PBIs under the feature: the person picks, in id order.
+ *  `queued` is the candidate whose queue file already exists in the workspace (a pick made earlier), if any.
+ */
+{ state: "choose"; candidates: PbiHit[]; queued: number | null } | 
 /**  None found: the reason, a sentence naming no path or URL. */
 { state: "not_found"; reason: string };
 

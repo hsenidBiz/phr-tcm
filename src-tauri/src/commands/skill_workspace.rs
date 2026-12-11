@@ -107,11 +107,12 @@ pub async fn skill_upload(
     let root = crate::skills::runtime::work_root()?;
     let token = crate::state::get_fresh_token(&app).await.map_err(|e| crate::skills::workspace::common::ado_text(&e).1)?;
     let client = crate::ado::AdoClient::new(token);
+    let target_pbi = pbi.id;
     let ctx = crate::ai_bridge::BridgeContext { org: organization, project, current_pbi: Some(pbi), ..Default::default() };
     let out = view::upload_in(&ctx, &client, &root, &feature, module.as_deref()).await?;
     if let Some(path) = out.file.filter(|_| out.view.queued + out.view.waiting > 0) {
         use tauri_specta::Event as _;
-        let _ = crate::events::IntakeOutputPath { path }.emit(&app);
+        let _ = crate::events::IntakeOutputPath { path, pbi: Some(target_pbi) }.emit(&app);
     }
     Ok(out.view)
 }

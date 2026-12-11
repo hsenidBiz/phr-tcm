@@ -426,7 +426,7 @@ pub(crate) async fn begin_writing(
     // The answers are validated by here - `output_path` ends in .json and
     // its folder exists - so this is a real place a file is about to
     // appear. Watching starts now, before the assistant has written a line.
-    announce_intake_path(answers.output_path.trim());
+    announce_intake_path(answers.output_path.trim(), None);
     note_writing_job_pbi(caller, &ctx.org, answers.examples_pbi);
 
     let plan = crate::intake::plan_markdown(&answers, &feature);

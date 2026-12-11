@@ -83,6 +83,8 @@ pub struct SkillDesignCaseView {
     pub id: String,
     pub title: String,
     pub tags: Vec<String>,
+    /// The case already has an Azure DevOps id (it is not queued again).
+    pub uploaded: bool,
 }
 
 /// A picture of a workspace: its mime type and its bytes, base64.

@@ -88,3 +88,16 @@ fn a_picture_comes_back_as_its_bytes() {
     assert_eq!(picture_in(root.path(), "org", "feature", "solution/attachments/b.svg").unwrap().mime, "image/svg+xml");
     assert!(picture_in(root.path(), "org", "feature", "requirement/attachments/missing.png").is_err());
 }
+
+#[tokio::test]
+async fn a_design_case_says_whether_it_already_has_an_ado_id() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &two_cases());
+    let before = design_cases_in(root.path(), "org", "feature", Some(PBI)).unwrap();
+    assert!(before.iter().all(|c| !c.uploaded));
+    let mut reg = v2_lib::skills::workspace::load(&dir).unwrap().unwrap();
+    reg.stages.upload.cases.insert("TC01".into(), 41871);
+    v2_lib::skills::workspace::save(&dir, &mut reg).unwrap();
+    let after = design_cases_in(root.path(), "org", "feature", Some(PBI)).unwrap();
+    assert_eq!(after.iter().map(|c| (c.id.as_str(), c.uploaded)).collect::<Vec<_>>(), [("TC01", true), ("TC02", false)]);
+}

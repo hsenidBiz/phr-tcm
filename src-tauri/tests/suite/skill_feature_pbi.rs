@@ -117,7 +117,7 @@ async fn two_pbis_are_a_choice_in_id_order() {
         vec![item(PBI_B, "Product Backlog Item", "New", "Second"), item(PBI_A, "Product Backlog Item", "Active", "First")],
     )
     .await;
-    let UploadTarget::Choose { candidates } = upload_target(&c, root.path(), "org", "feature").await.unwrap() else { panic!("not a choice") };
+    let UploadTarget::Choose { candidates, .. } = upload_target(&c, root.path(), "org", "feature").await.unwrap() else { panic!("not a choice") };
     assert_eq!(candidates.iter().map(|p| (p.id, p.title.as_str())).collect::<Vec<_>>(), [(PBI_A, "First"), (PBI_B, "Second")]);
 }
 
@@ -251,4 +251,82 @@ async fn a_missing_batch_read_names_work_items_not_the_wiki() {
     let c = AdoClient::with_base_url("t".into(), s.uri());
     let e = upload_target(&c, root.path(), "org", "feature").await.unwrap_err();
     assert!(!e.to_lowercase().contains("wiki"), "{e}");
+}
+
+#[tokio::test]
+async fn an_explicit_pbi_other_than_the_features_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    workspace_at(root.path(), "/Feature-169813-Employee-Attributes", None);
+    let (_s, c) = mock_tool(&[PBI_A], vec![item(PBI_A, "Product Backlog Item", "Active", "Employee list")]).await;
+    // The bar holds 999 and the assistant passes it: the feature's PBI is named instead.
+    let body = json!({"feature": "feature", "pbi": 999, "module": "Leave Management"}).to_string();
+    let (code, text) = skill_upload_in(&ctx(999), &c, root.path(), &body).await;
+    assert_eq!(code, 409, "{text}");
+    let said = parse(&text)["error"].as_str().unwrap().to_string();
+    assert!(said.contains(&PBI_A.to_string()) && said.contains("ask the person"), "{said}");
+    assert!(!root.path().join("feature/upload").exists());
+    // The feature's own PBI, given explicitly, goes on as before.
+    let body = json!({"feature": "feature", "pbi": PBI_A, "module": "Leave Management"}).to_string();
+    let (code, text) = skill_upload_in(&ctx(PBI_A), &c, root.path(), &body).await;
+    assert_eq!(code, 200, "{text}");
+}
+
+#[tokio::test]
+async fn an_explicit_pbi_other_than_the_recorded_one_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    workspace_at(root.path(), "/Feature-169813-Employee-Attributes", Some(PBI_B));
+    let (_s, c) = mock_tool(&[], vec![]).await;
+    let body = json!({"feature": "feature", "pbi": PBI_A, "module": "Leave Management"}).to_string();
+    let (code, text) = skill_upload_in(&ctx(PBI_A), &c, root.path(), &body).await;
+    assert_eq!(code, 409, "{text}");
+    assert!(parse(&text)["error"].as_str().unwrap().contains(&PBI_B.to_string()));
+    assert!(!root.path().join("feature/upload").exists());
+}
+
+#[tokio::test]
+async fn an_explicit_pbi_outside_the_candidates_is_refused_and_one_inside_is_taken() {
+    let root = tempfile::tempdir().unwrap();
+    workspace_at(root.path(), "/Feature-169813-Employee-Attributes", None);
+    let (_s, c) = mock_tool(
+        &[PBI_A, PBI_B],
+        vec![item(PBI_A, "Product Backlog Item", "Active", "First"), item(PBI_B, "Product Backlog Item", "New", "Second")],
+    )
+    .await;
+    let body = json!({"feature": "feature", "pbi": 999, "module": "Leave Management"}).to_string();
+    let (code, text) = skill_upload_in(&ctx(999), &c, root.path(), &body).await;
+    assert_eq!(code, 409, "{text}");
+    let said = parse(&text)["error"].as_str().unwrap().to_string();
+    assert!(said.contains("#170204 First") && said.contains("#170300 Second"), "{said}");
+    assert!(!root.path().join("feature/upload").exists());
+    let body = json!({"feature": "feature", "pbi": PBI_B, "module": "Leave Management"}).to_string();
+    let (code, text) = skill_upload_in(&ctx(PBI_B), &c, root.path(), &body).await;
+    assert_eq!(code, 200, "{text}");
+}
+
+#[tokio::test]
+async fn an_explicit_pbi_is_taken_when_the_feature_has_none() {
+    let root = tempfile::tempdir().unwrap();
+    workspace_at(root.path(), "/Employee Attributes", None);
+    let (_s, c) = mock_tool(&[], vec![]).await;
+    let body = json!({"feature": "feature", "pbi": PBI_A, "module": "Leave Management"}).to_string();
+    let (code, text) = skill_upload_in(&ctx(PBI_A), &c, root.path(), &body).await;
+    assert_eq!(code, 200, "{text}");
+}
+
+#[tokio::test]
+async fn a_choice_marks_the_candidate_whose_queue_file_exists() {
+    let root = tempfile::tempdir().unwrap();
+    workspace_at(root.path(), "/Feature-169813-Employee-Attributes", None);
+    let (_s, c) = mock_feature(
+        &[PBI_B, PBI_A],
+        vec![item(PBI_B, "Product Backlog Item", "New", "Second"), item(PBI_A, "Product Backlog Item", "Active", "First")],
+    )
+    .await;
+    let UploadTarget::Choose { queued, .. } = upload_target(&c, root.path(), "org", "feature").await.unwrap() else { panic!("not a choice") };
+    assert_eq!(queued, None);
+    let up = root.path().join("feature/upload");
+    std::fs::create_dir_all(&up).unwrap();
+    std::fs::write(up.join(format!("pbi-{PBI_B}.json")), "[]").unwrap();
+    let UploadTarget::Choose { queued, .. } = upload_target(&c, root.path(), "org", "feature").await.unwrap() else { panic!("not a choice") };
+    assert_eq!(queued, Some(PBI_B));
 }

@@ -317,15 +317,15 @@ impl std::fmt::Debug for BridgeContext {
 /// would rewrite all of them for one arm. There is exactly one bridge per
 /// process (`start_bridge` holds a `running` lock), and this is `None` in
 /// tests, which is what keeps a test run from emitting into a live app.
-type IntakeSink = Box<dyn Fn(String) + Send + Sync>;
+type IntakeSink = Box<dyn Fn(String, Option<i32>) + Send + Sync>;
 /// Called once by the app when the bridge starts. Later calls are ignored.
 pub fn set_intake_sink(f: IntakeSink) {
     let _ = INTAKE_SINK.set(f);
 }
 
-pub(crate) fn announce_intake_path(path: &str) {
+pub(crate) fn announce_intake_path(path: &str, pbi: Option<i32>) {
     if let Some(f) = INTAKE_SINK.get() {
-        f(path.to_string());
+        f(path.to_string(), pbi);
     }
 }
 

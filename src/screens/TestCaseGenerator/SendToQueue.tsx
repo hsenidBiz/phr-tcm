@@ -56,8 +56,10 @@ export default function SendToQueue({
   // Only "no PBI under the feature" falls back to the bar's PBI; a failed look-up sends nothing anywhere.
   const lookup: { reason: string } | null = target?.state === "not_found" ? { reason: target.reason } : null;
   const [picked, setPicked] = useState<{ feature: string; id: number | null }>({ feature: status.feature, id: null });
-  const pickedId = picked.feature === status.feature ? picked.id : null;
   const candidates = target?.state === "choose" ? target.candidates : [];
+  // An earlier pick shows as the queue file it left: that candidate is preselected.
+  const queuedId = target?.state === "choose" ? (target.queued ?? null) : null;
+  const pickedId = picked.feature === status.feature && picked.id !== null ? picked.id : queuedId;
   const chosen: PbiHit | null =
     target?.state === "recorded" || target?.state === "from_feature"
       ? target.pbi
@@ -67,7 +69,8 @@ export default function SendToQueue({
           ? pbi
           : null;
   const cases = useDesignCases(org, status.feature, chosen?.id ?? null, chosen !== null);
-  const count = cases.data?.length ?? 0;
+  // Cases that already have an Azure DevOps id are not queued again.
+  const count = cases.data?.filter((c) => !c.uploaded).length ?? 0;
   const failed = found.isError;
   const deciding = target === undefined && !failed;
 
@@ -88,7 +91,7 @@ export default function SendToQueue({
   const label =
     chosen && target && target.state !== "not_found"
       ? count > 0
-        ? `Send ${count} test cases to PBI #${chosen.id}`
+        ? `Send ${count === 1 ? "1 test case" : `${count} test cases`} to PBI #${chosen.id}`
         : `Send to PBI #${chosen.id}`
       : "Send to queue";
 
@@ -100,13 +103,13 @@ export default function SendToQueue({
     setBusy(true);
     setNotes([]);
     try {
+      // The queue file is announced under this PBI: the bar is already on it when the announcement lands.
+      if (pbi.id !== bar.current?.id) onPickPbi?.({ id: pbi.id, title: pbi.title, work_item_type: pbi.work_item_type, project: pbi.project });
       const r = await unwrapStr(
         commands.skillUpload(org, project, status.feature, { id: pbi.id, title: pbi.title, project: pbi.project }, module),
       );
       if (featureNow.current !== feature) return;
       setNotes(r.notes);
-      // The queue is the PBI's: Import Test Cases shows it only once that PBI is the app's current one.
-      if ((r.queued > 0 || r.waiting > 0) && pbi.id !== bar.current?.id) onPickPbi?.({ id: pbi.id, title: pbi.title, work_item_type: pbi.work_item_type, project: pbi.project });
       if (r.done) toast.success("Every test case has its Azure DevOps ID.");
       else if (r.queued > 0) {
         toast.success(`${r.queued === 1 ? "1 test case" : `${r.queued} test cases`} added to the queue of PBI #${pbi.id}.`);

@@ -1989,6 +1989,44 @@ test("the path from begin_test_case_writing starts being watched", async () => {
   expect(after[0].stamp).toBe("abc");
   expect(after[0].snapshot).toHaveLength(1);
 });
+// Review C1 (feat/local-answers): a queued upload for the feature's own PBI
+// announced its file while the bar still held another PBI, and the watch was
+// saved under the bar's PBI - so the cases later imported into the wrong one.
+test("a queue file announced for another PBI is watched under that PBI, not the bar's", async () => {
+  localStorage.setItem(
+    "tcm-v2-prefs",
+    JSON.stringify({
+      org: "acme",
+      project: "Web",
+      section: "ai",
+      pbi: { id: 42, title: "Login flow", work_item_type: "Product Backlog Item" },
+      workMode: false,
+    }),
+  );
+  mockIPC(
+    (cmd) => {
+      if (cmd === "resume_session") return { signed_in: true, account: "a@b.com" };
+      if (cmd === "check_update") return null;
+      if (cmd === "list_orgs") return [{ name: "acme", url: "" }];
+      if (cmd === "list_projects") return [{ id: "p1", name: "Web" }];
+      if (cmd === "list_test_case_fields") return [];
+      return undefined;
+    },
+    { shouldMockEvents: true },
+  );
+  renderApp();
+  await screen.findByText("a@b.com");
+  const { emit } = await import("@tauri-apps/api/event");
+  await act(async () => {
+    await emit("intake-output-path", { path: "C:/work/upload/pbi-170204.json", pbi: 170204 });
+  });
+  await vi.waitFor(() => {
+    const raw = localStorage.getItem("tcm-v2-watch:acme/170204");
+    expect(raw).toBeTruthy();
+    expect(JSON.parse(raw as string)).toEqual([{ path: "C:/work/upload/pbi-170204.json", stamp: "", snapshot: [] }]);
+  });
+  expect(localStorage.getItem("tcm-v2-watch:acme/42")).toBeNull();
+});
 test("update banner appears when a newer version exists", async () => {
   mockIPC((cmd) => {
     if (cmd === "resume_session") return { signed_in: false, account: null };

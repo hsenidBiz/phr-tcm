@@ -73,9 +73,9 @@ pub async fn bridge_status(app: tauri::AppHandle) -> Result<BridgeStatus, String
     // Import tab can watch that path before the file exists. Set once - the
     // bridge only ever starts once per process.
     let app_for_intake = app.clone();
-    crate::ai_bridge::set_intake_sink(Box::new(move |path| {
+    crate::ai_bridge::set_intake_sink(Box::new(move |path, pbi| {
         use tauri_specta::Event as _;
-        let _ = crate::events::IntakeOutputPath { path }.emit(&app_for_intake);
+        let _ = crate::events::IntakeOutputPath { path, pbi }.emit(&app_for_intake);
     }));
 
     // A prove or run of an API template tells the API Templates tab, so it
