@@ -151,3 +151,17 @@ test("a command error shows its message and the picture", async () => {
   expect(await screen.findByText("Layout failed.")).toHaveClass("text-danger");
   expect(await screen.findByRole("img", { name: "User journeys" })).toBeInTheDocument();
 });
+
+test("full_screen_has_the_filter_and_legend", async () => {
+  setup(ok(GEOMETRY));
+  await screen.findByRole("list", { name: "Legend" });
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+  const dialog = await screen.findByRole("dialog", { name: "User journeys" });
+  expect(within(dialog).getByRole("list", { name: "Legend" })).toBeInTheDocument();
+  // The fixture carries only UAC 1.2 (preflight P16).
+  fireEvent.click(within(dialog).getByRole("combobox", { name: "Show steps for" }));
+  fireEvent.click(screen.getByRole("option", { name: "UAC 1.2" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Exit full screen" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Show steps for" })).toHaveTextContent("UAC 1.2");
+});
