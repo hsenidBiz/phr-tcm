@@ -388,6 +388,18 @@ pub struct SkillWorkspaceChanged {
     pub feature: String,
 }
 
+/// How far a publish to the wiki has got, after the person's yes: `done` of
+/// `total` writes, `step` what the next one is. `finished` comes once, last,
+/// on success and on every failure. Names no path, file, page text or address.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]
+pub struct SkillPublishProgress {
+    pub feature: String,
+    pub done: u32,
+    pub total: u32,
+    pub step: crate::skills::events::PublishStep,
+    pub finished: bool,
+}
+
 /// Emitted when the question an assistant asked the person appears, is
 /// answered, times out or is dropped. `pending` is whether one is waiting.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]

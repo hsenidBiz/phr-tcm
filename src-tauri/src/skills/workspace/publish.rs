@@ -22,6 +22,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::links::{attachment_link, attachment_name, page_url, stage_page_links};
+use super::publish_progress::Progress;
 use super::publish_plan::{dry_run_json, parent_path, paths_to_read, plan_publish, Current, PublishPlan};
 use super::registry::{file_sha, log, save, LOCAL_ONLY, sha, stage_of, stage_of_mut, AttRec, PageRec, Registry};
 use super::setup::{describe, leaf, normalize_path};
@@ -33,6 +34,7 @@ use crate::ado::endpoints::percent_decode;
 use crate::ado::wiki_read::{WikiRef, MAX_ATTACHMENT_BYTES};
 use crate::ado::wiki_write::{WikiWriteError, MAX_ATTACHMENT_TRIES};
 use crate::ado::{AdoClient, AdoError};
+use crate::skills::events::PublishStep;
 use crate::skills::ask::{ask, AskKind, AskOutcome, NewAsk};
 
 const CHANGED_WHILE_WAITING: &str = "The workspace changed while waiting for an answer: publish again.";
@@ -340,7 +342,18 @@ async fn execute_in(
         blocking(move || read_inputs(&job_dir, &spec, &job_plan)).await.map_err(|(_, m)| m)??
     };
     let mut attempted = false;
-    let out = write_all(c, w, signed_in_project, dir, reg, plan, cur, &spec, &inputs, today, &mut attempted).await;
+    let mut steps = vec![PublishStep::Files; plan.uploads.len()];
+    if plan.changed && !plan.parent.1 {
+        steps.push(PublishStep::Pages);
+    }
+    steps.extend(plan.pages.iter().map(|_| PublishStep::Pages));
+    if plan.changed && plan.comment.is_some() {
+        steps.push(PublishStep::Comment);
+    }
+    // Dropped when the writes end, whichever way, so the bar never sticks.
+    let feature = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut progress = Progress::start(&feature, steps);
+    let out = write_all(c, w, signed_in_project, dir, reg, plan, cur, &spec, &inputs, today, &mut attempted, &mut progress).await;
     if attempted {
         if let Err(e) = save(dir, reg) {
             return match out {
@@ -420,6 +433,7 @@ async fn write_all(
     inputs: &Inputs,
     today: &str,
     attempted: &mut bool,
+    progress: &mut Progress,
 ) -> Result<Value, String> {
     let feature_path = reg.wiki.feature_path.clone();
     let feature_id = reg.wiki.feature_id;
@@ -452,6 +466,7 @@ async fn write_all(
         names.insert(f.clone(), name.clone());
         stage_of_mut(reg, spec).attachments.insert(f.clone(), AttRec { name: Some(name), n, sha: Some(digest.clone()) });
         wrote = true;
+        progress.wrote();
     }
     stage_of_mut(reg, spec).attachments.retain(|f, _| plan.names.contains_key(f));
 
@@ -472,6 +487,7 @@ async fn write_all(
             items.join("\n")
         );
         c.put_wiki_page(w, &feature_path, &plan.parent.0, &index, None).await.map_err(write_err)?;
+        progress.wrote();
     }
 
     // The pages: the text as planned, with the names that landed.
@@ -492,6 +508,7 @@ async fn write_all(
         };
         let page_sha = inputs.pages.get(&f).cloned();
         stage_of_mut(reg, spec).pages.insert(f, PageRec { path: pg.path.clone(), version, sha: page_sha });
+        progress.wrote();
     }
     let kept: Vec<String> = plan.pages.iter().map(|p| file_name(&p.file).to_string()).collect();
     let st = stage_of_mut(reg, spec);
@@ -518,6 +535,7 @@ async fn write_all(
         let html = super::publish_plan::comment_html(lines);
         let id = c.post_work_item_comment(&w.org, project, *task, &html).await.map_err(write_err)?;
         result["comment_id"] = json!(id);
+        progress.wrote();
         stage_of_mut(reg, spec).task = Some(*task);
         log(reg, &format!("{}: commented on task {task}", spec.key), today);
     }

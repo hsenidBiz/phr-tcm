@@ -7,6 +7,7 @@ import { IconCancel, IconHistory, IconMoveToHistory, IconRefresh, IconSettings }
 import { setGeneratorFeature, useGeneratorFeature } from "../../lib/generatorFeature";
 import AnswersPanel from "./AnswersPanel";
 import AskPanels from "./AskPanels";
+import PublishProgressBar from "./PublishProgressBar";
 import ClearConfirm from "./ClearConfirm";
 import { ClearedCopy, stampDate } from "./clearedCopy";
 import FeaturePicker from "./FeaturePicker";
@@ -78,7 +79,12 @@ export default function TestCaseGenerator({
     );
   };
 
-  const asks = <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={showFeature} />;
+  const asks = (
+    <>
+      <AskPanels feature={feature} ask={ask.data ?? null} onShowFeature={showFeature} />
+      <PublishProgressBar feature={feature} />
+    </>
+  );
 
   if (installed.isLoading) {
     return (

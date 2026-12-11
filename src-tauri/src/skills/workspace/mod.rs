@@ -12,6 +12,7 @@ pub mod links;
 pub mod names;
 pub mod publish;
 pub mod publish_plan;
+pub mod publish_progress;
 pub mod registry;
 pub mod screen_reads;
 pub mod setup;

@@ -2172,6 +2172,7 @@ export const events = {
 	runOrderNotSaved: makeEvent<RunOrderNotSaved>("run-order-not-saved"),
 	skillAskChanged: makeEvent<SkillAskChanged>("skill-ask-changed"),
 	skillPageChanged: makeEvent<SkillPageChanged>("skill-page-changed"),
+	skillPublishProgress: makeEvent<SkillPublishProgress>("skill-publish-progress"),
 	skillWorkspaceChanged: makeEvent<SkillWorkspaceChanged>("skill-workspace-changed"),
 	slowdownRequested: makeEvent<SlowdownRequested>("slowdown-requested"),
 	submitProgress: makeEvent<SubmitProgress>("submit-progress"),
@@ -7623,6 +7624,9 @@ export type PublishResult = {
 	status: "sent",
 } & PublishReport | { status: "refused"; why: string };
 
+/**  What the next write of a publish is. */
+export type PublishStep = "files" | "pages" | "comment" | "done";
+
 /**
  *  Recorded once a run has been sent to Azure DevOps, so a stale review
  *  screen can never erase the fact that it happened.
@@ -9247,6 +9251,19 @@ export type SkillPageView = {
 export type SkillPicture = {
 	mime: string,
 	data: string,
+};
+
+/**
+ *  How far a publish to the wiki has got, after the person's yes: `done` of
+ *  `total` writes, `step` what the next one is. `finished` comes once, last,
+ *  on success and on every failure. Names no path, file, page text or address.
+ */
+export type SkillPublishProgress = {
+	feature: string,
+	done: number,
+	total: number,
+	step: PublishStep,
+	finished: boolean,
 };
 
 export type SkillRow = {
