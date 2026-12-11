@@ -167,7 +167,7 @@ export default function TestCaseGenerator({
               Refresh
             </Button>
           )}
-          {feature && liveStatus.data && (
+          {feature && !showHistory && !page && liveStatus.data && (
             <Button variant="outline" size="sm" onClick={() => setClearing(true)}>
               <IconMoveToHistory aria-hidden />
               Clear

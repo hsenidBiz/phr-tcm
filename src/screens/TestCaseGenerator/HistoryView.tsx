@@ -3,6 +3,7 @@ import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
 import { IconCancel } from "../../lib/actionIcons";
 import { stampDate } from "./clearedCopy";
+import { stageLabel } from "./model";
 import { useHistory } from "./queries";
 import RetryLine from "./RetryLine";
 
@@ -43,6 +44,9 @@ export default function HistoryView({
                 <span className="min-w-0">
                   <span className="block break-words font-medium text-text">{e.title}</span>
                   <span className="block break-all text-xs text-muted">{e.feature_path}</span>
+                  <span className="block text-xs text-muted">
+                    {[e.local_only ? "Local only" : "Published to the wiki", `Analysis: ${stageLabel(e.analysis).text}`, `Design: ${stageLabel(e.design).text}`, `Test cases: ${stageLabel(e.upload, true).text}`].join(" · ")}
+                  </span>
                 </span>
                 <span className="shrink-0 text-xs text-muted">{e.cleared === null ? "Live" : stampDate(e.cleared).toLocaleString()}</span>
               </button>

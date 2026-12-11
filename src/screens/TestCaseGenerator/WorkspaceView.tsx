@@ -73,6 +73,8 @@ export default function WorkspaceView({
     [org, feature],
   );
 
+  // Something else is on screen: drop a pending seek so it cannot replay when this comes back.
+  if (hidden && made !== null) setMade(null);
   if (hidden || !feature) return null;
   if (status.isLoading) return <Skeleton className="h-24 w-full" />;
   if (status.error) return <RetryLine error={status.error} refetch={status.refetch} />;

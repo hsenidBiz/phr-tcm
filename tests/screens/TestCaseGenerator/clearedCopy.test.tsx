@@ -10,7 +10,7 @@ vi.mock("../../../src/bindings", async (orig) => {
   return { ...mod, commands: { ...mod.commands, skillWorkspaceFile: read, skillQuestionsRead: questions } };
 });
 
-import { ClearedCopy } from "../../../src/screens/TestCaseGenerator/clearedCopy";
+import { ClearedCopy, stampDate } from "../../../src/screens/TestCaseGenerator/clearedCopy";
 import { generatorKeys, useQuestions, useWorkspaceFile } from "../../../src/screens/TestCaseGenerator/queries";
 
 const STAMP = "20261211T093012Z";
@@ -69,7 +69,7 @@ test("a cleared copy does not see the live feature's cached questions", async ()
   expect(questions).not.toHaveBeenCalled();
 });
 
-test("stampDate reads the stamp as UTC", async () => {
-  const { stampDate } = await import("../../../src/screens/TestCaseGenerator/clearedCopy");
+test("stampDate reads the stamp as UTC", () => {
   expect(stampDate(STAMP).toISOString()).toBe("2026-12-11T09:30:12.000Z");
+  expect(Number.isNaN(stampDate("bad").getTime())).toBe(true);
 });

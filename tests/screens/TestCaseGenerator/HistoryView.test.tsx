@@ -54,3 +54,16 @@ test("Close calls onClose", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
+
+test("each row, live or cleared, shows the wiki page, publish state and stages reached", async () => {
+  const published = { ...row("pub", "Pub", "20261211T093012Z"), analysis: "published", design: "drafted", upload: "stale" };
+  const local = { ...row("loc", "Loc", null), local_only: true, analysis: "done", design: "pending", upload: "pending" };
+  show([local, published]);
+  const items = await screen.findAllByRole("listitem");
+  expect(within(items[0]).getByText("/HR/Loc")).toBeInTheDocument();
+  expect(within(items[0]).getByText("Local only · Analysis: Done · Design: Not started · Test cases: Not started")).toBeInTheDocument();
+  expect(within(items[0]).getByText("Live")).toBeInTheDocument();
+  expect(within(items[1]).getByText("/HR/Pub")).toBeInTheDocument();
+  expect(within(items[1]).getByText("Published to the wiki · Analysis: Published · Design: Drafted · Test cases: Partly uploaded")).toBeInTheDocument();
+  expect(within(items[1]).getByText(stampDate("20261211T093012Z").toLocaleString())).toBeInTheDocument();
+});

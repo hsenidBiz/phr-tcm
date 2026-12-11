@@ -418,16 +418,17 @@ const hrow = (feature: string, title: string, cleared: string | null) => ({
 function renderClear(over: { fileArgs?: unknown[]; statusArgs?: unknown[]; clearArgs?: unknown[]; workspaces?: unknown[]; history?: unknown[]; status?: object } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidated: unknown[] = [];
+  let cleared = false;
   const orig = qc.invalidateQueries.bind(qc);
   qc.invalidateQueries = ((f: { queryKey?: unknown }) => { invalidated.push(f?.queryKey); return orig(f as never); }) as never;
   mockIPC((cmd, args) => {
     if (cmd === "skills_list_installed") return INSTALLED;
-    if (cmd === "skill_workspaces") return over.workspaces ?? THREE;
+    if (cmd === "skill_workspaces") return cleared ? [] : (over.workspaces ?? THREE);
     if (cmd === "skill_ask_pending") return null;
     if (cmd === "skill_history") return over.history ?? [hrow("a", "Alpha", null), hrow("old", "Old", STAMP)];
     if (cmd === "skill_workspace_status") { over.statusArgs?.push(args); return { ...STATUS, ...(over.status ?? {}), feature: (args as { feature: string }).feature }; }
     if (cmd === "skill_workspace_file") { over.fileArgs?.push(args); return "Some text"; }
-    if (cmd === "skill_workspace_clear") { over.clearArgs?.push(args); return hrow((args as { feature: string }).feature, "x", STAMP); }
+    if (cmd === "skill_workspace_clear") { cleared = true; over.clearArgs?.push(args); return hrow((args as { feature: string }).feature, "x", STAMP); }
     return null;
   });
   render(
@@ -458,11 +459,17 @@ test("clearing the last row selects the one before; clearing the only one shows 
   await waitFor(() => expect(localStorage.getItem("tcm-v2-generator-feature")).toBe("b"));
 });
 
-test("clearing the only feature leaves no selection", async () => {
-  renderClear({ workspaces: ONE });
+test("clearing the only feature runs the clear and shows the empty state", async () => {
+  setGeneratorFeature("leave");
+  const clearArgs: unknown[] = [];
+  renderClear({ workspaces: ONE, clearArgs });
   fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
   fireEvent.click(await screen.findByRole("button", { name: "Move to History" }));
-  await waitFor(() => expect(localStorage.getItem("tcm-v2-generator-feature")).toBeNull());
+  await waitFor(() => expect(clearArgs).toEqual([{ organization: "acme", feature: "leave" }]));
+  expect(await screen.findByText(/No workspace yet/)).toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Stages" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Move to History" })).toBeNull();
+  expect(localStorage.getItem("tcm-v2-generator-feature")).toBeNull();
 });
 
 test("Cancel on the confirm keeps everything", async () => {
