@@ -278,3 +278,49 @@ async fn answer_text_is_never_logged() {
         assert!(!l.message.contains("zebra-quokka"), "answer text in the log");
     }
 }
+
+fn log_has(needle: &str) -> bool {
+    v2_lib::applog::recent(6000).iter().any(|l| l.message.contains(needle))
+}
+
+#[tokio::test]
+async fn failed_local_reads_and_writes_log_no_path() {
+    let _log = crate::serial::log_tail();
+    let s = MockServer::start().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("pathmarker-zq81");
+    std::fs::create_dir_all(&root).unwrap();
+    let dir = workspace(&root, true, None);
+    // A folder where the file should be: the read fails.
+    std::fs::create_dir_all(local_file(&dir)).unwrap();
+    assert!(read_questions(&client(&s), &root, "org", &ws(), None).await.is_err());
+    std::fs::remove_dir(local_file(&dir)).unwrap();
+    // A read-only file: the write fails.
+    std::fs::write(local_file(&dir), PAGE).unwrap();
+    let mut perm = std::fs::metadata(local_file(&dir)).unwrap().permissions();
+    perm.set_readonly(true);
+    std::fs::set_permissions(local_file(&dir), perm.clone()).unwrap();
+    // Block the temp-file write too: a folder named like the temp target is not portable, so
+    // lock the whole folder's file by making the destination read-only and trying to save.
+    let r = req(&text_sha(PAGE));
+    let _ = save_answers(&client(&s), &root, "org", &ws(), &r, &text_sha(&filled(PAGE)), &signer()).await;
+    perm.set_readonly(false);
+    std::fs::set_permissions(local_file(&dir), perm).unwrap();
+    assert!(!log_has("pathmarker-zq81"), "a workspace path is in the log");
+}
+
+#[tokio::test]
+async fn save_local_rechecks_the_file_under_the_lock() {
+    use v2_lib::skills::answers::local::save_local;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = workspace(tmp.path(), true, Some(PAGE));
+    let r = save_local(tmp.path(), "org", "feature", "stale-sha", "replaced").await;
+    assert_eq!(r, Ok(AnswersSaved::Changed));
+    assert_eq!(std::fs::read_to_string(local_file(&dir)).unwrap(), PAGE);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = workspace(tmp.path(), true, None);
+    let r = save_local(tmp.path(), "org", "feature", &text_sha(PAGE), "replaced").await;
+    assert_eq!(r, Ok(AnswersSaved::Changed));
+    assert!(!dir.join("test-analysis").exists(), "nothing is created");
+}

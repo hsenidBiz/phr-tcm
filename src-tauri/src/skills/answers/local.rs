@@ -61,8 +61,8 @@ pub async fn save_local(
             return Ok(AnswersSaved::Changed);
         }
         let path = file_in(&dir)?;
-        crate::ai_tools::atomic_write(&path, &text).map_err(|e| {
-            crate::applog::warn(format!("skills: the local questions file could not be written: {e}"));
+        crate::ai_tools::atomic_write(&path, &text).map_err(|_| {
+            crate::applog::warn("skills: local answers could not be written".to_string());
             SAVE_FAILED.to_string()
         })?;
         Ok(AnswersSaved::Saved)

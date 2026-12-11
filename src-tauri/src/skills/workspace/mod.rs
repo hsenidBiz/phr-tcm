@@ -136,7 +136,7 @@ pub(crate) fn join_no_links(base: &Path, parts: &[&str]) -> Result<PathBuf, Stri
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
-                crate::applog::warn(format!("skills: could not inspect {}: {e}", cur.display()));
+                crate::applog::warn(format!("skills: could not inspect a workspace path: {:?}", e.kind()));
                 return Err("A workspace file could not be read.".to_string());
             }
         }
