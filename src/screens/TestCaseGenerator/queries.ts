@@ -122,7 +122,8 @@ export function useQuestions(
 ): UseQueryResult<QuestionsRead, Error> {
   const stamp = useClearedStamp();
   return useQuery({
-    queryKey: generatorKeys.questions(org, answerTargetKey(target)),
+    // A cleared copy gets its own (disabled) entry, so it never reads the live feature's cached page.
+    queryKey: stamp === null ? generatorKeys.questions(org, answerTargetKey(target)) : [...generatorKeys.questions(org, answerTargetKey(target)), "cleared", stamp],
     queryFn: () => unwrapStr(commands.skillQuestionsRead(org, target)),
     // A cleared copy is history: no wiki read, and no live questions shown against it.
     enabled: !!org && stamp === null,

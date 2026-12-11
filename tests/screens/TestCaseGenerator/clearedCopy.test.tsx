@@ -59,3 +59,12 @@ test("a cleared copy never reads the questions page", async () => {
   expect(questions).not.toHaveBeenCalled();
   expect(r.result.current.fetchStatus).toBe("idle");
 });
+
+test("a cleared copy does not see the live feature's cached questions", async () => {
+  const cleared = setup(STAMP);
+  cleared.client.setQueryData(generatorKeys.questions("org", "workspace:f"), { questions: [{ id: "live" }] });
+  const r = renderHook(() => useQuestions("org", { kind: "workspace", feature: "f" }), { wrapper: cleared.wrapper });
+  await new Promise((res) => setTimeout(res, 50));
+  expect(r.result.current.data).toBeUndefined();
+  expect(questions).not.toHaveBeenCalled();
+});
