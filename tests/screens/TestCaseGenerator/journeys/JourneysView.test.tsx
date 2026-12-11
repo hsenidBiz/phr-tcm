@@ -170,10 +170,10 @@ test("a selection carries into full screen; Escape clears it first, then closes 
   setup(ok(GEOMETRY));
   await screen.findByRole("list", { name: "Legend" });
   fireEvent.click(document.querySelector('[data-step="done"]')!);
-  expect(document.querySelectorAll("polyline.journey-pulse")).toHaveLength(3);
+  expect(document.querySelectorAll("polyline.journey-pulse")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
   const dialog = await screen.findByRole("dialog", { name: "User journeys" });
-  expect(dialog.querySelectorAll("polyline.journey-pulse")).toHaveLength(3);
+  expect(dialog.querySelectorAll("polyline.journey-pulse")).toHaveLength(2);
   const step = dialog.querySelector<HTMLElement>('[data-step="done"]')!;
   step.focus();
   fireEvent.keyDown(step, { key: "Escape" });

@@ -8,7 +8,7 @@ import { PanZoomControls, PanZoomViewport, usePanZoom } from "../../../component
 import JourneyCard from "./JourneyCard";
 import JourneyEdges from "./JourneyEdges";
 import JourneyLanes from "./JourneyLanes";
-import { carriesUac, foldBands, hiddenNodes, linkedTo, routeThrough, shiftY, type Badge } from "./journeyModel";
+import { carriesUac, foldBands, hiddenNodes, linkedTo, routeTo, shiftY, type Badge } from "./journeyModel";
 
 type Props = {
   geometry: JourneyGeometry;
@@ -45,7 +45,7 @@ export default function JourneyCanvas({ geometry, label, folded, onToggleLane, u
     return new Set(geometry.nodes.filter((n) => !carriesUac(n, uac)).map((n) => n.id));
   }, [geometry, uac]);
 
-  const route = useMemo(() => (selected === null ? null : routeThrough(geometry, selected)), [geometry, selected]);
+  const route = useMemo(() => (selected === null ? null : routeTo(geometry, selected)), [geometry, selected]);
   // A fold or the UAC filter that hides the selected step takes the selection with it.
   const gone = selected !== null && (hidden.has(selected) || dimmed.has(selected) || !geometry.nodes.some((n) => n.id === selected));
   useEffect(() => {

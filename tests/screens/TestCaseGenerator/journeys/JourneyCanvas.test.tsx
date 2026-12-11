@@ -351,29 +351,40 @@ describe("JourneyCanvas", () => {
     for (const id of ids) expect(id).toMatch(/^[a-zA-Z0-9-]+$/);
   });
 
-  test("clicking a step lights its route, lights its cards, fades the rest and pulses each route edge once", () => {
+  test("clicking a step lights the path that leads to it, lights its cards, fades the rest and pulses each route edge once", () => {
     const { container, seen } = drawHeld();
     fireEvent.click(card(container, "done"));
     expect(seen).toHaveBeenLastCalledWith("done");
-    expect(litEdges(container)).toHaveLength(3);
-    expect(pulses(container)).toHaveLength(3);
+    expect(litEdges(container)).toHaveLength(2);
+    expect(pulses(container)).toHaveLength(2);
     for (const p of pulses(container)) {
       expect(p).toHaveAttribute("data-pulse");
       expect(p).toHaveAttribute("pathLength", "1");
-      expect(p.style.getPropertyValue("--n")).toBe("2");
+      expect(p.style.getPropertyValue("--n")).toBe("1");
     }
-    expect(pulses(container).map((p) => p.style.getPropertyValue("--d")).sort()).toEqual(["0", "0", "1"]);
+    expect(pulses(container).map((p) => p.style.getPropertyValue("--d")).sort()).toEqual(["0", "0"]);
     expect(polys(container)).toHaveLength(GEOMETRY.edges.length);
-    for (const id of ["type", "done", "ask"]) {
+    for (const id of ["type", "done"]) {
       expect(card(container, id)).toHaveAttribute("data-lit");
       expect(card(container, id)).not.toHaveAttribute("data-faded");
     }
-    for (const id of ["start", "pick", "check", "refuse", "drop"]) {
+    for (const id of ["start", "pick", "check", "refuse", "drop", "ask"]) {
       expect(card(container, id)).toHaveAttribute("data-faded");
       expect(card(container, id).style.opacity).toBe("0.25");
     }
     const fadedEdge = polys(container).find((p) => !p.hasAttribute("data-lit"))!;
     expect(fadedEdge.closest("g")).toHaveAttribute("data-faded");
+  });
+
+  test("after clicking a middle step, a step after it is dimmed like any off-route step", () => {
+    const { container } = drawHeld();
+    fireEvent.click(card(container, "pick"));
+    for (const id of ["start", "pick"]) expect(card(container, id)).toHaveAttribute("data-lit");
+    for (const id of ["check", "type", "done", "ask"]) {
+      expect(card(container, id)).toHaveAttribute("data-faded");
+      expect(card(container, id)).not.toHaveAttribute("data-lit");
+    }
+    expect(litEdges(container)).toHaveLength(1);
   });
 
   test("clicking the selected step again, empty canvas, or Escape clears the route", () => {
@@ -383,7 +394,7 @@ describe("JourneyCanvas", () => {
     expect(seen).toHaveBeenLastCalledWith(null);
     expect(pulses(container)).toHaveLength(0);
     fireEvent.click(card(container, "done"));
-    expect(pulses(container)).toHaveLength(3);
+    expect(pulses(container)).toHaveLength(2);
     fireEvent.click(screen.getByRole("group", { name: "Upload map" }));
     expect(pulses(container)).toHaveLength(0);
     expect(card(container, "start")).not.toHaveAttribute("data-faded");
