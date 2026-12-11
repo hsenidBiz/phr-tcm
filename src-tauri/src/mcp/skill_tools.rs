@@ -46,7 +46,7 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "draw_test_design",
-            "description": "Draw the feature's test design from its layout into the workspace, optionally as pages too. Pass the layout as json, or leave json out to use the workspace's own file; for a large layout, write it to the workspace file and call without json. Writes only the workspace folder.",
+            "description": "Draw the feature's test design from its layout into the workspace, optionally as pages too. Pass the layout as json, or leave json out to use the workspace's own file; for a large layout, write it to the workspace file and call without json. Shared steps can be written once under a top-level \"blocks\" object and used in a case's steps as {\"use\": \"NAME\"}, with an optional \"expect\" that replaces the last step's expected result; there is no need to write a script to repeat steps. Writes only the workspace folder.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The feature's name." },
                 "json": { "type": "string", "description": "The layout as JSON text. Leave out to use the workspace file." },
