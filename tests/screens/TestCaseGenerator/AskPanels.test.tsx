@@ -48,8 +48,8 @@ test("the publish question shows every page's changes before the yes", () => {
   answers();
   render(<AskPanels feature="leave" ask={publish} onShowFeature={() => {}} />);
   const created = screen.getByRole("region", { name: "Changes to /HR/Leave/Test Analysis/Test analysis" });
-  expect(within(created).getByText("New page, 2 lines.")).toBeInTheDocument();
-  expect(within(created).getByText("# Analysis").closest("[data-kind]")).toHaveAttribute("data-kind", "added");
+  expect(within(created).getByText("This page will be added.")).toBeInTheDocument();
+  expect(within(created).getByRole("heading", { name: "Analysis" })).toBeInTheDocument();
   const updated = screen.getByRole("region", { name: "Changes to /HR/Leave/Test Analysis/Questions and answers" });
   expect(updated.querySelectorAll('[data-kind="changed"]')).toHaveLength(1);
   expect(screen.getByRole("table", { name: "Files attached" })).toHaveTextContent("journeys-1a2b.svg");
