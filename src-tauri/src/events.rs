@@ -175,6 +175,15 @@ pub struct IntakeOutputPath {
     pub pbi: Option<i32>,
 }
 
+/// Emitted when a clear of a feature stopped the file watches inside it. The
+/// webview drops each watch and the queue rows it owns, so a case moved to
+/// History cannot be uploaded afterwards. `paths` are the watched files as the
+/// webview keys them.
+#[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
+pub struct WatchesStopped {
+    pub paths: Vec<String>,
+}
+
 /// Emitted when the HTML report's comment box autosaves a note back over
 /// the loopback listener - the frontend writes it into local storage.
 #[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]

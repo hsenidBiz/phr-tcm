@@ -252,8 +252,9 @@ pub fn watched_paths(state: &FileWatchState) -> Vec<String> {
 
 /// Stop every watch whose file lies inside `dir` (compared on the canonical
 /// path where both exist, else as written). A directory watch on a folder
-/// inside `dir` makes Windows refuse to rename `dir`. Returns how many stopped.
-pub fn stop_inside(state: &FileWatchState, dir: &Path) -> usize {
+/// inside `dir` makes Windows refuse to rename `dir`. Returns the watched paths it
+/// stopped, as the webview keys them (sorted).
+pub fn stop_inside(state: &FileWatchState, dir: &Path) -> Vec<String> {
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let root = canon(dir);
     let mut map = state.0.lock().unwrap();
@@ -269,5 +270,7 @@ pub fn stop_inside(state: &FileWatchState, dir: &Path) -> usize {
     for k in &inside {
         map.remove(k);
     }
-    inside.len()
+    let mut inside = inside;
+    inside.sort();
+    inside
 }

@@ -1806,8 +1806,13 @@ export const commands = {
 	skillWorkspaces: (organization: string) => typedError<SkillWorkspaceSummary[], string>(__TAURI_INVOKE("skill_workspaces", { organization })),
 	/**  Live workspaces, then cleared copies, newest first. */
 	skillHistory: (organization: string) => typedError<SkillHistoryEntry[], string>(__TAURI_INVOKE("skill_history", { organization })),
-	/**  Move a feature's workspace into History. Refused while a question waits for it. */
-	skillWorkspaceClear: (organization: string, feature: string) => typedError<SkillHistoryEntry, string>(__TAURI_INVOKE("skill_workspace_clear", { organization, feature })),
+	/**
+	 *  Move a feature's workspace into History. Refused while a question waits for it,
+	 *  and while queued cases never uploaded wait unless `discard_queued` is set.
+	 */
+	skillWorkspaceClear: (organization: string, feature: string, discardQueued: boolean) => typedError<SkillHistoryEntry, string>(__TAURI_INVOKE("skill_workspace_clear", { organization, feature, discardQueued })),
+	/**  Reads local files only: the pending question for the feature and the queue state. */
+	skillWorkspaceClearCheck: (organization: string, feature: string) => typedError<ClearCheck, string>(__TAURI_INVOKE("skill_workspace_clear_check", { organization, feature })),
 	/**  One workspace: its stages, the next step, the steps that wait, its files. */
 	skillWorkspaceStatus: (organization: string, feature: string, cleared: string | null) => typedError<SkillWorkspaceView, string>(__TAURI_INVOKE("skill_workspace_status", { organization, feature, cleared })),
 	/**  A text file of a workspace, by its path inside the workspace folder. */
@@ -2183,6 +2188,7 @@ export const events = {
 	updateProgress: makeEvent<UpdateProgress>("update-progress"),
 	uploadEnded: makeEvent<UploadEnded>("upload-ended"),
 	watchedFileChanged: makeEvent<WatchedFileChanged>("watched-file-changed"),
+	watchesStopped: makeEvent<WatchesStopped>("watches-stopped"),
 	workAssigned: makeEvent<WorkAssigned>("work-assigned"),
 };
 
@@ -4788,6 +4794,16 @@ export type CleanupResult = {
 	ok: boolean,
 	/**  `deleted`, or the sentence the delete failed with. */
 	outcome: string,
+};
+
+/**
+ *  What the Clear confirm needs to know: whether a question waits for the feature,
+ *  and what sits in its queue files that was never uploaded.
+ */
+export type ClearCheck = {
+	asking: string | null,
+	queued: number,
+	queued_unreadable: boolean,
 };
 
 /**
@@ -10698,6 +10714,16 @@ export type WaitingTarget = { kind: "accounts" } | { kind: "sign_in" };
 export type WatchedFileChanged = {
 	path: string,
 	stamp: string,
+};
+
+/**
+ *  Emitted when a clear of a feature stopped the file watches inside it. The
+ *  webview drops each watch and the queue rows it owns, so a case moved to
+ *  History cannot be uploaded afterwards. `paths` are the watched files as the
+ *  webview keys them.
+ */
+export type WatchesStopped = {
+	paths: string[],
 };
 
 /**  A prompt that may or may not appear. Recipe only. */
