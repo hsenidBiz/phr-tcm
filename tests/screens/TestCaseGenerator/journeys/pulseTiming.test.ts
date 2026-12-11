@@ -35,6 +35,18 @@ describe("pulseTiming", () => {
     expect(timing.get(1)).toEqual({ start: 0, duration: 1 });
   });
 
+  test("edges given deepest first still wait for the longer arrival", () => {
+    const { timing } = pulseTiming([e(2, "C", "D", 240, 1), e(1, "B", "C", 120, 0), e(0, "A", "C", 480, 0)]);
+    expect(timing.get(2)).toEqual({ start: 2, duration: 1 });
+  });
+
+  test("an edge closing a longer cycle (to an earlier step) is placed without error", () => {
+    const { timing, period } = pulseTiming([e(1, "B", "A", 240, 1), e(0, "A", "B", 240, 0)]);
+    expect(timing.get(0)).toEqual({ start: 0, duration: 1 });
+    expect(timing.get(1)?.start).toBe(1);
+    expect(period).toBeCloseTo(2.4, 10);
+  });
+
   test("no edges is just the pause; a back edge with no arrival starts at zero", () => {
     expect(pulseTiming([]).period).toBeCloseTo(0.4, 10);
     const { timing } = pulseTiming([e(0, "A", "A", 240, 0)]);

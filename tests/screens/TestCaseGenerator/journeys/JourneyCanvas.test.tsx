@@ -321,6 +321,15 @@ describe("JourneyCanvas", () => {
     expect(card(container, "refuse")).toHaveAttribute("aria-label", "Not accepted: Not accepted");
   });
 
+  test("a decision's content is centred and inset to the diamond's inscribed rectangle", () => {
+    const { container } = draw();
+    const box = card(container, "type").querySelector<HTMLElement>("[data-content]")!;
+    for (const cls of ["left-1/4", "top-1/4", "w-1/2", "h-1/2", "items-center", "justify-center", "text-center", "overflow-hidden"]) expect(box.className).toContain(cls);
+    expect(card(container, "type")).toHaveAttribute("title", "Allowed type?");
+    // Other shapes keep their content in the face.
+    expect(card(container, "start").querySelector("[data-content]")!.className).toBe("contents");
+  });
+
   test("duplicate edges and a self-link render without a crash", () => {
     const { container } = draw();
     expect(polys(container)).toHaveLength(7);
