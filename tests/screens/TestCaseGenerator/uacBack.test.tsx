@@ -9,6 +9,7 @@ import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
 import { GEOMETRY } from "./journeys/geometry.fixture";
 
 afterEach(() => {
+  Element.prototype.scrollIntoView = SCROLL_INTO_VIEW;
   vi.useRealTimers();
   clearMocks();
   localStorage.clear();
@@ -31,6 +32,7 @@ const PAGE_READ = {
 };
 const ANALYSIS_MD = "### Apply\n#### Edge cases\n| No. | Edge case | UACs | Derived or stated |\n|---|---|---|---|\n| EC1 | No balance. | UAC 1.2 | Stated |\n";
 
+const SCROLL_INTO_VIEW = Element.prototype.scrollIntoView;
 function setup(files: string[], extra: Record<string, unknown> = {}) {
   Element.prototype.scrollIntoView = vi.fn();
   mockIPC((cmd, args) => {
@@ -39,7 +41,7 @@ function setup(files: string[], extra: Record<string, unknown> = {}) {
     if (cmd === "skill_workspace_status") return { ...STATUS, files };
     if (cmd === "skill_ask_pending") return null;
     if (cmd === "skill_questions_read") return PAGE_READ;
-    if (cmd === "skill_journeys_layout") return { geometry: GEOMETRY, reason: null, problems: [] };
+    if (cmd === "skill_journeys_layout") return { geometry: (extra.geometry as typeof GEOMETRY | undefined) ?? GEOMETRY, reason: null, problems: [] };
     if (cmd === "skill_workspace_file") return (args as { path: string }).path.startsWith("requirement") ? "# Doc A\n\nUAC 1.2 is whole days." : ANALYSIS_MD;
     return null;
   });
@@ -206,4 +208,34 @@ test("Back puts the screen's scroll position back", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Back to Edge cases" }));
   expect(sets).toContain(480);
   expect(top).toBe(480);
+});
+
+const TWICE = { ...GEOMETRY, nodes: GEOMETRY.nodes.map((n) => (n.id === "check" ? { ...n, uac: ["UAC 1.2"] } : n)) };
+
+test("from full screen, a badge on a later card returns to that card's badge, not the first with the name", async () => {
+  setup(["test-analysis/journeys.json"], { geometry: TWICE });
+  await openAnalysis();
+  await screen.findAllByRole("button", { name: "Open UAC 1.2 in the documents" });
+  const inlineCheck = document.querySelector<HTMLElement>('[data-uac-origin]:not([data-uac-full]) [data-step="check"]') as HTMLElement;
+  const want = within(inlineCheck).getByRole("button", { name: "Open UAC 1.2 in the documents" });
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+  const dialog = await screen.findByRole("dialog", { name: "User journeys" });
+  const fullCheck = dialog.querySelector('[data-step="check"]') as HTMLElement;
+  press(within(fullCheck).getByRole("button", { name: "Open UAC 1.2 in the documents" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Back to the journeys chart" }));
+  expect(document.activeElement).toBe(want);
+});
+
+test("from full screen, Enter on a card returns to the matching inline card", async () => {
+  setup(["test-analysis/journeys.json"], { geometry: TWICE });
+  await openAnalysis();
+  await screen.findAllByRole("button", { name: "Open UAC 1.2 in the documents" });
+  const inlineCheck = document.querySelector<HTMLElement>('[data-uac-origin]:not([data-uac-full]) [data-step="check"]') as HTMLElement;
+  fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+  const dialog = await screen.findByRole("dialog", { name: "User journeys" });
+  const fullCheck = dialog.querySelector('[data-step="check"]') as HTMLElement;
+  fullCheck.focus();
+  fireEvent.keyDown(fullCheck, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("button", { name: "Back to the journeys chart" }));
+  expect(document.activeElement).toBe(inlineCheck);
 });

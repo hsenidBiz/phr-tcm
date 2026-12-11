@@ -69,7 +69,7 @@ export default function WorkspaceView({
   const seek = made && made.org === org && made.feature === feature ? made.seek : null;
   const setSeek = (sk: Seek | null) => setMade({ seek: sk, org, feature });
   // After a UAC jump, Documents offers Back; the Analysis tab stays mounted (hidden) so it comes back as it was.
-  const back = useUacBack({ scope, hidden, showAnalysis: () => { setTab("analysis"); setSeek(null); } });
+  const back = useUacBack({ scope, hidden, shown: tab === "documents" && !hidden && !!feature && !status.isLoading && !status.error && !!status.data, showAnalysis: () => { setTab("analysis"); setSeek(null); } });
   const onBadge = useCallback(
     (b: Badge) => {
       const n = ++presses.current;

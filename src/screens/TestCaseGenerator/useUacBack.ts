@@ -11,9 +11,10 @@ const typing = (t: EventTarget | null) =>
 /**
  * The one step of memory behind a Back button after a UAC jump: where the person pressed, how far the
  * screen had scrolled, and the way back (focus on that element, flashed for a moment).
+ * `shown` is whether the Back button is on screen: Alt+Left does nothing otherwise.
  * It ends when `clear` is called (a tab picked), the scope changes, or the workspace is hidden.
  */
-export function useUacBack({ scope, hidden, showAnalysis }: { scope: string; hidden: boolean; showAnalysis: () => void }) {
+export function useUacBack({ scope, hidden, shown, showAnalysis }: { scope: string; hidden: boolean; shown: boolean; showAnalysis: () => void }) {
   const [origin, setOrigin] = useState<UacOrigin | null>(null);
   const [restore, setRestore] = useState<UacOrigin | null>(null);
   const [scopeSeen, setScopeSeen] = useState(scope);
@@ -29,7 +30,7 @@ export function useUacBack({ scope, hidden, showAnalysis }: { scope: string; hid
 
   /** Remember what was pressed last: the capture runs before the press's own handler. */
   const capture = useCallback((e: { target: EventTarget }) => {
-    pressed.current = e.target instanceof HTMLElement ? e.target : null;
+    pressed.current = e.target instanceof Element ? (e.target as HTMLElement) : null;
   }, []);
   const jump = useCallback(() => {
     setOrigin(captureOrigin(pressed.current));
@@ -53,7 +54,7 @@ export function useUacBack({ scope, hidden, showAnalysis }: { scope: string; hid
   }, []);
 
   useEffect(() => {
-    if (origin === null) return;
+    if (origin === null || !shown) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "ArrowLeft" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || typing(e.target)) return;
       e.preventDefault();
@@ -61,7 +62,7 @@ export function useUacBack({ scope, hidden, showAnalysis }: { scope: string; hid
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [origin, goBack]);
+  }, [origin, shown, goBack]);
 
   // Back has rendered Analysis: put the scroll back first, then focus without scrolling, then flash.
   useLayoutEffect(() => {

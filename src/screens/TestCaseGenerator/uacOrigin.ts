@@ -22,13 +22,18 @@ export function scrollParent(el: Element | null): HTMLElement {
   return (document.scrollingElement ?? document.documentElement) as HTMLElement;
 }
 
-/** The inline journeys chart's own counterpart of something pressed in full screen. */
+/** The inline journeys chart's own counterpart of something pressed in full screen: the same step's badge, else its card, else the chart. */
 function inlineCounterpart(pressed: HTMLElement): HTMLElement | null {
   const inline = document.querySelector<HTMLElement>(`[${UAC_ORIGIN_ATTR}="${JOURNEYS}"]:not([data-uac-full])`);
   if (!inline) return null;
-  const name = pressed.getAttribute("aria-label");
-  const same = name === null ? null : Array.from(inline.querySelectorAll<HTMLElement>("button")).find((b) => b.getAttribute("aria-label") === name);
-  return same ?? inline.querySelector<HTMLElement>('[role="group"][tabindex="0"]:not([data-step])');
+  const step = pressed.closest("[data-step]")?.getAttribute("data-step") ?? null;
+  const card = step === null ? null : Array.from(inline.querySelectorAll<HTMLElement>("[data-step]")).find((c) => c.getAttribute("data-step") === step) ?? null;
+  if (card) {
+    const name = pressed.matches("button") ? pressed.getAttribute("aria-label") : null;
+    const badge = name === null ? null : Array.from(card.querySelectorAll<HTMLElement>("button")).find((b) => b.getAttribute("aria-label") === name);
+    return badge ?? card;
+  }
+  return inline.querySelector<HTMLElement>('[role="group"][tabindex="0"]:not([data-step])');
 }
 
 /** Read the origin of a jump from the element that was pressed (null when nothing was). */
