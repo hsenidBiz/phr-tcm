@@ -27,6 +27,21 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.13",
+    date: "2026-12-11",
+    items: [
+      "Test Case Generator (Experimental): answer the open questions in the app for an analysis that is only on this computer or not yet published; the answers are saved in the feature's workspace",
+      "Test Case Generator (Experimental): Send to queue finds the PBI under the feature by itself, offers a choice when there are several, and switches the PBI bar to it",
+      "Test Case Generator (Experimental): the assistant can reuse shared steps in a test design instead of writing a script to repeat them",
+      "Test Case Generator (Experimental): a progress bar shows while a publish updates the wiki",
+      "Test Case Generator (Experimental): journeys use standard flowchart shapes (User input, Process, Decision, Outcome), in the app and in the published picture",
+      "Test Case Generator (Experimental): clicking a step in the journeys chart lights only the steps that lead to it, and the pulse moves at an even speed",
+      "Test Case Generator (Experimental): a page that a publish will add shows its contents rather than a list of added lines",
+      "Test Case Generator (Experimental): the assistant's questions show tables and lists properly",
+      "Test Case Generator (Experimental): neater feature search results, with where each page sits in the wiki",
+    ],
+  },
+  {
     version: "2.5.3-beta.12",
     date: "2026-12-11",
     items: [
