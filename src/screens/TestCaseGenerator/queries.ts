@@ -31,7 +31,7 @@ export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary
 export function useWorkspaceStatus(org: string, feature: string | null): UseQueryResult<SkillWorkspaceView, Error> {
   return useQuery({
     queryKey: generatorKeys.status(org, feature ?? ""),
-    queryFn: () => unwrapStr(commands.skillWorkspaceStatus(org, feature as string)),
+    queryFn: () => unwrapStr(commands.skillWorkspaceStatus(org, feature as string, null)),
     enabled: !!org && !!feature,
     staleTime: 0,
   });
@@ -41,7 +41,7 @@ export function useWorkspaceStatus(org: string, feature: string | null): UseQuer
 export function workspaceFileQuery(org: string, feature: string, path: string) {
   return {
     queryKey: generatorKeys.file(org, feature, path),
-    queryFn: () => unwrapStr(commands.skillWorkspaceFile(org, feature, path)),
+    queryFn: () => unwrapStr(commands.skillWorkspaceFile(org, feature, path, null)),
     staleTime: 0,
   };
 }
@@ -57,7 +57,7 @@ export function useWorkspaceFile(org: string, feature: string | null, path: stri
 export function useJourneys(org: string, feature: string | null, enabled: boolean): UseQueryResult<SkillJourneys, Error> {
   return useQuery({
     queryKey: generatorKeys.journeys(org, feature ?? ""),
-    queryFn: () => unwrapStr(commands.skillJourneysLayout(org, feature as string)),
+    queryFn: () => unwrapStr(commands.skillJourneysLayout(org, feature as string, null)),
     enabled: enabled && !!org && !!feature,
     staleTime: 0,
   });
@@ -92,7 +92,7 @@ export function useDesignCases(
   return useQuery({
     queryKey: generatorKeys.designCases(org, feature ?? "", pbi),
     queryFn: async () => {
-      const rows = await unwrapStr(commands.skillDesignCases(org, feature as string, pbi));
+      const rows = await unwrapStr(commands.skillDesignCases(org, feature as string, pbi, null));
       return Array.isArray(rows) ? rows : [];
     },
     enabled: enabled && !!org && !!feature,

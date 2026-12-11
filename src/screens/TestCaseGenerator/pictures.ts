@@ -19,7 +19,7 @@ export function useWorkspacePictures(org: string, feature: string, kind: string)
       try {
         const pic = await qc.fetchQuery({
           queryKey: generatorKeys.picture(org, feature, path),
-          queryFn: () => unwrapStr(commands.skillWorkspacePicture(org, feature, path)),
+          queryFn: () => unwrapStr(commands.skillWorkspacePicture(org, feature, path, null)),
           staleTime: 60_000,
         });
         return `data:${pic.mime};base64,${pic.data}`;

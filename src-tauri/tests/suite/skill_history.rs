@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, TimeZone, Utc};
 use v2_lib::skills::ask::{self, AskKind, NewAsk};
 use v2_lib::skills::workspace::history::{
-    ask_blocks, clear_in, history_in, stamp_of, valid_stamp, SkillHistoryEntry, ALREADY_CLEARED, RECORD,
+    ask_blocks, clear_in, history_in, read_root, rename_error_sentence, stamp_of, valid_stamp, SkillHistoryEntry, ALREADY_CLEARED,
+    ASK_WAITING, IN_USE, NOT_CLEARED, RECORD,
 };
+use v2_lib::skills::workspace::view::status_in;
 use v2_lib::skills::workspace::{load, save, NO_WORKSPACE, OTHER_ORG, REGISTRY};
 
 use crate::skill_upload::{two_cases, workspace};
@@ -145,10 +147,13 @@ fn history_leaves_out_other_orgs_and_junk() {
     reg.wiki.organization = "https://dev.azure.com/other".into();
     save(&theirs, &mut reg).unwrap();
     // A bad stamp name, and a stamp folder holding two features.
-    std::fs::create_dir_all(hist.join("not-a-stamp").join("a")).unwrap();
+    let src = hist.join("20261210T080000Z").join("a");
+    // The bad-name folder holds a valid registry, so only its name excludes it.
+    let bad = hist.join("not-a-stamp").join("a");
+    std::fs::create_dir_all(&bad).unwrap();
+    std::fs::copy(src.join(REGISTRY), bad.join(REGISTRY)).unwrap();
     let two = hist.join("20261210T100000Z");
     std::fs::create_dir_all(&two).unwrap();
-    let src = hist.join("20261210T080000Z").join("a");
     for f in ["p", "q"] {
         let to = two.join(f);
         std::fs::create_dir_all(&to).unwrap();
@@ -218,11 +223,69 @@ fn clear_is_refused_while_a_question_waits_for_that_feature() {
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        assert!(ask_blocks("held-feature"));
-        assert!(!ask_blocks("another-feature"));
+        assert_eq!(ask_blocks("held-feature"), Some(ASK_WAITING));
+        assert_eq!(ask_blocks("another-feature"), None);
         let p = ask::pending().unwrap();
         ask::answer(p.id, ask::AskAnswer { yes: false, text: None }).unwrap();
         let _ = waiting.await;
-        assert!(!ask_blocks("held-feature"));
+        assert_eq!(ask_blocks("held-feature"), None);
     });
+}
+
+#[test]
+fn already_cleared_names_the_same_second() {
+    assert_eq!(ALREADY_CLEARED, "Another feature was cleared this same second. Try again in a moment.");
+}
+
+#[test]
+fn a_rename_error_names_the_file_in_use_only_for_a_lock() {
+    use std::io::{Error, ErrorKind};
+    assert_eq!(rename_error_sentence(&Error::from(ErrorKind::PermissionDenied)), IN_USE);
+    assert_eq!(rename_error_sentence(&Error::from_raw_os_error(32)), IN_USE);
+    assert_ne!(rename_error_sentence(&Error::from(ErrorKind::NotFound)), IN_USE);
+    assert_ne!(rename_error_sentence(&Error::from(ErrorKind::Other)), IN_USE);
+}
+
+#[test]
+fn clear_with_an_unwritable_record_answers_the_general_sentence() {
+    let t = tempfile::tempdir().unwrap();
+    let (work, hist) = (work_dir(&t.path().join("work")), t.path().join("hist"));
+    let live = named(&work, "one", "One");
+    // A folder named like the record makes the write fail.
+    std::fs::create_dir(live.join(RECORD)).unwrap();
+    let err = clear_in(&work, &hist, "org", "one", at(11, 9, 0, 0)).unwrap_err();
+    assert_ne!(err, IN_USE);
+    assert!(live.join(REGISTRY).exists());
+    assert!(!hist.join("20261211T090000Z").exists());
+}
+
+#[test]
+fn read_root_refuses_crafted_stamps() {
+    let t = tempfile::tempdir().unwrap();
+    let (work, hist) = (work_dir(&t.path().join("work")), t.path().join("hist"));
+    std::fs::create_dir_all(&hist).unwrap();
+    for bad in ["..", "20261211T093012Z/../x", "C:\\x", "", "20261211T093012", "20261211T093012Z\\..", "٢٠٢٦١٢١١T093012Z"] {
+        assert_eq!(read_root(work.clone(), &hist, Some(bad)), Err(NOT_CLEARED.to_string()), "{bad:?}");
+    }
+    assert_eq!(read_root(work.clone(), &hist, Some("20261211T093012Z")), Err(NOT_CLEARED.to_string()));
+}
+
+#[test]
+fn a_live_read_needs_no_history_folder() {
+    let work = PathBuf::from("w");
+    assert_eq!(read_root(work.clone(), Path::new("does-not-exist"), None), Ok(work));
+}
+
+#[test]
+fn a_cleared_copy_reads_through_the_same_functions() {
+    let t = tempfile::tempdir().unwrap();
+    let (work, hist) = (work_dir(&t.path().join("work")), t.path().join("hist"));
+    named(&work, "one", "One");
+    let live = status_in(&work, "org", "one").unwrap();
+    let entry = clear_in(&work, &hist, "org", "one", at(11, 9, 30, 12)).unwrap();
+    let root = read_root(work.clone(), &hist, entry.cleared.as_deref()).unwrap();
+    let copy = status_in(&root, "org", "one").unwrap();
+    assert_eq!(copy.files, live.files);
+    // The live workspace is gone.
+    assert_eq!(status_in(&work, "org", "one").unwrap_err(), NO_WORKSPACE);
 }

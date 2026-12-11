@@ -3,7 +3,7 @@
 //! or deleted) into `history_root/<stamp>/<feature>`, with a `history.json`
 //! record beside the registry. One feature per stamp folder.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,8 @@ pub const RECORD: &str = "history.json";
 
 pub const ASK_WAITING: &str = "The assistant is waiting for your answer on this feature. Answer or cancel it, then clear.";
 pub const IN_USE: &str = "A file of this feature is open in another program. Close it and try again.";
-pub const ALREADY_CLEARED: &str = "Another feature was cleared a moment ago. Try again in a second.";
+pub const ALREADY_CLEARED: &str = "Another feature was cleared this same second. Try again in a moment.";
+pub const NOT_CLEARED: &str = "That cleared copy is not in History.";
 const FAILED: &str = "That could not be done. Settings → Logs has the details.";
 const MAX_RECORD_BYTES: u64 = 1024 * 1024;
 
@@ -53,9 +54,24 @@ pub fn stamp_of(now: DateTime<Utc>) -> String {
     now.format("%Y%m%dT%H%M%SZ").to_string()
 }
 
-/// True while the pending question is waiting for this feature.
-pub fn ask_blocks(feature: &str) -> bool {
-    crate::skills::ask::pending().is_some_and(|p| p.feature.as_deref() == Some(feature))
+/// `Some(ASK_WAITING)` while the pending question is waiting for this feature.
+pub fn ask_blocks(feature: &str) -> Option<&'static str> {
+    crate::skills::ask::pending().filter(|p| p.feature.as_deref() == Some(feature)).map(|_| ASK_WAITING)
+}
+
+/// Where a read looks: the live workspaces for `None`, else the cleared copy's
+/// stamp folder (which holds `<feature>/`). The stamp is validated before any
+/// join, and a missing folder or a link answers `NOT_CLEARED`.
+pub fn read_root(work_root: PathBuf, history_root: &Path, cleared: Option<&str>) -> Result<PathBuf, String> {
+    let Some(stamp) = cleared else { return Ok(work_root) };
+    if !valid_stamp(stamp) {
+        return Err(NOT_CLEARED.to_string());
+    }
+    let dir = history_root.join(stamp);
+    match std::fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() && !is_link(&meta) => Ok(dir),
+        _ => Err(NOT_CLEARED.to_string()),
+    }
 }
 
 fn entry_of(root: &Path, org: &str, feature: &str, cleared: Option<String>) -> Result<SkillHistoryEntry, String> {
@@ -78,13 +94,24 @@ fn entry_of(root: &Path, org: &str, feature: &str, cleared: Option<String>) -> R
     })
 }
 
+/// What a failed rename tells the person: a file in use, or the general sentence.
+pub fn rename_error_sentence(e: &std::io::Error) -> &'static str {
+    if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32) {
+        IN_USE
+    } else {
+        FAILED
+    }
+}
+
+/// A failure before the rename (making the folders, writing the record).
+fn prepare_failed(step: &str, e: &std::io::Error) -> String {
+    crate::applog::warn(format!("skills: could not prepare a workspace for the history ({step}): {e}"));
+    FAILED.to_string()
+}
+
 fn move_failed(e: &std::io::Error) -> String {
     crate::applog::warn(format!("skills: could not move a workspace into the history: {e}"));
-    if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32) {
-        IN_USE.to_string()
-    } else {
-        FAILED.to_string()
-    }
+    rename_error_sentence(e).to_string()
 }
 
 /// Move `work_root/feature` into `history_root/<stamp>/feature`. Pure: the
@@ -100,21 +127,21 @@ pub fn clear_in(
     let stamp = stamp_of(now);
     let entry = entry_of(work_root, org, feature, Some(stamp.clone()))?;
     if let Err(e) = std::fs::create_dir_all(history_root) {
-        return Err(move_failed(&e));
+        return Err(prepare_failed("folder", &e));
     }
     let stamp_dir = history_root.join(&stamp);
     if let Err(e) = std::fs::create_dir(&stamp_dir) {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             return Err(ALREADY_CLEARED.to_string());
         }
-        return Err(move_failed(&e));
+        return Err(prepare_failed("stamp", &e));
     }
     let record = live.join(RECORD);
     let written = serde_json::to_vec_pretty(&entry).map_err(std::io::Error::other).and_then(|b| std::fs::write(&record, b));
     if let Err(e) = written {
         let _ = std::fs::remove_file(&record);
         let _ = std::fs::remove_dir(&stamp_dir);
-        return Err(move_failed(&e));
+        return Err(prepare_failed("record", &e));
     }
     if let Err(e) = std::fs::rename(&live, stamp_dir.join(feature)) {
         let _ = std::fs::remove_file(&record);

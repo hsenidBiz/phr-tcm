@@ -1804,18 +1804,22 @@ export const commands = {
 	skillAskAnswer: (id: number, answer: AskAnswer) => typedError<null, string>(__TAURI_INVOKE("skill_ask_answer", { id, answer })),
 	/**  The organization's workspaces, by title. */
 	skillWorkspaces: (organization: string) => typedError<SkillWorkspaceSummary[], string>(__TAURI_INVOKE("skill_workspaces", { organization })),
+	/**  Live workspaces, then cleared copies, newest first. */
+	skillHistory: (organization: string) => typedError<SkillHistoryEntry[], string>(__TAURI_INVOKE("skill_history", { organization })),
+	/**  Move a feature's workspace into History. Refused while a question waits for it. */
+	skillWorkspaceClear: (organization: string, feature: string) => typedError<SkillHistoryEntry, string>(__TAURI_INVOKE("skill_workspace_clear", { organization, feature })),
 	/**  One workspace: its stages, the next step, the steps that wait, its files. */
-	skillWorkspaceStatus: (organization: string, feature: string) => typedError<SkillWorkspaceView, string>(__TAURI_INVOKE("skill_workspace_status", { organization, feature })),
+	skillWorkspaceStatus: (organization: string, feature: string, cleared: string | null) => typedError<SkillWorkspaceView, string>(__TAURI_INVOKE("skill_workspace_status", { organization, feature, cleared })),
 	/**  A text file of a workspace, by its path inside the workspace folder. */
-	skillWorkspaceFile: (organization: string, feature: string, path: string) => typedError<string, string>(__TAURI_INVOKE("skill_workspace_file", { organization, feature, path })),
+	skillWorkspaceFile: (organization: string, feature: string, path: string, cleared: string | null) => typedError<string, string>(__TAURI_INVOKE("skill_workspace_file", { organization, feature, path, cleared })),
 	/**  Queue the feature's test cases for the PBI selected in the app, or read their ids back. */
 	skillUpload: (organization: string, project: string, feature: string, pbi: CurrentPbi, module: string | null) => typedError<SkillUploadView, string>(__TAURI_INVOKE("skill_upload", { organization, project, feature, pbi, module })),
 	/**  The design's test cases with the title and tags the upload sends. `pbi` None leaves the PBI tag out. */
-	skillDesignCases: (organization: string, feature: string, pbi: number | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi })),
+	skillDesignCases: (organization: string, feature: string, pbi: number | null, cleared: string | null) => typedError<SkillDesignCaseView[], string>(__TAURI_INVOKE("skill_design_cases", { organization, feature, pbi, cleared })),
 	/**  A picture of a workspace's `requirement|solution/attachments/` folder, for the screen to show. */
-	skillWorkspacePicture: (organization: string, feature: string, path: string) => typedError<SkillPicture, string>(__TAURI_INVOKE("skill_workspace_picture", { organization, feature, path })),
+	skillWorkspacePicture: (organization: string, feature: string, path: string, cleared: string | null) => typedError<SkillPicture, string>(__TAURI_INVOKE("skill_workspace_picture", { organization, feature, path, cleared })),
 	/**  The analysis journeys layout as placed geometry, or the reason to show the picture instead. */
-	skillJourneysLayout: (organization: string, feature: string) => typedError<SkillJourneys, string>(__TAURI_INVOKE("skill_journeys_layout", { organization, feature })),
+	skillJourneysLayout: (organization: string, feature: string, cleared: string | null) => typedError<SkillJourneys, string>(__TAURI_INVOKE("skill_journeys_layout", { organization, feature, cleared })),
 	/**  The feature's published questions page, for answering. */
 	skillQuestionsRead: (organization: string, target: AnswerTarget) => typedError<QuestionsRead, string>(__TAURI_INVOKE("skill_questions_read", { organization, target })),
 	/**  What the questions page would look like with the answers filled in. */
@@ -9158,6 +9162,23 @@ export type SkillDesignCaseView = {
 export type SkillFolder = {
 	path: string,
 	enabled: boolean,
+};
+
+export type SkillHistoryEntry = {
+	feature: string,
+	title: string,
+	feature_path: string,
+	wiki: string,
+	local_only: boolean,
+	module: string | null,
+	feature_name: string | null,
+	area: string | null,
+	analysis: string,
+	design: string,
+	upload: string,
+	case_ids: number[],
+	/**  `None` for a live row, the stamp for a cleared copy. */
+	cleared: string | null,
 };
 
 export type SkillInputView = {
