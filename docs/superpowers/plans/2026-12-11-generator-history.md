@@ -314,3 +314,30 @@ Behaviour:
   This matters because jsdom does no layout, so the tests can't catch an overlay that covers the chart.
 
 - [ ] **Step 4: Commit**: `docs(v2): changelog for Generator history and the journeys path`
+
+### Task 8: UAC references in tables open their source (spec addendum)
+
+Runs after Task 4 and before Task 7 (it touches `AnalysisPanel.tsx`, `AnswersPanel.tsx` and the workspace view that Task 4 changes).
+
+**Files:**
+- Create: `src/screens/TestCaseGenerator/uacParts.ts`, `src/screens/TestCaseGenerator/UacLinks.tsx`
+- Modify: `AnalysisPanel.tsx` (the UACs cell), `QuestionCard.tsx` (`TableView`), `AnswersPanel.tsx` (pass `onUac` through), the workspace view (`WorkspaceView.tsx` after Task 4's move, else `index.tsx`) to pass `onUac` for a workspace target only
+- Test: `tests/screens/TestCaseGenerator/uacParts.test.ts`, `UacLinks.test.tsx`, extend `AnalysisPanel.test.tsx`, `QuestionCard`'s or `AnswersPanel`'s test, and `index.test.tsx`
+
+**Interfaces:**
+- `uacParts(cell: string): Array<{ text: string; label: string | null }>`: the parts, in order, joined back give exactly `cell`. A part with a `label` is one UAC reference, label normalised to `UAC <n>` (e.g. `UAC 7.2`). Rules: `UAC` (any case) followed by optional space and `\d+(\.\d+)*` is a reference; a bare `\d+(\.\d+)*` that follows a reference, separated only by `,` `;` `/` `&` or ` and ` (with spaces), is a reference with the `UAC ` prefix; everything else is text.
+- `UacLinks({ text, onUac }: { text: string; onUac?: (label: string) => void })`: plain text when `onUac` is absent; otherwise each labelled part is a `<button type="button">` styled as a link with `aria-label={`Show ${label} in Documents`}`, the rest as text.
+- `AnswersPanel` gains `onUac?: (label: string) => void`, passed to each `QuestionCard`, whose `TableView` uses `UacLinks` for cells in a column whose header is `UACs`, `UAC` or `Source` (case-insensitive, trimmed).
+- `AnalysisPanel`'s UACs cell renders `<UacLinks text={e.uacs} onUac={(label) => onBadge({ kind: "uac", label, text: label })} />`.
+- The workspace view passes `onUac={(label) => onBadge({ kind: "uac", label, text: label })}` to `AnswersPanel` for its workspace target; the answer-only `AnswersPanel` gets none.
+
+- [ ] **Step 1: Write the failing tests**
+  - `uacParts`: `"UAC 7.2"` → one labelled part; `"UAC 7.2, UAC 7.3"` → labels `UAC 7.2`, `UAC 7.3` with `", "` text between; `"UAC 7.2, 7.3"` → labels `UAC 7.2`, `UAC 7.3`; `"uac7.2 and 7.4"` → `UAC 7.2`, `UAC 7.4`; `"None"` and `"See 7.2"` → no labels; for every case, joining `text` gives back the input.
+  - `UacLinks`: with `onUac`, `"UAC 7.2, 7.3"` renders two buttons named `Show UAC 7.2 in Documents` / `Show UAC 7.3 in Documents`, and clicking the second calls `onUac("UAC 7.3")`; without `onUac`, no button and the text is unchanged.
+  - `AnalysisPanel`: clicking `Show UAC 1.2 in Documents` in the Edge cases table calls `onBadge` with `{ kind: "uac", label: "UAC 1.2", text: "UAC 1.2" }`.
+  - Question card: a `Source` cell `UAC 1.2` is a link when `onUac` is given, and plain text without; a `Solution 3.1` cell is never a link.
+  - `index.test.tsx`: on the Analysis tab of a workspace, clicking an edge-case UAC link switches to the Documents tab (its tab is selected).
+- [ ] **Step 2: Run them to see them fail.** Run: `npx vitest run tests/screens/TestCaseGenerator`
+- [ ] **Step 3: Implement it.**
+- [ ] **Step 4: Run the tests, the UI gate and the typecheck.** Run: `npx vitest run tests/screens/TestCaseGenerator tests/ui-consistency.test.ts` then `npx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit**: `feat(v2): UAC references in edge case and question tables open their source`

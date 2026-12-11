@@ -183,3 +183,23 @@ Avin picked 1.
   animated offset per edge, or a moving marker), as long as it looks and
   times like the Test map's.
 - Where the confirm's sentences live, in the app's voice.
+
+## Addendum (2026-12-11): UAC references in tables open their source
+
+Asked for by Avin after the plan was written, from the phx-page-view HTML
+example: clicking "UAC 7.2" in an edge case finds where it came from.
+
+- In the Analysis tab's **Edge cases** table, each UAC label in the UACs
+  cell is its own link. "UAC 7.2, UAC 7.3" is two links; the shorthand
+  "UAC 7.2, 7.3" links both (a bare number after a UAC label takes its
+  prefix). Anything else in the cell stays plain text, exactly as written.
+- In the question cards of "Waiting on an answer", the same goes for the
+  cells of a table column headed `UACs`, `UAC` or `Source` (the source
+  rows put the UAC label there; a `Solution …` row stays text).
+- Clicking a link does what a journey UAC badge does today: it opens the
+  Documents tab, picks the requirement or solution page that names the
+  label, scrolls to the first line naming it and marks it.
+- Only where a Documents tab exists: a feature with a workspace, live or
+  cleared. Answer-only mode (no workspace) keeps the cells as plain text.
+- Links are buttons styled as links (theme tokens), with the accessible
+  name `Show {label} in Documents`.
