@@ -519,4 +519,26 @@ describe("PanZoom", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Open a template" }), { key: "ArrowRight" });
     expect(readView()).toEqual(before);
   });
+  test("a box hidden to 0 x 0 keeps its view, fitted or moved, and shows it again as it was", () => {
+    render(<Harness />);
+    const fitted = readView();
+    const w = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+    const h = vi.spyOn(HTMLElement.prototype, "clientHeight", "get");
+    w.mockReturnValue(0);
+    h.mockReturnValue(0);
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(readView()).toEqual(fitted);
+    w.mockReturnValue(VIEWPORT.w);
+    h.mockReturnValue(VIEWPORT.h);
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(readView()).toEqual(fitted);
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    const moved = readView();
+    expect(moved.s).not.toBe(fitted.s);
+    w.mockReturnValue(0);
+    h.mockReturnValue(0);
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(readView()).toEqual(moved);
+  });
 });

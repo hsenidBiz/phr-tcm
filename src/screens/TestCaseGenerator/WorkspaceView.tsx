@@ -13,6 +13,8 @@ import { answerTargetKey, useWorkspaceStatus } from "./queries";
 import RetryLine from "./RetryLine";
 import SendToQueue from "./SendToQueue";
 import StageTable from "./StageTable";
+import UacBackButton from "./UacBackButton";
+import { useUacBack } from "./useUacBack";
 
 type Tab = "documents" | "analysis" | "design" | "queue";
 const ALL_TABS: { id: Tab; label: string }[] = [
@@ -66,10 +68,13 @@ export default function WorkspaceView({
   }
   const seek = made && made.org === org && made.feature === feature ? made.seek : null;
   const setSeek = (sk: Seek | null) => setMade({ seek: sk, org, feature });
+  // After a UAC jump, Documents offers Back; the Analysis tab stays mounted (hidden) so it comes back as it was.
+  const back = useUacBack({ scope, hidden, shown: tab === "documents" && !hidden && !!feature && !status.isLoading && !status.error && !!status.data, showAnalysis: () => { setTab("analysis"); setSeek(null); } });
   const onBadge = useCallback(
     (b: Badge) => {
       const n = ++presses.current;
       if (b.kind === "uac") {
+        back.jump();
         setTab("documents");
         setMade({ seek: { kind: "uac", label: b.label, n }, org, feature });
       } else {
@@ -77,7 +82,7 @@ export default function WorkspaceView({
         setMade({ seek: b.num !== null ? { kind: "question", q: b.num, n } : null, org, feature });
       }
     },
-    [org, feature],
+    [org, feature, back.jump],
   );
 
   // Something else is on screen: drop a pending seek so it cannot replay when this comes back.
@@ -103,15 +108,21 @@ export default function WorkspaceView({
             onClick={() => {
               setTab(id);
               setSeek(null);
+              back.clear();
             }}
           >
             <span className="label-trim">{label}</span>
           </button>
         ))}
       </div>
-      {tab === "documents" && <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} seek={seek?.kind === "uac" ? seek : null} />}
-      {tab === "analysis" && (
-        <div className="space-y-5">
+      {tab === "documents" && (
+        <>
+          {back.origin && <UacBackButton label={back.origin.label} onBack={back.goBack} />}
+          <DocumentsPanel key={feature} org={org} feature={feature} inputs={view.inputs} seek={seek?.kind === "uac" ? seek : null} />
+        </>
+      )}
+      {(tab === "analysis" || back.origin !== null) && (
+        <div key={back.kept} hidden={tab !== "analysis"} className="space-y-5" onClickCapture={back.capture} onKeyDownCapture={back.capture}>
           {!readOnly && (
             <AnswersPanel
               key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`}
