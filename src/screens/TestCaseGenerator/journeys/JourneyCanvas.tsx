@@ -92,7 +92,11 @@ export default function JourneyCanvas({ geometry, label, folded, onToggleLane, u
   };
 
   return (
-    <div className={fill ? "flex min-h-0 flex-1 flex-col gap-2" : "flex flex-col gap-2"}>
+    <div
+      data-uac-origin="the journeys chart"
+      data-uac-full={fill ? "" : undefined}
+      className={fill ? "flex min-h-0 flex-1 flex-col gap-2" : "flex flex-col gap-2"}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">{header}</div>
         <PanZoomControls pz={pz} />

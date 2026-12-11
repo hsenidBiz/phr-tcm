@@ -190,6 +190,9 @@ export function usePanZoom(content: Size, { minScale = MIN_SCALE }: { minScale?:
     if (!el) return;
     const measure = () => {
       const next = { w: el.clientWidth, h: el.clientHeight };
+      // A box that is hidden (display: none) reads 0 x 0: keep the size it had, so the view is not refitted or reset
+      // for it and is exactly as it was when the box is shown again.
+      if (next.w === 0 && next.h === 0 && (sizeRef.current.w > 0 || sizeRef.current.h > 0)) return;
       if (next.w === sizeRef.current.w && next.h === sizeRef.current.h) return;
       sizeRef.current = next;
       setSize(next);

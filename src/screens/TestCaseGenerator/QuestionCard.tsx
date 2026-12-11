@@ -65,6 +65,7 @@ export default function QuestionCard({
     <article
       aria-label={`Q${item.q}. ${item.question}`}
       data-question={item.q}
+      data-uac-origin={`Q${item.q}`}
       tabIndex={-1}
       className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3"
     >

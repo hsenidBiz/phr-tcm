@@ -88,7 +88,7 @@ function AnalysisPanelView({ org, feature, files, onBadge = NO_BADGE }: { org: s
       )}
 
       {hasAnalysis && (
-        <section className="space-y-2">
+        <section data-uac-origin="Edge cases" className="space-y-2">
           <h3 className="text-sm font-medium text-text">Edge cases</h3>
           {analysis.isError ? (
             <p className="text-sm text-danger">{analysis.error.message}</p>
