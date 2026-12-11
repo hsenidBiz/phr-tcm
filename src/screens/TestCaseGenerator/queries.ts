@@ -1,16 +1,17 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { commands, type AnswerTarget, type SkillJourneys, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
+import { useClearedStamp } from "./clearedCopy";
 import { SKILL_NAME } from "./model";
 
 /** In-memory React Query only (R6): the workspace is files on disk, read fresh each time. Keys carry the organization (R19). */
 export const generatorKeys = {
   workspaces: (org: string) => ["skill-workspaces", org] as const,
-  status: (org: string, feature: string) => ["skill-status", org, feature] as const,
-  file: (org: string, feature: string, path: string) => ["skill-file", org, feature, path] as const,
-  designCases: (org: string, feature: string, pbi: number | null) => ["skill-design-cases", org, feature, pbi] as const,
-  journeys: (org: string, feature: string) => ["skill-journeys", org, feature] as const,
-  picture: (org: string, feature: string, path: string) => ["skill-picture", org, feature, path] as const,
+  status: (org: string, feature: string, cleared: string | null) => ["skill-status", org, feature, cleared] as const,
+  file: (org: string, feature: string, path: string, cleared: string | null) => ["skill-file", org, feature, path, cleared] as const,
+  designCases: (org: string, feature: string, pbi: number | null, cleared: string | null) => ["skill-design-cases", org, feature, pbi, cleared] as const,
+  journeys: (org: string, feature: string, cleared: string | null) => ["skill-journeys", org, feature, cleared] as const,
+  picture: (org: string, feature: string, path: string, cleared: string | null) => ["skill-picture", org, feature, path, cleared] as const,
   questions: (org: string, key: string) => ["skill-questions", org, key] as const,
   ask: () => ["skill-ask"] as const,
   installed: () => ["skills-installed"] as const,
@@ -29,35 +30,38 @@ export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary
 }
 
 export function useWorkspaceStatus(org: string, feature: string | null): UseQueryResult<SkillWorkspaceView, Error> {
+  const cleared = useClearedStamp();
   return useQuery({
-    queryKey: generatorKeys.status(org, feature ?? ""),
-    queryFn: () => unwrapStr(commands.skillWorkspaceStatus(org, feature as string, null)),
+    queryKey: generatorKeys.status(org, feature ?? "", cleared),
+    queryFn: () => unwrapStr(commands.skillWorkspaceStatus(org, feature as string, cleared)),
     enabled: !!org && !!feature,
     staleTime: 0,
   });
 }
 
 /** The one fetcher for a workspace file, for every place that reads one. */
-export function workspaceFileQuery(org: string, feature: string, path: string) {
+export function workspaceFileQuery(org: string, feature: string, path: string, cleared: string | null) {
   return {
-    queryKey: generatorKeys.file(org, feature, path),
-    queryFn: () => unwrapStr(commands.skillWorkspaceFile(org, feature, path, null)),
+    queryKey: generatorKeys.file(org, feature, path, cleared),
+    queryFn: () => unwrapStr(commands.skillWorkspaceFile(org, feature, path, cleared)),
     staleTime: 0,
   };
 }
 
 export function useWorkspaceFile(org: string, feature: string | null, path: string | null): UseQueryResult<string, Error> {
+  const cleared = useClearedStamp();
   return useQuery({
-    ...workspaceFileQuery(org, feature ?? "", path ?? ""),
+    ...workspaceFileQuery(org, feature ?? "", path ?? "", cleared),
     enabled: !!org && !!feature && !!path,
   });
 }
 
 /** The journeys diagram's geometry, laid out in Rust from the workspace's journeys.json. */
 export function useJourneys(org: string, feature: string | null, enabled: boolean): UseQueryResult<SkillJourneys, Error> {
+  const cleared = useClearedStamp();
   return useQuery({
-    queryKey: generatorKeys.journeys(org, feature ?? ""),
-    queryFn: () => unwrapStr(commands.skillJourneysLayout(org, feature as string, null)),
+    queryKey: generatorKeys.journeys(org, feature ?? "", cleared),
+    queryFn: () => unwrapStr(commands.skillJourneysLayout(org, feature as string, cleared)),
     enabled: enabled && !!org && !!feature,
     staleTime: 0,
   });
@@ -89,10 +93,11 @@ export function useDesignCases(
   pbi: number | null,
   enabled: boolean,
 ): UseQueryResult<SkillDesignCaseView[], Error> {
+  const cleared = useClearedStamp();
   return useQuery({
-    queryKey: generatorKeys.designCases(org, feature ?? "", pbi),
+    queryKey: generatorKeys.designCases(org, feature ?? "", pbi, cleared),
     queryFn: async () => {
-      const rows = await unwrapStr(commands.skillDesignCases(org, feature as string, pbi, null));
+      const rows = await unwrapStr(commands.skillDesignCases(org, feature as string, pbi, cleared));
       return Array.isArray(rows) ? rows : [];
     },
     enabled: enabled && !!org && !!feature,
@@ -115,10 +120,12 @@ export function useQuestions(
   target: AnswerTarget,
   opts: { refetchOnMount?: boolean } = {},
 ): UseQueryResult<QuestionsRead, Error> {
+  const stamp = useClearedStamp();
   return useQuery({
     queryKey: generatorKeys.questions(org, answerTargetKey(target)),
     queryFn: () => unwrapStr(commands.skillQuestionsRead(org, target)),
-    enabled: !!org,
+    // A cleared copy is history: no wiki read, and no live questions shown against it.
+    enabled: !!org && stamp === null,
     staleTime: 0,
     refetchOnWindowFocus: false,
     ...(opts.refetchOnMount === undefined ? {} : { refetchOnMount: opts.refetchOnMount }),

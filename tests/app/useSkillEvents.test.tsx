@@ -23,12 +23,12 @@ function Host({ onGenerator = true }: { onGenerator?: boolean }) {
   useSkillEvents(onGenerator, () => {});
   return (
     <>
-      <Probe k={generatorKeys.status("acme", "a")} label="status-a" />
-      <Probe k={generatorKeys.status("acme", "b")} label="status-b" />
-      <Probe k={generatorKeys.file("acme", "a", "test-analysis/test-analysis.md")} label="file-a" />
-      <Probe k={generatorKeys.designCases("acme", "a", null)} label="design-a" />
-      <Probe k={generatorKeys.designCases("acme", "b", null)} label="design-b" />
-      <Probe k={generatorKeys.picture("acme", "a", "requirement/attachments/x.png")} label="picture-a" />
+      <Probe k={generatorKeys.status("acme", "a", null)} label="status-a" />
+      <Probe k={generatorKeys.status("acme", "b", null)} label="status-b" />
+      <Probe k={generatorKeys.file("acme", "a", "test-analysis/test-analysis.md", null)} label="file-a" />
+      <Probe k={generatorKeys.designCases("acme", "a", null, null)} label="design-a" />
+      <Probe k={generatorKeys.designCases("acme", "b", null, null)} label="design-b" />
+      <Probe k={generatorKeys.picture("acme", "a", "requirement/attachments/x.png", null)} label="picture-a" />
       <Probe k={generatorKeys.workspaces("acme")} label="list" />
       <Probe k={generatorKeys.ask()} label="ask" />
     </>

@@ -153,5 +153,5 @@ test("openQuestionNumbers reads the unanswered questions of a page", () => {
 
 test("the journeys read is a workspace read", () => {
   expect(WORKSPACE_READS.has("skill-journeys")).toBe(true);
-  expect(generatorKeys.journeys("o", "f")).toEqual(["skill-journeys", "o", "f"]);
+  expect(generatorKeys.journeys("o", "f", null)).toEqual(["skill-journeys", "o", "f", null]);
 });
