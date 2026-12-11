@@ -355,6 +355,7 @@ mod skill_drift;
 mod skill_page_spec;
 mod skill_names;
 mod skill_sources;
+mod skill_history;
 mod skill_pairwise;
 mod skill_text;
 mod skill_gating;

@@ -724,6 +724,7 @@ pub fn run() {
             match (skills::try_root(app.handle()), app.path().app_local_data_dir()) {
                 (Some(library), Ok(data)) => {
                     skills::runtime::set_pages_root(skills::page_store::pages_dir(&data));
+                    skills::runtime::set_history_root(data.join("skill-history"));
                     skills::runtime::set_roots(library, data.join("skill-work"));
                 }
                 _ => applog::warn("skills: the library and workspace folders could not be resolved; the skill tools stay unavailable"),
