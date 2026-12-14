@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ViewRow } from "../ViewCases/ViewRow";
-import MindMapView from "./MindMapView";
+import MindMapView, { type Folds } from "./MindMapView";
 import { readDesign, toCaseRow, type DesignCase } from "./model";
 import { useClearedStamp } from "./clearedCopy";
 import { useDesignCases, useWorkspaceFile } from "./queries";
@@ -17,6 +17,7 @@ export default function DesignPanel({
   files,
   pbiId = null,
   moduleSaved = true,
+  folds,
 }: {
   org: string;
   feature: string;
@@ -25,6 +26,8 @@ export default function DesignPanel({
   pbiId?: number | null;
   /** A Module is saved with the workspace: the upload tags every case with it (or the design's own). */
   moduleSaved?: boolean;
+  /** The mind map's folded nodes, kept by the workspace so a tab switch keeps them. */
+  folds?: Folds;
 }) {
   const cleared = useClearedStamp();
   const hasMap = files.includes(MAP);
@@ -65,7 +68,7 @@ export default function DesignPanel({
           {map.isError ? (
             <p className="text-sm text-danger">{map.error.message}</p>
           ) : (
-            <MindMapView org={org} feature={feature} fileSvg={map.data} />
+            <MindMapView org={org} feature={feature} fileSvg={map.data} folds={folds} />
           )}
         </section>
       )}
