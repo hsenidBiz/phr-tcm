@@ -37,3 +37,17 @@ test("the toolbar puts the key to the right of the filter in one row", () => {
   expect(row.className).toContain("justify-between");
   expect(row.contains(screen.getByRole("combobox", { name: "Show steps for" }))).toBe(true);
 });
+
+test("a UAC on an existing or question step draws no chip, so the key does not list it", () => {
+  const base = plain.nodes[0];
+  const geometry: JourneyGeometry = {
+    ...plain,
+    nodes: [
+      { ...base, existing: "Already there", uac: ["UAC 1.1"] },
+      { ...plain.nodes[1], kind: "question", uac: ["UAC 1.2"], q: [] },
+    ],
+  };
+  render(<JourneysKey geometry={geometry} />);
+  const key = screen.getByRole("list", { name: "Key" });
+  expect(within(key).queryByText("UAC that states the step")).toBeNull();
+});

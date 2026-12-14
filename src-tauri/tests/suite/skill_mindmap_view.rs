@@ -92,6 +92,7 @@ fn key_items_in_order() {
         assert!(i.swatch.starts_with("<svg"), "{}", i.label);
         assert!(i.swatch.contains("viewBox=\"0 0 "), "{}", i.label);
         assert!(i.swatch.ends_with("</svg>"), "{}", i.label);
+        assert!(i.swatch.contains("fill=\"#FFFFFF\""), "{} has no white ground", i.label);
     }
     let prio = &items[3].swatch;
     assert!(prio.contains(">P1<") && prio.contains(">P2<") && prio.contains(">P3<"));
@@ -110,6 +111,43 @@ fn view_reads_workspace() {
     let svg = got.svg.unwrap();
     assert!(!svg.contains("Functional layer"));
     assert_eq!(got.key.len(), 10);
+    assert_eq!(got.reason, None);
+}
+
+/// A map with no "To Be Automated" tags yet: the pages cannot be drawn, the map can.
+fn map_only_json() -> String {
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(m) => {
+                if let Some(Value::Array(tags)) = m.get_mut("tags") {
+                    tags.retain(|t| t != "To Be Automated");
+                }
+                if let Some(Value::String(n)) = m.get_mut("note") {
+                    if let Some(i) = n.find("Not automated.") {
+                        n.truncate(i);
+                    }
+                }
+                m.values_mut().for_each(strip);
+            }
+            Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let mut v = spec(EXAMPLE);
+    strip(&mut v);
+    v.to_string()
+}
+
+#[test]
+fn view_draws_a_map_that_is_not_ready_for_pages() {
+    let json = map_only_json();
+    assert!(check(&spec(&json), true).is_err(), "the fixture should fail the pages check");
+    assert!(check(&spec(&json), false).is_ok(), "the fixture should pass the map check");
+    let root = tempfile::tempdir().unwrap();
+    let dir = ws(root.path());
+    put(&dir, "test-design/test-cases.json", json.as_bytes());
+    let got = mindmap_in(root.path(), "org", "feature").unwrap();
+    assert!(got.svg.is_some(), "{:?}", got.reason);
     assert_eq!(got.reason, None);
 }
 

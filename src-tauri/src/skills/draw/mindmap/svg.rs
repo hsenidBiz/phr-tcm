@@ -345,8 +345,7 @@ pub fn draw_map(c: &Checked) -> DrawnMap {
 }
 
 /// The same drawing without the legend: the title and subtitle stay, and the
-/// map moves up by the legend's height, so the first branch starts 24 pixels
-/// below the subtitle (or the title when there is none).
+/// map starts 24 pixels below the subtitle (or the title when there is none).
 pub fn draw_map_keyless(c: &Checked) -> DrawnMap {
     draw_inner(c, false)
 }

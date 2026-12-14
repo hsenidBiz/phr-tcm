@@ -53,8 +53,8 @@ pub fn mindmap_in(work_root: &Path, org: &str, feature: &str) -> Result<SkillMin
     if expand_blocks(&mut spec).is_err() {
         return Ok(fallback(CASES_FAILED_CHECKS));
     }
-    // The drawing tool checks with the design and test case pages asked for.
-    match check(&spec, true) {
+    // The map is drawn before the test cases have their tags and steps, so it is checked without the pages.
+    match check(&spec, false) {
         Ok(checked) => Ok(SkillMindmapView {
             svg: Some(draw_map_keyless(&checked).svg.replace("\r\n", "\n")),
             key: key_items(),

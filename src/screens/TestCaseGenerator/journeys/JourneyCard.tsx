@@ -153,7 +153,7 @@ function JourneyCardView({
       </div>
       {/* The chips straddle the card's top-left edge, outside the clipped face, so nothing cuts them and they stay clickable. */}
       {chips && (
-        <span className="absolute -top-2 left-1.5 z-[1] flex items-center gap-1">
+        <span className="absolute -top-2 left-1.5 z-[1] flex max-w-[calc(100%-0.375rem)] items-center gap-1 overflow-hidden">
           {node.existing !== null && (
             <span className="rounded-full bg-muted px-1.5 ring-2 ring-surface text-[10px] font-semibold leading-4 text-on-status">
               <span className="label-trim">Existing</span>
@@ -218,7 +218,7 @@ function BadgeChip({
       <button
         type="button"
         aria-label={`Open ${badge.label} in the documents`}
-        className="shrink-0 whitespace-nowrap rounded-full bg-accent px-1.5 ring-2 ring-surface focus-visible:outline-none focus-visible:ring-accent text-[10px] font-semibold leading-4 text-on-accent"
+        className="shrink-0 whitespace-nowrap rounded-full bg-accent px-1.5 ring-2 ring-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-text text-[10px] font-semibold leading-4 text-on-accent"
         onClick={(e) => {
           e.stopPropagation();
           onBadge(badge);
@@ -233,7 +233,7 @@ function BadgeChip({
     <button
       type="button"
       aria-label={`Show Q${badge.q} in the answers${open ? " (open)" : ""}`}
-      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning px-1.5 ring-2 ring-surface focus-visible:outline-none focus-visible:ring-accent text-[10px] font-semibold leading-4 text-on-status"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning px-1.5 ring-2 ring-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-text text-[10px] font-semibold leading-4 text-on-status"
       onClick={(e) => {
         e.stopPropagation();
         onBadge(badge);

@@ -14,11 +14,11 @@ export type JourneyKindStyle = {
   /** The outline colour where the face is clipped to a diamond (the CSS border cannot follow it). */
   edge: string;
   tone: string;
-  /** Only a user action carries a glyph (the person); every other kind is told apart by its shape and colour. */
   /** The swatch fill in the key where the shape is drawn as an outline (the diamond). */
   fill: string;
   /** The glyph colour. */
   ink: string;
+  /** Only a user action carries a glyph (the person); every other kind is told apart by its shape and colour. */
   Icon: ComponentType<SVGProps<SVGSVGElement>> | null;
 };
 

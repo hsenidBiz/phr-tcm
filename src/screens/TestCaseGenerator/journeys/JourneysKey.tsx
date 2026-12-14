@@ -4,6 +4,7 @@
 import type { JourneyGeometry, JourneyKind } from "../../../bindings";
 import { cn } from "../../../lib/cn";
 import { JOURNEY_KINDS } from "./journeyKinds";
+import { badgesOf } from "./journeyModel";
 
 function Swatch({ kind }: { kind: JourneyKind }) {
   const style = JOURNEY_KINDS[kind];
@@ -34,8 +35,9 @@ const chip = "rounded-full px-1.5 text-[10px] font-semibold leading-4";
 export default function JourneysKey({ geometry }: { geometry: JourneyGeometry }) {
   const present = new Set(geometry.nodes.map((n) => n.kind));
   const kinds = (Object.keys(JOURNEY_KINDS) as JourneyKind[]).filter((k) => present.has(k));
-  const hasUac = geometry.nodes.some((n) => n.uac.length > 0);
-  const hasQuestion = geometry.nodes.some((n) => n.q.length > 0);
+  const badges = geometry.nodes.flatMap(badgesOf);
+  const hasUac = badges.some((b) => b.kind === "uac");
+  const hasQuestion = badges.some((b) => b.kind === "question");
   const hasExisting = geometry.nodes.some((n) => n.existing !== null);
   return (
     <ul aria-label="Key" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
