@@ -281,7 +281,7 @@ describe("JourneyCanvas", () => {
   test("an answered question has no dot", () => {
     draw({ openQuestions: new Set() });
     const b = screen.getByRole("button", { name: "Show Q1 in the answers" });
-    expect(b.querySelector(".bg-warning")).toBeNull();
+    expect(b.querySelector("[data-open-dot]")).toBeNull();
   });
 
   test("notes and the existing reference are the card's title, not drawn", () => {

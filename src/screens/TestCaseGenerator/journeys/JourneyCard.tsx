@@ -155,7 +155,7 @@ function JourneyCardView({
       {chips && (
         <span className="absolute -top-2 left-1.5 z-[1] flex items-center gap-1">
           {node.existing !== null && (
-            <span className="rounded-full bg-muted px-1.5 text-[10px] font-semibold leading-4 text-on-status">
+            <span className="rounded-full bg-muted px-1.5 ring-2 ring-surface text-[10px] font-semibold leading-4 text-on-status">
               <span className="label-trim">Existing</span>
             </span>
           )}
@@ -218,7 +218,7 @@ function BadgeChip({
       <button
         type="button"
         aria-label={`Open ${badge.label} in the documents`}
-        className="shrink-0 whitespace-nowrap rounded-full bg-accent px-1.5 text-[10px] font-semibold leading-4 text-on-accent"
+        className="shrink-0 whitespace-nowrap rounded-full bg-accent px-1.5 ring-2 ring-surface focus-visible:outline-none focus-visible:ring-accent text-[10px] font-semibold leading-4 text-on-accent"
         onClick={(e) => {
           e.stopPropagation();
           onBadge(badge);
@@ -233,7 +233,7 @@ function BadgeChip({
     <button
       type="button"
       aria-label={`Show Q${badge.q} in the answers${open ? " (open)" : ""}`}
-      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning px-1.5 text-[10px] font-semibold leading-4 text-on-status"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning px-1.5 ring-2 ring-surface focus-visible:outline-none focus-visible:ring-accent text-[10px] font-semibold leading-4 text-on-status"
       onClick={(e) => {
         e.stopPropagation();
         onBadge(badge);

@@ -25,7 +25,7 @@ test("chip entries appear only when some step carries that chip", () => {
   const { rerender } = render(<JourneysKey geometry={GEOMETRY} />);
   const key = screen.getByRole("list", { name: "Key" });
   expect(within(key).getByText("UAC that states the step")).toBeInTheDocument();
-  expect(within(key).getAllByText("Open question").length).toBe(2);
+  expect(within(key).getByText("Question about this step")).toBeInTheDocument();
   expect(within(key).getByText("In the product today")).toBeInTheDocument();
   rerender(<JourneysKey geometry={{ ...GEOMETRY, nodes: GEOMETRY.nodes.map((n) => ({ ...n, existing: null })) }} />);
   expect(screen.queryByText("In the product today")).toBeNull();

@@ -10,7 +10,7 @@ function Swatch({ kind }: { kind: JourneyKind }) {
   const Glyph = style.Icon;
   if (style.shape === "diamond") {
     return (
-      <svg aria-hidden viewBox="0 0 16 16" className={cn("size-4 shrink-0 fill-warning/10", style.edge)}>
+      <svg aria-hidden viewBox="0 0 16 16" className={cn("size-4 shrink-0", style.fill, style.edge)}>
         <polygon points="8,1 15,8 8,15 1,8" stroke="currentColor" strokeWidth={1.25} strokeLinejoin="round" />
       </svg>
     );
@@ -24,7 +24,7 @@ function Swatch({ kind }: { kind: JourneyKind }) {
         style.tone,
       )}
     >
-      {Glyph && <Glyph aria-hidden className="size-2.5 text-info" />}
+      {Glyph && <Glyph aria-hidden className={cn("size-2.5", style.ink)} />}
     </span>
   );
 }
@@ -54,7 +54,7 @@ export default function JourneysKey({ geometry }: { geometry: JourneyGeometry })
       {hasQuestion && (
         <li className="flex items-center gap-1.5">
           <span aria-hidden className={cn(chip, "bg-warning text-on-status")}><span className="label-trim">Q</span></span>
-          Open question
+          Question about this step
         </li>
       )}
       {hasExisting && (
