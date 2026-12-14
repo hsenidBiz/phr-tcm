@@ -25,9 +25,9 @@ pub struct DrawnMap {
     pub warnings: Vec<String>,
 }
 
-const WHITE: &str = "#FFFFFF";
+pub(super) const WHITE: &str = "#FFFFFF";
 
-fn chip(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
+pub(super) fn chip(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
     let w = chip_w(label);
     layer.push(format!(
         "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"16\" rx=\"8\" fill=\"{PURPLE}\" \
@@ -42,7 +42,7 @@ fn chip(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
 
 /// `tag_mark`: a tag of the test case, an outlined pill in grey, so it stays
 /// behind the kind and the UAC colours. Returns the pill's width.
-fn tag_mark(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
+pub(super) fn tag_mark(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
     let w = tag_w(label);
     layer.push(format!(
         "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"16\" rx=\"8\" fill=\"#FFFFFF\" stroke=\"{GREY}\" stroke-width=\"1\"/>",
@@ -54,7 +54,7 @@ fn tag_mark(layer: &mut Vec<String>, x: f64, yc: f64, label: &str) -> f64 {
     w
 }
 
-fn priority_tag(layer: &mut Vec<String>, x: f64, yc: f64, priority: &str) {
+pub(super) fn priority_tag(layer: &mut Vec<String>, x: f64, yc: f64, priority: &str) {
     let solid = priority == "1";
     layer.push(format!(
         "<rect x=\"{}\" y=\"{}\" width=\"{PRIO_W}\" height=\"16\" rx=\"4\" fill=\"{}\" stroke=\"{INK}\" \
@@ -77,7 +77,7 @@ fn priority_tag(layer: &mut Vec<String>, x: f64, yc: f64, priority: &str) {
     );
 }
 
-fn ado_tag(layer: &mut Vec<String>, x: f64, yc: f64, ado: Option<&str>) {
+pub(super) fn ado_tag(layer: &mut Vec<String>, x: f64, yc: f64, ado: Option<&str>) {
     match ado {
         Some(a) => {
             layer.push(format!(
@@ -341,12 +341,28 @@ fn legend(head: &mut Vec<String>) {
 
 /// Draw the map of a checked test case file, as `mindkit.py` does.
 pub fn draw_map(c: &Checked) -> DrawnMap {
+    draw_inner(c, true)
+}
+
+/// The same drawing without the legend: the title and subtitle stay, and the
+/// map starts 24 pixels below the subtitle (or the title when there is none).
+pub fn draw_map_keyless(c: &Checked) -> DrawnMap {
+    draw_inner(c, false)
+}
+
+fn draw_inner(c: &Checked, with_key: bool) -> DrawnMap {
+    let has_sub = c.spec.get("subtitle").filter(|v| truthy(Some(v))).is_some();
+    let top = match (with_key, has_sub) {
+        (true, _) => TOP,
+        (false, true) => 72 + 24,
+        (false, false) => 46 + 24,
+    };
     let mut root = build_root(&c.spec);
     let cols = columns(c.max_depth, tags_width(&root));
     let width = cols.width;
     height(&mut root, 0);
-    place(&mut root, 0, TOP as f64);
-    let h = (TOP as f64 + root.h + 40.0) as i64;
+    place(&mut root, 0, top as f64);
+    let h = (top as f64 + root.h + 40.0) as i64;
     let total: usize = c.counts.iter().sum();
     let mut d = Drawer {
         cols,
@@ -364,7 +380,9 @@ pub fn draw_map(c: &Checked) -> DrawnMap {
     if let Some(sub) = c.spec.get("subtitle").filter(|v| truthy(Some(v))) {
         text(&mut head, X0 as f64, 72.0, &py_str(sub), "13", "start", "400", "#52606D", FONT, false);
     }
-    legend(&mut head);
+    if with_key {
+        legend(&mut head);
+    }
 
     let mut svg = vec![
         format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {h}\" width=\"{width}\" height=\"{h}\">"),

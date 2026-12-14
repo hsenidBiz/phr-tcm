@@ -57,15 +57,15 @@ test("the UAC filter lists each UAC once, in number order", async () => {
 
 test("a legend lists the kinds present, and the subtitle shows", async () => {
   setup(ok({ ...GEOMETRY, subtitle: "How a file gets in" }));
-  const legend = await screen.findByRole("list", { name: "Legend" });
-  expect(within(legend).getByText("User input")).toBeInTheDocument();
+  const legend = await screen.findByRole("list", { name: "Key" });
+  expect(within(legend).getByText("User action")).toBeInTheDocument();
   expect(within(legend).getByText("Not accepted")).toBeInTheDocument();
   expect(screen.getByText("How a file gets in")).toBeInTheDocument();
 });
 
 test("full screen shows the same steps, and a badge there closes it first", async () => {
   const { onBadge } = setup(ok(GEOMETRY));
-  await screen.findByRole("list", { name: "Legend" });
+  await screen.findByRole("list", { name: "Key" });
   fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
   const dialog = await screen.findByRole("dialog", { name: "User journeys" });
   expect(dialog.querySelectorAll("[data-step]")).toHaveLength(GEOMETRY.nodes.length);
@@ -110,7 +110,7 @@ test("a refresh with fewer lanes keeps a fold that no longer fits harmless", asy
 
 test("the same refresh with full screen open leaves it open and usable", async () => {
   const { client } = setup(ok(GEOMETRY));
-  await screen.findByRole("list", { name: "Legend" });
+  await screen.findByRole("list", { name: "Key" });
   fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
   const dialog = await screen.findByRole("dialog", { name: "User journeys" });
   fireEvent.click(await within(dialog).findByRole("button", { name: "Fold lane 2: Review" }));
@@ -126,7 +126,7 @@ test("the same refresh with full screen open leaves it open and usable", async (
 
 test("full screen does not reopen by itself when a bad read is followed by a good one", async () => {
   const { client } = setup(ok(GEOMETRY));
-  await screen.findByRole("list", { name: "Legend" });
+  await screen.findByRole("list", { name: "Key" });
   fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
   await screen.findByRole("dialog", { name: "User journeys" });
   mockIPC((cmd) => (cmd === "skill_journeys_layout" ? { geometry: null, reason: "Bad.", problems: [] } : cmd === "skill_questions_read" ? PAGE_READ : null));
@@ -135,7 +135,7 @@ test("full screen does not reopen by itself when a bad read is followed by a goo
   expect(screen.queryByRole("dialog")).toBeNull();
   mockIPC((cmd) => (cmd === "skill_journeys_layout" ? ok(GEOMETRY) : cmd === "skill_questions_read" ? PAGE_READ : null));
   await client.invalidateQueries();
-  await screen.findByRole("list", { name: "Legend" });
+  await screen.findByRole("list", { name: "Key" });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -154,10 +154,10 @@ test("a command error shows its message and the picture", async () => {
 
 test("full_screen_has_the_filter_and_legend", async () => {
   setup(ok(GEOMETRY));
-  await screen.findByRole("list", { name: "Legend" });
+  await screen.findByRole("list", { name: "Key" });
   fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
   const dialog = await screen.findByRole("dialog", { name: "User journeys" });
-  expect(within(dialog).getByRole("list", { name: "Legend" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("list", { name: "Key" })).toBeInTheDocument();
   // The fixture carries only UAC 1.2 (preflight P16).
   fireEvent.click(within(dialog).getByRole("combobox", { name: "Show steps for" }));
   fireEvent.click(screen.getByRole("option", { name: "UAC 1.2" }));
@@ -168,7 +168,7 @@ test("full_screen_has_the_filter_and_legend", async () => {
 
 test("a selection carries into full screen; Escape clears it first, then closes full screen", async () => {
   setup(ok(GEOMETRY));
-  await screen.findByRole("list", { name: "Legend" });
+  await screen.findByRole("list", { name: "Key" });
   fireEvent.click(document.querySelector('[data-step="done"]')!);
   expect(document.querySelectorAll("polyline.journey-pulse")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Full screen" }));

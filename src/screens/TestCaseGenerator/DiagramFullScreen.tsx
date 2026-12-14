@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { PanZoomControls, PanZoomViewport, usePanZoom } from "../../components/PanZoom";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/modal";
@@ -15,11 +15,14 @@ export default function DiagramFullScreen({
   url,
   label,
   size,
+  toolbar,
   onClose,
 }: {
   url: string;
   label: string;
   size: { w: number; h: number } | null;
+  /** Shown at the left of the controls row. */
+  toolbar?: ReactNode;
   onClose: () => void;
 }) {
   const titleId = useId();
@@ -34,20 +37,24 @@ export default function DiagramFullScreen({
           Exit full screen
         </Button>
       </div>
-      {size ? <FullScreenZoom url={url} label={label} w={size.w} h={size.h} /> : (
-        <figure className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-surface-2 p-2">
-          <img src={url} alt={label} className="max-w-none" />
-        </figure>
+      {size ? <FullScreenZoom url={url} label={label} w={size.w} h={size.h} toolbar={toolbar} /> : (
+        <>
+          {toolbar && <div className="flex items-center">{toolbar}</div>}
+          <figure className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-surface-2 p-2">
+            <img src={url} alt={label} className="max-w-none" />
+          </figure>
+        </>
       )}
     </Modal>
   );
 }
 
-function FullScreenZoom({ url, label, w, h }: { url: string; label: string; w: number; h: number }) {
+function FullScreenZoom({ url, label, w, h, toolbar }: { url: string; label: string; w: number; h: number; toolbar?: ReactNode }) {
   const pz = usePanZoom({ w, h }, { minScale: 0.05 });
   return (
     <>
-      <div className="flex justify-end">
+      <div className={`flex items-center gap-2 ${toolbar ? "justify-between" : "justify-end"}`}>
+        {toolbar}
         <PanZoomControls pz={pz} />
       </div>
       <PanZoomViewport pz={pz} fill label={`${label} full screen view`}>

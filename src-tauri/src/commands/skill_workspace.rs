@@ -3,6 +3,7 @@
 //! every one refuses while Experimental features are off.
 
 use crate::skills::workspace::journeys_read::{self, SkillJourneys};
+use crate::skills::workspace::mindmap_read::{self, SkillMindmapView};
 use crate::skills::workspace::history::read_root;
 use crate::skills::workspace::feature_pbi::UploadTarget;
 use crate::skills::workspace::screen_reads;
@@ -79,6 +80,15 @@ pub async fn skill_journeys_layout(organization: String, feature: String, cleare
     crate::experimental::require()?;
     let root = read_root_of(cleared.as_deref())?;
     blocking(move || journeys_read::journeys_in(&root, &organization, &feature)).await?
+}
+
+/// The test design mind map drawn without its key, and the key as items, or the reason to show the picture instead.
+#[tauri::command]
+#[specta::specta]
+pub async fn skill_mindmap_view(organization: String, feature: String, cleared: Option<String>) -> Result<SkillMindmapView, String> {
+    crate::experimental::require()?;
+    let root = read_root_of(cleared.as_deref())?;
+    blocking(move || mindmap_read::mindmap_in(&root, &organization, &feature)).await?
 }
 
 /// The PBI the feature's cases go to: the recorded one, or the PBI under the feature's work item.

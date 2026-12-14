@@ -239,3 +239,17 @@ test("from full screen, Enter on a card returns to the matching inline card", as
   fireEvent.click(await screen.findByRole("button", { name: "Back to the journeys chart" }));
   expect(document.activeElement).toBe(inlineCheck);
 });
+
+test("the Back button is a floating pill in the window, not inside the workspace, and goes with the tab", async () => {
+  setup(["test-analysis/test-analysis.md"]);
+  await openAnalysis();
+  press(within(await screen.findByRole("table", { name: "Edge cases" })).getByRole("button", { name: "Show UAC 1.2 in Documents" }));
+  const back = await screen.findByRole("button", { name: "Back to Edge cases" });
+  const pill = back.parentElement as HTMLElement;
+  expect(pill.parentElement).toBe(document.body);
+  expect(pill).toHaveClass("fixed", "bottom-6");
+  expect(screen.getByRole("tablist", { name: "Workspace" }).parentElement).not.toContainElement(back);
+  fireEvent.click(screen.getByRole("tab", { name: "Design" }));
+  expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull();
+  expect(pill.isConnected).toBe(false);
+});

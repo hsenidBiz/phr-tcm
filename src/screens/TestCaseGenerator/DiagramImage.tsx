@@ -16,7 +16,7 @@ import { svgSize } from "./model";
  * When the drawing's size can be read from its opening tag it pans and zooms
  * (PanZoom), opening fitted to the box; otherwise it is a plain scrolling figure.
  */
-export default function DiagramImage({ svg, label }: { svg: string; label: string }) {
+export default function DiagramImage({ svg, label, toolbar }: { svg: string; label: string; toolbar?: ReactNode }) {
   const url = useSvgImageUrl(svg);
   const size = useMemo(() => svgSize(svg), [svg]);
   const [full, setFull] = useState(false);
@@ -28,7 +28,7 @@ export default function DiagramImage({ svg, label }: { svg: string; label: strin
     </Button>
   );
   const fullView = full && url && (
-    <DiagramFullScreen url={url} label={label} size={size} onClose={() => { setFull(false); opener.current?.focus(); }} />
+    <DiagramFullScreen url={url} label={label} size={size} toolbar={toolbar} onClose={() => { setFull(false); opener.current?.focus(); }} />
   );
   // The full-screen view sits at the same place (and key) in both layouts, so a
   // regenerated drawing whose size becomes readable or unreadable does not remount it.
@@ -36,7 +36,7 @@ export default function DiagramImage({ svg, label }: { svg: string; label: strin
   if (size && url) {
     return (
       <>
-        <ZoomableDiagram url={url} label={label} w={size.w} h={size.h} extra={fullButton} />
+        <ZoomableDiagram url={url} label={label} w={size.w} h={size.h} extra={fullButton} toolbar={toolbar} />
         {full_}
       </>
     );
@@ -44,7 +44,7 @@ export default function DiagramImage({ svg, label }: { svg: string; label: strin
   return (
     <>
       <div>
-        {url && <div className="flex justify-end pb-1.5">{fullButton}</div>}
+        {url && <div className={`flex items-center gap-2 pb-1.5 ${toolbar ? "justify-between" : "justify-end"}`}>{toolbar}{fullButton}</div>}
         <figure className="overflow-auto rounded-md border border-border bg-surface-2 p-2">
           {url && <img src={url} alt={label} className="max-w-none" />}
         </figure>
@@ -54,13 +54,16 @@ export default function DiagramImage({ svg, label }: { svg: string; label: strin
   );
 }
 
-function ZoomableDiagram({ url, label, w, h, extra }: { url: string; label: string; w: number; h: number; extra: ReactNode }) {
+function ZoomableDiagram({ url, label, w, h, extra, toolbar }: { url: string; label: string; w: number; h: number; extra: ReactNode; toolbar?: ReactNode }) {
   const pz = usePanZoom({ w, h }, { minScale: 0.05 });
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-end gap-1">
-        {extra}
-        <PanZoomControls pz={pz} />
+      <div className={`flex items-center gap-2 ${toolbar ? "justify-between" : "justify-end"}`}>
+        {toolbar}
+        <div className="flex items-center gap-1">
+          {extra}
+          <PanZoomControls pz={pz} />
+        </div>
       </div>
       <PanZoomViewport pz={pz} label={`${label} view`}>
         <img src={url} alt={label} width={w} height={h} className="max-w-none" draggable={false} />

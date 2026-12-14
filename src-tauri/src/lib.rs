@@ -459,6 +459,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_workspace::skill_design_cases,
             skill_workspace::skill_workspace_picture,
             skill_workspace::skill_journeys_layout,
+            skill_workspace::skill_mindmap_view,
             skill_answers::skill_questions_read,
             skill_answers::skill_answers_preview,
             skill_answers::skill_answers_save,

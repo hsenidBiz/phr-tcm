@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { commands, type AnswerTarget, type SkillHistoryEntry, type SkillJourneys, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
+import { commands, type AnswerTarget, type SkillHistoryEntry, type SkillJourneys, type SkillMindmapView, type PendingAsk, type QuestionsRead, type SkillDesignCaseView, type SkillWorkspaceSummary, type SkillWorkspaceView } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { useClearedStamp } from "./clearedCopy";
 import { SKILL_NAME } from "./model";
@@ -11,6 +11,7 @@ export const generatorKeys = {
   file: (org: string, feature: string, path: string, cleared: string | null) => ["skill-file", org, feature, path, cleared] as const,
   designCases: (org: string, feature: string, pbi: number | null, cleared: string | null) => ["skill-design-cases", org, feature, pbi, cleared] as const,
   journeys: (org: string, feature: string, cleared: string | null) => ["skill-journeys", org, feature, cleared] as const,
+  mindmap: (org: string, feature: string, cleared: string | null) => ["skill-mindmap", org, feature, cleared] as const,
   uploadTarget: (org: string, feature: string) => ["skill-upload-target", org, feature] as const,
   picture: (org: string, feature: string, path: string, cleared: string | null) => ["skill-picture", org, feature, path, cleared] as const,
   questions: (org: string, key: string) => ["skill-questions", org, key] as const,
@@ -20,7 +21,7 @@ export const generatorKeys = {
 };
 
 /** The first key part of every read of one workspace's files: what a change to the workspace makes stale. */
-export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture", "skill-journeys", "skill-upload-target"]);
+export const WORKSPACE_READS: ReadonlySet<string> = new Set(["skill-status", "skill-file", "skill-design-cases", "skill-picture", "skill-journeys", "skill-mindmap", "skill-upload-target"]);
 
 export function useWorkspaces(org: string): UseQueryResult<SkillWorkspaceSummary[], Error> {
   return useQuery({
@@ -75,6 +76,17 @@ export function useJourneys(org: string, feature: string | null, enabled: boolea
     queryKey: generatorKeys.journeys(org, feature ?? "", cleared),
     queryFn: () => unwrapStr(commands.skillJourneysLayout(org, feature as string, cleared)),
     enabled: enabled && !!org && !!feature,
+    staleTime: 0,
+  });
+}
+
+/** The mind map drawn without its key, and the key's items, from Rust. */
+export function useMindmapView(org: string, feature: string): UseQueryResult<SkillMindmapView, Error> {
+  const cleared = useClearedStamp();
+  return useQuery({
+    queryKey: generatorKeys.mindmap(org, feature, cleared),
+    queryFn: () => unwrapStr(commands.skillMindmapView(org, feature, cleared)),
+    enabled: !!org && !!feature,
     staleTime: 0,
   });
 }
