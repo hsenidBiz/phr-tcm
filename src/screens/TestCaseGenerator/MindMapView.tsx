@@ -12,8 +12,9 @@ const LABEL = "Mind map of the test cases";
 export default function MindMapView({ org, feature, fileSvg }: { org: string; feature: string; fileSvg: string | undefined }) {
   const view = useMindmapView(org, feature);
   const svg = view.data?.svg;
+  const key = view.data?.key ?? [];
   if (typeof svg === "string") {
-    return <DiagramImage svg={svg} label={LABEL} toolbar={<MindMapKey items={view.data?.key ?? []} />} />;
+    return <DiagramImage svg={svg} label={LABEL} toolbar={key.length > 0 ? <MindMapKey items={key} /> : undefined} />;
   }
   return fileSvg === undefined ? null : <DiagramImage svg={fileSvg} label={LABEL} />;
 }

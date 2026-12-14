@@ -8,10 +8,11 @@ import type { MapKeyItem } from "../../bindings";
  */
 export default function MindMapKey({ items }: { items: MapKeyItem[] }) {
   if (items.length === 0) return null;
+  const unique = new Set(items.map((it) => it.label)).size === items.length;
   return (
     <ul aria-label="Key" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
       {items.map((it, i) => (
-        <KeyItem key={`${i}-${it.label}`} item={it} />
+        <KeyItem key={unique ? it.label : `${i}-${it.label}`} item={it} />
       ))}
     </ul>
   );

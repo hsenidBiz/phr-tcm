@@ -64,9 +64,9 @@ export default function DesignPanel({
         <section aria-label="Mind map" className="space-y-2">
           {map.isError ? (
             <p className="text-sm text-danger">{map.error.message}</p>
-          ) : map.data !== undefined ? (
+          ) : (
             <MindMapView org={org} feature={feature} fileSvg={map.data} />
-          ) : null}
+          )}
         </section>
       )}
       {hasCases && (
