@@ -62,12 +62,15 @@ export default function WorkspaceView({
   // A switch of org or feature ends the seek for good: adjust state while rendering, so nothing replays on the way back.
   // The answers being typed live here too: a UAC link switches tabs, which unmounts the answers panel.
   const [drafts, setDrafts] = useState<Record<number, AnswerDraft>>({});
+  // The mind map's folded nodes: kept across tab switches, new for another feature.
+  const [mapFolded, setMapFolded] = useState<ReadonlySet<string>>(new Set());
   const scope = `${org}|${feature ?? ""}|${stamp ?? ""}`;
   const [scopeSeen, setScopeSeen] = useState(scope);
   if (scopeSeen !== scope) {
     setScopeSeen(scope);
     setMade(null);
     setDrafts({});
+    setMapFolded(new Set());
   }
   const seek = made && made.org === org && made.feature === feature ? made.seek : null;
   const setSeek = (sk: Seek | null) => setMade({ seek: sk, org, feature });
@@ -157,7 +160,7 @@ export default function WorkspaceView({
           )}
         </div>
       )}
-      {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}
+      {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} folds={{ folded: mapFolded, setFolded: setMapFolded }} />}
       {tab === "queue" && !readOnly && (
         <SendToQueue key={feature} org={org} project={project} status={view} pbi={pbi} onPickPbi={onPickPbi} onOpenImport={onOpenImport} />
       )}

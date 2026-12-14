@@ -170,8 +170,58 @@ fn view_reason_when_missing_or_invalid() {
     said.push(got);
     for g in said {
         assert_eq!(g.svg, None);
+        assert_eq!(g.map, None);
         assert!(g.key.is_empty());
         let r = g.reason.unwrap();
         assert!(!r.contains('\\') && !r.contains('/') && !r.contains(".json"), "{r}");
     }
+}
+
+fn count_cases(n: &Value) -> usize {
+    let own = n["cases"].as_array().map_or(0, Vec::len);
+    own + n["children"].as_array().map_or(0, |k| k.iter().map(count_cases).sum())
+}
+
+#[test]
+fn view_gives_the_checked_tree_and_columns() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = ws(root.path());
+    put(&dir, "test-design/test-cases.json", EXAMPLE.as_bytes());
+    let got = mindmap_in(root.path(), "org", "feature").unwrap();
+    let map = got.map.expect("the map comes with the svg");
+    let file = spec(EXAMPLE);
+    let expected: usize = file["topics"].as_array().unwrap().iter().map(count_cases).sum();
+    assert_eq!(map.total as usize, expected);
+    assert_eq!(map.root.label, "Document upload");
+    let topic = &map.root.children[0];
+    assert_eq!(topic.label, "Upload a file");
+    let area = &topic.children[0];
+    assert_eq!(area.label, "Upload area");
+    assert_eq!(area.uac, ["UAC 1.1"]);
+    let c = &area.cases[0];
+    assert_eq!((c.id.as_str(), c.kind.as_str(), c.priority.as_str()), ("TC01", "positive", "3"));
+    assert_eq!(c.title, "Verify the upload area and its hint are shown");
+    assert_eq!(c.ado, None);
+    assert!(c.uac.is_empty());
+    let own = file["topics"][0]["children"][0]["cases"][0]["tags"].as_array().unwrap();
+    assert!(!c.tags.is_empty() && c.tags.iter().all(|t| own.iter().any(|o| o == t.as_str())));
+    let cols = &map.columns;
+    assert_eq!(cols.x[0], 30);
+    assert_eq!(cols.leaf_w, 560);
+    assert_eq!(cols.x.len(), cols.w.len());
+    assert!(cols.width >= cols.leaf_x + cols.leaf_w && cols.width >= 1340);
+}
+
+#[test]
+fn view_gives_labels_verbatim() {
+    let mut file = spec(EXAMPLE);
+    file["root"] = Value::String("<b>x</b>".into());
+    file["topics"][0]["label"] = Value::String("A &amp; B".into());
+    let root = tempfile::tempdir().unwrap();
+    let dir = ws(root.path());
+    put(&dir, "test-design/test-cases.json", file.to_string().as_bytes());
+    let got = mindmap_in(root.path(), "org", "feature").unwrap();
+    let map = got.map.expect("still drawn");
+    assert_eq!(map.root.label, "<b>x</b>");
+    assert_eq!(map.root.children[0].label, "A &amp; B");
 }

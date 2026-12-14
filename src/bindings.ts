@@ -6456,10 +6456,43 @@ export type MadeKey = {
 	key: string,
 };
 
+export type MapCase = {
+	id: string,
+	title: string,
+	/**  The case's `type`, as written in the file. */
+	kind: string,
+	priority: string,
+	/**  Only when the case has an ADO id. */
+	ado: string | null,
+	tags: string[],
+	uac: string[],
+};
+
+export type MapColumns = {
+	x: number[],
+	w: number[],
+	leaf_x: number,
+	leaf_w: number,
+	width: number,
+};
+
 /**  One entry of the key: a complete small SVG on its own white ground, and what it means. */
 export type MapKeyItem = {
 	swatch: string,
 	label: string,
+};
+
+export type MapNode = {
+	label: string,
+	uac: string[],
+	children: MapNode[],
+	cases: MapCase[],
+};
+
+export type MapTree = {
+	root: MapNode,
+	columns: MapColumns,
+	total: number,
 };
 
 export type MapView = {
@@ -9252,6 +9285,8 @@ export type SkillMindmapView = {
 	svg: string | null,
 	key: MapKeyItem[],
 	reason: string | null,
+	/**  The checked tree and column geometry, set whenever `svg` is. */
+	map: MapTree | null,
 };
 
 export type SkillNamesView = {
