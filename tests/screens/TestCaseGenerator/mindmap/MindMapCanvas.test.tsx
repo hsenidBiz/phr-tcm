@@ -1,7 +1,7 @@
 // tests/screens/TestCaseGenerator/mindmap/MindMapCanvas.test.tsx
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { MapCase, MapNode, MapTree, SkillWorkspaceView } from "../../../../src/bindings";
 import MindMapView from "../../../../src/screens/TestCaseGenerator/MindMapView";
@@ -124,23 +124,50 @@ test("Enter and Space on a focused node box fold it", async () => {
   expect(screen.getByText("Title A1")).toBeInTheDocument();
 });
 
-test("a fold keeps focus on the button that stays, and clears a hover on what vanished", async () => {
+test("folding from the keyboard keeps focus on the box, and a fold clears a hover on what vanished", async () => {
   renderMap();
   await screen.findByText("Title A1");
-  const fold = screen.getByRole("button", { name: "Fold Half day" });
-  fold.focus();
+  const box = nodeBox("n.0.0");
+  box.focus();
+  expect(box).toHaveFocus();
   fireEvent.mouseEnter(caseBox("n.0.0/c0"));
-  fireEvent.click(fold);
-  expect(screen.getByRole("button", { name: "Unfold Half day" })).toHaveFocus();
-  expect(document.querySelector("[data-faded]")).toBeNull();
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(screen.queryByText("Title A1")).toBeNull();
+  expect(document.activeElement).toBe(nodeBox("n.0.0"));
+  expect(document.querySelector("[data-faded]")).not.toBeNull();
+  // the hovered row is gone: its hover must not keep the rest faded once focus is the only holder
+  fireEvent.mouseLeave(nodeBox("n.0.0"));
+  expect(nodeBox("n.0.0")).toHaveAttribute("data-lit");
 });
 
-test("collapsing while a case holds focus moves focus to its node's button", async () => {
+test("a focused case row that a fold removes hands focus to its node's button", async () => {
   renderMap();
   await screen.findByText("Title A1");
-  caseBox("n.0.0/c0").focus();
-  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Unfold Apply" })).toHaveFocus());
+  const row = caseBox("n.0.0/c0");
+  row.focus();
+  expect(row).toHaveFocus();
+  // a fold from elsewhere (the keyboard shortcut on the box, no blur in between)
+  fireEvent.keyDown(nodeBox("n.0.0"), { key: "Enter" });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Unfold Half day" })).toHaveFocus());
+});
+
+test("keyboard focus lights its path while the mouse is away, and the mouse wins while over something", async () => {
+  renderMap();
+  await screen.findByText("Title A1");
+  act(() => caseBox("n.0.1/c0").focus());
+  expect(caseBox("n.0.1/c0")).toHaveAttribute("data-lit");
+  fireEvent.mouseEnter(nodeBox("n.1"));
+  expect(nodeBox("n.1")).toHaveAttribute("data-lit");
+  expect(caseBox("n.0.1/c0")).toHaveAttribute("data-faded");
+  fireEvent.mouseLeave(nodeBox("n.1"));
+  expect(caseBox("n.0.1/c0")).toHaveAttribute("data-lit");
+});
+
+test("the DOM follows the tree: a scenario's cases come before the next scenario's box", async () => {
+  renderMap();
+  await screen.findByText("Title A1");
+  const stops = Array.from(document.querySelectorAll("[data-node], [data-case]")).map((e) => e.getAttribute("data-node") ?? e.getAttribute("data-case"));
+  expect(stops).toEqual(["n", "n.0", "n.0.0", "n.0.0/c0", "n.0.0/c1", "n.0.1", "n.0.1/c0", "n.1", "n.1.0", "n.1.0/c0"]);
 });
 
 test("Collapse all folds every layer and Expand all opens everything", async () => {

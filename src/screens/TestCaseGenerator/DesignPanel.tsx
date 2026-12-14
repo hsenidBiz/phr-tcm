@@ -46,19 +46,51 @@ export default function DesignPanel({
   const uploads = useDesignCases(org, feature, pbiId, hasCases);
   const uploadById = useMemo(() => new Map((uploads.data ?? []).map((u) => [u.id, u])), [uploads.data]);
 
+  const uploadsPending = uploads.isPending;
   const design = useMemo(() => (json.data !== undefined ? readDesign(json.data) : null), [json.data]);
+
+  // Memoised: a fold in the mind map re-renders this panel, not its case rows.
+  const groupsEl = useMemo(() => {
+    if (!design?.ok) return null;
+    const groups: { topic: string; cases: DesignCase[] }[] = [];
+    if (design?.ok) {
+      for (const c of design.cases) {
+        const g = groups.find((x) => x.topic === c.topic);
+        if (g) g.cases.push(c);
+        else groups.push({ topic: c.topic, cases: [c] });
+      }
+    }
+    return (
+      <>
+            {(uploadsPending ? [] : groups).map((g) => (
+              <div key={g.topic} className="space-y-2">
+                <h3 className="text-sm font-medium text-text">{g.topic}</h3>
+                <ul className="space-y-2">
+                  {g.cases.map((dc, i) => {
+                    const row = toCaseRow(dc, design.commonPreconditions, uploadById.get(dc.id));
+                    return (
+                      <ViewRow
+                        key={`${dc.id}-${i}`}
+                        c={row.full}
+                        idLabel={row.idLabel}
+                        meta={row.meta}
+                        selected={false}
+                        open={open.has(dc.id)}
+                        note=""
+                        onCardClick={noop}
+                        onToggleOpen={() => toggle(dc.id)}
+                      />
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+      </>
+    );
+  }, [design, uploadById, uploadsPending, open]);
 
   if (!hasMap && !hasCases) {
     return <p className="text-sm text-muted">No test design yet. It can start once the test analysis is published.</p>;
-  }
-
-  const groups: { topic: string; cases: DesignCase[] }[] = [];
-  if (design?.ok) {
-    for (const c of design.cases) {
-      const g = groups.find((x) => x.topic === c.topic);
-      if (g) g.cases.push(c);
-      else groups.push({ topic: c.topic, cases: [c] });
-    }
   }
 
   return (
@@ -87,29 +119,7 @@ export default function DesignPanel({
                 <p className="text-sm text-muted">The Module tag is added once a Module is saved. The first upload asks for it.</p>
               )}
               {uploads.isError && <p className="text-sm text-danger">{uploads.error.message}</p>}
-              {(uploads.isPending ? [] : groups).map((g) => (
-                <div key={g.topic} className="space-y-2">
-                  <h3 className="text-sm font-medium text-text">{g.topic}</h3>
-                  <ul className="space-y-2">
-                    {g.cases.map((dc, i) => {
-                      const row = toCaseRow(dc, design.commonPreconditions, uploadById.get(dc.id));
-                      return (
-                        <ViewRow
-                          key={`${dc.id}-${i}`}
-                          c={row.full}
-                          idLabel={row.idLabel}
-                          meta={row.meta}
-                          selected={false}
-                          open={open.has(dc.id)}
-                          note=""
-                          onCardClick={noop}
-                          onToggleOpen={() => toggle(dc.id)}
-                        />
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
+              {groupsEl}
             </>
           )}
         </section>

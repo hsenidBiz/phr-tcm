@@ -40,12 +40,10 @@ function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, on
       onMouseEnter={() => onActive(placed.id, true)}
       onMouseLeave={() => onActive(placed.id, false)}
       onFocus={(e) => {
-        onActive(placed.id, true);
         onFocusId(placed.id, true);
         if (keyboardFocus(e.target)) onReveal(placed.id);
       }}
       onBlur={(e) => {
-        onActive(placed.id, false);
         if (e.currentTarget.isConnected) onFocusId(placed.id, false);
       }}
     >
@@ -59,22 +57,22 @@ function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, on
       )}
       {c.uac.length > 0 && <MindMapChip text={uacText(c.uac)} className="right-full top-1/2 mr-2.5 -translate-y-1/2" />}
       <div className={cn("flex size-full items-center gap-2 rounded-md border px-2.5 text-xs text-text", tone.face)}>
-        <span className="w-14 shrink-0 truncate font-mono text-[11px] font-bold">{c.id}</span>
+        <span title={c.id} className="w-14 shrink-0 truncate font-mono text-[11px] font-bold">{c.id}</span>
         <span title={c.title} className="min-w-0 flex-1 truncate">{c.title}</span>
         <span
           className={cn(
-            "shrink-0 rounded border border-text px-1 font-mono text-[10px] font-bold leading-4",
+            "w-[26px] shrink-0 rounded border border-text text-center font-mono text-[10px] font-bold leading-4",
             solid ? "bg-text text-surface" : "bg-surface text-text",
           )}
         >
           <span className="label-trim">{`P${c.priority}`}</span>
         </span>
         {c.ado !== null && c.ado !== "" ? (
-          <span className="shrink-0 rounded bg-text px-1 font-mono text-[10px] font-bold leading-4 text-surface">
+          <span className="w-[78px] shrink-0 truncate rounded bg-text px-1 text-center font-mono text-[10px] font-bold leading-4 text-surface">
             <span className="label-trim">{`ADO ${c.ado}`}</span>
           </span>
         ) : (
-          <span className="shrink-0 rounded border border-dashed border-border-strong bg-surface px-1 font-mono text-[10px] leading-4 text-muted">
+          <span className="w-[78px] shrink-0 rounded border border-dashed border-border-strong bg-surface px-1 text-center font-mono text-[10px] leading-4 text-muted">
             <span className="label-trim">ADO ID</span>
           </span>
         )}

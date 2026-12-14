@@ -2,7 +2,7 @@
 // inside a pan and zoom viewport. Owns the hover state; the boxes and rows are
 // absolutely positioned DOM, memoised so a hover redraws only what lit up or
 // faded.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { MapTree } from "../../../bindings";
 import { PanZoomControls, PanZoomViewport, usePanZoom } from "../../../components/PanZoom";
@@ -37,11 +37,13 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
   const layout = useMemo(() => layoutMap(tree, folded), [tree, folded]);
   const pz = usePanZoom({ w: layout.width, h: layout.height }, { minScale: 0.05 });
   const [hover, setHover] = useState<string | null>(null);
-  const lit = useMemo(() => litBy(layout, hover), [layout, hover]);
+  const [focus, setFocus] = useState<string | null>(null);
+  // The mouse wins while it is over something; otherwise the focused item lights its path.
+  const lit = useMemo(() => litBy(layout, hover) ?? litBy(layout, focus), [layout, hover, focus]);
   // A fold that removes the hovered row takes the hover with it.
   useEffect(() => {
-    if (hover !== null && lit === null) setHover(null);
-  }, [hover, lit]);
+    if (hover !== null && !layout.nodes.some((n) => n.id === hover) && !layout.cases.some((c) => c.id === hover)) setHover(null);
+  }, [hover, layout]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef<string | null>(null);
@@ -50,6 +52,7 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
   const handleActive = useCallback((id: string, on: boolean) => setHover((h) => (on ? id : h === id ? null : h)), []);
   const handleToggle = useCallback((id: string) => latest.current.onToggle(id), []);
   const handleFocusId = useCallback((id: string, on: boolean) => {
+    setFocus((f) => (on ? id : f === id ? null : f));
     if (on) focusRef.current = id;
     else if (focusRef.current === id) focusRef.current = null;
   }, []);
@@ -73,6 +76,11 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
     (box?.querySelector<HTMLElement>("button") ?? box)?.focus();
   }, [layout]);
 
+  const casesOf = useMemo(() => {
+    const m = new Map<string, typeof layout.cases>();
+    for (const c of layout.cases) m.set(c.nodeId, [...(m.get(c.nodeId) ?? []), c]);
+    return m;
+  }, [layout]);
   const lineById = useMemo(() => new Map(layout.lines.map((l) => [l.id, l])), [layout]);
   const trunkOf = useMemo(() => {
     const m = new Map<string, number>();
@@ -83,8 +91,6 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
   return (
     <div
       ref={rootRef}
-      data-uac-origin="the mind map"
-      data-uac-full={fill ? "" : undefined}
       className={fill ? "flex min-h-0 flex-1 flex-col gap-2" : "flex flex-col gap-2"}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -108,31 +114,33 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
             />
           );
         })}
+        {/* Tree order in the DOM, so Tab walks a scenario's cases right after its box. */}
         {layout.nodes.map((n) => (
-          <MindMapNodeCard
-            key={n.id}
-            node={n}
-            sub={n.depth === 0 ? casesLine(tree.total) : undefined}
-            lit={lit?.has(n.id) ?? false}
-            faded={lit !== null && !lit.has(n.id)}
-            onActive={handleActive}
-            onToggle={handleToggle}
-            onReveal={handleReveal}
-            onFocusId={handleFocusId}
-          />
-        ))}
-        {layout.cases.map((c) => (
-          <MindMapCaseRow
-            key={c.id}
-            placed={c}
-            width={tree.columns.leaf_w}
-            trunkX={trunkOf.get(c.id) ?? c.x}
-            lit={lit?.has(c.id) ?? false}
-            faded={lit !== null && !lit.has(c.id)}
-            onActive={handleActive}
-            onReveal={handleReveal}
-            onFocusId={handleFocusId}
-          />
+          <Fragment key={n.id}>
+            <MindMapNodeCard
+              node={n}
+              sub={n.depth === 0 ? casesLine(tree.total) : undefined}
+              lit={lit?.has(n.id) ?? false}
+              faded={lit !== null && !lit.has(n.id)}
+              onActive={handleActive}
+              onToggle={handleToggle}
+              onReveal={handleReveal}
+              onFocusId={handleFocusId}
+            />
+            {(casesOf.get(n.id) ?? []).map((c) => (
+              <MindMapCaseRow
+                key={c.id}
+                placed={c}
+                width={tree.columns.leaf_w}
+                trunkX={trunkOf.get(c.id) ?? c.x}
+                lit={lit?.has(c.id) ?? false}
+                faded={lit !== null && !lit.has(c.id)}
+                onActive={handleActive}
+                onReveal={handleReveal}
+                onFocusId={handleFocusId}
+              />
+            ))}
+          </Fragment>
         ))}
       </PanZoomViewport>
     </div>

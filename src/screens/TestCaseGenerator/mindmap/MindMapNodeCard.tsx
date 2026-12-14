@@ -47,12 +47,10 @@ function NodeCardView({ node, sub, lit, faded, onActive, onToggle, onReveal, onF
       onMouseEnter={() => onActive(node.id, true)}
       onMouseLeave={() => onActive(node.id, false)}
       onFocus={(e) => {
-        onActive(node.id, true);
         onFocusId(node.id, true);
         if (keyboardFocus(e.target)) onReveal(node.id);
       }}
       onBlur={(e) => {
-        onActive(node.id, false);
         if (e.currentTarget.isConnected) onFocusId(node.id, false);
       }}
       onKeyDown={onKeyDown}

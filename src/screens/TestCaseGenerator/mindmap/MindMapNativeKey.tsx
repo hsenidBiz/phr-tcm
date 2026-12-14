@@ -1,12 +1,13 @@
 // The native mind map's key, for the view's top bar: small theme-token
 // swatches that match what the map draws, so it reads on a dark bar too.
+import type { ReactNode } from "react";
 import { cn } from "../../../lib/cn";
 import { KIND_TONES, NODE_TONES } from "./mindMapTones";
 
 const box = "inline-flex h-3.5 shrink-0 items-center justify-center rounded-sm";
 const pill = "rounded px-1 font-mono text-[10px] font-bold leading-4";
 
-function Item({ swatch, label }: { swatch: React.ReactNode; label: string }) {
+function Item({ swatch, label }: { swatch: ReactNode; label: string }) {
   return (
     <li className="flex items-center gap-1.5">
       {swatch}
