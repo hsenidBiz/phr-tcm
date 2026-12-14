@@ -4,7 +4,10 @@
 import type { MapCase, MapNode, MapTree } from "../../../bindings";
 
 const ROOT_W = 150;
-const PITCH = 28;
+const LAYER_H = 44;
+const SCEN_H = 40;
+const LEAF_H = 22;
+const PITCH = LEAF_H + 6;
 const STUB = 16;
 const TOP = 24;
 const BOTTOM = 40;
@@ -69,12 +72,12 @@ function build(src: MapNode, id: string, depth: number, folded: ReadonlySet<stri
 }
 
 function gapFor(n: Work): number {
-  if (n.showCases) return 0;
+  if (n.src.cases.length > 0) return 0;
   return n.depth === 0 ? 26 : 12;
 }
 
 function minHeight(depth: number): number {
-  return (depth === 1 ? 44 : 40) + 8;
+  return (depth === 1 ? LAYER_H : SCEN_H) + 8;
 }
 
 function height(n: Work): number {
@@ -157,14 +160,30 @@ export function layoutMap(tree: MapTree, folded: ReadonlySet<string>): MapLayout
         const id = `${n.id}/c${i}`;
         out.cases.push({ id, nodeId: n.id, case: c, x: cols.leaf_x, cy: y });
         out.lines.push({
+          id: `line:${id}:trunk`,
+          from: n.id,
+          to: id,
+          points: [[xFrom, n.cy], [xTrunk, n.cy], [xTrunk, y]],
+          kind: "branch",
+        });
+        out.lines.push({
           id: `line:${id}`,
           from: n.id,
           to: id,
-          points: [[xFrom, n.cy], [xTrunk, n.cy], [xTrunk, y], [cols.leaf_x, y]],
+          points: [[xTrunk, y], [cols.leaf_x, y]],
           kind: caseKind(c.kind),
         });
       });
       return;
+    }
+    if (n.folded) {
+      out.lines.push({
+        id: `line:${n.id}:stub`,
+        from: n.id,
+        to: n.id,
+        points: [[xFrom, n.cy], [xTrunk, n.cy]],
+        kind: "branch",
+      });
     }
     const kx = xAt(n.depth + 1);
     for (const k of n.kids) {
@@ -189,31 +208,15 @@ export function litBy(layout: MapLayout, id: string | null): ReadonlySet<string>
     layout.nodes.some((n) => n.id === id) || layout.cases.some((c) => c.id === id);
   if (!known) return null;
   const lit = new Set<string>();
-  const nodeId = id.split("/")[0];
-  const parts = nodeId.split(".");
-  for (let i = 1; i <= parts.length; i++) {
-    const p = parts.slice(0, i).join(".");
-    lit.add(p);
-    lit.add(`line:${p}`);
+  const parts = id.split("/")[0].split(".");
+  for (let i = 1; i <= parts.length; i++) lit.add(parts.slice(0, i).join("."));
+  lit.add(id);
+  if (!id.includes("/")) {
+    const under = (s: string) => s.startsWith(`${id}.`) || s.startsWith(`${id}/`);
+    for (const n of layout.nodes) if (under(n.id)) lit.add(n.id);
+    for (const c of layout.cases) if (under(c.id)) lit.add(c.id);
   }
-  if (id.includes("/")) {
-    lit.add(id);
-    lit.add(`line:${id}`);
-    return lit;
-  }
-  const under = (s: string) => s.startsWith(`${id}.`) || s.startsWith(`${id}/`);
-  for (const n of layout.nodes) {
-    if (under(n.id)) {
-      lit.add(n.id);
-      lit.add(`line:${n.id}`);
-    }
-  }
-  for (const c of layout.cases) {
-    if (under(c.id)) {
-      lit.add(c.id);
-      lit.add(`line:${c.id}`);
-    }
-  }
+  for (const l of layout.lines) if (lit.has(l.to)) lit.add(l.id);
   return lit;
 }
 
