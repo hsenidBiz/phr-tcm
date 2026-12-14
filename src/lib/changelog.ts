@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.18",
+    date: "2026-12-14",
+    items: [
+      "Test Case Generator (Experimental): the test case mind map on the Design tab is now interactive, in the same style as before - hover a branch to light it up, fold any branch to one line with its test case count, Expand all and Collapse all in the top bar, and the keyboard reaches every branch and test case",
+    ],
+  },
+  {
     version: "2.5.3-beta.17",
     date: "2026-12-14",
     items: [
