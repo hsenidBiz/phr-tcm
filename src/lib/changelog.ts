@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.17",
+    date: "2026-12-14",
+    items: [
+      "Test Case Generator (Experimental): you answer the analysis questions as one role at a time - pick BA or Solution Engineer at the top and only that role's questions show; with no role chosen every question shows but can't be answered yet",
+      "Test Case Generator (Experimental): the questions now sit below the analysis, and the Analysis tab shows how many are waiting, with a link at the top that takes you to them",
+      "Test Case Generator (Experimental): the Document updated box is gone; the skill records which document it changed, and an existing note still shows under the answer",
+    ],
+  },
+  {
     version: "2.5.3-beta.16",
     date: "2026-12-14",
     items: [
