@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ViewRow } from "../ViewCases/ViewRow";
-import DiagramImage from "./DiagramImage";
+import MindMapView from "./MindMapView";
 import { readDesign, toCaseRow, type DesignCase } from "./model";
 import { useClearedStamp } from "./clearedCopy";
 import { useDesignCases, useWorkspaceFile } from "./queries";
@@ -65,7 +65,7 @@ export default function DesignPanel({
           {map.isError ? (
             <p className="text-sm text-danger">{map.error.message}</p>
           ) : map.data !== undefined ? (
-            <DiagramImage svg={map.data} label="Mind map of the test cases" />
+            <MindMapView org={org} feature={feature} fileSvg={map.data} />
           ) : null}
         </section>
       )}
