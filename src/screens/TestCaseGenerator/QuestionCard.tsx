@@ -1,8 +1,8 @@
-import { Input, Textarea } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/input";
 import type { QuestionItem, QuestionTable } from "./questions";
 import UacLinks from "./UacLinks";
 
-export type AnswerDraft = { answer: string; doc: string };
+export type AnswerDraft = { answer: string };
 
 function metaLine(item: QuestionItem): string {
   return [
@@ -50,17 +50,19 @@ export default function QuestionCard({
   draft,
   onDraft,
   disabled,
+  readOnly,
   onUac,
 }: {
   item: QuestionItem;
   draft: AnswerDraft;
   onDraft: (d: AnswerDraft) => void;
   disabled: boolean;
+  /** Shown but not answerable (no role chosen). */
+  readOnly: boolean;
   /** Open a UAC reference in Documents; absent where there is no Documents tab. */
   onUac?: (label: string) => void;
 }) {
   const meta = metaLine(item);
-  const docWithoutAnswer = draft.doc.trim() !== "" && draft.answer.trim() === "";
   return (
     <article
       aria-label={`Q${item.q}. ${item.question}`}
@@ -98,17 +100,10 @@ export default function QuestionCard({
         aria-label={`Answer to Q${item.q}`}
         className="min-h-20 w-full"
         disabled={disabled}
+        readOnly={readOnly}
         value={draft.answer}
-        onChange={(e) => onDraft({ ...draft, answer: e.target.value })}
+        onChange={(e) => onDraft({ answer: e.target.value })}
       />
-      <Input
-        aria-label={`Document updated for Q${item.q}`}
-        placeholder="Document updated"
-        disabled={disabled}
-        value={draft.doc}
-        onChange={(e) => onDraft({ ...draft, doc: e.target.value })}
-      />
-      {docWithoutAnswer && <p className="text-xs text-warning">Write an answer to save Document updated.</p>}
     </article>
   );
 }

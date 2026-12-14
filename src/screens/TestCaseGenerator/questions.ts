@@ -3,6 +3,7 @@
 // the fixtures under src-tauri/tests/fixtures/answers/. Never throws.
 
 import type { AnswerTarget } from "../../bindings";
+import type { AnswerRoleChoice } from "../../lib/answerRole";
 
 export type QuestionTable = { header: string[]; rows: string[][] };
 
@@ -23,7 +24,6 @@ export type QuestionItem = {
   answered: boolean;
 };
 
-export type WhoFilter = "all" | "ba" | "se";
 export type StateFilter = "open" | "answered";
 
 const LABELS = ["Answer:", "Answered by:", "Answered on:", "Document updated:"] as const;
@@ -176,10 +176,23 @@ export function readQuestions(md: string): QuestionItem[] {
   }
 }
 
-export function visibleCards(items: QuestionItem[], who: WhoFilter, state: StateFilter): QuestionItem[] {
+/** The questions section a role answers; null (no role chosen) is every section. */
+export function sectionOfRole(role: AnswerRoleChoice | null): "ba" | "se" | null {
+  if (role === "ba") return "ba";
+  if (role === "solution_engineer") return "se";
+  return null;
+}
+
+export function visibleCards(items: QuestionItem[], role: AnswerRoleChoice | null, state: StateFilter): QuestionItem[] {
+  const section = sectionOfRole(role);
   return items.filter(
-    (x) => (who === "all" || x.section === who) && (state === "answered" ? x.answered : !x.answered),
+    (x) => (section === null || x.section === section) && (state === "answered" ? x.answered : !x.answered),
   );
+}
+
+/** Open (unanswered) questions in the role's section, or all of them with no role. */
+export function openCount(items: QuestionItem[], role: AnswerRoleChoice | null): number {
+  return visibleCards(items, role, "open").length;
 }
 
 /** A wiki page picked to answer, with no workspace behind it. */

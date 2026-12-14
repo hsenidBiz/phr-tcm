@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
-import { readQuestions, visibleCards } from "../../../src/screens/TestCaseGenerator/questions";
+import { openCount, readQuestions, sectionOfRole, visibleCards } from "../../../src/screens/TestCaseGenerator/questions";
 
 const fx = (n: string) =>
   readFileSync(resolve(__dirname, `../../../src-tauri/tests/fixtures/answers/${n}`), "utf8");
@@ -96,10 +96,23 @@ test("BA cards come first even when the page lists the Solution Engineer first",
     "## For the Solution Engineer\n\n### Q4. A?\n\nAnswer:\n\nAnswered by:\n\nAnswered on:\n\nDocument updated:\n\n## For the BA\n\n### Q1. B?\n\nAnswer:\n\nAnswered by:\n\nAnswered on:\n\nDocument updated:\n";
   expect(readQuestions(swapped).map((x) => x.q)).toEqual([1, 4]);
 });
-test("filters", () => {
+test("filters follow the role: no role shows every section", () => {
   const c = readQuestions(PAGE);
-  expect(visibleCards(c, "all", "open").map((x) => x.q)).toEqual([1, 4]);
+  expect(visibleCards(c, null, "open").map((x) => x.q)).toEqual([1, 4]);
+  expect(visibleCards(c, "ba", "open").map((x) => x.q)).toEqual([1]);
   expect(visibleCards(c, "ba", "answered").map((x) => x.q)).toEqual([2]);
-  expect(visibleCards(c, "se", "open").map((x) => x.q)).toEqual([4]);
-  expect(visibleCards(readQuestions(FILLED), "all", "open")).toEqual([]);
+  expect(visibleCards(c, "solution_engineer", "open").map((x) => x.q)).toEqual([4]);
+  expect(visibleCards(readQuestions(FILLED), null, "open")).toEqual([]);
+});
+test("sectionOfRole maps the two roles and null", () => {
+  expect(sectionOfRole("ba")).toBe("ba");
+  expect(sectionOfRole("solution_engineer")).toBe("se");
+  expect(sectionOfRole(null)).toBeNull();
+});
+test("openCount counts unanswered questions per role and for all", () => {
+  const c = readQuestions(PAGE);
+  expect(openCount(c, "ba")).toBe(1);
+  expect(openCount(c, "solution_engineer")).toBe(1);
+  expect(openCount(c, null)).toBe(2);
+  expect(openCount(readQuestions(FILLED), null)).toBe(0);
 });

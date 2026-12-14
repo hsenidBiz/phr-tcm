@@ -57,8 +57,8 @@ function press(el: HTMLElement) {
   el.focus();
   fireEvent.click(el);
 }
-const openAnalysis = async () => fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
-const selected = (name: string) => expect(screen.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+const openAnalysis = async () => fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
+const selected = (name: string | RegExp) => expect(screen.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
 
 test("back from the Edge cases table: same open disclosure, focus on the same link, a short highlight", async () => {
   setup(["test-analysis/test-analysis.md"]);
@@ -72,7 +72,7 @@ test("back from the Edge cases table: same open disclosure, focus on the same li
   const back = await screen.findByRole("button", { name: "Back to Edge cases" });
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   fireEvent.click(back);
-  selected("Analysis");
+  selected(/^Analysis/);
   expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Show the full test analysis" })).toBe(disclosure);
   expect(disclosure).toHaveAttribute("aria-expanded", "true");
@@ -92,7 +92,7 @@ test("back from a question card is named for the question", async () => {
   const link = (await screen.findAllByRole("button", { name: /^Show UAC .* in Documents$/ }))[0];
   press(link);
   fireEvent.click(await screen.findByRole("button", { name: "Back to Q2" }));
-  selected("Analysis");
+  selected(/^Analysis/);
   expect(document.activeElement).toBe(link);
   fireEvent.click(screen.getByRole("combobox", { name: "Show" }));
   fireEvent.click(await screen.findByRole("option", { name: "Open" }));
@@ -109,7 +109,7 @@ test("back from a journeys badge keeps the zoom and returns to the same badge", 
   press(badge[0]);
   selected("Documents");
   fireEvent.click(await screen.findByRole("button", { name: "Back to the journeys chart" }));
-  selected("Analysis");
+  selected(/^Analysis/);
   expect(screen.getByText(/^\d+%$/).textContent).toBe(zoom);
   expect(document.activeElement).toBe(badge[0]);
 });
@@ -122,7 +122,7 @@ test("from journeys full screen the label is the same and focus lands on the inl
   const dialog = await screen.findByRole("dialog", { name: "User journeys" });
   press(within(dialog).getAllByRole("button", { name: "Open UAC 1.2 in the documents" })[0]);
   fireEvent.click(await screen.findByRole("button", { name: "Back to the journeys chart" }));
-  selected("Analysis");
+  selected(/^Analysis/);
   expect(document.activeElement).toBe(inline[0]);
 });
 
@@ -143,7 +143,7 @@ test("Alt+Left goes back while the button shows and stops the webview navigating
   const ev = createEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });
   fireEvent(document.body, ev);
   expect(ev.defaultPrevented).toBe(true);
-  selected("Analysis");
+  selected(/^Analysis/);
   expect(screen.queryByRole("button", { name: /^Back to/ })).toBeNull();
 
   const after = createEvent.keyDown(document.body, { key: "ArrowLeft", altKey: true });

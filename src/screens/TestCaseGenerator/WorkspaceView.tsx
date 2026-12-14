@@ -9,6 +9,7 @@ import DesignPanel from "./DesignPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import type { Badge, Seek } from "./journeys/journeyModel";
 import { useClearedStamp } from "./clearedCopy";
+import { useOpenQuestionCount } from "./useOpenQuestionCount";
 import { answerTargetKey, useWorkspaceStatus } from "./queries";
 import RetryLine from "./RetryLine";
 import SendToQueue from "./SendToQueue";
@@ -52,6 +53,8 @@ export default function WorkspaceView({
   const stamp = useClearedStamp();
   const readOnly = stamp !== null;
   const [tab, setTab] = useState<Tab>("documents");
+  const waiting = useOpenQuestionCount(org, feature, !readOnly && !hidden);
+  const answersRef = useRef<HTMLDivElement>(null);
   // A journeys badge sends the person to the document line or the question it names; n counts presses.
   // The seek belongs to the org and feature it was made in.
   const [made, setMade] = useState<{ seek: Seek | null; org: string; feature: string | null } | null>(null);
@@ -101,6 +104,7 @@ export default function WorkspaceView({
             key={id}
             role="tab"
             aria-selected={tab === id}
+            aria-label={id === "analysis" && waiting > 0 ? `${label}, ${waiting} ${waiting === 1 ? "question" : "questions"} waiting` : undefined}
             className={cn(
               "-mb-px border-b-2 px-3 py-1.5 text-sm font-medium transition-colors",
               tab === id ? "border-accent text-text" : "border-transparent text-muted hover:text-accent",
@@ -112,6 +116,11 @@ export default function WorkspaceView({
             }}
           >
             <span className="label-trim">{label}</span>
+            {id === "analysis" && waiting > 0 && (
+              <span aria-hidden className="ml-1.5 rounded-full bg-surface px-1.5 text-xs text-muted">
+                {waiting}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -123,18 +132,29 @@ export default function WorkspaceView({
       )}
       {(tab === "analysis" || back.origin !== null) && (
         <div key={back.kept} hidden={tab !== "analysis"} className="space-y-5" onClickCapture={back.capture} onKeyDownCapture={back.capture}>
-          {!readOnly && (
-            <AnswersPanel
-              key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`}
-              org={org}
-              target={{ kind: "workspace", feature }}
-              focus={seek?.kind === "question" ? seek : null}
-              drafts={drafts}
-              setDrafts={setDrafts}
-              onUac={(label) => onBadge({ kind: "uac", label, text: label })}
-            />
+          {!readOnly && waiting > 0 && (
+            <button
+              type="button"
+              className="text-left text-sm text-accent underline-offset-2 hover:underline"
+              onClick={() => answersRef.current?.scrollIntoView({ block: "start" })}
+            >
+              {waiting === 1 ? "1 question is waiting on an answer" : `${waiting} questions are waiting on an answer`}
+            </button>
           )}
           <AnalysisPanel key={feature} org={org} feature={feature} files={view.files} onBadge={onBadge} />
+          {!readOnly && (
+            <div ref={answersRef}>
+              <AnswersPanel
+                key={`${org}|${answerTargetKey({ kind: "workspace", feature })}`}
+                org={org}
+                target={{ kind: "workspace", feature }}
+                focus={seek?.kind === "question" ? seek : null}
+                drafts={drafts}
+                setDrafts={setDrafts}
+                onUac={(label) => onBadge({ kind: "uac", label, text: label })}
+              />
+            </div>
+          )}
         </div>
       )}
       {tab === "design" && <DesignPanel key={feature} org={org} feature={feature} files={view.files} pbiId={pbi?.id ?? null} moduleSaved={!!view.names.module?.trim()} />}

@@ -142,7 +142,7 @@ export function answerTargetKey(t: AnswerTarget): string {
 export function useQuestions(
   org: string,
   target: AnswerTarget,
-  opts: { refetchOnMount?: boolean } = {},
+  opts: { refetchOnMount?: boolean; enabled?: boolean } = {},
 ): UseQueryResult<QuestionsRead, Error> {
   const stamp = useClearedStamp();
   return useQuery({
@@ -150,7 +150,7 @@ export function useQuestions(
     queryKey: stamp === null ? generatorKeys.questions(org, answerTargetKey(target)) : [...generatorKeys.questions(org, answerTargetKey(target)), "cleared", stamp],
     queryFn: () => unwrapStr(commands.skillQuestionsRead(org, target)),
     // A cleared copy is history: no wiki read, and no live questions shown against it.
-    enabled: !!org && stamp === null,
+    enabled: !!org && stamp === null && opts.enabled !== false,
     staleTime: 0,
     refetchOnWindowFocus: false,
     ...(opts.refetchOnMount === undefined ? {} : { refetchOnMount: opts.refetchOnMount }),

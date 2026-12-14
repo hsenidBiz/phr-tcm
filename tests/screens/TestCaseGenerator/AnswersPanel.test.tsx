@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AnswerTarget } from "../../../src/bindings";
 import { setAnswerRole } from "../../../src/lib/answerRole";
 import AnswersPanel from "../../../src/screens/TestCaseGenerator/AnswersPanel";
-import { answerTargetKey, generatorKeys } from "../../../src/screens/TestCaseGenerator/queries";
+import { answerTargetKey } from "../../../src/screens/TestCaseGenerator/queries";
 
 const toastSuccess = vi.hoisted(() => vi.fn());
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: toastSuccess, error: vi.fn(), info: vi.fn() } }));
@@ -61,13 +61,13 @@ test("open cards show by default, and the filters switch them", async () => {
   setup({ skill_questions_read: PAGE_READ });
   expect(await screen.findByRole("heading", { level: 3, name: "Waiting on an answer" })).toBeInTheDocument();
   expect(await screen.findByRole("article", { name: /^Q1\./ })).toBeInTheDocument();
-  expect(screen.getByRole("article", { name: /^Q4\./ })).toBeInTheDocument();
+  expect(screen.queryByRole("article", { name: /^Q4\./ })).toBeNull();
   expect(screen.queryByRole("article", { name: /^Q2\./ })).toBeNull();
   await pick("Show", "Answered");
   expect(screen.getByRole("article", { name: /^Q2\./ })).toBeInTheDocument();
   expect(screen.queryByRole("article", { name: /^Q1\./ })).toBeNull();
   await pick("Show", "Open");
-  await pick("For", "Solution Engineer");
+  await pick("Role", "Solution Engineer");
   expect(screen.getByRole("article", { name: /^Q4\./ })).toBeInTheDocument();
   expect(screen.queryByRole("article", { name: /^Q1\./ })).toBeNull();
   await pick("Show", "Answered");
@@ -131,41 +131,87 @@ test("a failed save keeps the typed answers and says why", async () => {
   expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes");
 });
 
-test("save waits for an answer and a role, and for Document updated to have its answer", async () => {
+test("save waits for an answer and a role", async () => {
   setAnswerRole(null);
   setup({ skill_questions_read: PAGE_READ });
   const save = await screen.findByRole("button", { name: "Save answers" });
-  await typeAnswer(1, "Yes");
   expect(save).toBeDisabled();
   await pick("Role", "BA");
   expect(localStorage.getItem("tcm-v2-answer-role")).toBe("ba");
-  expect(save).toBeEnabled();
-  fireEvent.change(screen.getByRole("textbox", { name: "Document updated for Q4" }), { target: { value: "SDD 2" } });
   expect(save).toBeDisabled();
+  await typeAnswer(1, "Yes");
+  expect(save).toBeEnabled();
 });
 
-test("a hidden card's missing answer is named beside Save", async () => {
+test("there is no For filter and no Document updated box", async () => {
   setup({ skill_questions_read: PAGE_READ });
-  fireEvent.change(await screen.findByRole("textbox", { name: "Document updated for Q4" }), { target: { value: "SDD 2" } });
-  await typeAnswer(1, "Yes");
-  await pick("For", "BA");
-  expect(screen.queryByRole("article", { name: /^Q4\./ })).toBeNull();
-  expect(screen.getByRole("button", { name: "Save answers" })).toBeDisabled();
-  expect(screen.getByText("Q4 has Document updated but no answer.")).toBeInTheDocument();
+  await screen.findByRole("article", { name: /^Q1\./ });
+  expect(screen.queryByRole("combobox", { name: "For" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: /Document updated/ })).toBeNull();
 });
 
-test("a draft for a question no longer on the page does not disable Save", async () => {
-  const gone = PAGE.replace(/### Q4\.[\s\S]*?(?=## Closed)/, "");
-  expect(gone).not.toContain("### Q4.");
-  const client = setup({
-    skill_questions_read: (n: number) => (n === 1 ? PAGE_READ : { ...PAGE_READ, text: gone }),
-  });
-  fireEvent.change(await screen.findByRole("textbox", { name: "Document updated for Q4" }), { target: { value: "SDD 2" } });
-  await typeAnswer(1, "Yes");
+test("the role picker sits above the cards", async () => {
+  setup({ skill_questions_read: PAGE_READ });
+  const card = await screen.findByRole("article", { name: /^Q1\./ });
+  const role = screen.getByRole("combobox", { name: "Role" });
+  expect(role.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("with a role only that role's questions show", async () => {
+  setup({ skill_questions_read: PAGE_READ });
+  await screen.findByRole("article", { name: /^Q1\./ });
+  expect(screen.queryByRole("article", { name: /^Q4\./ })).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Answer to Q1" })).not.toHaveAttribute("readonly");
+});
+
+test("with no role every question shows, read-only, and Save is off", async () => {
+  setAnswerRole(null);
+  setup({ skill_questions_read: PAGE_READ });
+  await screen.findByRole("article", { name: /^Q1\./ });
+  expect(screen.getByRole("article", { name: /^Q4\./ })).toBeInTheDocument();
+  expect(screen.getByText("Choose your role to answer.")).toBeInTheDocument();
+  for (const q of [1, 4]) expect(screen.getByRole("textbox", { name: `Answer to Q${q}` })).toHaveAttribute("readonly");
   expect(screen.getByRole("button", { name: "Save answers" })).toBeDisabled();
-  await client.invalidateQueries({ queryKey: generatorKeys.questions("acme", answerTargetKey(TARGET)) });
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Document updated for Q4" })).toBeNull());
-  expect(screen.getByRole("button", { name: "Save answers" })).toBeEnabled();
+});
+
+test("a draft typed under the other role is not sent, and comes back when the role does", async () => {
+  setup({ skill_questions_read: PAGE_READ, skill_answers_preview: READY });
+  await screen.findByRole("article", { name: /^Q1\./ });
+  await pick("Role", "Solution Engineer");
+  await typeAnswer(4, "Svc");
+  await pick("Role", "BA");
+  await typeAnswer(1, "Yes");
+  fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
+  await screen.findByRole("dialog");
+  const request = calls.find((c) => c.cmd === "skill_answers_preview")!.args.request as {
+    answers: { q: number; document_updated: string | null }[];
+    role: string;
+  };
+  expect(request.role).toBe("ba");
+  expect(request.answers.map((a) => a.q)).toEqual([1]);
+  expect(request.answers.every((a) => a.document_updated === null)).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "No" }));
+  await pick("Role", "Solution Engineer");
+  expect(screen.getByRole("textbox", { name: "Answer to Q4" })).toHaveValue("Svc");
+});
+
+test("a focus on the other role's question says whose it is and keeps the role", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 4, n: 1 });
+  expect(
+    await screen.findByText("Q4 is for the Solution Engineer. Choose that role to answer it."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Role" })).toHaveTextContent("BA");
+  expect(localStorage.getItem("tcm-v2-answer-role")).toBe("ba");
+});
+
+test("a focus with no role shows the card and focuses the card, not a read-only box", async () => {
+  setAnswerRole(null);
+  Element.prototype.scrollIntoView = vi.fn();
+  setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 4, n: 1 });
+  const card = await screen.findByRole("article", { name: /^Q4\./ });
+  await waitFor(() => expect(document.activeElement).toBe(card));
+  expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 });
 
 test("a save that finds the shown changes moved closes the dialog and says so under Save", async () => {
@@ -237,14 +283,14 @@ test("with every question answered the Answered view still lists them and an ans
 test("the confirm dialog names the questions being answered", async () => {
   setup({ skill_questions_read: PAGE_READ, skill_answers_preview: READY });
   await typeAnswer(1, "Yes");
-  await typeAnswer(4, "Svc");
   fireEvent.click(screen.getByRole("button", { name: "Save answers" }));
   const dialog = await screen.findByRole("dialog", { name: "Save these answers to the wiki?" });
-  expect(within(dialog).getByText("Answering Q1, Q4")).toBeInTheDocument();
+  expect(within(dialog).getByText("Answering Q1")).toBeInTheDocument();
 });
 
 test("a question focus shows its card and puts the cursor in its answer", async () => {
   Element.prototype.scrollIntoView = vi.fn();
+  setAnswerRole("solution_engineer");
   setup({ skill_questions_read: PAGE_READ }, TARGET, { q: 4, n: 1 });
   const box = await screen.findByRole("textbox", { name: "Answer to Q4" });
   await waitFor(() => expect(document.activeElement).toBe(box));

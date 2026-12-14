@@ -3,12 +3,14 @@ import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import TestCaseGenerator from "../../../src/screens/TestCaseGenerator";
+import { setAnswerRole } from "../../../src/lib/answerRole";
 import { setGeneratorFeature } from "../../../src/lib/generatorFeature";
 import { stampDate } from "../../../src/screens/TestCaseGenerator/clearedCopy";
 import { GEOMETRY } from "./journeys/geometry.fixture";
 
+beforeEach(() => setAnswerRole("ba"));
 afterEach(() => { clearMocks(); localStorage.clear(); setGeneratorFeature(null); });
 
 const INSTALLED = [{ kit: "qa-kit", name: "phx-test-case-generation", source: "Foundry", commit: null, installed: true,
@@ -112,9 +114,11 @@ test("the Analysis tab shows the panel for the workspace", async () => {
       <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   expect(await screen.findByRole("heading", { name: "Waiting on an answer" })).toBeInTheDocument();
-  expect(reads).toEqual([{ kind: "workspace", feature: "leave" }]);
+  // The tab count and the panel read the same page; every read is this workspace's.
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.every((t) => JSON.stringify(t) === JSON.stringify({ kind: "workspace", feature: "leave" }))).toBe(true);
 });
 
 test("installed with no workspace says how to start one", async () => {
@@ -130,7 +134,7 @@ test("one workspace opens by itself with its stages and tabs", async () => {
   });
   expect(await screen.findByRole("table", { name: "Stages" })).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
-  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Analysis/ }));
   expect(screen.getByText(/No test analysis yet/)).toBeInTheDocument();
   expect(screen.getByText("No PBI picked. Pick one in the bar above to send cases to its queue.")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/Auto Run/);
@@ -305,7 +309,7 @@ test("the Analysis tab's typed answers do not follow a change of organization", 
     skills_list_installed: INSTALLED, skill_workspaces: ONE, skill_workspace_status: STATUS,
     skill_ask_pending: null, skill_questions_read: PAGE_READ,
   });
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes" } });
   setOrg("beta");
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Answer to Q1" })).toHaveValue(""));
@@ -330,13 +334,13 @@ test("a UAC badge opens the Documents tab and a question badge the Analysis tab 
       <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Open UAC 1.2 in the documents" }));
   expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
   await waitFor(() => expect(document.querySelector("[data-seek]")).not.toBeNull());
-  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Analysis/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Show Q1 in the answers (open)" }));
-  expect(screen.getByRole("tab", { name: "Analysis" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: /^Analysis/ })).toHaveAttribute("aria-selected", "true");
   const box = await screen.findByRole("textbox", { name: "Answer to Q1" });
   await waitFor(() => expect(document.activeElement).toBe(box));
 });
@@ -361,7 +365,7 @@ test("a badge seek does not follow a switch to another feature", async () => {
       <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Show Q1 in the answers (open)" }));
   const box = await screen.findByRole("textbox", { name: "Answer to Q1" });
   await waitFor(() => expect(document.activeElement).toBe(box));
@@ -390,7 +394,7 @@ test("a badge seek is gone for good after a switch, so coming back does not repl
       <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Show Q1 in the answers (open)" }));
   const box = await screen.findByRole("textbox", { name: "Answer to Q1" });
   await waitFor(() => expect(document.activeElement).toBe(box));
@@ -498,7 +502,7 @@ test("a cleared copy shows the banner, reads through the stamp and offers nothin
   expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Set up another feature" })).toBeNull();
   expect(screen.queryByText(/generate-test-cases/)).toBeNull();
-  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Analysis/ }));
   expect(screen.queryByRole("heading", { name: "Waiting on an answer" })).toBeNull();
   expect(screen.queryByRole("region", { name: /Questions/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -521,7 +525,7 @@ test("a UAC link on the Analysis tab switches to the Documents tab", async () =>
       <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Show UAC 1.2 in Documents" }));
   expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
 });
@@ -541,7 +545,7 @@ test("a UAC link in a question card keeps the answer being typed", async () => {
       <TestCaseGenerator org="acme" project="HR" pbi={null} onOpenImport={vi.fn()} onOpenSettings={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Answer to Q1" }), { target: { value: "Yes, half days count" } });
   // The UAC links sit in Q2's edge case table, which the Answered view shows.
   fireEvent.click(screen.getByRole("combobox", { name: "Show" }));
@@ -549,7 +553,7 @@ test("a UAC link in a question card keeps the answer being typed", async () => {
   fireEvent.click((await screen.findAllByRole("button", { name: /^Show UAC .* in Documents$/ }))[0]);
   expect(screen.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("textbox", { name: "Answer to Q1" })).toBeNull();
-  fireEvent.click(screen.getByRole("tab", { name: "Analysis" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Analysis/ }));
   expect(await screen.findByRole("textbox", { name: "Answer to Q1" })).toHaveValue("Yes, half days count");
 });
 
@@ -577,11 +581,12 @@ test("a cleared copy's journeys carry the stamp, draw no question dot and never 
   fireEvent.click(screen.getByRole("button", { name: "History" }));
   fireEvent.click(await screen.findByRole("button", { name: /Old/ }));
   await screen.findByText(/^Cleared on .+\. Read-only\.$/);
-  fireEvent.click(await screen.findByRole("tab", { name: "Analysis" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Analysis/ }));
   await waitFor(() => expect(layoutArgs).toContainEqual({ organization: "acme", feature: "old", cleared: STAMP }));
   await screen.findByRole("button", { name: /^Open UAC .* in the documents$/ });
   // The chart is drawn (its question badges are there) but no badge carries the open-question dot.
   expect(screen.getAllByRole("button", { name: /^Show Q\d+ in the answers/ }).length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: /in the answers \(open\)$/ })).toBeNull();
-  expect(questionReads).toEqual([]);
+  // Only the live feature (behind the history view) is read, never the cleared copy.
+  expect(questionReads.filter((a) => (a as { target: { feature: string } }).target.feature === "old")).toEqual([]);
 });
