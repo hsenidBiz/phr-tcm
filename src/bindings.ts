@@ -1827,6 +1827,8 @@ export const commands = {
 	skillWorkspacePicture: (organization: string, feature: string, path: string, cleared: string | null) => typedError<SkillPicture, string>(__TAURI_INVOKE("skill_workspace_picture", { organization, feature, path, cleared })),
 	/**  The analysis journeys layout as placed geometry, or the reason to show the picture instead. */
 	skillJourneysLayout: (organization: string, feature: string, cleared: string | null) => typedError<SkillJourneys, string>(__TAURI_INVOKE("skill_journeys_layout", { organization, feature, cleared })),
+	/**  The test design mind map drawn without its key, and the key as items, or the reason to show the picture instead. */
+	skillMindmapView: (organization: string, feature: string, cleared: string | null) => typedError<SkillMindmapView, string>(__TAURI_INVOKE("skill_mindmap_view", { organization, feature, cleared })),
 	/**  The feature's published questions page, for answering. */
 	skillQuestionsRead: (organization: string, target: AnswerTarget) => typedError<QuestionsRead, string>(__TAURI_INVOKE("skill_questions_read", { organization, target })),
 	/**  What the questions page would look like with the answers filled in. */
@@ -6454,6 +6456,12 @@ export type MadeKey = {
 	key: string,
 };
 
+/**  One entry of the key: a complete small SVG on its own white ground, and what it means. */
+export type MapKeyItem = {
+	swatch: string,
+	label: string,
+};
+
 export type MapView = {
 	areas: AreaView[],
 };
@@ -9237,6 +9245,13 @@ export type SkillLine = {
 	/**  The first sentence of `description`. */
 	summary: string | null,
 	description: string | null,
+};
+
+/**  Either `svg` (the map without its key) and the `key`, or a `reason` and an empty key. */
+export type SkillMindmapView = {
+	svg: string | null,
+	key: MapKeyItem[],
+	reason: string | null,
 };
 
 export type SkillNamesView = {

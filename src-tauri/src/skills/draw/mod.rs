@@ -20,10 +20,10 @@ pub const MAX_LAYOUT_BYTES: usize = 2 * 1024 * 1024;
 pub const FIX_EVERY: &str = "Fix every error and warning, then draw again.";
 
 pub(crate) const ANALYSIS_DIR: &str = "test-analysis";
-const DESIGN_DIR: &str = "test-design";
+pub(crate) const DESIGN_DIR: &str = "test-design";
 pub(crate) const JOURNEYS_JSON: &str = "journeys.json";
 const JOURNEYS_SVG: &str = "journeys.svg";
-const CASES_JSON: &str = "test-cases.json";
+pub(crate) const CASES_JSON: &str = "test-cases.json";
 
 type Answer = (u16, Value);
 

@@ -8,6 +8,7 @@ pub mod feature_pbi;
 pub mod common;
 pub mod history;
 pub mod journeys_read;
+pub mod mindmap_read;
 pub mod linked;
 pub mod links;
 pub mod names;
