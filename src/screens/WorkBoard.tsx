@@ -137,24 +137,26 @@ const Card = memo(function Card({
         )}
       </div>
       <div className="text-text">{item.title}</div>
-      <div className="flex items-center gap-2 text-xs text-muted">
+      {/* Wraps, so a long tag or the PR chips take a line of their own
+          instead of running past the card's right edge on a narrow column. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         <span
-          className="inline-block h-2 w-2 rounded-full"
+          className="inline-block h-2 w-2 shrink-0 rounded-full"
           style={{ backgroundColor: item.state_color ? `#${item.state_color}` : "#9ca3af" }}
         />
         {item.state}
-        {item.tags && <span className="text-faint">{item.tags}</span>}
+        {item.tags && <span className="min-w-0 break-words text-faint">{item.tags}</span>}
         {/* PR chips: the item's linked pull requests, labelled by REPO so
             "database ●" and "web ✓" read apart when one item carries PRs
             in several repos; active outranks completed. Click opens the PR
             without opening the card. */}
         {prLinks.length > 0 && (
-          <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
             {prLinks.map((l) => (
               <button
                 key={l.pr_id}
                 className={cn(
-                  "flex max-w-32 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                  "flex min-w-0 max-w-32 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
                   l.status === "active"
                     ? "bg-accent-soft text-accent"
                     : "bg-surface-2 text-muted",
