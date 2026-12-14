@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ViewRow } from "../ViewCases/ViewRow";
 import MindMapView, { type Folds } from "./MindMapView";
 import { readDesign, toCaseRow, type DesignCase } from "./model";
@@ -35,13 +35,13 @@ export default function DesignPanel({
   const map = useWorkspaceFile(org, feature, hasMap ? MAP : null);
   const json = useWorkspaceFile(org, feature, hasCases ? CASES : null);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const toggle = (id: string) =>
+  const toggle = useCallback((id: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
-    });
+    }), []);
 
   const uploads = useDesignCases(org, feature, pbiId, hasCases);
   const uploadById = useMemo(() => new Map((uploads.data ?? []).map((u) => [u.id, u])), [uploads.data]);
@@ -53,12 +53,10 @@ export default function DesignPanel({
   const groupsEl = useMemo(() => {
     if (!design?.ok) return null;
     const groups: { topic: string; cases: DesignCase[] }[] = [];
-    if (design?.ok) {
-      for (const c of design.cases) {
-        const g = groups.find((x) => x.topic === c.topic);
-        if (g) g.cases.push(c);
-        else groups.push({ topic: c.topic, cases: [c] });
-      }
+    for (const c of design.cases) {
+      const g = groups.find((x) => x.topic === c.topic);
+      if (g) g.cases.push(c);
+      else groups.push({ topic: c.topic, cases: [c] });
     }
     return (
       <>
@@ -87,7 +85,7 @@ export default function DesignPanel({
             ))}
       </>
     );
-  }, [design, uploadById, uploadsPending, open]);
+  }, [design, uploadById, uploadsPending, open, toggle]);
 
   if (!hasMap && !hasCases) {
     return <p className="text-sm text-muted">No test design yet. It can start once the test analysis is published.</p>;

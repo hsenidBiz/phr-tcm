@@ -9,7 +9,9 @@ import type { PlacedCase } from "./mindMapModel";
 import { uacText } from "./mindMapText";
 import { toneOfKind } from "./mindMapTones";
 
+/** The visible box is 22 high; the hover area is the whole 28 pitch, so rows touch and no gap clears a hover. */
 const ROW_H = 22;
+const HIT_H = 28;
 
 type Props = {
   placed: PlacedCase;
@@ -20,7 +22,7 @@ type Props = {
   faded: boolean;
   onActive: (id: string, on: boolean) => void;
   onReveal: (id: string) => void;
-  onFocusId: (id: string, on: boolean) => void;
+  onFocusId: (id: string, on: boolean, visible?: boolean) => void;
 };
 
 function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, onFocusId }: Props) {
@@ -35,12 +37,12 @@ function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, on
       data-lit={lit ? "" : undefined}
       data-faded={faded ? "" : undefined}
       aria-label={`${tone.word ? `${tone.word} test case` : "Test case"} ${c.id}: ${c.title}`}
-      style={{ left: placed.x, top: placed.cy - ROW_H / 2, width, height: ROW_H, opacity: faded ? 0.25 : undefined }}
-      className="absolute rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+      style={{ left: placed.x, top: placed.cy - HIT_H / 2, width, height: HIT_H, opacity: faded ? 0.25 : undefined }}
+      className="group absolute flex items-center outline-none"
       onMouseEnter={() => onActive(placed.id, true)}
       onMouseLeave={() => onActive(placed.id, false)}
       onFocus={(e) => {
-        onFocusId(placed.id, true);
+        onFocusId(placed.id, true, keyboardFocus(e.target));
         if (keyboardFocus(e.target)) onReveal(placed.id);
       }}
       onBlur={(e) => {
@@ -49,14 +51,14 @@ function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, on
     >
       {tone.word && (
         <span
-          style={{ left: trunkX + 8 - placed.x, top: -5, lineHeight: "14px" }}
+          style={{ left: trunkX + 8 - placed.x, top: -2, lineHeight: "14px" }}
           className={cn("pointer-events-none absolute whitespace-nowrap text-[11px] font-bold", tone.ink)}
         >
           {tone.word}
         </span>
       )}
       {c.uac.length > 0 && <MindMapChip text={uacText(c.uac)} className="right-full top-1/2 mr-2.5 -translate-y-1/2" />}
-      <div className={cn("flex size-full items-center gap-2 rounded-md border px-2.5 text-xs text-text", tone.face)}>
+      <div style={{ height: ROW_H }} className={cn("flex w-full items-center gap-2 rounded-md border px-2.5 text-xs text-text group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-surface", tone.face)}>
         <span title={c.id} className="w-14 shrink-0 truncate font-mono text-[11px] font-bold">{c.id}</span>
         <span title={c.title} className="min-w-0 flex-1 truncate">{c.title}</span>
         <span

@@ -8,7 +8,7 @@ import MindMapView from "../../../../src/screens/TestCaseGenerator/MindMapView";
 import WorkspaceView from "../../../../src/screens/TestCaseGenerator/WorkspaceView";
 
 beforeEach(() => vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:tcm/m"), revokeObjectURL: vi.fn() })));
-afterEach(() => { clearMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); clearMocks(); vi.unstubAllGlobals(); });
 
 const kase = (id: string, kind = "positive", over: Partial<MapCase> = {}): MapCase =>
   ({ id, title: `Title ${id}`, kind, priority: "1", ado: null, tags: [], uac: [], ...over });
@@ -37,6 +37,13 @@ function renderMap(map: MapTree | null = tree()) {
       <MindMapView org="acme" feature="leave" fileSvg="<svg/>" />
     </QueryClientProvider>,
   );
+}
+// jsdom never matches :focus-visible; this makes focus look like it came from the keyboard.
+function asKeyboard() {
+  const real = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, sel: string) {
+    return sel === ":focus-visible" ? true : real.call(this, sel);
+  });
 }
 const nodeBox = (id: string) => document.querySelector(`[data-node="${id}"]`) as HTMLElement;
 const caseBox = (id: string) => document.querySelector(`[data-case="${id}"]`) as HTMLElement;
@@ -126,6 +133,7 @@ test("Enter and Space on a focused node box fold it", async () => {
 
 test("folding from the keyboard keeps focus on the box, and a fold clears a hover on what vanished", async () => {
   renderMap();
+  asKeyboard();
   await screen.findByText("Title A1");
   const box = nodeBox("n.0.0");
   box.focus();
@@ -153,6 +161,7 @@ test("a focused case row that a fold removes hands focus to its node's button", 
 
 test("keyboard focus lights its path while the mouse is away, and the mouse wins while over something", async () => {
   renderMap();
+  asKeyboard();
   await screen.findByText("Title A1");
   act(() => caseBox("n.0.1/c0").focus());
   expect(caseBox("n.0.1/c0")).toHaveAttribute("data-lit");
@@ -230,4 +239,24 @@ test("folds survive Design, Analysis and back, and reset on another feature", as
   rerender(ui("pay"));
   fireEvent.click(await screen.findByRole("tab", { name: "Design" }));
   expect(await screen.findByRole("button", { name: "Fold Half day" })).toBeInTheDocument();
+});
+
+test("a click that focuses a fold button leaves no fade behind", async () => {
+  renderMap();
+  await screen.findByText("Title A1");
+  const btn = screen.getByRole("button", { name: "Fold Half day" });
+  act(() => btn.focus());
+  fireEvent.mouseEnter(nodeBox("n.0.0"));
+  fireEvent.click(btn);
+  fireEvent.mouseLeave(nodeBox("n.0.0"));
+  expect(document.querySelector("[data-faded]")).toBeNull();
+});
+
+test("a case row's hover area is the whole 28px pitch", async () => {
+  renderMap();
+  await screen.findByText("Title A1");
+  expect(caseBox("n.0.0/c0").style.height).toBe("28px");
+  const a = parseFloat(caseBox("n.0.0/c0").style.top);
+  const b = parseFloat(caseBox("n.0.0/c1").style.top);
+  expect(b - a).toBe(28);
 });

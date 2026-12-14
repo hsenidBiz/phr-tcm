@@ -63,11 +63,9 @@ describe("layoutMap", () => {
     expect(trunkA.points[trunkA.points.length - 1]).toEqual([536, 38]);
     expect(l.lines.find((x) => x.id === "line:n.0/c1")!.kind).toBe("branch");
     expect(l.lines.find((x) => x.id === "line:n.1/c0")!.kind).toBe("negative");
-    const coloured = l.lines.filter((x) => x.kind !== "branch" || x.id.endsWith("/c1"));
     for (const c of l.lines.filter((x) => !x.id.endsWith(":trunk") && x.to.includes("/"))) {
       expect(c.points).toHaveLength(2);
     }
-    expect(coloured.length).toBeGreaterThan(0);
   });
 
   it("folding drops descendants and moves later nodes up", () => {

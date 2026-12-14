@@ -21,7 +21,7 @@ type Props = {
   onToggle: (id: string) => void;
   onReveal: (id: string) => void;
   /** Focus entered (`true`) or left this box or its button. */
-  onFocusId: (id: string, on: boolean) => void;
+  onFocusId: (id: string, on: boolean, visible?: boolean) => void;
 };
 
 function NodeCardView({ node, sub, lit, faded, onActive, onToggle, onReveal, onFocusId }: Props) {
@@ -47,7 +47,7 @@ function NodeCardView({ node, sub, lit, faded, onActive, onToggle, onReveal, onF
       onMouseEnter={() => onActive(node.id, true)}
       onMouseLeave={() => onActive(node.id, false)}
       onFocus={(e) => {
-        onFocusId(node.id, true);
+        onFocusId(node.id, true, keyboardFocus(e.target));
         if (keyboardFocus(e.target)) onReveal(node.id);
       }}
       onBlur={(e) => {

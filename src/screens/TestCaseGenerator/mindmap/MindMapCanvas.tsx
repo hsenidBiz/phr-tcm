@@ -51,8 +51,9 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
   latest.current = { onToggle, reveal: pz.reveal, layout };
   const handleActive = useCallback((id: string, on: boolean) => setHover((h) => (on ? id : h === id ? null : h)), []);
   const handleToggle = useCallback((id: string) => latest.current.onToggle(id), []);
-  const handleFocusId = useCallback((id: string, on: boolean) => {
-    setFocus((f) => (on ? id : f === id ? null : f));
+  const handleFocusId = useCallback((id: string, on: boolean, visible = false) => {
+    // Only keyboard focus lights a branch: a click that focuses a button must not leave the map faded.
+    setFocus((f) => (on ? (visible ? id : null) : f === id ? null : f));
     if (on) focusRef.current = id;
     else if (focusRef.current === id) focusRef.current = null;
   }, []);
@@ -70,6 +71,7 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
     if (id === null) return;
     if (layout.nodes.some((n) => n.id === id) || layout.cases.some((c) => c.id === id)) return;
     focusRef.current = null;
+    setFocus(null);
     const keep = ancestors(id).find((a) => layout.nodes.some((n) => n.id === a));
     if (keep === undefined) return;
     const box = rootRef.current?.querySelector<HTMLElement>(`[data-node="${keep}"]`);
@@ -78,7 +80,11 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
 
   const casesOf = useMemo(() => {
     const m = new Map<string, typeof layout.cases>();
-    for (const c of layout.cases) m.set(c.nodeId, [...(m.get(c.nodeId) ?? []), c]);
+    for (const c of layout.cases) {
+      const list = m.get(c.nodeId);
+      if (list) list.push(c);
+      else m.set(c.nodeId, [c]);
+    }
     return m;
   }, [layout]);
   const lineById = useMemo(() => new Map(layout.lines.map((l) => [l.id, l])), [layout]);
