@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.19",
+    date: "2026-12-14",
+    items: [
+      "Board: on a narrow column, a card's pull request chips and long tags now wrap inside the card instead of being cut off at its right edge",
+    ],
+  },
+  {
     version: "2.5.3-beta.18",
     date: "2026-12-14",
     items: [

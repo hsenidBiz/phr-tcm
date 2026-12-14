@@ -294,6 +294,10 @@
     <li>Hand checks still owed: afterwards Import Test Cases for that PBI shows none of its rows; a question waiting for the feature still blocks Clear with discard; an unreadable queue file shows its own sentence.</li>
     <li>Deferred minors: the count shown can be out of date if more cases are queued between opening the confirm and pressing it (they move to History too); an upload already running when Clear is pressed is not stopped; no test pins the queue path spelled by the upload to the one Clear sends (they share one builder today).</li>
   </ul>
+  <p class="done">Built 14 December 2026 for 2.5.3-beta.19: a Board card&#39;s last row (state, tags, PR chips) wraps, so on a narrow column the chips and long tags stay inside the card instead of running past its right edge (reproduced and checked with sample data in a browser at 880 px).</p>
+  <ul>
+    <li>Hand check owed: the owner&#39;s own board, the card that was cut off.</li>
+  </ul>
   <p class="done">Built 14 December 2026 for 2.5.3-beta.18: the Design tab&#39;s mind map is drawn natively in the original style (dark root, blue layers, grey scenarios, coloured case lines with their kind, UAC chips, priority and ADO boxes, tags): hover or keyboard focus lights a branch and fades the rest, every branch folds to one line with its test case count, Expand all / Collapse all, folds kept per feature across tab switches, pan, zoom, full screen and a native key. Rust gives the tree and column geometry; the webview lays it out. The published picture is unchanged; the picture is still shown when the tree cannot be read.</p>
   <ul>
     <li>Hand checks owed (no Generator data in the dev build): tag pills fit to the right of the rows; the kind word next to a case&#39;s UAC chip on a short branch; dark-theme contrast of the lines; hover stays steady down a long column; a click on a fold button leaves nothing dimmed; full screen keeps the folds.</li>
