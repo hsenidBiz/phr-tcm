@@ -53,7 +53,7 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
   return (
     <svg aria-hidden data-journey-edges className="pointer-events-none absolute left-0 top-0 overflow-visible" width={width} height={height}>
       <defs>
-        {heads(arrow, "text-faint")}
+        {heads(arrow, "text-muted")}
         {heads(arrowLit, "text-accent")}
       </defs>
       {geometry.edges.map((e, i) => {
@@ -81,7 +81,7 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
               stroke="currentColor"
               strokeWidth={lit ? 2 : 1.25}
               markerEnd={`url(#${lit ? arrowLit : arrow})`}
-              className={lit ? "text-accent" : "text-faint"}
+              className={lit ? "text-accent" : "text-muted"}
             />
             {label && (
               <text
@@ -91,7 +91,7 @@ function JourneyEdgesView({ geometry, bands, hidden, dimmed, litEdges, faded, pu
                 fontSize={11}
                 fill="currentColor"
                 className="text-muted"
-                style={{ paintOrder: "stroke", stroke: "var(--color-surface)", strokeWidth: 3 }}
+                style={{ paintOrder: "stroke", stroke: "var(--color-surface)", strokeWidth: 4, strokeLinejoin: "round" }}
               >
                 {label.text}
               </text>

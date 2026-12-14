@@ -274,14 +274,14 @@ describe("JourneyCanvas", () => {
   test("an open question shows a dot until it is answered", () => {
     const { container } = draw({ openQuestions: new Set([1]) });
     const open = screen.getByRole("button", { name: "Show Q1 in the answers (open)" });
-    expect(open.querySelector(".bg-warning")).not.toBeNull();
+    expect(open.querySelector("[data-open-dot]")).not.toBeNull();
     expect(within(card(container, "ask")).getByRole("button", { name: /Q1/ })).toBe(open);
   });
 
   test("an answered question has no dot", () => {
     draw({ openQuestions: new Set() });
     const b = screen.getByRole("button", { name: "Show Q1 in the answers" });
-    expect(b.querySelector(".bg-warning")).toBeNull();
+    expect(b.querySelector("[data-open-dot]")).toBeNull();
   });
 
   test("notes and the existing reference are the card's title, not drawn", () => {
@@ -301,23 +301,17 @@ describe("JourneyCanvas", () => {
       refuse: "stop",
       ask: "question",
     };
-    const icons: Record<string, string> = {
-      start: "monitor",
-      pick: "user",
-      type: "split",
-      done: "circle-check-big",
-      refuse: "ban",
-      ask: "circle-question-mark",
-    };
     for (const [id, kind] of Object.entries(kinds)) {
       expect(card(container, id)).toHaveAttribute("data-kind", kind);
-      expect(card(container, id).querySelector("svg")!.getAttribute("class")).toContain(`lucide-${icons[id]}`);
     }
+    // Only a user action carries a glyph (the person); a system response draws none in its face.
+    expect(card(container, "pick").querySelector("[data-face] svg[aria-hidden]")!.getAttribute("class")).toContain("lucide-user");
+    expect(card(container, "start").querySelector("[data-face] svg[aria-hidden]")).toBeNull();
     expect(card(container, "refuse").firstElementChild!.className).toContain("danger");
-    const shapes: Record<string, string> = { start: "process", pick: "manual-input", type: "diamond", done: "terminator", refuse: "terminator", ask: "terminator" };
+    const shapes: Record<string, string> = { start: "box", pick: "box", type: "diamond", done: "pill", refuse: "pill", ask: "pill" };
     for (const [id, shape] of Object.entries(shapes)) expect(card(container, id)).toHaveAttribute("data-shape", shape);
-    expect(card(container, "pick")).toHaveAttribute("aria-label", "User input: Pick a file");
-    expect(card(container, "start")).toHaveAttribute("aria-label", "Process: Page opens");
+    expect(card(container, "pick")).toHaveAttribute("aria-label", "User action: Pick a file");
+    expect(card(container, "start")).toHaveAttribute("aria-label", "System response: Page opens");
     expect(card(container, "refuse")).toHaveAttribute("aria-label", "Not accepted: Not accepted");
   });
 
@@ -483,5 +477,24 @@ describe("JourneyCanvas", () => {
     seen.mockClear();
     rerenderHeld({ geometry: { ...GEOMETRY, nodes: GEOMETRY.nodes.filter((n) => n.id !== "done") } });
     expect(seen).toHaveBeenCalledWith(null);
+  });
+
+  test("chips sit outside the clipped face and still open their target", () => {
+    const { container, props } = draw();
+    const chip = within(card(container, "pick")).getByRole("button", { name: /UAC 1\.2/ });
+    expect(card(container, "pick").querySelector("[data-face]")!.contains(chip)).toBe(false);
+    fireEvent.click(chip);
+    expect(props.onBadge).toHaveBeenCalledTimes(1);
+    const q = within(card(container, "ask")).getByRole("button", { name: /Q1/ });
+    expect(card(container, "ask").querySelector("[data-face]")!.contains(q)).toBe(false);
+    fireEvent.click(q);
+    expect(props.onBadge).toHaveBeenCalledTimes(2);
+  });
+
+  test("each lane panel has a numbered circle and keeps its fold button", () => {
+    const { container } = draw();
+    const lane = container.querySelector<HTMLElement>("[data-lane='0']")!;
+    expect(lane.querySelector("[data-lane-number]")!.textContent).toBe("1");
+    expect(within(lane).getByRole("button", { name: "Fold lane 1: Choose" })).toBeInTheDocument();
   });
 });
