@@ -18,12 +18,14 @@ import CommandLine from "./CommandLine";
 import { commandLine } from "./model";
 import QuestionCard, { type AnswerDraft } from "./QuestionCard";
 import { answerTargetKey, generatorKeys, useQuestions } from "./queries";
-import { readQuestions, visibleCards, type StateFilter, type WhoFilter } from "./questions";
+import { readQuestions, sectionOfRole, visibleCards, type StateFilter } from "./questions";
 
-const EMPTY: AnswerDraft = { answer: "", doc: "" };
+const EMPTY: AnswerDraft = { answer: "" };
 const CHANGED = "The page changed on the wiki since it was opened. It has been read again, and your answers are kept.";
 const CHANGED_LOCAL = "The answers file changed since it was opened. It has been read again, and your answers are kept.";
 const SHOWN_MOVED = "The answers changed since they were shown. Look at the changes again, then save.";
+const CHOOSE_ROLE = "Choose your role to answer.";
+const WHOSE = { ba: "the BA", se: "the Solution Engineer" } as const;
 const NO_NAME =
   "Your Azure DevOps account has no display name to sign the answers with, so answers cannot be saved.";
 
@@ -52,7 +54,6 @@ export default function AnswersPanel({
   const client = useQueryClient();
   const q = useQuestions(org, target);
   const role = useAnswerRole();
-  const [who, setWho] = useState<WhoFilter>("all");
   const [state, setState] = useState<StateFilter>("open");
   const [ownDrafts, setOwnDrafts] = useState<Record<number, AnswerDraft>>({});
   const drafts = heldDrafts && setHeldDrafts ? heldDrafts : ownDrafts;
@@ -66,21 +67,17 @@ export default function AnswersPanel({
   const read = q.data?.state === "page" ? q.data : null;
   const items = useMemo(() => (read ? readQuestions(read.text) : []), [read]);
   const draftOf = (n: number) => drafts[n] ?? EMPTY;
+  // Only the chosen role's questions are shown and sent; a draft typed under the other role stays unsent.
+  const section = sectionOfRole(role);
   const answers = items
-    .filter((i) => draftOf(i.q).answer.trim() !== "")
-    .map((i) => ({
-      q: i.q,
-      answer: draftOf(i.q).answer.trim(),
-      document_updated: draftOf(i.q).doc.trim() || null,
-    }));
-  const noAnswer = items.filter((i) => draftOf(i.q).doc.trim() !== "" && draftOf(i.q).answer.trim() === "");
-  const docWithoutAnswer = noAnswer.length > 0;
-  const shown = visibleCards(items, who, state);
-  const hiddenNoAnswer = noAnswer.filter((i) => !shown.some((c) => c.q === i.q));
-  const canSave = !!read && !!read.answering_as && !!role && answers.length > 0 && !docWithoutAnswer && !busy;
+    .filter((i) => i.section === section && draftOf(i.q).answer.trim() !== "")
+    .map((i) => ({ q: i.q, answer: draftOf(i.q).answer.trim(), document_updated: null }));
+  const shown = visibleCards(items, role, state);
+  const canSave = !!read && !!read.answering_as && !!role && answers.length > 0 && !busy;
 
-  // Once per press: show the card (switching the filters to where it is), then focus it.
-  const [sought, setSought] = useState<{ q: number; n: number; found: boolean } | null>(null);
+  // Once per press: show the card (switching the state filter to where it is), then focus it.
+  // A card of the other role is not shown and the role is not switched: the panel says whose it is.
+  const [sought, setSought] = useState<{ q: number; n: number; found: boolean; shown: boolean; section: "ba" | "se" | null } | null>(null);
   const seen = useRef(0);
   const focused = useRef(0);
   const root = useRef<HTMLElement>(null);
@@ -88,20 +85,20 @@ export default function AnswersPanel({
     if (!focus || !read || focus.n === seen.current) return;
     seen.current = focus.n;
     const item = items.find((i) => i.q === focus.q);
-    if (item) {
-      setWho("all");
-      setState(item.answered ? "answered" : "open");
-    }
-    setSought({ q: focus.q, n: focus.n, found: !!item });
-  }, [focus, read, items]);
+    const ours = !!item && (section === null || item.section === section);
+    if (item && ours) setState(item.answered ? "answered" : "open");
+    setSought({ q: focus.q, n: focus.n, found: !!item, shown: ours, section: item?.section ?? null });
+  }, [focus, read, items, section]);
   useEffect(() => {
-    if (!sought || !sought.found || sought.n === focused.current) return;
+    if (!sought || !sought.shown || sought.n === focused.current) return;
     const card = root.current?.querySelector<HTMLElement>(`[data-question="${sought.q}"]`);
     if (!card) return;
     focused.current = sought.n;
     card.scrollIntoView({ block: "center" });
-    card.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
-  }, [sought, shown]);
+    // With no role the box is read-only: the card itself takes the focus, not a box that cannot be typed in.
+    if (section === null) card.focus({ preventScroll: true });
+    else card.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+  }, [sought, shown, section]);
 
   const reread = () => q.refetch();
   const key = generatorKeys.questions(org, answerTargetKey(target));
@@ -187,46 +184,13 @@ export default function AnswersPanel({
           {sought && !sought.found && (
             <p className="text-sm text-muted">{`Q${sought.q} is not on the questions page, or it is closed.`}</p>
           )}
+          {sought && sought.section && section !== null && section !== sought.section && (
+            <p className="text-sm text-muted">{`Q${sought.q} is for ${WHOSE[sought.section]}. Choose that role to answer it.`}</p>
+          )}
           {items.length === 0 ? (
             <p className="text-sm text-muted">No questions are waiting on an answer.</p>
           ) : (
             <>
-              <div className="flex flex-wrap gap-2">
-                <Select aria-label="For" className="w-48" value={who} onChange={(e) => setWho(e.target.value as WhoFilter)}>
-                  <option value="all">All</option>
-                  <option value="ba">BA</option>
-                  <option value="se">Solution Engineer</option>
-                </Select>
-                <Select
-                  aria-label="Show"
-                  className="w-40"
-                  value={state}
-                  onChange={(e) => setState(e.target.value as StateFilter)}
-                >
-                  <option value="open">Open</option>
-                  <option value="answered">Answered</option>
-                </Select>
-              </div>
-              {shown.length === 0 ? (
-                <p className="text-sm text-muted">
-                  {state === "open" && who === "all" && !items.some((i) => !i.answered)
-                    ? "No questions are waiting on an answer."
-                    : "No questions match these filters."}
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {shown.map((item) => (
-                    <QuestionCard
-                      key={item.q}
-                      item={item}
-                      draft={draftOf(item.q)}
-                      disabled={busy}
-                      onUac={onUac}
-                      onDraft={(d) => setDrafts((all) => ({ ...all, [item.q]: d }))}
-                    />
-                  ))}
-                </div>
-              )}
               <div className="flex flex-wrap items-center gap-3">
                 {read.answering_as ? (
                   <span className="text-sm text-muted">{`Answering as ${read.answering_as}`}</span>
@@ -243,15 +207,45 @@ export default function AnswersPanel({
                   <option value="ba">BA</option>
                   <option value="solution_engineer">Solution Engineer</option>
                 </Select>
+                <Select
+                  aria-label="Show"
+                  className="w-40"
+                  value={state}
+                  onChange={(e) => setState(e.target.value as StateFilter)}
+                >
+                  <option value="open">Open</option>
+                  <option value="answered">Answered</option>
+                </Select>
+              </div>
+              {!role && <p className="text-sm text-muted">{CHOOSE_ROLE}</p>}
+              {shown.length === 0 ? (
+                <p className="text-sm text-muted">
+                  {state === "open" && !items.some((i) => !i.answered)
+                    ? "No questions are waiting on an answer."
+                    : state === "open" && section !== null
+                      ? `No questions for ${WHOSE[section]} are waiting on an answer.`
+                      : "No questions match these filters."}
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {shown.map((item) => (
+                    <QuestionCard
+                      key={item.q}
+                      item={item}
+                      draft={draftOf(item.q)}
+                      disabled={busy}
+                      readOnly={!role}
+                      onUac={onUac}
+                      onDraft={(d) => setDrafts((all) => ({ ...all, [item.q]: d }))}
+                    />
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
                 <Button disabled={!canSave} onClick={() => void onSave()}>
                   <IconConfirm aria-hidden />
                   Save answers
                 </Button>
-                {hiddenNoAnswer.length > 0 && (
-                  <span className="text-sm text-warning">
-                    {`${hiddenNoAnswer.map((i) => `Q${i.q}`).join(", ")} ${hiddenNoAnswer.length === 1 ? "has" : "have"} Document updated but no answer.`}
-                  </span>
-                )}
               </div>
               {problem && <p className="text-sm text-danger">{problem}</p>}
             </>
