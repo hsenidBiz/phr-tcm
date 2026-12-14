@@ -151,9 +151,9 @@ function JourneyCardView({
           </span>
         </div>
       </div>
-      {/* The chips straddle the card's top-left edge, outside the clipped face, so nothing cuts them and they stay clickable. */}
+      {/* The chips straddle the card's top-left edge, outside the clipped face, so nothing cuts them and they stay clickable. The row clips its own overflow, so 3px of padding keeps the chips' focus outline and halo inside the clip; the offsets are 3px less so the chips sit where they would without it. */}
       {chips && (
-        <span className="absolute -top-2 left-1.5 z-[1] flex max-w-[calc(100%-0.375rem)] items-center gap-1 overflow-hidden">
+        <span className="absolute -top-[11px] left-[3px] z-[1] flex max-w-[calc(100%-0.375rem+6px)] items-center gap-1 overflow-hidden p-[3px]">
           {node.existing !== null && (
             <span className="rounded-full bg-muted px-1.5 ring-2 ring-surface text-[10px] font-semibold leading-4 text-on-status">
               <span className="label-trim">Existing</span>
