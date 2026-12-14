@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.16",
+    date: "2026-12-14",
+    items: [
+      "Test Case Generator (Experimental): the user journeys chart is back to its original look, with pale boxes, a diamond for decisions, pill-shaped ends and the UAC labels on each box's edge, in the app and in the picture published to the wiki",
+      "Test Case Generator (Experimental): the key for the journeys chart and the test case mind map now sits in the bar above each chart, also in full screen",
+      "Test Case Generator (Experimental): the Back button after a UAC link now floats at the bottom left of the window, so it is always in view",
+    ],
+  },
+  {
     version: "2.5.3-beta.15",
     date: "2026-12-11",
     items: [
