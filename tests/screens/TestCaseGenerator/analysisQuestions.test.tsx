@@ -84,9 +84,12 @@ test("the jump line names the count and scrolls the section into view", async ()
   fireEvent.click(await analysisTab());
   await screen.findByRole("region", { name: "Waiting on an answer" });
   const jump = await screen.findByRole("button", { name: "2 questions are waiting on an answer" });
-  (Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>).mockClear();
+  const scroll = Element.prototype.scrollIntoView as ReturnType<typeof vi.fn>;
+  scroll.mockClear();
   fireEvent.click(jump);
-  expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  expect(scroll).toHaveBeenCalledTimes(1);
+  const target = scroll.mock.contexts[0] as HTMLElement;
+  expect(target).toContainElement(screen.getByRole("region", { name: "Waiting on an answer" }));
 });
 
 test("one waiting question reads in the singular", async () => {

@@ -117,7 +117,7 @@ export default function WorkspaceView({
           >
             <span className="label-trim">{label}</span>
             {id === "analysis" && waiting > 0 && (
-              <span aria-hidden className="ml-1.5 rounded-full bg-surface px-1.5 text-xs text-muted">
+              <span aria-hidden className="ml-1.5 rounded-full bg-surface-2 px-1.5 text-xs text-muted">
                 {waiting}
               </span>
             )}

@@ -135,9 +135,11 @@ export function answerTargetKey(t: AnswerTarget): string {
 }
 
 /**
- * The questions page, read from the wiki when the panel opens. One read per
- * opening: not in WORKSPACE_READS, and no refetch on window focus, so what
- * the person typed is never re-based under them.
+ * The questions page, read from the wiki. The Analysis tab's count reads it
+ * when the workspace opens and the panel reads it again when it mounts, so
+ * opening Analysis is two reads of the same cached page. Not in
+ * WORKSPACE_READS, and no refetch on window focus, so what the person typed
+ * is never re-based under them.
  */
 export function useQuestions(
   org: string,

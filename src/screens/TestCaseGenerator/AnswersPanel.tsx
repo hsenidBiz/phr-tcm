@@ -222,7 +222,9 @@ export default function AnswersPanel({
                 <p className="text-sm text-muted">
                   {state === "open" && !items.some((i) => !i.answered)
                     ? "No questions are waiting on an answer."
-                    : "No questions match these filters."}
+                    : state === "open" && section !== null
+                      ? `No questions for ${WHOSE[section]} are waiting on an answer.`
+                      : "No questions match these filters."}
                 </p>
               ) : (
                 <div className="flex flex-col gap-2">

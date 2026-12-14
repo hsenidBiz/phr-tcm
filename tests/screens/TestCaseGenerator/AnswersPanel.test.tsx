@@ -363,3 +363,12 @@ test("a local save that finds the file changed does not mention the wiki", async
     await screen.findByText("The answers file changed since it was opened. It has been read again, and your answers are kept."),
   ).toBeInTheDocument();
 });
+
+test("a role with no open questions says whose, while other questions are still open", async () => {
+  const onlySe = PAGE.replace(/### Q1\.[\s\S]*?(?=## For the Solution Engineer)/, "");
+  expect(onlySe).not.toContain("### Q1.");
+  setup({ skill_questions_read: { ...PAGE_READ, text: onlySe } });
+  expect(await screen.findByText("No questions for the BA are waiting on an answer.")).toBeInTheDocument();
+  await pick("Role", "Solution Engineer");
+  expect(screen.getByRole("article", { name: /^Q4\./ })).toBeInTheDocument();
+});
