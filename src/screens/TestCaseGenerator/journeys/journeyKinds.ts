@@ -3,32 +3,26 @@
 // legend both read this one table.
 import type { ComponentType, SVGProps } from "react";
 import type { JourneyKind } from "../../../bindings";
-import {
-  IconStepDecision,
-  IconStepHuman,
-  IconStepOutcome,
-  IconStepQuestion,
-  IconStepStop,
-  IconStepSystem,
-} from "../../../lib/actionIcons";
+import { IconStepHuman } from "../../../lib/actionIcons";
 
-/** The standard flowchart shape a kind is drawn as. */
-export type JourneyShape = "process" | "manual-input" | "diamond" | "terminator";
+/** How a kind is drawn: a rounded box, a diamond, or a pill. */
+export type JourneyShape = "box" | "diamond" | "pill";
 
 export type JourneyKindStyle = {
   word: string;
   shape: JourneyShape;
-  /** The outline colour where the face is cut to a slanted shape (the CSS border cannot follow it). */
+  /** The outline colour where the face is clipped to a diamond (the CSS border cannot follow it). */
   edge: string;
   tone: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
+  /** Only a user action carries a glyph (the person); every other kind is told apart by its shape and colour. */
+  Icon: ComponentType<SVGProps<SVGSVGElement>> | null;
 };
 
 export const JOURNEY_KINDS: Record<JourneyKind, JourneyKindStyle> = {
-  human: { word: "User input", shape: "manual-input", edge: "text-info", tone: "border-info bg-info/10", Icon: IconStepHuman },
-  system: { word: "Process", shape: "process", edge: "text-border-strong", tone: "border-border-strong bg-surface-2", Icon: IconStepSystem },
-  decision: { word: "Decision", shape: "diamond", edge: "text-warning", tone: "border-warning bg-warning/10", Icon: IconStepDecision },
-  outcome: { word: "Outcome", shape: "terminator", edge: "text-success", tone: "border-success bg-success/10", Icon: IconStepOutcome },
-  stop: { word: "Not accepted", shape: "terminator", edge: "text-danger", tone: "border-danger bg-danger/10", Icon: IconStepStop },
-  question: { word: "Open question", shape: "terminator", edge: "text-warning", tone: "border-dashed border-warning bg-surface", Icon: IconStepQuestion },
+  human: { word: "User action", shape: "box", edge: "text-info", tone: "border-info bg-info/10", Icon: IconStepHuman },
+  system: { word: "System response", shape: "box", edge: "text-border-strong", tone: "border-border-strong bg-surface-2", Icon: null },
+  decision: { word: "Decision", shape: "diamond", edge: "text-warning", tone: "border-warning bg-warning/10", Icon: null },
+  outcome: { word: "Outcome", shape: "pill", edge: "text-success", tone: "border-success bg-success/10", Icon: null },
+  stop: { word: "Not accepted", shape: "pill", edge: "text-danger", tone: "border-danger bg-danger/10", Icon: null },
+  question: { word: "Open question", shape: "pill", edge: "text-warning", tone: "border-dashed border-warning bg-warning/5", Icon: null },
 };

@@ -41,10 +41,13 @@ function JourneyLanesView({ geometry, bands, folded, onToggleLane, onReveal }: P
           <div
             key={index}
             data-lane={index}
-            className={cn("absolute border-y border-border", index % 2 === 0 ? "bg-surface-2/60" : "bg-surface")}
-            style={{ left: lane.x, top, width: lane.w, height: Math.max(bottom - top, 0) }}
+            className={cn(
+              "absolute rounded-lg border",
+              index % 2 === 0 ? "border-info/30 bg-info/5" : "border-success/30 bg-success/5",
+            )}
+            style={{ left: lane.x + 4, top: top + 3, width: Math.max(lane.w - 8, 0), height: Math.max(bottom - top - 6, 0) }}
           >
-            <div className="flex items-center gap-2 px-6 py-2 text-xs font-medium text-muted">
+            <div className="flex items-center gap-2 px-5 py-2 text-xs font-bold text-text">
               <button
                 type="button"
                 aria-expanded={!isFolded}
@@ -56,7 +59,7 @@ function JourneyLanesView({ geometry, bands, folded, onToggleLane, onReveal }: P
               >
                 <Glyph aria-hidden className="size-3.5" />
               </button>
-              <span className="tabular-nums">{lane.number}</span>
+              <span data-lane-number="" className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-text text-[11px] font-bold tabular-nums leading-none text-surface">{lane.number}</span>
               <span className="min-w-0 truncate">{lane.title}</span>
             </div>
           </div>
