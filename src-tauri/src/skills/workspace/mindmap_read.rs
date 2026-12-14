@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::skills::draw::mindmap::{check, draw_map_keyless, expand_blocks, key_items, MapKeyItem};
+use crate::skills::draw::mindmap::{check, draw_map_keyless, expand_blocks, key_items, map_tree, MapKeyItem, MapTree};
 use crate::skills::draw::{CASES_JSON, DESIGN_DIR, MAX_LAYOUT_BYTES};
 use crate::skills::local::{read_capped, ReadError};
 
@@ -27,10 +27,12 @@ pub struct SkillMindmapView {
     pub svg: Option<String>,
     pub key: Vec<MapKeyItem>,
     pub reason: Option<String>,
+    /// The checked tree and column geometry, set whenever `svg` is.
+    pub map: Option<MapTree>,
 }
 
 fn fallback(reason: &str) -> SkillMindmapView {
-    SkillMindmapView { svg: None, key: Vec::new(), reason: Some(reason.to_string()) }
+    SkillMindmapView { svg: None, key: Vec::new(), reason: Some(reason.to_string()), map: None }
 }
 
 /// `Err` is for a bad name, another organization, no workspace, a link, or a
@@ -59,6 +61,7 @@ pub fn mindmap_in(work_root: &Path, org: &str, feature: &str) -> Result<SkillMin
             svg: Some(draw_map_keyless(&checked).svg.replace("\r\n", "\n")),
             key: key_items(),
             reason: None,
+            map: Some(map_tree(&checked.spec, checked.max_depth, checked.counts.iter().sum())),
         }),
         Err(_) => Ok(fallback(CASES_FAILED_CHECKS)),
     }
