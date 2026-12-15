@@ -14,6 +14,10 @@ trap {
     if ($me) {
         try { $me.ProcessorAffinity = $affinityWas; $me.PriorityClass = $priorWas } catch {}
     }
+    # An unexpected error must not leave the background app build running.
+    if ($build -and -not $build.HasExited) {
+        try { & taskkill /PID $build.Id /T /F *>$null } catch {}
+    }
 }
 $v2 = Split-Path -Parent $PSScriptRoot            # repo root (the app used to live in v2/)
 $repoUrl = "https://github.com/hsenidBiz/phr-tcm"
@@ -73,10 +77,13 @@ if ($DryRun) {
     Write-Host "Dry run: $Version (beta: $IsBeta)"
     Write-Host "  scripts/snapshot-pw-rules.ps1 (refuses a missing or dirty Playwright repo)"
     & (Join-Path $PSScriptRoot "snapshot-pw-rules.ps1") @snapshotArgs -Check
-    Write-Host "  npm $($buildArgs -join ' ')"
-    Write-Host "  scripts/pack.ps1 -Version $Version -DeltaFrom $repoUrl (downloads the previous release, packs full + delta)"
-    Write-Host "  vpk $($uploadArgs -join ' ') --token *** --outputDir Releases"
-    Write-Host "  then scripts/publish-guide.ps1 -Version ${Version} - zip src-tauri/help, write how-to-use.json, gh release upload to phr-tcm"
+    Write-Host "  1. frontend build, then the app build in the background: npm $($buildArgs -join ' ')"
+    Write-Host "  2. the gates run while it compiles (cargo test, npm test; skipped with -SkipChecks)"
+    Write-Host "  3. push source to both repositories, only after the gates pass"
+    Write-Host "  4. wait for the app build to finish"
+    Write-Host "  5. scripts/pack.ps1 -Version $Version -DeltaFrom $repoUrl (downloads the previous release, packs full + delta)"
+    Write-Host "  6. vpk $($uploadArgs -join ' ') --token *** --outputDir Releases"
+    Write-Host "  7. scripts/publish-guide.ps1 -Version ${Version} - zip src-tauri/help, write how-to-use.json, gh release upload to phr-tcm"
     return
 }
 
@@ -157,7 +164,8 @@ Pop-Location
 
 function Stop-AppBuild {
     # Only the build this script started, by its process id and its children.
-    if ($build -and -not $build.HasExited) { & taskkill /PID $build.Id /T /F 2>$null | Out-Null }
+    # Never throws: the real failure message must be the one that surfaces.
+    try { if ($build -and -not $build.HasExited) { & taskkill /PID $build.Id /T /F *>$null } } catch {}
 }
 
 # --- Gates -----------------------------------------------------------------

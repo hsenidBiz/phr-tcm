@@ -7280,14 +7280,14 @@ async fn the_call_budget_running_out_between_fields_answers_504_with_the_earlier
     let _leases = crate::serial::account_leases();
     let dir = root_with_recipe_and_account();
     let typed = Arc::new(Mutex::new(Vec::new()));
-    // The call began three seconds short of its budget ago; the first field's own
+    // The call began five seconds short of its budget ago; the first field's own
     // second read of the live notes (after its action) takes longer than that.
     let mut notes_read = 0;
     let page = form_page(three_text_boxes(), typed.clone(), None).answering_first(move |method, params| {
         if method == "Runtime.evaluate" && params["expression"].as_str().is_some_and(|e| e.contains("[role=alert]")) {
             notes_read += 1;
             if notes_read == 2 {
-                std::thread::sleep(std::time::Duration::from_millis(3500));
+                std::thread::sleep(std::time::Duration::from_millis(6000));
             }
         }
         None
@@ -7297,7 +7297,7 @@ async fn the_call_budget_running_out_between_fields_answers_504_with_the_earlier
         json!({ "kind": "fill_form", "fields": { "First name": "Ann", "Last name": "Lee", "Notes": "n" } }),
     );
     let began = std::time::Instant::now()
-        .checked_sub(std::time::Duration::from_millis(CALL_BUDGET_MS - 3000))
+        .checked_sub(std::time::Duration::from_millis(CALL_BUDGET_MS - 5000))
         .expect("clock too young for this test");
     let (status, text) = CALL_STARTED
         .scope(began, discover_actions_in(&mut browser, dir.path(), ORG, PROJECT, &[form, click("#a")], None, None, true, &no_stop()))
