@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use super::registry::WikiBlock;
+use super::FeatureKey;
 use super::stages::StageSpec;
 use crate::ado::endpoints::percent_encode_segment;
 
@@ -105,7 +106,7 @@ pub fn page_url(w: &WikiBlock, path: &str) -> String {
 }
 
 /// `F<feature id>-<stem>-v<n><ext>`, the way `pathlib` splits a file name.
-pub fn attachment_name(feature_id: i64, local: &str, n: u32) -> String {
+pub fn attachment_name(feature_id: &FeatureKey, local: &str, n: u32) -> String {
     let name = local.trim_end_matches(['/', '\\']);
     let name = name.rsplit(['/', '\\']).next().unwrap_or("");
     let (stem, suffix) = match name.rfind('.') {
@@ -173,7 +174,7 @@ fn python_space(c: char) -> bool {
 /// pattern with its lazy `+?` and its lookahead: the link is the whole run of
 /// characters up to `)` or whitespace, split at the first `-v` whose rest is
 /// digits, a dot and letters or digits.
-fn attachment_hits(text: &str, feature_id: i64) -> Vec<AttachmentHit> {
+fn attachment_hits(text: &str, feature_id: &FeatureKey) -> Vec<AttachmentHit> {
     let prefix = format!("/.attachments/F{feature_id}-");
     let mut hits = Vec::new();
     let mut from = 0;
@@ -232,7 +233,7 @@ fn split_run(run: &str) -> Option<(&str, u32, &str)> {
 /// and are untrusted: callers must check each (`fs_safe`) before using it as a path.
 pub fn from_wiki(
     text: &str,
-    feature_id: i64,
+    feature_id: &FeatureKey,
     page_links: &BTreeMap<String, String>,
 ) -> (String, BTreeMap<String, (String, u32)>) {
     let hits = attachment_hits(text, feature_id);

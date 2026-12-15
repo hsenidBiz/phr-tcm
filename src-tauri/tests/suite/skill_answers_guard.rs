@@ -53,7 +53,7 @@ fn registry() -> Registry {
         project: "HRM".into(),
         wiki: "HRM.wiki".into(),
         feature_path: "/Feature".into(),
-        feature_id: 1234,
+        feature_id: 1234.into(),
     });
     reg.inputs.push(Input {
         kind: "requirement".into(),

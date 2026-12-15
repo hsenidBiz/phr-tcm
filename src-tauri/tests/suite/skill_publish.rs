@@ -23,7 +23,7 @@ fn block() -> WikiBlock {
         project: "HRM".into(),
         wiki: "HRM.wiki".into(),
         feature_path: "/Feature".into(),
-        feature_id: 1234,
+        feature_id: 1234.into(),
     }
 }
 
@@ -723,7 +723,7 @@ mod publish_run {
             .await;
         let (t, dir) = root();
         let mut reg = load(&dir).unwrap().unwrap();
-        reg.wiki.feature_id = 135592;
+        reg.wiki.feature_id = 135592.into();
         save(&dir, &mut reg).unwrap();
         let (code, out) = run(&s, t.path(), BODY, Duration::from_millis(50)).await;
         assert_eq!(code, 200, "{out}");

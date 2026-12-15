@@ -13,7 +13,7 @@ use super::linked::LinkSource;
 use super::links::page_link;
 use super::registry::{load, new_registry, Registry, WikiBlock};
 use super::setup::{
-    apply_setup, check_same_feature, describe, feature_number, leaf, normalize_path, pick_folder, plan_setup, Document, Prefer,
+    apply_setup, check_same_feature, describe, leaf, normalize_path, pick_folder, plan_setup, Document, Prefer,
     Snapshot, NO_REQUIREMENT,
 };
 use super::sorting::{
@@ -21,7 +21,7 @@ use super::sorting::{
 };
 use super::stages::STAGES;
 use super::common::{ado_text, blocking, fail, reply, sign_in_first, today, Failure};
-use super::{feature_dir_in, open_in, OTHER_ORG, SETUP_LOCK};
+use super::{feature_dir_in, open_in, FeatureKey, OTHER_ORG, SETUP_LOCK};
 use super::publish::registry_org_is;
 use crate::ado::endpoints::{percent_decode, percent_encode_segment, unfile_wiki_path, wiki_page_path};
 use crate::ado::wiki_read::{resolve_feature_page, FeatureRef, TreeNode, VersionedPage, WikiRef};
@@ -61,9 +61,17 @@ pub(crate) async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str, gu
     }
 }
 
-/// The feature's number: the page's id, or the `Feature <number>` in its path.
-fn feature_id_of(feature: &VersionedPage) -> Result<i64, Failure> {
-    feature.id.or_else(|| feature_number(&feature.path)).ok_or_else(|| {
+/// The number in a `Feature <number>` page name: the last segment that has one wins.
+/// Kept as it was until setup makes a key from the path (replaced then).
+fn number_in_path(path: &str) -> Option<i64> {
+    static FEATURE_NUMBER: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)Feature[ -]+(\d+)\b").expect("feature number pattern"));
+    path.split('/').rev().find_map(|seg| FEATURE_NUMBER.captures(seg).and_then(|c| c[1].parse().ok()))
+}
+
+/// The feature's attachment key: the page's id, or the `Feature <number>` in its path.
+fn feature_id_of(feature: &VersionedPage) -> Result<FeatureKey, Failure> {
+    feature.id.or_else(|| number_in_path(&feature.path)).map(FeatureKey::from).ok_or_else(|| {
         fail(
             400,
             format!(
@@ -80,7 +88,7 @@ async fn read_feature(
     c: &AdoClient,
     w: &WikiRef,
     feature_path: &str,
-    stored_id: Option<i64>,
+    stored_id: Option<&FeatureKey>,
 ) -> Result<(VersionedPage, TreeNode), Failure> {
     let feature = find_feature_page(c, w, feature_path, stored_id.is_none()).await?;
     if stored_id.is_none() {
@@ -255,17 +263,17 @@ async fn setup_inner(
 
     // A refresh by name (no page given) keeps its stored path and id.
     let stored_id = match (non_empty(&req.wiki_page), &named) {
-        (None, Some((_, reg))) => Some(reg.wiki.feature_id),
+        (None, Some((_, reg))) => Some(reg.wiki.feature_id.clone()),
         _ => None,
     };
-    let (feature, tree) = read_feature(c, &w, &feature_path, stored_id).await?;
+    let (feature, tree) = read_feature(c, &w, &feature_path, stored_id.as_ref()).await?;
     let feature_id = match stored_id {
         Some(id) => id,
         None => feature_id_of(&feature)?,
     };
     let folder = match &named {
         Some((f, _)) => f.clone(),
-        None => pick_folder(work_root, &feature.path, feature_id).map_err(|m| fail(400, m))?,
+        None => pick_folder(work_root, &feature.path, &feature_id).map_err(|m| fail(400, m))?,
     };
     let block = WikiBlock {
         organization: format!("https://dev.azure.com/{}", percent_encode_segment(&w.org)),
@@ -323,7 +331,7 @@ async fn setup_inner(
         return Err(fail(409, CHANGED_WHILE_RUNNING));
     }
     // A workspace that exists keeps the feature number it was set up with, even if the wiki gives the page an id later.
-    let kept_id = reg.wiki.feature_id;
+    let kept_id = reg.wiki.feature_id.clone();
     reg.wiki = WikiBlock { feature_id: kept_id, ..block };
     // Uploads on or off: the ledger line comes before the sorting lines, as in v2.
     if (req.no_upload || req.upload) && reg.local_only != req.no_upload {

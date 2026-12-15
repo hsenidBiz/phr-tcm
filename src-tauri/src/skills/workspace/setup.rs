@@ -6,9 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{json, Value};
 
 use super::linked::{local_link, outside_pictures, resolve, rewrite, Link, LinkSource, Outcome, INPUT_FILES};
@@ -19,7 +17,7 @@ use super::registry::{
 };
 use super::sorting::{Placed, Waiting};
 use super::stages::{StageSpec, ATTACHMENT_TYPES, STAGES};
-use super::{feature_dir_in, join_no_links, valid_feature};
+use super::{feature_dir_in, join_no_links, valid_feature, FeatureKey};
 use crate::ado::wiki_read::{TreeNode, VersionedPage};
 use crate::fs_safe::{plain_folder_name, safe_entry};
 
@@ -75,16 +73,6 @@ pub struct SetupPlan {
     pub linked: Vec<(String, LinkSource)>,
     pub notes: Vec<String>,
     pub inputs_changed: bool,
-}
-
-static FEATURE_NUMBER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)Feature[ -]+(\d+)\b").expect("feature number pattern"));
-
-/// The number in a `Feature <number>` page name: the last segment that has one wins.
-pub fn feature_number(path: &str) -> Option<i64> {
-    path.split('/')
-        .rev()
-        .find_map(|seg| FEATURE_NUMBER.captures(seg).and_then(|c| c[1].parse().ok()))
 }
 
 /// `/` and the path without its outer slashes.
@@ -243,7 +231,7 @@ struct StageView {
     notes: Vec<String>,
 }
 
-fn stage_view(feature_path: &str, feature_id: i64, spec: &StageSpec, snap: &Snapshot) -> StageView {
+fn stage_view(feature_path: &str, feature_id: &FeatureKey, spec: &StageSpec, snap: &Snapshot) -> StageView {
     let links = stage_page_links(feature_path, spec);
     let mut view = StageView { pages: BTreeMap::new(), attached: BTreeMap::new(), notes: Vec::new() };
     let Some(on_wiki) = snap.stage_pages.get(spec.key) else { return view };
@@ -348,12 +336,12 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
             notes.push("A recorded document had a name that was not safe and was left alone".to_string());
         }
     }
-    let feature_id = reg.wiki.feature_id;
+    let feature_id = reg.wiki.feature_id.clone();
     let mut actions = BTreeMap::new();
     let mut fetch = Vec::new();
     let linked = linked_fetch(dir, &inputs);
     for spec in STAGES.iter() {
-        let view = stage_view(&new_path, feature_id, spec, snap);
+        let view = stage_view(&new_path, &feature_id, spec, snap);
         notes.extend(view.notes.iter().cloned());
         let action = stage_action(dir, reg, spec, &view, prefer);
         if action == "download" || action == "adopt" {
@@ -484,10 +472,10 @@ pub fn apply_setup(
     reg.inputs = new_inputs;
 
     // Stages.
-    let feature_id = reg.wiki.feature_id;
+    let feature_id = reg.wiki.feature_id.clone();
     for spec in STAGES.iter() {
         let action = plan.actions.get(spec.key).map(String::as_str).unwrap_or("nothing on the wiki");
-        let view = stage_view(&new_path, feature_id, spec, snap);
+        let view = stage_view(&new_path, &feature_id, spec, snap);
         apply_stage(dir, reg, spec, action, &view, fetched, &mut notes)?;
     }
     if plan.inputs_changed {
@@ -597,17 +585,17 @@ fn apply_stage(
 }
 
 /// The folder names a feature may live in: its slug, then the slug with the page id.
-pub fn folder_candidates(feature_path: &str, page_id: i64) -> [String; 2] {
+pub fn folder_candidates(feature_path: &str, key: &FeatureKey) -> [String; 2] {
     let base = crate::workspace::slug(leaf(feature_path));
     let cut = |s: &str, room: usize| s.chars().take(room).collect::<String>().trim_end_matches('-').to_string();
-    let suffix = format!("-{page_id}");
+    let suffix = format!("-{key}");
     [cut(&base, MAX_FOLDER_CHARS), format!("{}{suffix}", cut(&base, MAX_FOLDER_CHARS.saturating_sub(suffix.len())))]
 }
 
 /// The feature's folder under the work root: its slug, or the slug with the
 /// page id when that name is a Windows device name or another feature's.
-pub fn pick_folder(work_root: &Path, feature_path: &str, page_id: i64) -> Result<String, String> {
-    let candidates = folder_candidates(feature_path, page_id);
+pub fn pick_folder(work_root: &Path, feature_path: &str, key: &FeatureKey) -> Result<String, String> {
+    let candidates = folder_candidates(feature_path, key);
     let mut owner = None;
     for name in candidates.iter().filter(|n| valid_feature(n)) {
         let dir: PathBuf = feature_dir_in(work_root, name)?;

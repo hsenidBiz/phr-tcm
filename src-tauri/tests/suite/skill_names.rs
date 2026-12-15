@@ -9,7 +9,7 @@ fn workspace(root: &std::path::Path, feature: &str) {
         project: "P".into(),
         wiki: "W".into(),
         feature_path: "/Feature".into(),
-        feature_id: 12,
+        feature_id: 12.into(),
     });
     save(&dir, &mut reg).unwrap();
 }

@@ -436,7 +436,7 @@ async fn write_all(
     progress: &mut Progress,
 ) -> Result<Value, String> {
     let feature_path = reg.wiki.feature_path.clone();
-    let feature_id = reg.wiki.feature_id;
+    let feature_id = reg.wiki.feature_id.clone();
     let mut wrote = false;
     let mut names = plan.names.clone();
     *attempted = true;
@@ -445,7 +445,7 @@ async fn write_all(
     for (f, first_n) in &plan.uploads {
         let (bytes, digest) = inputs.attachments.get(f).ok_or_else(|| "A workspace file could not be read.".to_string())?;
         let mut n = *first_n;
-        let mut name = names.get(f).cloned().unwrap_or_else(|| attachment_name(feature_id, f, n));
+        let mut name = names.get(f).cloned().unwrap_or_else(|| attachment_name(&feature_id, f, n));
         let mut landed = false;
         for _ in 0..MAX_ATTACHMENT_TRIES {
             match c.put_wiki_attachment(w, &name, bytes).await {
@@ -455,7 +455,7 @@ async fn write_all(
                 }
                 Err(WikiWriteError::NameTaken) => {
                     n += 1;
-                    name = attachment_name(feature_id, f, n);
+                    name = attachment_name(&feature_id, f, n);
                 }
                 Err(e) => return Err(write_err(e)),
             }

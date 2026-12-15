@@ -423,7 +423,7 @@ async fn an_empty_feature_page_with_documents_named_by_number_sets_up_and_waits_
     assert_eq!(out["next"], "setup");
     assert!(strings(&out["notes"]).contains(&"3 page(s) under the feature page are not sorted yet".to_string()));
     let ws = only_workspace(root.path());
-    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 169813);
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 169813.into());
 
     let folder = ws.file_name().unwrap().to_str().unwrap().to_string();
     let body = json!({

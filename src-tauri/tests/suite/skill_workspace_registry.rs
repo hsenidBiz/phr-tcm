@@ -13,7 +13,7 @@ fn wiki() -> WikiBlock {
         project: "P".into(),
         wiki: "W".into(),
         feature_path: "/Feature".into(),
-        feature_id: 12,
+        feature_id: 12.into(),
     }
 }
 

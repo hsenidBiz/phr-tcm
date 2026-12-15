@@ -28,7 +28,7 @@ pub struct WikiBlock {
     pub project: String,
     pub wiki: String,
     pub feature_path: String,
-    pub feature_id: i64,
+    pub feature_id: super::FeatureKey,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

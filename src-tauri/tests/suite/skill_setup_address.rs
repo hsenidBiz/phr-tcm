@@ -3,7 +3,6 @@
 
 use serde_json::{json, Value};
 use v2_lib::ado::AdoClient;
-use v2_lib::skills::workspace::setup::feature_number;
 use v2_lib::skills::workspace::setup_read::skill_setup_in;
 use v2_lib::skills::workspace::load;
 use wiremock::matchers::{method, path, query_param};
@@ -82,16 +81,6 @@ fn paths_asked(reqs: &[wiremock::Request]) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn feature_number_reads_the_last_segment_that_names_one() {
-    assert_eq!(feature_number("/A/Feature 135592/Doc"), Some(135592));
-    assert_eq!(feature_number("/A/Feature-135592-Name"), Some(135592));
-    assert_eq!(feature_number("/Feature 1/Feature 2"), Some(2));
-    assert_eq!(feature_number("/a/feature  77"), Some(77));
-    assert_eq!(feature_number("/Features/Plain"), None);
-    assert_eq!(feature_number("/Feature 12ab"), None);
-}
-
 #[tokio::test]
 async fn test_setup_takes_the_url_the_browser_shows_for_a_page_with_a_dash() {
     let s = MockServer::start().await;
@@ -102,7 +91,7 @@ async fn test_setup_takes_the_url_the_browser_shows_for_a_page_with_a_dash() {
     assert_eq!(code, 200, "{out}");
     let reg = load(&only_workspace(root.path())).unwrap().unwrap();
     assert_eq!(reg.wiki.feature_path, "/Feature 135592/Doc-Upload");
-    assert_eq!(reg.wiki.feature_id, 77);
+    assert_eq!(reg.wiki.feature_id, 77.into());
 }
 
 #[tokio::test]
@@ -130,7 +119,7 @@ async fn test_a_page_with_no_id_takes_the_feature_number_from_its_path() {
     assert_eq!(code, 200, "{out}");
     let ws = only_workspace(root.path());
     assert_eq!(std::fs::read_to_string(ws.join("test-analysis/journeys.svg")).unwrap(), "<svg/>");
-    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 135592);
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 135592.into());
 }
 
 #[tokio::test]
@@ -172,7 +161,7 @@ async fn test_the_feature_id_stays_when_the_wiki_gives_the_page_an_id_later() {
     let (code, out) = setup(&later, root.path(), json!({ "feature": folder })).await;
     assert_eq!(code, 200, "{out}");
     let reg = load(&only_workspace(root.path())).unwrap().unwrap();
-    assert_eq!(reg.wiki.feature_id, 135592);
+    assert_eq!(reg.wiki.feature_id, 135592.into());
 }
 
 #[tokio::test]
@@ -184,7 +173,7 @@ async fn a_page_with_no_id_in_a_deep_path_sets_up_and_reads_its_tree() {
     let (code, out) = setup(&s, root.path(), json!({ "wiki_page": feature, "wiki": "HRM.wiki" })).await;
     assert_eq!(code, 200, "{out}");
     let ws = only_workspace(root.path());
-    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 169813);
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 169813.into());
     assert_eq!(std::fs::read_to_string(ws.join("requirement/Requirement.md")).unwrap(), "the requirement");
 }
 
@@ -202,7 +191,7 @@ async fn the_search_form_with_hyphens_and_md_finds_the_spaced_page() {
     assert_eq!(asked[1], feature);
     let reg = load(&only_workspace(root.path())).unwrap().unwrap();
     assert_eq!(reg.wiki.feature_path, feature);
-    assert_eq!(reg.wiki.feature_id, 169813);
+    assert_eq!(reg.wiki.feature_id, 169813.into());
 }
 
 #[tokio::test]
@@ -235,7 +224,7 @@ async fn a_refresh_keeps_its_stored_path_and_never_rebinds_to_a_spaced_twin() {
     assert_eq!(out["error"], "There is no wiki page at that path.");
     let reg = load(&only_workspace(root.path())).unwrap().unwrap();
     assert_eq!(reg.wiki.feature_path, "/Feature 1/Doc-Upload");
-    assert_eq!(reg.wiki.feature_id, 77);
+    assert_eq!(reg.wiki.feature_id, 77.into());
 }
 
 #[tokio::test]
@@ -249,7 +238,7 @@ async fn a_refresh_uses_the_stored_id_when_the_wiki_gives_none() {
     wiki(&later, "/Plainly", None, "x.svg").await;
     let (code, out) = setup(&later, root.path(), json!({ "feature": out["feature"] })).await;
     assert_eq!(code, 200, "{out}");
-    assert_eq!(load(&only_workspace(root.path())).unwrap().unwrap().wiki.feature_id, 55);
+    assert_eq!(load(&only_workspace(root.path())).unwrap().unwrap().wiki.feature_id, 55.into());
 }
 
 #[tokio::test]

@@ -25,7 +25,7 @@ fn set_up(root: &std::path::Path, feature: &str) -> std::path::PathBuf {
         project: "P".into(),
         wiki: "W".into(),
         feature_path: "/Feature".into(),
-        feature_id: 12,
+        feature_id: 12.into(),
     });
     save(&dir, &mut reg).unwrap();
     dir

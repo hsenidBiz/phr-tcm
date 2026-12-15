@@ -58,7 +58,7 @@ pub(crate) fn workspace(root: &Path, cases: &str) -> PathBuf {
         project: "HRM".into(),
         wiki: "HRM.wiki".into(),
         feature_path: "/Feature".into(),
-        feature_id: 12,
+        feature_id: 12.into(),
     });
     reg.inputs.push(v2_lib::skills::workspace::Input {
         kind: "requirement".into(),

@@ -122,7 +122,7 @@ fn check_wiki(dir: &Path, reg: &Registry) -> Result<(), String> {
         return Err("The workspace record names a wiki Test Case Manager cannot use: run skill_setup again.".to_string());
     }
     let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if !folder_candidates(&w.feature_path, w.feature_id).iter().any(|c| c == folder) {
+    if !folder_candidates(&w.feature_path, &w.feature_id).iter().any(|c| c == folder) {
         return Err("This workspace does not match its feature page: run skill_setup again.".to_string());
     }
     Ok(())
@@ -213,7 +213,7 @@ pub fn plan_publish(dir: &Path, reg: &Registry, stage: &StageSpec, cur: &Current
             }
             None => {
                 let n = st.attachments.get(f).map_or(0, |rec| rec.n).saturating_add(1);
-                names.insert(f.clone(), attachment_name(reg.wiki.feature_id, f, n));
+                names.insert(f.clone(), attachment_name(&reg.wiki.feature_id, f, n));
                 uploads.push((f.clone(), n));
             }
         }
