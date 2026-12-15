@@ -23,7 +23,7 @@ const STATUS = {
   feature: "leave", title: "Leave", feature_path: "/HR/Leave", wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "pending", because: null }, design: { state: "pending", because: null }, upload: { state: "pending", because: null },
   upload_pbi: null, next: "analysis", blocked: [], inputs: [{ kind: "requirement", page: "/HR/Leave/Requirement/Doc A", file: "requirement/Doc A.md", version: null }],
-  files: [] as string[], module: null, local_only: false, names: { module: null, feature: null, area: null }, note: null,
+  files: [] as string[], module: null, local_only: false, names: { module: null, feature: null }, note: null,
 };
 const PAGE = readFileSync(resolve(__dirname, "../../../src-tauri/tests/fixtures/answers/questions-page.md"), "utf8");
 const PAGE_READ = {

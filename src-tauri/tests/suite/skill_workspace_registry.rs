@@ -13,7 +13,7 @@ fn wiki() -> WikiBlock {
         project: "P".into(),
         wiki: "W".into(),
         feature_path: "/Feature".into(),
-        feature_id: 12,
+        feature_id: 12.into(),
     }
 }
 
@@ -165,7 +165,7 @@ fn round_trip_json_shape() {
     assert!(text.ends_with("}\n"));
     let value: Value = serde_json::from_str(&text).unwrap();
     let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys, ["version", "wiki", "local_only", "sorting", "sources", "module", "feature", "area", "inputs", "stages", "ledger"]);
+    assert_eq!(keys, ["version", "wiki", "local_only", "sorting", "sources", "module", "feature", "inputs", "stages", "ledger"]);
     let upload: Vec<&str> = value["stages"]["upload"].as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(upload, ["state", "pbi", "plan", "suite", "cases", "queued"]);
     assert!(value["stages"]["upload"]["plan"].is_null() && value["stages"]["upload"]["suite"].is_null());
@@ -385,12 +385,11 @@ fn the_names_given_at_setup_are_kept() {
     let dir = tempfile::tempdir().unwrap();
     let mut reg = with_requirement();
     let s = status(dir.path(), &mut reg);
-    assert_eq!(s["names"], json!({"module": null, "feature": null, "area": null}));
+    assert_eq!(s["names"], json!({"module": null, "feature": null}));
     reg.module = Some("Leave".into());
     reg.feature = Some("Doc upload".into());
-    reg.area = Some("Payroll".into());
     let s = status(dir.path(), &mut reg);
-    assert_eq!(s["names"], json!({"module": "Leave", "feature": "Doc upload", "area": "Payroll"}));
+    assert_eq!(s["names"], json!({"module": "Leave", "feature": "Doc upload"}));
     assert_eq!(s["module"], "Leave");
 }
 
@@ -410,13 +409,13 @@ fn a_registry_from_before_the_update_loads_with_defaults() {
     let mut reg = load(dir.path()).unwrap().unwrap();
     assert!(!reg.local_only);
     assert!(reg.sorting.is_empty());
-    assert_eq!((reg.feature.clone(), reg.area.clone()), (None, None));
+    assert_eq!(reg.feature.clone(), None);
     assert!(reg.inputs[0].attachments.is_empty());
     assert_eq!(next_step(&reg), Some("analysis"));
     save(dir.path(), &mut reg).unwrap();
     let value: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(REGISTRY)).unwrap()).unwrap();
     let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
-    assert_eq!(keys, ["version", "wiki", "local_only", "sorting", "sources", "module", "feature", "area", "inputs", "stages", "ledger"]);
+    assert_eq!(keys, ["version", "wiki", "local_only", "sorting", "sources", "module", "feature", "inputs", "stages", "ledger"]);
     assert_eq!(value["inputs"][0]["attachments"], json!([]));
     assert_eq!(value["local_only"], false);
     let again = load(dir.path()).unwrap().unwrap();
@@ -432,14 +431,52 @@ fn the_view_carries_local_only_and_the_names() {
     reg.local_only = true;
     reg.module = Some("Leave".into());
     reg.feature = Some("Doc upload".into());
-    reg.area = Some("Payroll".into());
     save(&dir, &mut reg).unwrap();
     let view = status_in(root.path(), "org", "doc-upload").unwrap();
     assert!(view.local_only);
     assert_eq!(view.module.as_deref(), Some("Leave"));
     assert_eq!(view.names.module.as_deref(), Some("Leave"));
     assert_eq!(view.names.feature.as_deref(), Some("Doc upload"));
-    assert_eq!(view.names.area.as_deref(), Some("Payroll"));
     assert_eq!(view.next.as_deref(), Some("analysis"));
     assert!(view.blocked.iter().any(|b| b.step == "upload" && b.reason == LOCAL_ONLY));
+}
+
+fn titles_of(spec: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    cases_file(dir.path(), spec);
+    let (_, cases) = read_cases(dir.path()).unwrap();
+    cases.iter().map(|c| c["_title"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_case_takes_the_functional_layer_above_it() {
+    let titles = titles_of(
+        r#"{"feature":"Document upload","module":"M","feature_slug":"document-upload","topics":[
+        {"label":"Upload area","children":[{"label":"PDF","cases":[{"id":"TC01","title":"Verify a PDF is accepted"}]}]},
+        {"label":" File list ","cases":[{"id":"TC02","title":"Verify Remove deletes the file"}]}]}"#,
+    );
+    assert_eq!(
+        titles,
+        [
+            "Document upload | Upload area | Verify a PDF is accepted",
+            "Document upload | File list | Verify Remove deletes the file"
+        ]
+    );
+}
+
+#[test]
+fn an_unlabelled_top_topic_hands_its_child_label_down() {
+    let titles = titles_of(
+        r#"{"feature":"F","topics":[{"label":"","children":[{"label":"Upload","cases":[{"title":"T"}]}]}]}"#,
+    );
+    assert_eq!(titles, ["F | Upload | T"]);
+}
+
+#[test]
+fn an_area_in_a_test_design_from_an_earlier_run_is_not_used() {
+    let titles = titles_of(
+        r#"{"feature":"Document upload","area":"My Documents","area_slug":"my-documents","topics":[
+        {"label":"Upload","cases":[{"id":"TC01","title":"Verify a PDF is accepted"}]}]}"#,
+    );
+    assert_eq!(titles, ["Document upload | Upload | Verify a PDF is accepted"]);
 }

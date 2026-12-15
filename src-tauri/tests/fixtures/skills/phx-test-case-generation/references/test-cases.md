@@ -16,7 +16,7 @@
 A test case is not created again when:
 
 - it has an ADO ID, in the registry or in the `ado` field of `test-cases.json`, or
-- a test case already linked to the PBI has the same title, with the Feature and the Area in front (see "What is sent for a test case"). That one is taken as its ADO ID.
+- a test case already linked to the PBI has the same title, with the Feature and the functional layer in front (see "What is sent for a test case"). That one is taken as its ADO ID.
 
 The dry run lists these under `already_in_ado` and the rest under `create`.
 
@@ -43,18 +43,18 @@ A plan and a suite found or created once are saved in the registry and used agai
 
 | In Azure DevOps | From |
 |---|---|
-| Title | the `feature` of `test-cases.json`, its `area` when there is one, and the test case's `title`, joined with a bar: `Document upload \| My Documents \| Verify a PDF file is accepted` |
+| Title | the `feature` of `test-cases.json`, the functional layer of the test case, and the test case's `title`, joined with a bar: `Document upload \| Upload area \| Verify a PDF file is accepted`. The functional layer is the first node on the way from the root of the mind map to the test case. |
 | Area and iteration | the PBI's |
 | Module | the Module given at setup |
 | Priority | the test case's `priority`: 1, 2 or 3. A test case from an older design that has none is sent without one. |
-| Tags | the test case's `tags` (`functional`, `smoke`, `regression`, `To Be Automated`), then one `RTM/` tag for each UAC on the branches that lead to the test case, such as `RTM/UAC 1.2`, then the PBI's ID, then the `module`, the `feature_slug` and the `area_slug` of `test-cases.json`. A test design that names no Module gets the workspace's. A `;` or `,` in a name becomes a space, since Azure DevOps ends a tag there. |
+| Tags | the test case's `tags` (`functional`, `smoke`, `regression`, `To Be Automated`), then one `RTM/` tag for each UAC on the branches that lead to the test case, such as `RTM/UAC 1.2`, then the PBI's ID, then the `module` and the `feature_slug` of `test-cases.json`. A test design that names no Module gets the workspace's. A `;` or `,` in a name becomes a space, since Azure DevOps ends a tag there. |
 | Pre-conditions | `common_preconditions` first, then the test case's own. A source at the end, such as `(Code ...)` or `(Knowledge ...)`, is removed. |
 | Steps | each step's `do` as the action and `expect` as the expected result |
 | Link | Tests, to the PBI |
 
 A test case in Azure DevOps then has tags such as `functional; regression; To Be Automated; RTM/UAC 1.2; 144816; Leave Management; leave-request; approval`. The dry run lists the priority and the tags of each test case under `create`, and the tags every test case gets under `common_tags`.
 
-The Module tag, the Feature slug and the Area slug are made and confirmed in the test design step, so the upload step asks nothing about them. When the Module in the test design differs from the workspace's, the dry run says so under `notes`: the Module field gets the workspace's, the tag the test design's.
+The Module tag and the Feature slug are made and confirmed in the test design step, so the upload step asks nothing about them. When the Module in the test design differs from the workspace's, the dry run says so under `notes`: the Module field gets the workspace's, the tag the test design's.
 
 No state or automation status is sent. Azure DevOps sets the state of a new test case itself.
 

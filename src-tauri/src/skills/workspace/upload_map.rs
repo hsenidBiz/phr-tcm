@@ -33,7 +33,7 @@ fn items(v: Option<&Value>) -> Vec<&Value> {
 }
 
 /// The tags every test case of an upload has (`common_tags` of `workspace.py`): the PBI,
-/// the test design's Module (the workspace's when it names none), the Feature slug and the Area slug.
+/// the test design's Module (the workspace's when it names none), and the Feature slug.
 pub fn common_tags(spec: &Value, pbi: i32, module: &str) -> Vec<String> {
     let given = |k: &str| spec.get(k).filter(|v| truthy(Some(v))).map(py_str);
     let mut out = Vec::new();
@@ -42,7 +42,6 @@ pub fn common_tags(spec: &Value, pbi: i32, module: &str) -> Vec<String> {
     }
     out.extend(given("module").or_else(|| Some(module.to_string()).filter(|m| !m.is_empty())));
     out.extend(given("feature_slug"));
-    out.extend(given("area_slug"));
     out
 }
 
@@ -76,7 +75,7 @@ fn items_all(v: Option<&Value>) -> Vec<Value> {
 pub fn case_full_title(spec: &Value, case: &Value) -> String {
     match case.get("_title").and_then(Value::as_str) {
         Some(t) => t.to_string(),
-        None => case.as_object().map(|o| upload_title(spec, o)).unwrap_or_default(),
+        None => case.as_object().map(|o| upload_title(spec, None, o)).unwrap_or_default(),
     }
 }
 

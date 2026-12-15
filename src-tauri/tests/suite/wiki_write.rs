@@ -246,6 +246,31 @@ async fn does_not_exist_is_not_name_taken() {
 }
 
 #[tokio::test]
+async fn a_taken_attachment_name_is_seen_whatever_status_the_wiki_gives() {
+    let s = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .respond_with(ResponseTemplate::new(500).set_body_string(
+            "The wiki attachment creation failed with message : The path '/.attachments/a.svg' specified in the add operation already exists. Please specify a new path.",
+        ))
+        .mount(&s)
+        .await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let err = c.put_wiki_attachment(&wref(), "F1-x-v1.svg", b"a").await.unwrap_err();
+    assert!(matches!(err, WikiWriteError::NameTaken), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_busy_server_is_still_an_error() {
+    let s = MockServer::start().await;
+    Mock::given(method("PUT")).respond_with(ResponseTemplate::new(500).set_body_string("The server is busy")).mount(&s).await;
+    let c = AdoClient::with_base_url("t".into(), s.uri());
+    let err = c.put_wiki_attachment(&wref(), "F1-x-v1.svg", b"a").await.unwrap_err();
+    assert!(!matches!(err, WikiWriteError::NameTaken), "{err:?}");
+    let text = err.to_string();
+    assert!(!text.contains("http") && !text.contains(&s.uri()), "{text}");
+}
+
+#[tokio::test]
 async fn comment_without_an_id_is_refused() {
     let s = MockServer::start().await;
     Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({}))).mount(&s).await;

@@ -53,7 +53,7 @@ fn registry() -> Registry {
         project: "HRM".into(),
         wiki: "HRM.wiki".into(),
         feature_path: "/Feature".into(),
-        feature_id: 1234,
+        feature_id: 1234.into(),
     });
     reg.inputs.push(Input {
         kind: "requirement".into(),
@@ -105,7 +105,7 @@ fn the_publish_plan_names_them_on_the_questions_page_only() {
     let p = plan_publish(&dir, &reg, &ANALYSIS, &cur).unwrap();
     assert_eq!(p.pages[0].answers_removed, Vec::<String>::new());
     assert_eq!(p.pages[1].answers_removed, vec!["Q1", "Q4"]);
-    let dry = dry_run_json(&p);
+    let dry = dry_run_json(&p, &[]);
     assert_eq!(dry["pages"][0]["answers_removed"], serde_json::json!([]));
     assert_eq!(dry["pages"][1]["answers_removed"], serde_json::json!(["Q1", "Q4"]));
 }
@@ -116,6 +116,6 @@ fn a_questions_page_not_on_the_wiki_names_none() {
     let reg = registry();
     let p = plan_publish(&dir, &reg, &ANALYSIS, &current(None, None)).unwrap();
     assert!(p.pages.iter().all(|pg| pg.answers_removed.is_empty()));
-    let dry = dry_run_json(&p);
+    let dry = dry_run_json(&p, &[]);
     assert_eq!(dry["pages"][1]["answers_removed"], serde_json::json!([]));
 }

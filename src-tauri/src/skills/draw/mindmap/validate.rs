@@ -44,7 +44,7 @@ pub struct Checked {
     /// (case id, title, reason) of each case that is not to be automated;
     /// filled only when the pages are asked for.
     pub left_out: Vec<(String, String, String)>,
-    /// The tags of every case: the Module, the Feature slug, the Area slug.
+    /// The tags of every case: the Module, the Feature slug.
     pub common_tags: Vec<String>,
     /// (technique, scenario index, scenario name, case id), in file order.
     pub derived: Vec<(String, usize, String, String)>,
@@ -111,7 +111,7 @@ fn texts(items: &[Value]) -> Vec<String> {
     items.iter().map(py_str).collect()
 }
 
-fn check_node(ctx: &mut Ctx, spec: &Value, node: &Value, depth: usize, path: &str) {
+fn check_node(ctx: &mut Ctx, spec: &Value, node: &Value, depth: usize, path: &str, layer: Option<&str>) {
     if depth > MAX_DEPTH {
         if !ctx.too_deep {
             ctx.too_deep = true;
@@ -130,6 +130,8 @@ fn check_node(ctx: &mut Ctx, spec: &Value, node: &Value, depth: usize, path: &st
             "?".to_string()
         }
     };
+    // The functional layer: the label of the top node on the way down.
+    let layer = layer.unwrap_or(&name);
     let here = format!("{path} > {name}");
     ctx.max_depth = ctx.max_depth.max(depth);
     let idx = ctx.design.len();
@@ -146,7 +148,7 @@ fn check_node(ctx: &mut Ctx, spec: &Value, node: &Value, depth: usize, path: &st
         ctx.errors.push(format!("{here}: no test cases"));
     }
     for k in kids {
-        check_node(ctx, spec, k, depth + 1, &here);
+        check_node(ctx, spec, k, depth + 1, &here, Some(layer));
     }
     // design: {technique: entry}, first position, last entry
     let mut order: Vec<(Value, &serde_json::Map<String, Value>)> = Vec::new();
@@ -211,7 +213,7 @@ fn check_node(ctx: &mut Ctx, spec: &Value, node: &Value, depth: usize, path: &st
             .collect();
     }
     for c in cases {
-        check_case(ctx, spec, c, idx, &name, &here);
+        check_case(ctx, spec, c, idx, &name, &here, layer);
     }
     ctx.stack.truncate(mark);
 }
@@ -223,6 +225,7 @@ fn check_case(
     idx: usize,
     name: &str,
     here: &str,
+    layer: &str,
 ) {
     let cid_v = c.get("id");
     let cid = py_str(cid_v.unwrap_or(&Value::Null));
@@ -249,9 +252,9 @@ fn check_case(
         if !title.starts_with("Verify ") {
             ctx.warnings.push(format!("{cid}: the title does not start with 'Verify'"));
         }
-        if clen(&full_title(spec, c)) > TITLE_MAX {
+        if clen(&full_title(spec, Some(layer), c)) > TITLE_MAX {
             ctx.warnings.push(format!(
-                "{cid}: the whole title, with the Feature and the Area, is longer than {TITLE_MAX} characters"
+                "{cid}: the whole title, with the Feature and the functional layer, is longer than {TITLE_MAX} characters"
             ));
         }
     }
@@ -538,7 +541,7 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
         }
     }
     for t in topics {
-        check_node(&mut ctx, spec, t, 1, &root_name);
+        check_node(&mut ctx, spec, t, 1, &root_name, None);
     }
     ctx.errors.append(&mut shape);
     if !truthy(root_obj.get("topics")) {
@@ -579,15 +582,6 @@ pub fn check(spec: &Value, pages: bool) -> Result<Checked, Vec<String>> {
             ctx.errors.push(
                 "feature_slug is missing, or is not lower case words joined with hyphens, such as document-upload"
                     .to_string(),
-            );
-        }
-        let area = truthy(root_obj.get("area"));
-        let area_slug = truthy(root_obj.get("area_slug"));
-        if area != area_slug {
-            ctx.errors.push("area and area_slug go together: give both, or neither".to_string());
-        } else if area_slug && !slug_ok(&root_obj.get("area_slug").map(py_str).unwrap_or_default()) {
-            ctx.errors.push(
-                "area_slug is not lower case words joined with hyphens, such as my-documents".to_string(),
             );
         }
     }

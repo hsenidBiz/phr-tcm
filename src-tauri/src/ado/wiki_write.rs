@@ -244,6 +244,8 @@ impl AdoClient {
                 .ok()
                 .and_then(|v| v["path"].as_str().map(str::to_string))
                 .ok_or_else(|| refused("The file was uploaded but Azure DevOps did not say where it is stored: try publishing again.")),
+            // The wiki says "already exists" on more than one status (a 500 has been seen), so the words decide.
+            _ if sent.body.to_ascii_lowercase().contains("already exists") => Err(WikiWriteError::NameTaken),
             401 | 403 | 404 | 429 => Err(status_error(status, sent.retry_after, sent.body).into()),
             409 => Err(WikiWriteError::NameTaken),
             s if (400..500).contains(&s) && sent.body.to_ascii_lowercase().contains("already exist") => {

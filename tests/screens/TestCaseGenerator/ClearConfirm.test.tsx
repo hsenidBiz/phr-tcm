@@ -16,7 +16,7 @@ async function moveButton(name: string) {
 const ENTRY = {
   feature: "leave", title: "Leave", feature_path: "/HR/Leave", wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "pending", because: null }, design: { state: "pending", because: null }, upload: { state: "pending", because: null },
-  upload_pbi: null, next: "analysis", blocked: [], inputs: [], files: [], module: null, local_only: false, names: { module: null, feature: null, area: null }, note: null,
+  upload_pbi: null, next: "analysis", blocked: [], inputs: [], files: [], module: null, local_only: false, names: { module: null, feature: null }, note: null,
 };
 
 type Check = { asking: string | null; queued: number; queued_unreadable: boolean };

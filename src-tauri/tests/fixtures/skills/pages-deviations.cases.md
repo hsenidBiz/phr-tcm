@@ -31,7 +31,7 @@ The expected result follows the requirement. Each conflict needs an answer befor
 
 ### Upload area
 
-#### TC01. Document upload | Upload area and its hint are shown
+#### TC01. Document upload | Upload a file | Upload area and its hint are shown
 
 - Test scenario: The Documents page shows the upload area with the allowed types and the size limit.
 - Kind: positive. Priority: 3. UACs: UAC 1.1.
@@ -46,7 +46,7 @@ The expected result follows the requirement. Each conflict needs an answer befor
 
 ### File type
 
-#### TC02. Document upload | PDF and DOCX accepted, name shown
+#### TC02. Document upload | Upload a file | PDF and DOCX accepted, name shown
 
 - Test scenario: A file of each allowed type is accepted and its name is shown.
 - Kind: positive. Priority: 1. UACs: UAC 1.2, UAC 1.4.
@@ -61,7 +61,7 @@ The expected result follows the requirement. Each conflict needs an answer befor
 | 3 | Click "Remove" beside the file name. | The file name is no longer shown. The upload area is shown again. |
 | 4 | Click the upload area and choose a DOCX file of about 1 MB. | The file name is shown in place of the upload area. |
 
-#### TC03. Document upload | Other type, such as XLSX, rejected
+#### TC03. Document upload | Upload a file | Other type, such as XLSX, rejected
 
 - Test scenario: A file of a type that is not allowed is rejected.
 - Kind: negative. Priority: 2. UACs: UAC 1.2.
@@ -76,7 +76,7 @@ The expected result follows the requirement. Each conflict needs an answer befor
 
 ### File size
 
-#### TC04. Document upload | File at and just under 10 MB accepted
+#### TC04. Document upload | Upload a file | File at and just under 10 MB accepted
 
 - Test scenario: A file at the size limit and a file one byte under it are accepted.
 - Kind: edge. Priority: 2. UACs: UAC 1.3, UAC 1.4.
@@ -92,7 +92,7 @@ The expected result follows the requirement. Each conflict needs an answer befor
 | 3 | Click "Remove" beside the file name. | The file name is no longer shown. The upload area is shown again. |
 | 4 | Click the upload area and choose a PDF file of exactly 10,485,760 bytes. | The file name is shown in place of the upload area. |
 
-#### TC05. Document upload | File one byte over 10 MB rejected
+#### TC05. Document upload | Upload a file | File one byte over 10 MB rejected
 
 - Test scenario: A file one byte over the size limit is rejected.
 - Kind: negative. Priority: 2. UACs: UAC 1.3.
@@ -110,7 +110,7 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 
 ### Remove and keep
 
-#### TC06. Document upload | Remove brings back the upload area
+#### TC06. Document upload | Upload a file | Remove brings back the upload area
 
 - Test scenario: Removing the chosen file brings back the empty upload area.
 - Kind: positive. Priority: 3. UACs: UAC 1.6.
@@ -124,7 +124,7 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 | 2 | Click the upload area and choose a PDF file of about 1 MB. | The file name is shown in place of the upload area. |
 | 3 | Click "Remove" beside the file name. | The file name is no longer shown. The upload area is shown again. |
 
-#### TC07. Document upload | File kept after going back a step
+#### TC07. Document upload | Upload a file | File kept after going back a step
 
 - Test scenario: The chosen file is still there when the employee comes back from the next step.
 - Kind: edge. Priority: 3. UACs: UAC 1.5.
@@ -143,7 +143,7 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 
 ### Upload list
 
-#### TC08. Document upload | Past uploads listed, newest first
+#### TC08. Document upload | Past uploads | Past uploads listed, newest first
 
 - Test scenario: Earlier uploads of the employee are listed with the newest at the top.
 - Kind: positive. Priority: 2. UACs: UAC 1.7.
@@ -157,7 +157,7 @@ Note: Conflict. UAC 1.3 gives the message "The file is too large." Solution 3.2 
 | 1 | In the main menu, open "Documents", then "Past Uploads". | The "Past Uploads" page opens. |
 | 2 | Look at the list. | Each earlier upload is shown with its file name and upload date. The newest upload is at the top. |
 
-#### TC09. Document upload | No past upload: the list is empty
+#### TC09. Document upload | Past uploads | No past upload: the list is empty
 
 - Test scenario: An employee with no earlier upload sees an empty list.
 - Kind: edge. Priority: 3. UACs: UAC 1.7.

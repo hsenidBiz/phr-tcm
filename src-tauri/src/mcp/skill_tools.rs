@@ -15,9 +15,9 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "skill_setup",
-            "description": "Set up a feature's workspace record for a skill run: where its notes and drawings live. Give a wiki page or a feature name; prefer says whether the wiki's copy or the local one wins when both exist. Writes only the workspace folder on this machine.",
+            "description": "Set up a feature's workspace record for a skill run from the feature's wiki page URL, as the browser shows it (a page path with wiki is accepted too), or a feature name; prefer says whether the wiki's copy or the local one wins when both exist. Writes only the workspace folder on this machine.",
             "inputSchema": schema(serde_json::json!({
-                "wiki_page": { "type": "string", "description": "A wiki page URL or path to start the feature from." },
+                "wiki_page": { "type": "string", "description": "The feature's wiki page URL as the browser shows it, or a page path." },
                 "wiki": { "type": "string", "description": "The wiki's id or name, when the page is a path." },
                 "feature": { "type": "string", "description": "The feature's name, when there is no wiki page." },
                 "prefer": { "type": "string", "enum": ["wiki", "local"], "description": "Which copy wins when both exist." },
@@ -93,12 +93,11 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "skill_names",
-            "description": "Read or set the Module, Feature and Area names the workspace keeps. An empty value clears one. Give none to read them.",
+            "description": "Read or set the Module and Feature names the workspace keeps. An empty value clears one. Give none to read them.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The workspace's folder name." },
                 "module": { "type": "string", "description": "The Module the test cases belong to." },
                 "feature_name": { "type": "string", "description": "The Feature these test cases belong to." },
-                "area": { "type": "string", "description": "The Area the test cases belong to." },
             }), &["feature"]),
         },
         {

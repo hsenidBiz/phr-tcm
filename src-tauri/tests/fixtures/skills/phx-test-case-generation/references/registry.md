@@ -14,7 +14,7 @@ It answers two questions: where does each stage stand, and what is the next step
   "local_only": false,
   "sorting": { "FRD": "requirement", "Meeting notes": "none" },
   "sources": { "code": null, "knowledge": null },
-  "module": null, "feature": null, "area": null,
+  "module": null, "feature": null,
   "inputs": [ { "kind": "requirement", "page": "/.../Requirement/Doc A",
                 "file": "requirement/Doc A.md", "version": "<wiki version>",
                 "attachments": [ "requirement/attachments/screen.png" ] } ],
@@ -29,10 +29,10 @@ It answers two questions: where does each stage stand, and what is the next step
 
 | Field | Holds |
 |---|---|
-| `wiki` | where the feature page is. `feature_id` is the page's ID, used in attachment names. When Azure DevOps returns no ID for the page, it is the number of the nearest `Feature <number>` page in the path. It is set by the first setup and never changes after it. |
+| `wiki` | where the feature page is. `feature_id` is the key in the names of the attachments: the page's ID. When Azure DevOps returns no ID for the page, it is a key made from the page's own path, such as `p3fa9c21b`. It stays as it is once the workspace has an attachment on the wiki. |
 | `local_only` | true when the workspace uploads nothing. Set by `setup --no-upload`, cleared by `setup --upload`. A registry without the field counts as false. |
 | `sources` | the code folder and the knowledge source the skills were run with |
-| `module`, `feature`, `area` | the Module, the Feature and the Area the user gave at setup, asked once and saved by `workspace.py names`. They are passed to both skills. `area` is a part of the feature, not the Area Path of Azure DevOps, and stays empty when there is none. |
+| `module`, `feature` | the Module and the Feature the user gave at setup, asked once and saved by `workspace.py names`. They are passed to both skills. An `area` in a registry from an earlier run is not used. |
 | `sorting` | the place of each page that was sorted by choice: its path under the feature page, with `requirement`, `solution` or `none` for left out. `.` is the feature page itself. Set by `setup --requirement`, `--solution` and `--leave-out`. A registry without the field counts as empty. |
 | `inputs` | each requirement and solution document: its wiki page, its local file, its wiki version at the last setup, and the pictures and files downloaded with it |
 | `stages.*.pages` | per markdown file: its wiki path, the wiki version, and a hash of the local file, all as of the last upload or download |
@@ -50,7 +50,7 @@ The state of a stage is worked out again on every call, from the local files and
 | `pending` | nothing yet | the stage's folder holds no file |
 | `drafted` | local files that the wiki does not hold | the skill wrote or changed a file, so its hash differs from the record |
 | `published` | the wiki holds the same files | `publish` finished, or `setup` downloaded the files |
-| `stale` | published, but something before it changed | a requirement or solution page changed on the wiki, or the test analysis was published again |
+| `stale` | published, but something before it changed | a requirement or solution page changed on the wiki or was sorted another way, or the test analysis was published again |
 
 The upload stage has three states, worked out from the ADO IDs:
 

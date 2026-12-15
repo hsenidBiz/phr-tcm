@@ -9,11 +9,12 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::feature_key::feature_key;
 use super::linked::LinkSource;
 use super::links::page_link;
 use super::registry::{load, new_registry, Registry, WikiBlock};
 use super::setup::{
-    apply_setup, check_same_feature, describe, feature_number, leaf, normalize_path, pick_folder, plan_setup, Document, Prefer,
+    apply_setup, check_same_feature, describe, leaf, normalize_path, pick_folder, plan_setup, Document, Prefer,
     Snapshot, NO_REQUIREMENT,
 };
 use super::sorting::{
@@ -61,31 +62,10 @@ pub(crate) async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str, gu
     }
 }
 
-/// The feature's number: the page's id, or the `Feature <number>` in its path.
-fn feature_id_of(feature: &VersionedPage) -> Result<i64, Failure> {
-    feature.id.or_else(|| feature_number(&feature.path)).ok_or_else(|| {
-        fail(
-            400,
-            format!(
-                "The page {} has no ID in Azure DevOps and its path names no 'Feature <number>' page, so its attachments cannot be named. Give a page under a 'Feature <number>' page",
-                feature.path
-            ),
-        )
-    })
-}
-
 /// Read the feature page and the tree under it.
-/// `stored_id` is the id a refresh already holds: the path is then taken as it is and no id is needed.
-async fn read_feature(
-    c: &AdoClient,
-    w: &WikiRef,
-    feature_path: &str,
-    stored_id: Option<i64>,
-) -> Result<(VersionedPage, TreeNode), Failure> {
-    let feature = find_feature_page(c, w, feature_path, stored_id.is_none()).await?;
-    if stored_id.is_none() {
-        feature_id_of(&feature)?;
-    }
+/// `guess` is false for a refresh by name: the stored path is taken as it is.
+async fn read_feature(c: &AdoClient, w: &WikiRef, feature_path: &str, guess: bool) -> Result<(VersionedPage, TreeNode), Failure> {
+    let feature = find_feature_page(c, w, feature_path, guess).await?;
     let tree = c.wiki_tree(w, &feature.path).await.map_err(|e| ado_text(&e))?;
     Ok((feature, tree))
 }
@@ -100,7 +80,13 @@ async fn read_snapshot(
     tree: TreeNode,
     sort_lines: Vec<String>,
 ) -> Result<Snapshot, Failure> {
-    let (roots, waiting) = sort_pages(reg, &tree);
+    let (roots, mut waiting) = sort_pages(reg, &tree);
+    // The feature page waits only while it has text: an empty one is no document.
+    if let Some(i) = waiting.iter().position(|p| p.path == tree.path) {
+        if read_content(c, w, &tree.path).await?.content.trim().is_empty() {
+            waiting.remove(i);
+        }
+    }
     if waiting.is_empty() && !roots.iter().any(|r| r.kind == "requirement") {
         return Err(fail(400, NO_REQUIREMENT));
     }
@@ -255,17 +241,17 @@ async fn setup_inner(
 
     // A refresh by name (no page given) keeps its stored path and id.
     let stored_id = match (non_empty(&req.wiki_page), &named) {
-        (None, Some((_, reg))) => Some(reg.wiki.feature_id),
+        (None, Some((_, reg))) => Some(reg.wiki.feature_id.clone()),
         _ => None,
     };
-    let (feature, tree) = read_feature(c, &w, &feature_path, stored_id).await?;
+    let (feature, tree) = read_feature(c, &w, &feature_path, stored_id.is_none()).await?;
     let feature_id = match stored_id {
         Some(id) => id,
-        None => feature_id_of(&feature)?,
+        None => feature_key(&normalize_path(&feature.path), feature.id),
     };
     let folder = match &named {
         Some((f, _)) => f.clone(),
-        None => pick_folder(work_root, &feature.path, feature_id).map_err(|m| fail(400, m))?,
+        None => pick_folder(work_root, &feature.path, &feature_id).map_err(|m| fail(400, m))?,
     };
     let block = WikiBlock {
         organization: format!("https://dev.azure.com/{}", percent_encode_segment(&w.org)),
@@ -323,7 +309,7 @@ async fn setup_inner(
         return Err(fail(409, CHANGED_WHILE_RUNNING));
     }
     // A workspace that exists keeps the feature number it was set up with, even if the wiki gives the page an id later.
-    let kept_id = reg.wiki.feature_id;
+    let kept_id = reg.wiki.feature_id.clone();
     reg.wiki = WikiBlock { feature_id: kept_id, ..block };
     // Uploads on or off: the ledger line comes before the sorting lines, as in v2.
     if (req.no_upload || req.upload) && reg.local_only != req.no_upload {

@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use super::registry::WikiBlock;
+use super::FeatureKey;
 use super::stages::StageSpec;
 use crate::ado::endpoints::percent_encode_segment;
 
@@ -105,7 +106,7 @@ pub fn page_url(w: &WikiBlock, path: &str) -> String {
 }
 
 /// `F<feature id>-<stem>-v<n><ext>`, the way `pathlib` splits a file name.
-pub fn attachment_name(feature_id: i64, local: &str, n: u32) -> String {
+pub fn attachment_name(feature_id: &FeatureKey, local: &str, n: u32) -> String {
     let name = local.trim_end_matches(['/', '\\']);
     let name = name.rsplit(['/', '\\']).next().unwrap_or("");
     let (stem, suffix) = match name.rfind('.') {
@@ -168,26 +169,34 @@ fn python_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// The attachment links of a feature: `/.attachments/F<id>-<stem>-v<n><.ext>`
-/// ending at `)`, whitespace or the end of the text. Equal to the Python
-/// pattern with its lazy `+?` and its lookahead: the link is the whole run of
-/// characters up to `)` or whitespace, split at the first `-v` whose rest is
-/// digits, a dot and letters or digits.
-fn attachment_hits(text: &str, feature_id: i64) -> Vec<AttachmentHit> {
-    let prefix = format!("/.attachments/F{feature_id}-");
+const ATTACHMENTS_DIR: &str = "/.attachments/";
+
+/// The start of an attachment link under any key: `F<digits>-` or
+/// `Fp<8 lower-case hex>-`.
+static ATTACHMENT_START: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"/\.attachments/F(?:\d+|p[0-9a-f]{8})-").expect("attachment start pattern"));
+
+/// The attachment links of a text, under any key:
+/// `/.attachments/F(?:<id>|p<8 hex>)-<stem>-v<n><.ext>` ending at `)`,
+/// whitespace or the end of the text. Equal to the Python pattern
+/// `/\.attachments/(F(?:\d+|p[0-9a-f]{8})-([^)\s]+?)-v(\d+)(\.[A-Za-z0-9]+))(?=[)\s]|$)`
+/// (the `regex` crate has no lookahead, so the tail is done by hand): the link
+/// is the whole run of characters up to `)` or whitespace, split at the first
+/// `-v` whose rest is digits, a dot and letters or digits.
+fn attachment_hits(text: &str) -> Vec<AttachmentHit> {
     let mut hits = Vec::new();
     let mut from = 0;
     while from <= text.len() {
-        let Some(rel) = text[from..].find(&prefix) else { break };
-        let start = from + rel;
-        let body = start + prefix.len();
+        let Some(m) = ATTACHMENT_START.find_at(text, from) else { break };
+        let start = m.start();
+        let body = m.end();
         let run_end = text[body..].find(|c: char| c == ')' || python_space(c)).map_or(text.len(), |i| body + i);
         match split_run(&text[body..run_end]) {
             Some((stem, n, ext)) => {
                 hits.push(AttachmentHit {
                     start,
                     end: run_end,
-                    name: format!("F{feature_id}-{}", &text[body..run_end]),
+                    name: text[start + ATTACHMENTS_DIR.len()..run_end].to_string(),
                     stem: stem.to_string(),
                     n,
                     ext: ext.to_string(),
@@ -230,12 +239,8 @@ fn split_run(run: &str) -> Option<(&str, u32, &str)> {
 /// A wiki page turned back into the local page. Returns the text and
 /// `{local file: (attachment name, n)}`. The local names come from wiki text
 /// and are untrusted: callers must check each (`fs_safe`) before using it as a path.
-pub fn from_wiki(
-    text: &str,
-    feature_id: i64,
-    page_links: &BTreeMap<String, String>,
-) -> (String, BTreeMap<String, (String, u32)>) {
-    let hits = attachment_hits(text, feature_id);
+pub fn from_wiki(text: &str, page_links: &BTreeMap<String, String>) -> (String, BTreeMap<String, (String, u32)>) {
+    let hits = attachment_hits(text);
     let mut found = BTreeMap::new();
     for h in &hits {
         found.insert(format!("{}{}", unquote(&h.stem), h.ext), (unquote(&h.name), h.n));

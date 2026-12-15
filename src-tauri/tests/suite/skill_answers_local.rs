@@ -45,7 +45,7 @@ fn workspace(root: &Path, local_only: bool, file: Option<&str>) -> PathBuf {
         project: "HRM".into(),
         wiki: "HRM.wiki".into(),
         feature_path: "/Feature".into(),
-        feature_id: 1234,
+        feature_id: 1234.into(),
     });
     reg.local_only = local_only;
     save(&dir, &mut reg).unwrap();

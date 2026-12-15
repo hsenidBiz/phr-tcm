@@ -29,7 +29,7 @@ fn block() -> WikiBlock {
         project: "HRM".into(),
         wiki: "HRM.wiki".into(),
         feature_path: "/Feature".into(),
-        feature_id: 1234,
+        feature_id: 1234.into(),
     }
 }
 
@@ -180,8 +180,8 @@ fn changed_input_marks_stale() {
     let (plan, out) = step(dir.path(), &mut reg, &second, None);
     assert!(plan.inputs_changed);
     assert_eq!(out["stages"]["analysis"]["state"], "stale");
-    assert_eq!(out["stages"]["analysis"]["because"], "a requirement or solution page changed on the wiki");
-    assert!(out["notes"].to_string().contains("changed on the wiki since the last setup"));
+    assert_eq!(out["stages"]["analysis"]["because"], "the requirement or solution documents changed");
+    assert!(out["notes"].to_string().contains("The requirement or solution documents changed since the last setup"));
     assert_eq!(std::fs::read_to_string(dir.path().join("requirement/Doc A.md")).unwrap(), "alpha 2");
 }
 
@@ -382,10 +382,10 @@ fn a_stage_or_input_folder_that_is_a_junction_is_refused() {
 #[test]
 fn folder_names_follow_the_slug_rules() {
     let root = tempfile::tempdir().unwrap();
-    assert_eq!(pick_folder(root.path(), "/A/Doc Upload", 5).unwrap(), "doc-upload");
-    assert_eq!(pick_folder(root.path(), "/A/Con", 77).unwrap(), "con-77");
+    assert_eq!(pick_folder(root.path(), "/A/Doc Upload", &5.into()).unwrap(), "doc-upload");
+    assert_eq!(pick_folder(root.path(), "/A/Con", &77.into()).unwrap(), "con-77");
     let long = format!("/A/{}", "word ".repeat(30));
-    let name = pick_folder(root.path(), &long, 5).unwrap();
+    let name = pick_folder(root.path(), &long, &5.into()).unwrap();
     assert!(name.len() <= 60 && v2_lib::skills::workspace::valid_feature(&name), "{name}");
 
     // a folder another feature already uses
@@ -394,9 +394,9 @@ fn folder_names_follow_the_slug_rules() {
     other.wiki.feature_path = "/Elsewhere/Doc Upload".into();
     std::fs::create_dir_all(&dir).unwrap();
     v2_lib::skills::workspace::save(&dir, &mut other).unwrap();
-    assert_eq!(pick_folder(root.path(), "/A/Doc Upload", 5).unwrap(), "doc-upload-5");
+    assert_eq!(pick_folder(root.path(), "/A/Doc Upload", &5.into()).unwrap(), "doc-upload-5");
     // the same feature again reuses its folder
-    assert_eq!(pick_folder(root.path(), "/Elsewhere/Doc Upload", 9).unwrap(), "doc-upload");
+    assert_eq!(pick_folder(root.path(), "/Elsewhere/Doc Upload", &9.into()).unwrap(), "doc-upload");
     // both taken
     let dir2 = root.path().join("doc-upload-5");
     let mut third = new_registry(block());
@@ -404,7 +404,7 @@ fn folder_names_follow_the_slug_rules() {
     std::fs::create_dir_all(&dir2).unwrap();
     v2_lib::skills::workspace::save(&dir2, &mut third).unwrap();
     assert_eq!(
-        pick_folder(root.path(), "/A/Doc Upload", 5).unwrap_err(),
+        pick_folder(root.path(), "/A/Doc Upload", &5.into()).unwrap_err(),
         "This workspace belongs to /Third: use another folder for /A/Doc Upload"
     );
 }
@@ -491,7 +491,7 @@ async fn skill_setup_route() {
         "See ![j](journeys.svg)"
     );
     let reg = load(&ws).unwrap().unwrap();
-    assert_eq!(reg.wiki.feature_id, 1234);
+    assert_eq!(reg.wiki.feature_id, 1234.into());
     assert_eq!(reg.wiki.organization, "https://dev.azure.com/org");
     for r in s.received_requests().await.unwrap() {
         assert_eq!(r.method.to_string(), "GET", "setup reads only");
@@ -669,6 +669,8 @@ async fn a_feature_with_no_requirement_page_creates_nothing() {
         serde_json::json!({"path":"/Feature","id":1234,"subPages":[{"path":"/Feature/Solution","id":3}]}),
     )
     .await;
+    // The feature page waits to be sorted, so its text is read: this one has none.
+    page(&s, "/Feature", 1234, Some(""), "\"f1\"").await;
     let c = AdoClient::with_base_url("t".into(), s.uri());
     let root = tempfile::tempdir().unwrap();
     let (code, text) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;
@@ -693,11 +695,11 @@ async fn a_second_wiki_with_the_same_feature_path_reuses_the_folder_and_takes_it
     assert_eq!(load(&ws).unwrap().unwrap().wiki.wiki, "HRM.wiki");
 
     // The same feature path on another wiki of the same project: the same folder.
-    let name = pick_folder(root.path(), "/Feature", 1234).unwrap();
+    let name = pick_folder(root.path(), "/Feature", &1234.into()).unwrap();
     assert_eq!(name, "feature");
     let mut reg = load(&ws).unwrap().unwrap();
     reg.wiki.wiki = "Other.wiki".into();
     reg.wiki.project = "Other".into();
     v2_lib::skills::workspace::save(&ws, &mut reg).unwrap();
-    assert_eq!(pick_folder(root.path(), "/Feature", 77).unwrap(), "feature", "no wiki is compared, only the feature path");
+    assert_eq!(pick_folder(root.path(), "/Feature", &77.into()).unwrap(), "feature", "no wiki is compared, only the feature path");
 }

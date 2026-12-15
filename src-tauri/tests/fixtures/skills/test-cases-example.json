@@ -4,9 +4,7 @@
   "root": "Document upload",
   "module": "Employee Documents",
   "feature": "Document upload",
-  "area": "My Documents",
   "feature_slug": "document-upload",
-  "area_slug": "my-documents",
   "uacs": [
     "UAC 1.1",
     "UAC 1.2",

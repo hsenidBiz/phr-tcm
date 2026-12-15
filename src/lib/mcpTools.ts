@@ -430,7 +430,7 @@ export const MCP_TOOLS: McpToolInfo[] = [
   {
     name: "skill_names",
     label: "Set skill names",
-    summary: "Read or set the Module, Feature and Area names the workspace keeps.",
+    summary: "Read or set the Module and Feature names the workspace keeps.",
   },
   {
     name: "pairwise",

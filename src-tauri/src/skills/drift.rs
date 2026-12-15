@@ -27,6 +27,8 @@ const MAX_WORD: usize = 40;
 const TOO_MANY: &str = "The skill has more files than Test Case Manager can check.";
 const BAD_FILE: &str = "A file in the skill could not be read as text, so Test Case Manager cannot check it.";
 const NO_FOLDER: &str = "The skill's folder could not be read.";
+/// Shown for a skill copy from before the Area was dropped (12 December 2026).
+pub const OLD_SKILL: &str = "This copy of the skill is from before 12 December 2026: it still names an Area. Update the skill to use it with Test Case Manager.";
 const BAD_FORMAT: &str = "The skill's example diagram data no longer matches what Test Case Manager draws.";
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
@@ -160,6 +162,22 @@ fn example_ok(skill_dir: &Path, name: &str) -> Result<(), String> {
     }
 }
 
+/// A copy from before 12 December 2026: its SKILL.md still passes `--area`, or
+/// its example data still has an `area` or `area_slug`. A missing file is not older.
+fn older_than_12_dec(skill_dir: &Path) -> bool {
+    if let Ok(Some(t)) = read_inside(skill_dir, &skill_dir.join(SKILL_FILE)) {
+        if t.contains("--area") {
+            return true;
+        }
+    }
+    if let Ok(Some(t)) = read_inside(skill_dir, &skill_dir.join("scripts").join("example.json")) {
+        if let Ok(serde_json::Value::Object(o)) = serde_json::from_str::<serde_json::Value>(&t) {
+            return o.contains_key("area") || o.contains_key("area_slug");
+        }
+    }
+    false
+}
+
 /// `check` that also looks at the example data of the skills the host uses,
 /// found by `used` (their installed folders).
 pub fn check_with(skill_dir: &Path, name: &str, used: &dyn Fn(&str) -> Option<PathBuf>) -> TcmState {
@@ -193,12 +211,18 @@ pub fn check_with(skill_dir: &Path, name: &str, used: &dyn Fn(&str) -> Option<Pa
         }
     }
 
+    if older_than_12_dec(skill_dir) {
+        return not_ready(OLD_SKILL);
+    }
     if let Err(reason) = example_ok(skill_dir, name) {
         return TcmState::NotReady { reason };
     }
     if map.skill.eq_ignore_ascii_case(name) {
         for other in map.uses {
             if let Some(dir) = used(other) {
+                if older_than_12_dec(&dir) {
+                    return not_ready(OLD_SKILL);
+                }
                 if let Err(reason) = example_ok(&dir, other) {
                     return TcmState::NotReady { reason };
                 }

@@ -9,7 +9,7 @@ use v2_lib::ado::wiki_read::TreeNode;
 use v2_lib::ado::AdoClient;
 use v2_lib::skills::workspace::setup_read::skill_setup_in;
 use v2_lib::skills::workspace::sorting::{opening, own_page, rel_path, OPENING};
-use v2_lib::skills::workspace::load;
+use v2_lib::skills::workspace::{load, FeatureKey};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -423,7 +423,7 @@ async fn an_empty_feature_page_with_documents_named_by_number_sets_up_and_waits_
     assert_eq!(out["next"], "setup");
     assert!(strings(&out["notes"]).contains(&"3 page(s) under the feature page are not sorted yet".to_string()));
     let ws = only_workspace(root.path());
-    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 169813);
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, FeatureKey::parse("pab1f13a0").unwrap());
 
     let folder = ws.file_name().unwrap().to_str().unwrap().to_string();
     let body = json!({
@@ -440,4 +440,44 @@ async fn an_empty_feature_page_with_documents_named_by_number_sets_up_and_waits_
     assert_eq!(std::fs::read_to_string(ws.join("solution/SDD-169813.md")).unwrap(), "# Solution design\n");
     assert!(!ws.join("requirement/Intake-Summary-169813.md").exists());
     assert_eq!(out["next"], "analysis");
+}
+
+#[tokio::test]
+async fn test_the_feature_page_waits_when_no_page_is_a_requirement() {
+    let feature = "/HRMWiki/PMS Revamp  - Phase 2/Reverse Submission";
+    let s = MockServer::start().await;
+    mount(
+        &s,
+        feature,
+        None,
+        "# User Story 1\n## UAC 1.1\n",
+        &[("Solution Design", "# Solution design\n"), ("Solution Design/Effort Estimation", "# Effort\n")],
+    )
+    .await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&s, root.path(), json!({ "wiki_page": feature, "wiki": "HRM.wiki" })).await;
+    assert_eq!(code, 200, "{out}");
+    let waiting: Vec<String> = out["unsorted"].as_array().unwrap().iter().map(|u| u["page"].as_str().unwrap().to_string()).collect();
+    assert_eq!(waiting, ["."]);
+    let ws = only_workspace(root.path());
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, FeatureKey::parse("p6adc403e").unwrap());
+
+    let folder = ws.file_name().unwrap().to_str().unwrap().to_string();
+    let body = json!({ "feature": folder, "requirement": ["."], "leave_out": ["Solution Design/Effort Estimation"] });
+    let (code, out) = setup(&s, root.path(), body).await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(out["documents"], json!(["requirement/Reverse Submission.md", "solution/Solution Design.md"]));
+    assert!(strings(&out["notes"]).contains(&"solution/Effort Estimation.md is no longer needed and was removed".to_string()), "{out}");
+    assert_eq!(out["next"], "analysis");
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, FeatureKey::parse("p6adc403e").unwrap());
+}
+
+#[tokio::test]
+async fn test_a_feature_page_with_no_text_and_no_requirement_page_stops() {
+    let s = MockServer::start().await;
+    mount(&s, FEATURE, Some(9), "", &[("Solution Design", "# Solution design\n")]).await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&s, root.path(), first_setup(FEATURE)).await;
+    assert_eq!(code, 400, "{out}");
+    assert!(out["error"].as_str().unwrap().contains("No page under the feature page was taken as a requirement"), "{out}");
 }

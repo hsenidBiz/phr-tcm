@@ -8,7 +8,7 @@ import HistoryView from "../../../src/screens/TestCaseGenerator/HistoryView";
 afterEach(() => clearMocks());
 
 const row = (feature: string, title: string, cleared: string | null) => ({
-  feature, title, feature_path: `/HR/${title}`, wiki: "HR.wiki", local_only: false, module: null, feature_name: null, area: null,
+  feature, title, feature_path: `/HR/${title}`, wiki: "HR.wiki", local_only: false, module: null, feature_name: null,
   analysis: "done", design: "pending", upload: "pending", case_ids: [], cleared,
 });
 const ROWS = [row("payroll", "Payroll", null), row("leave", "Leave", "20261211T093012Z"), row("old", "Old", "20261201T010203Z")];

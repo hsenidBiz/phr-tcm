@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use v2_lib::skills::drift::{check, check_with, TcmState};
+use v2_lib::skills::drift::{check, check_with, TcmState, OLD_SKILL};
 
 const HOST: &str = "phx-test-case-generation";
 
@@ -44,13 +44,47 @@ fn reason(state: TcmState) -> String {
 }
 
 #[test]
-fn the_v2_skills_are_ready_for_tcm() {
+fn the_12_december_skills_are_ready_for_tcm() {
     for name in ["phx-test-case-generation", "phx-test-analysis", "phx-test-design"] {
         assert_eq!(check(&fixture(name), name), TcmState::Ready, "{name}");
     }
     // the host together with the skills it uses
     let used = |n: &str| Some(fixture(n));
     assert_eq!(check_with(&fixture(HOST), HOST, &used), TcmState::Ready);
+}
+
+/// The example of phx-test-design with `extra` as its first member.
+fn design_with(extra: &str) -> (tempfile::TempDir, PathBuf) {
+    let (t, dir) = copy_of("phx-test-design");
+    let p = dir.join("scripts/example.json");
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, text.replacen('{', &format!("{{\n  {extra},"), 1)).unwrap();
+    (t, dir)
+}
+
+#[test]
+fn a_skill_whose_example_still_has_an_area_is_older() {
+    for extra in [r#""area": "My Documents""#, r#""area_slug": "my-documents""#] {
+        let (_t, dir) = design_with(extra);
+        assert_eq!(reason(check(&dir, "phx-test-design")), OLD_SKILL, "{extra}");
+    }
+}
+
+#[test]
+fn a_skill_md_that_passes_area_is_older() {
+    let (_t, dir) = copy_of(HOST);
+    let p = dir.join("SKILL.md");
+    let mut text = std::fs::read_to_string(&p).unwrap();
+    text.push_str("\n`workspace.py names --area X`\n");
+    std::fs::write(&p, text).unwrap();
+    assert_eq!(reason(check(&dir, HOST)), OLD_SKILL);
+}
+
+#[test]
+fn a_host_using_an_older_design_skill_is_not_ready() {
+    let (_t, old_design) = design_with(r#""area": "My Documents""#);
+    let used = |n: &str| if n == "phx-test-design" { Some(old_design.clone()) } else { Some(fixture(n)) };
+    assert_eq!(reason(check_with(&fixture(HOST), HOST, &used)), OLD_SKILL);
 }
 
 #[test]

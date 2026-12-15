@@ -6,6 +6,7 @@
 pub mod comment;
 pub mod feature_pbi;
 pub mod common;
+pub mod feature_key;
 pub mod history;
 pub mod journeys_read;
 pub mod mindmap_read;
@@ -24,10 +25,12 @@ pub mod sources;
 pub mod stages;
 pub mod upload;
 pub mod upload_map;
+pub mod upload_restamp;
 pub mod view;
 
 use std::path::{Path, PathBuf};
 
+pub use feature_key::FeatureKey;
 pub use registry::*;
 pub use setup::*;
 pub use stages::*;

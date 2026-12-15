@@ -115,6 +115,13 @@ test("the publish dry run is read page by page", () => {
   expect(v?.comment).toEqual({ task: 77, title: "Analyse leave", type: "Task", text: "Test analysis published." });
 });
 
+test("the dry run's notes are read, and absent ones are none", () => {
+  expect(readPublishPlan({ ...DRY, notes: ["n1"] })?.notes).toEqual(["n1"]);
+  expect(readPublishPlan(DRY)?.notes).toEqual([]);
+  expect(readPublishPlan({ ...DRY, notes: [1] })).toBeNull();
+  expect(readPublishPlan({ ...DRY, notes: "n1" })).toBeNull();
+});
+
 test("a payload that is not the dry run reads as null", () => {
   expect(readPublishPlan(null)).toBeNull();
   expect(readPublishPlan({ pages: "x" })).toBeNull();
@@ -179,7 +186,7 @@ test("a local-only setup line ends in --no-upload", () => {
 });
 
 test("the names line shows not set for a missing name", () => {
-  expect(namesLine({ module: "My Documents", feature: null, area: "Upload" })).toBe("Module: My Documents · Feature: not set · Area: Upload");
+  expect(namesLine({ module: "My Documents", feature: null })).toBe("Module: My Documents · Feature: not set");
   expect(LOCAL_ONLY_SENTENCE).toBe("The workspace is local only. Run setup --upload to turn uploads on");
 });
 
