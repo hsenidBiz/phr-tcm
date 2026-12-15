@@ -573,7 +573,6 @@ fn a_withheld_create_page_says_so() {
     assert!(j["pages"][0]["diff_omitted"].is_null());
 }
 
-/// The whole route: the person's yes in TCM, then the writes, against a mock wiki.
 #[test]
 fn folder_fits_takes_the_slug_or_any_key_suffix() {
     use v2_lib::skills::workspace::folder_fits;
@@ -586,6 +585,7 @@ fn folder_fits_takes_the_slug_or_any_key_suffix() {
     assert!(!folder_fits("geo-fencing-0135592", "/X/Geo Fencing"));
 }
 
+/// The whole route: the person's yes in TCM, then the writes, against a mock wiki.
 mod publish_run {
     use std::time::Duration;
 
@@ -790,6 +790,34 @@ mod publish_run {
         let reg = load(&dir).unwrap().unwrap();
         assert_eq!(reg.wiki.feature_id, 1234.into());
         assert!(reg.ledger.iter().any(|l| l.contains("attachment key changed from 135592 to 1234")), "{:?}", reg.ledger);
+    }
+
+    /// The result's notes are what was saved: a ledger line about the key exists exactly when a note does.
+    #[tokio::test]
+    async fn yes_result_notes_match_the_ledger() {
+        let _g = serial::skill_ask();
+        for (named, want_note) in [(false, true), (true, false)] {
+            let s = wiki().await;
+            let (t, dir) = root();
+            let mut reg = load(&dir).unwrap().unwrap();
+            reg.wiki.feature_id = 135592.into();
+            if named {
+                reg.stages.analysis.attachments.insert(
+                    "journeys.svg".into(),
+                    AttRec { name: Some("F135592-journeys-v1.svg".into()), n: 1, sha: Some("old".into()) },
+                );
+            }
+            save(&dir, &mut reg).unwrap();
+            let answerer = answer_when_asked(true);
+            let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+            answerer.await.unwrap();
+            assert_eq!(code, 200, "{out}");
+            let saved = load(&dir).unwrap().unwrap();
+            let line = saved.ledger.iter().any(|l| l.contains("attachment key changed"));
+            let noted = out["notes"].as_array().is_some_and(|n| !n.is_empty());
+            assert_eq!(line, want_note, "{:?}", saved.ledger);
+            assert_eq!(noted, line, "{out}");
+        }
     }
 
     #[tokio::test]

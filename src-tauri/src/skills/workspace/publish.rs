@@ -322,7 +322,7 @@ async fn publish_inner(
         return Err(fail(409, CHANGED_WHILE_WAITING));
     }
     // Only now is the move kept: execute_in saves it, with its line in the ledger.
-    take_own_key(&mut reg_now, own, &today());
+    let kept_notes: Vec<String> = take_own_key(&mut reg_now, own, &today()).into_iter().collect();
     let again = plan_publish(&dir, &reg_now, &spec, &cur).map_err(|_| fail(409, CHANGED_WHILE_WAITING))?;
     if again != plan {
         return Err(fail(409, CHANGED_WHILE_WAITING));
@@ -332,7 +332,7 @@ async fn publish_inner(
     crate::skills::events::workspace_changed(feature);
     result
         .map(|mut out| {
-            out["notes"] = json!(notes);
+            out["notes"] = json!(kept_notes);
             out
         })
         .map_err(|m| {
