@@ -53,21 +53,23 @@ pub struct Grid<'a> {
     pub y_end: i64,
     /// Each row's height: `RH` for the wiki picture, less on the screen.
     pub rh: i64,
+    /// Each column's pitch: `CW` for the wiki picture; the screen widens it to fit its labels.
+    pub cw: i64,
 }
 
 impl<'a> Grid<'a> {
     /// The grid of a layout: its nodes, with room for each lane's heading.
     pub fn of(layout: &'a Layout) -> Grid<'a> {
-        Grid::with_rows(layout, RH)
+        Grid::sized(layout, RH, CW)
     }
 
-    /// The same grid with rows `rh` tall instead of `RH`.
-    pub fn with_rows(layout: &'a Layout, rh: i64) -> Grid<'a> {
+    /// The same grid with rows `rh` tall and columns `cw` apart instead of `RH` and `CW`.
+    pub fn sized(layout: &'a Layout, rh: i64, cw: i64) -> Grid<'a> {
         let lane_first: Vec<i64> = layout.lanes.iter().map(|l| l.1).collect();
-        Grid::new(&layout.nodes, &lane_first, rh)
+        Grid::new(&layout.nodes, &lane_first, rh, cw)
     }
 
-    pub fn new(nodes: &'a [Node], lane_first: &[i64], rh: i64) -> Grid<'a> {
+    pub fn new(nodes: &'a [Node], lane_first: &[i64], rh: i64, cw: i64) -> Grid<'a> {
         let ncols = nodes.iter().map(|n| n.col).max().unwrap_or(0) + 1;
         let nrows = nodes.iter().map(|n| n.row).max().unwrap_or(0) + 1;
         let mut row_y = Vec::new();
@@ -85,7 +87,7 @@ impl<'a> Grid<'a> {
         for (i, n) in nodes.iter().enumerate() {
             placed.push(Placed {
                 node: n,
-                cx: (X0 + n.col * CW) as f64 + BW as f64 / 2.0,
+                cx: (X0 + n.col * cw) as f64 + BW as f64 / 2.0,
                 cy: row_y
                     .get(n.row.max(0) as usize)
                     .or(row_y.last())
@@ -110,6 +112,7 @@ impl<'a> Grid<'a> {
             ncols,
             y_end: y,
             rh,
+            cw,
         }
     }
 
@@ -125,7 +128,7 @@ impl<'a> Grid<'a> {
         let at = |i: i64| self.row_y.get(i as usize).copied().unwrap_or(0.0);
         let (ylo, yhi) = (at(lo), at(hi));
         (
-            (X0 as f64) + c * CW as f64 + BW as f64 / 2.0,
+            (X0 as f64) + c * self.cw as f64 + BW as f64 / 2.0,
             ylo + (yhi - ylo) * (r - lo as f64),
         )
     }
@@ -141,12 +144,12 @@ impl<'a> Grid<'a> {
 
 /// The picture's width before any legend widens it.
 pub fn base_width(g: &Grid) -> i64 {
-    (X0 + g.ncols * CW + 10).max(1340)
+    (X0 + g.ncols * g.cw + 10).max(1340)
 }
 
 /// Where the lanes' band starts.
-pub fn band_x(lanes_from_col: i64) -> i64 {
-    X0 + lanes_from_col * CW - 16
+pub fn band_x(lanes_from_col: i64, cw: i64) -> i64 {
+    X0 + lanes_from_col * cw - 16
 }
 
 /// A lane's top and bottom, from its first and last row.
@@ -230,9 +233,9 @@ pub fn route(g: &Grid, e: &Edge, warnings: &mut Vec<String>) -> Vec<Pt> {
             ));
         }
         let xm = if bend == "far" {
-            b.left().0 - GAP as f64 / 2.0
+            b.left().0 - (g.cw - BW) as f64 / 2.0
         } else {
-            a.right().0 + GAP as f64 / 2.0
+            a.right().0 + (g.cw - BW) as f64 / 2.0
         };
         return vec![a.right(), (xm, a.cy), (xm, b.cy), b.left()];
     }
@@ -270,8 +273,9 @@ pub fn route(g: &Grid, e: &Edge, warnings: &mut Vec<String>) -> Vec<Pt> {
     vec![start, (a.cx, ych), (b.cx, ych), b.top_of()]
 }
 
-/// `label_at(pts)`: where an edge's label goes, and its anchor.
-pub fn label_at(pts: &[Pt]) -> (f64, f64, &'static str) {
+/// `label_at(pts)`: where an edge's label goes, and its anchor. `gap` is the
+/// space between two columns' boxes (`GAP` in the picture).
+pub fn label_at(pts: &[Pt], gap: f64) -> (f64, f64, &'static str) {
     let ((x0, y0), (x1, y1)) = (pts[0], pts[1]);
     if pts.len() > 2 && (y1 - y0).abs() < 60.0 && (pts[2].0 - x1).abs() > 120.0 {
         // a short rise into a long channel (a loop back): label the channel
@@ -279,7 +283,7 @@ pub fn label_at(pts: &[Pt]) -> (f64, f64, &'static str) {
     }
     if (x1 - x0).abs() >= (y1 - y0).abs() {
         let sign = if x1 >= x0 { 1.0 } else { -1.0 };
-        let step = (GAP as f64 / 2.0).min((x1 - x0).abs() / 2.0) * sign;
+        let step = (gap / 2.0).min((x1 - x0).abs() / 2.0) * sign;
         return (x0 + step, y0 - 7.0, "middle");
     }
     (x0 + 8.0, y0 + if y1 > y0 { 18.0 } else { -10.0 }, "start")

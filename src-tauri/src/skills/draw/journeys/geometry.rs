@@ -1,11 +1,12 @@
 //! The journeys layout as data: the same placement and routing that draw the
 //! wiki picture (`route.rs`), handed to the screen so it draws the same
-//! layout rather than a second one of its own. Only the row height differs:
-//! the screen's rows are `SCREEN_RH` tall, the picture's `RH`.
+//! layout rather than a second one of its own. Only the grid's pitch differs:
+//! the screen's rows are `SCREEN_RH` tall (the picture's `RH`), and its
+//! columns open up to `screen_cw` so a long line label clears the boxes.
 
 use serde::Serialize;
 
-use super::route::{band_x, base_width, label_at, lane_span, route, Grid};
+use super::route::{band_x, base_width, label_at, lane_span, route, Grid, BW, GAP};
 use super::validate::{Kind, Layout};
 use crate::skills::draw::pyfmt::py_str;
 
@@ -18,6 +19,26 @@ pub const LANE_TITLE: f64 = 38.0;
 /// own spacing; the screen packs rows closer so a journey reads at a glance.
 /// A decision (84 tall) plus its chips still fits with room for the edge labels.
 pub const SCREEN_RH: i64 = 120;
+/// The widest gap the screen opens between two columns for a long label.
+pub const SCREEN_GAP_MAX: i64 = 200;
+
+/// The screen's column pitch: the picture's `GAP` between boxes, widened so the
+/// longest label on a line between two columns (centred in that gap, 11px text,
+/// about 6.2px a character) keeps 12px clear of both boxes and their chips.
+pub fn screen_cw(layout: &Layout) -> i64 {
+    let col = |id: &str| layout.nodes.iter().find(|n| n.id == id).map(|n| n.col);
+    let longest = layout
+        .edges
+        .iter()
+        .filter(|e| col(&e.from) != col(&e.to))
+        .filter_map(|e| e.label.as_ref())
+        .map(|t| t.chars().count())
+        .max()
+        .unwrap_or(0);
+    let need = (longest as f64 * 6.2).ceil() as i64 + 24;
+    let gap = need.clamp(GAP, SCREEN_GAP_MAX);
+    BW + (gap + 3) / 4 * 4
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -117,7 +138,7 @@ pub struct JourneyGeometry {
 }
 
 /// Places a validated layout for the screen. Nodes, rows, lanes and routes are
-/// the ones the wiki picture draws with rows `SCREEN_RH` tall, moved up by
+/// the ones the wiki picture draws on the screen's grid (`SCREEN_RH`, `screen_cw`), moved up by
 /// `ORIGIN_Y`; edges keep the layout's order
 /// and nodes come in reading order (lane by lane, then row, then column).
 ///
@@ -125,15 +146,16 @@ pub struct JourneyGeometry {
 /// widens the SVG to fit its legend entry, the screen's lanes are narrower
 /// than the SVG's, since that band is left off the screen.
 pub fn place(layout: &Layout) -> JourneyGeometry {
-    place_rows(layout, SCREEN_RH)
+    place_with(layout, SCREEN_RH, screen_cw(layout))
 }
 
-/// `place` with rows `rh` tall: `route::RH` gives exactly the wiki picture's layout.
-pub fn place_rows(layout: &Layout, rh: i64) -> JourneyGeometry {
-    let g = Grid::with_rows(layout, rh);
+/// `place` with rows `rh` tall and columns `cw` apart: `route::RH` and
+/// `route::CW` give exactly the wiki picture's layout.
+pub fn place_with(layout: &Layout, rh: i64, cw: i64) -> JourneyGeometry {
+    let g = Grid::sized(layout, rh, cw);
     let width = base_width(&g) as f64;
     let height = (g.y_end + 30) as f64 - ORIGIN_Y;
-    let band = band_x(layout.lanes_from_col);
+    let band = band_x(layout.lanes_from_col, cw);
 
     let rows = g
         .row_y
@@ -219,7 +241,7 @@ pub fn place_rows(layout: &Layout, rh: i64) -> JourneyGeometry {
         .map(|e| {
             let pts = route(&g, e, &mut Vec::new());
             let label = e.label.as_ref().map(|text| {
-                let (x, y, anchor) = label_at(&pts);
+                let (x, y, anchor) = label_at(&pts, (cw - BW) as f64);
                 JourneyLabel {
                     text: text.clone(),
                     x,
