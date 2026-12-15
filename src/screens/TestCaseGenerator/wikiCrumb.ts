@@ -1,9 +1,26 @@
-/** A wiki page's parent folders as a short location line, e.g. "HRMWiki › … › Feature-1-Name". */
-export function wikiCrumb(path: string, wikiName: string): string {
-  const parents = path.split("/").filter(Boolean).slice(0, -1);
-  if (parents.length === 0) return wikiName;
-  if (parents.length <= 2) return [wikiName, ...parents].join(" › ");
-  return `${wikiName} › … › ${parents[parents.length - 1]}`;
+/**
+ * A page or folder name as the wiki shows it: the repository writes a hyphen in a
+ * name as `%2D` (any case) and may escape other characters too. Display only; the
+ * path itself is never changed. A broken escape is left as it is.
+ */
+export function wikiName(segment: string): string {
+  const name = segment.replace(/\.md$/i, "").replace(/%2D/gi, "-");
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+/**
+ * A wiki page's parent folders as a location line, e.g. "HRMWiki › PD › … › Docs › Feature-1-Name":
+ * up to four parents in full, else the first one and the last two around an ellipsis.
+ */
+export function wikiCrumb(path: string, wikiName_: string): string {
+  const parents = path.split("/").filter(Boolean).slice(0, -1).map(wikiName);
+  if (parents.length === 0) return wikiName_;
+  if (parents.length <= 4) return [wikiName_, ...parents].join(" › ");
+  return [wikiName_, parents[0], "…", ...parents.slice(-2)].join(" › ");
 }
 
 /** A template page keeps a placeholder like {ID} in its path; it is not a real feature. */

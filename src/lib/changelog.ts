@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.22",
+    date: "2026-12-15",
+    items: [
+      "Test Case Generator: wiki page names in the feature search show their hyphens instead of %2D",
+      "Test Case Generator: the feature search is wider and shows more of each page's location",
+    ],
+  },
+  {
     version: "2.5.3-beta.21",
     date: "2026-12-15",
     items: [

@@ -10,9 +10,7 @@ import { unwrap } from "../../lib/ipc";
 import CommandLine from "./CommandLine";
 import { commandLine } from "./model";
 import type { AnswerPage } from "./questions";
-import { isTemplatePage, wikiCrumb } from "./wikiCrumb";
-
-const stripMd = (name: string) => name.replace(/\.md$/i, "");
+import { isTemplatePage, wikiCrumb, wikiName } from "./wikiCrumb";
 
 /** Pick a feature that already has a workspace, or find its wiki page to set a new one up. */
 export default function FeaturePicker({
@@ -70,14 +68,15 @@ export default function FeaturePicker({
 
   const line = picked && canSetUp ? commandLine("setup", { featurePath: picked.path, wiki: picked.wiki_name, localOnly }) : null;
   const answer = (hit: WikiHit) =>
-    onAnswer?.({ project: hit.project, wiki: hit.wiki_name, path: hit.path, title: stripMd(hit.file_name) });
+    onAnswer?.({ project: hit.project, wiki: hit.wiki_name, path: hit.path, title: wikiName(hit.file_name) });
   const pick = (hit: WikiHit) => {
     if (canSetUp) setPicked(hit);
     else answer(hit);
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    // Grows into the row's spare width, so a deep wiki location shows more of its path.
+    <div className="flex w-full min-w-0 max-w-4xl flex-1 basis-[28rem] flex-col gap-3">
       {hasWorkspaces && (
         <Combobox
           ariaLabel="Feature"
@@ -111,16 +110,16 @@ export default function FeaturePicker({
             <p className="text-sm text-muted">No wiki pages match "{query}".</p>
           )}
           {query && shown && shown.length > 0 && (
-            <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded border border-border">
+            <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded border border-border">
               {shown.map((hit) => (
                 <li key={`${hit.wiki_name}${hit.path}`}>
                   <button
                     className="flex w-full min-w-0 flex-col gap-0.5 px-2 py-1.5 text-left hover:bg-accent-soft"
-                    aria-label={stripMd(hit.file_name)}
+                    aria-label={wikiName(hit.file_name)}
                     title={hit.path}
                     onClick={() => pick(hit)}
                   >
-                    <span className="text-sm text-text">{stripMd(hit.file_name)}</span>
+                    <span className="text-sm text-text">{wikiName(hit.file_name)}</span>
                     <span className="w-full truncate text-xs text-faint">{wikiCrumb(hit.path, hit.wiki_name)}</span>
                   </button>
                 </li>
