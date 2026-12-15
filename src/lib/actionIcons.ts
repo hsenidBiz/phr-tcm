@@ -292,4 +292,8 @@ export {
   User as IconStepHuman,
   ChevronDown as IconFoldLane,
   ChevronRight as IconUnfoldLane,
+  // The mind map's branch toggle: the struck eye hides a branch's cases, the
+  // open eye shows them again (a chevron there read as a dropdown).
+  EyeOff as IconHideBranch,
+  Eye as IconShowBranch,
 } from "lucide-react";

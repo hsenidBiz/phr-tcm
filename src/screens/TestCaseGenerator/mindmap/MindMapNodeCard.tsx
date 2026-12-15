@@ -1,10 +1,11 @@
 // One node of the mind map (root, functional layer or test scenario): a
-// positioned box with its fold button on the right edge. Memoised, so a hover
+// positioned box with its fold button (an eye) on the right edge. A click on
+// the box pins its branch lit. Memoised, so a hover
 // elsewhere on a 300-case map redraws only the boxes whose lit state changed.
 // The label is React text, never markup.
 import { memo } from "react";
 import type { KeyboardEvent } from "react";
-import { IconFoldLane, IconUnfoldLane } from "../../../lib/actionIcons";
+import { IconHideBranch, IconShowBranch } from "../../../lib/actionIcons";
 import { cn } from "../../../lib/cn";
 import { keyboardFocus } from "./keyboardFocus";
 import type { PlacedNode } from "./mindMapModel";
@@ -17,17 +18,20 @@ type Props = {
   sub?: string;
   lit: boolean;
   faded: boolean;
+  /** This box's branch is pinned lit by a click. */
+  pinned: boolean;
   onActive: (id: string, on: boolean) => void;
+  onPin: (id: string) => void;
   onToggle: (id: string) => void;
   onReveal: (id: string) => void;
   /** Focus entered (`true`) or left this box or its button. */
   onFocusId: (id: string, on: boolean, visible?: boolean) => void;
 };
 
-function NodeCardView({ node, sub, lit, faded, onActive, onToggle, onReveal, onFocusId }: Props) {
+function NodeCardView({ node, sub, lit, faded, pinned, onActive, onPin, onToggle, onReveal, onFocusId }: Props) {
   const h = boxHeight(node.depth);
   const root = node.depth === 0;
-  const Glyph = node.folded ? IconUnfoldLane : IconFoldLane;
+  const Glyph = node.folded ? IconShowBranch : IconHideBranch;
   const verb = node.folded ? "Unfold" : "Fold";
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!node.foldable || e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
@@ -41,9 +45,19 @@ function NodeCardView({ node, sub, lit, faded, onActive, onToggle, onReveal, onF
       data-node={node.id}
       data-lit={lit ? "" : undefined}
       data-faded={faded ? "" : undefined}
+      data-pinned={pinned ? "" : undefined}
       aria-label={root ? `${node.label}, ${sub ?? ""}`.replace(/, $/, "") : node.label}
       style={{ left: node.x, top: node.cy - h / 2, width: node.w, height: h, opacity: faded ? 0.25 : undefined }}
-      className="absolute rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+      className={cn(
+        "absolute cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface",
+        root ? "rounded-[22px]" : "rounded-md",
+        pinned && "ring-2 ring-accent",
+      )}
+      onClick={(e) => {
+        // The fold button folds; anywhere else on the box pins the branch.
+        if ((e.target as Element).closest("button")) return;
+        onPin(node.id);
+      }}
       onMouseEnter={() => onActive(node.id, true)}
       onMouseLeave={() => onActive(node.id, false)}
       onFocus={(e) => {

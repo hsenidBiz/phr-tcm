@@ -252,6 +252,52 @@ test("a click that focuses a fold button leaves no fade behind", async () => {
   expect(document.querySelector("[data-faded]")).toBeNull();
 });
 
+test("clicking a scenario pins its branch lit until it is clicked again", async () => {
+  renderMap();
+  await screen.findByText("Title A1");
+  fireEvent.click(nodeBox("n.0.0"));
+  expect(nodeBox("n.0.0")).toHaveAttribute("data-pinned");
+  expect(caseBox("n.0.0/c0")).toHaveAttribute("data-lit");
+  expect(caseBox("n.0.1/c0")).toHaveAttribute("data-faded");
+  // the pin holds while the mouse moves over and off other things
+  fireEvent.mouseEnter(caseBox("n.0.1/c0"));
+  fireEvent.mouseLeave(caseBox("n.0.1/c0"));
+  expect(caseBox("n.0.0/c0")).toHaveAttribute("data-lit");
+  expect(caseBox("n.0.1/c0")).toHaveAttribute("data-faded");
+  fireEvent.click(nodeBox("n.0.0"));
+  expect(nodeBox("n.0.0")).not.toHaveAttribute("data-pinned");
+  expect(document.querySelector("[data-faded]")).toBeNull();
+});
+
+test("clicking a case pins its path; another click moves the pin; the background and Esc let it go", async () => {
+  renderMap();
+  await screen.findByText("Title A1");
+  fireEvent.click(caseBox("n.0.0/c1"));
+  expect(caseBox("n.0.0/c1")).toHaveAttribute("data-pinned");
+  expect(caseBox("n.0.0/c0")).toHaveAttribute("data-faded");
+  fireEvent.click(caseBox("n.0.1/c0"));
+  expect(caseBox("n.0.0/c1")).not.toHaveAttribute("data-pinned");
+  expect(caseBox("n.0.1/c0")).toHaveAttribute("data-lit");
+  fireEvent.click(screen.getByRole("group", { name: "Mind map of the test cases" }));
+  expect(document.querySelector("[data-pinned]")).toBeNull();
+  expect(document.querySelector("[data-faded]")).toBeNull();
+  fireEvent.click(nodeBox("n.1"));
+  expect(document.querySelector("[data-faded]")).not.toBeNull();
+  fireEvent.keyDown(nodeBox("n.1"), { key: "Escape" });
+  expect(document.querySelector("[data-faded]")).toBeNull();
+});
+
+test("the fold button folds without pinning, and a fold that hides the pinned case lets the pin go", async () => {
+  renderMap();
+  await screen.findByText("Title A1");
+  fireEvent.click(screen.getByRole("button", { name: "Fold Whole day" }));
+  expect(document.querySelector("[data-pinned]")).toBeNull();
+  fireEvent.click(caseBox("n.0.0/c0"));
+  fireEvent.click(screen.getByRole("button", { name: "Fold Half day" }));
+  expect(document.querySelector("[data-pinned]")).toBeNull();
+  expect(document.querySelector("[data-faded]")).toBeNull();
+});
+
 test("a case row's hover area is the whole 28px pitch", async () => {
   renderMap();
   await screen.findByText("Title A1");

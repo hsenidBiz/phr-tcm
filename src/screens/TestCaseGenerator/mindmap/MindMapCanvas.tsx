@@ -38,12 +38,20 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
   const pz = usePanZoom({ w: layout.width, h: layout.height }, { minScale: 0.05 });
   const [hover, setHover] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
-  // The mouse wins while it is over something; otherwise the focused item lights its path.
-  const lit = useMemo(() => litBy(layout, hover) ?? litBy(layout, focus), [layout, hover, focus]);
-  // A fold that removes the hovered row takes the hover with it.
+  // A click pins a branch lit until it is clicked again, the background is clicked or Esc.
+  const [pinned, setPinned] = useState<string | null>(null);
+  // A pin holds whatever the mouse does; otherwise the mouse wins while it is over
+  // something, and the focused item lights its path.
+  const lit = useMemo(
+    () => litBy(layout, pinned) ?? litBy(layout, hover) ?? litBy(layout, focus),
+    [layout, pinned, hover, focus],
+  );
+  // A fold that removes the hovered or pinned row takes the hover or pin with it.
   useEffect(() => {
-    if (hover !== null && !layout.nodes.some((n) => n.id === hover) && !layout.cases.some((c) => c.id === hover)) setHover(null);
-  }, [hover, layout]);
+    const shown = (id: string) => layout.nodes.some((n) => n.id === id) || layout.cases.some((c) => c.id === id);
+    if (hover !== null && !shown(hover)) setHover(null);
+    if (pinned !== null && !shown(pinned)) setPinned(null);
+  }, [hover, pinned, layout]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef<string | null>(null);
@@ -51,6 +59,7 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
   latest.current = { onToggle, reveal: pz.reveal, layout };
   const handleActive = useCallback((id: string, on: boolean) => setHover((h) => (on ? id : h === id ? null : h)), []);
   const handleToggle = useCallback((id: string) => latest.current.onToggle(id), []);
+  const handlePin = useCallback((id: string) => setPinned((p) => (p === id ? null : id)), []);
   const handleFocusId = useCallback((id: string, on: boolean, visible = false) => {
     // Only keyboard focus lights a branch: a click that focuses a button must not leave the map faded.
     setFocus((f) => (on ? (visible ? id : null) : f === id ? null : f));
@@ -103,52 +112,67 @@ export default function MindMapCanvas({ tree, label, folded, onToggle, header, f
         <div className="min-w-0">{header}</div>
         <PanZoomControls pz={pz} />
       </div>
-      <PanZoomViewport pz={pz} label={label} fill={fill} lockScroll>
-        <MindMapLines lines={layout.lines} lit={lit} width={layout.width} height={layout.height} />
-        {layout.nodes.map((n) => {
-          const line = n.uac.length > 0 ? lineById.get(`line:${n.id}`) : undefined;
-          if (!line) return null;
-          const a = line.points[line.points.length - 2];
-          const b = line.points[line.points.length - 1];
-          const faded = lit !== null && !lit.has(n.id);
-          return (
-            <MindMapChip
-              key={`chip:${n.id}`}
-              text={uacText(n.uac)}
-              className="-translate-x-1/2 -translate-y-1/2"
-              style={{ left: (a[0] + b[0]) / 2, top: b[1], opacity: faded ? 0.25 : undefined }}
-            />
-          );
-        })}
-        {/* Tree order in the DOM, so Tab walks a scenario's cases right after its box. */}
-        {layout.nodes.map((n) => (
-          <Fragment key={n.id}>
-            <MindMapNodeCard
-              node={n}
-              sub={n.depth === 0 ? casesLine(tree.total) : undefined}
-              lit={lit?.has(n.id) ?? false}
-              faded={lit !== null && !lit.has(n.id)}
-              onActive={handleActive}
-              onToggle={handleToggle}
-              onReveal={handleReveal}
-              onFocusId={handleFocusId}
-            />
-            {(casesOf.get(n.id) ?? []).map((c) => (
-              <MindMapCaseRow
-                key={c.id}
-                placed={c}
-                width={tree.columns.leaf_w}
-                trunkX={trunkOf.get(c.id) ?? c.x}
-                lit={lit?.has(c.id) ?? false}
-                faded={lit !== null && !lit.has(c.id)}
+      {/* `contents` keeps the viewport's layout; a click on no box, or Esc, lets a pin go. */}
+      <div
+        className="contents"
+        onClick={(e) => {
+          if (!(e.target as Element).closest("[data-node],[data-case]")) setPinned(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setPinned(null);
+        }}
+      >
+        <PanZoomViewport pz={pz} label={label} fill={fill} lockScroll>
+          <MindMapLines lines={layout.lines} lit={lit} width={layout.width} height={layout.height} />
+          {layout.nodes.map((n) => {
+            const line = n.uac.length > 0 ? lineById.get(`line:${n.id}`) : undefined;
+            if (!line) return null;
+            const a = line.points[line.points.length - 2];
+            const b = line.points[line.points.length - 1];
+            const faded = lit !== null && !lit.has(n.id);
+            return (
+              <MindMapChip
+                key={`chip:${n.id}`}
+                text={uacText(n.uac)}
+                className="-translate-x-1/2 -translate-y-1/2"
+                style={{ left: (a[0] + b[0]) / 2, top: b[1], opacity: faded ? 0.25 : undefined }}
+              />
+            );
+          })}
+          {/* Tree order in the DOM, so Tab walks a scenario's cases right after its box. */}
+          {layout.nodes.map((n) => (
+            <Fragment key={n.id}>
+              <MindMapNodeCard
+                node={n}
+                sub={n.depth === 0 ? casesLine(tree.total) : undefined}
+                lit={lit?.has(n.id) ?? false}
+                faded={lit !== null && !lit.has(n.id)}
+                pinned={pinned === n.id}
                 onActive={handleActive}
+                onPin={handlePin}
+                onToggle={handleToggle}
                 onReveal={handleReveal}
                 onFocusId={handleFocusId}
               />
-            ))}
-          </Fragment>
-        ))}
-      </PanZoomViewport>
+              {(casesOf.get(n.id) ?? []).map((c) => (
+                <MindMapCaseRow
+                  key={c.id}
+                  placed={c}
+                  width={tree.columns.leaf_w}
+                  trunkX={trunkOf.get(c.id) ?? c.x}
+                  lit={lit?.has(c.id) ?? false}
+                  faded={lit !== null && !lit.has(c.id)}
+                  pinned={pinned === c.id}
+                  onActive={handleActive}
+                  onPin={handlePin}
+                  onReveal={handleReveal}
+                  onFocusId={handleFocusId}
+                />
+              ))}
+            </Fragment>
+          ))}
+        </PanZoomViewport>
+      </div>
     </div>
   );
 }

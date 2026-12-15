@@ -20,12 +20,15 @@ type Props = {
   trunkX: number;
   lit: boolean;
   faded: boolean;
+  /** This case's path is pinned lit by a click. */
+  pinned: boolean;
   onActive: (id: string, on: boolean) => void;
+  onPin: (id: string) => void;
   onReveal: (id: string) => void;
   onFocusId: (id: string, on: boolean, visible?: boolean) => void;
 };
 
-function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, onFocusId }: Props) {
+function CaseRowView({ placed, width, trunkX, lit, faded, pinned, onActive, onPin, onReveal, onFocusId }: Props) {
   const c = placed.case;
   const tone = toneOfKind(c.kind);
   const solid = c.priority === "1";
@@ -36,9 +39,11 @@ function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, on
       data-case={placed.id}
       data-lit={lit ? "" : undefined}
       data-faded={faded ? "" : undefined}
+      data-pinned={pinned ? "" : undefined}
       aria-label={`${tone.word ? `${tone.word} test case` : "Test case"} ${c.id}: ${c.title}`}
       style={{ left: placed.x, top: placed.cy - HIT_H / 2, width, height: HIT_H, opacity: faded ? 0.25 : undefined }}
-      className="group absolute flex items-center outline-none"
+      className="group absolute flex cursor-pointer items-center outline-none"
+      onClick={() => onPin(placed.id)}
       onMouseEnter={() => onActive(placed.id, true)}
       onMouseLeave={() => onActive(placed.id, false)}
       onFocus={(e) => {
@@ -58,7 +63,7 @@ function CaseRowView({ placed, width, trunkX, lit, faded, onActive, onReveal, on
         </span>
       )}
       {c.uac.length > 0 && <MindMapChip text={uacText(c.uac)} className="right-full top-1/2 mr-2.5 -translate-y-1/2" />}
-      <div style={{ height: ROW_H }} className={cn("flex w-full items-center gap-2 rounded-md border px-2.5 text-xs text-text group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-surface", tone.face)}>
+      <div style={{ height: ROW_H }} className={cn("flex w-full items-center gap-2 rounded-md border px-2.5 text-xs text-text group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-surface", tone.face, pinned && "ring-2 ring-accent")}>
         <span title={c.id} className="w-14 shrink-0 truncate font-mono text-[11px] font-bold">{c.id}</span>
         <span title={c.title} className="min-w-0 flex-1 truncate">{c.title}</span>
         <span
