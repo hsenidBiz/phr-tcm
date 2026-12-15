@@ -22,7 +22,7 @@ use super::sorting::{
 };
 use super::stages::STAGES;
 use super::common::{ado_text, blocking, fail, reply, sign_in_first, today, Failure};
-use super::{feature_dir_in, open_in, FeatureKey, OTHER_ORG, SETUP_LOCK};
+use super::{feature_dir_in, open_in, OTHER_ORG, SETUP_LOCK};
 use super::publish::registry_org_is;
 use crate::ado::endpoints::{percent_decode, percent_encode_segment, unfile_wiki_path, wiki_page_path};
 use crate::ado::wiki_read::{resolve_feature_page, FeatureRef, TreeNode, VersionedPage, WikiRef};

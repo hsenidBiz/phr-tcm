@@ -79,7 +79,7 @@ pub fn feature_key(path: &str, page_id: Option<i64>) -> FeatureKey {
 }
 
 /// The key `reg` would take: `own`, when no stage records an attachment with a name and the key differs.
-pub fn own_key_move(reg: &Registry, own: &FeatureKey) -> Option<FeatureKey> {
+fn own_key_move(reg: &Registry, own: &FeatureKey) -> Option<FeatureKey> {
     let named = STAGES.iter().any(|spec| stage_of(reg, spec).attachments.values().any(|a| a.name.is_some()));
     (!named && *own != reg.wiki.feature_id).then(|| own.clone())
 }

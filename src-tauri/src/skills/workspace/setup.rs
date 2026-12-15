@@ -17,7 +17,7 @@ use super::registry::{
 };
 use super::sorting::{Placed, Waiting};
 use super::stages::{StageSpec, ATTACHMENT_TYPES, STAGES};
-use super::feature_key::{feature_key, no_id_note, own_key_move, take_own_key};
+use super::feature_key::{feature_key, no_id_note, take_own_key};
 use super::{feature_dir_in, join_no_links, valid_feature, FeatureKey};
 use crate::ado::wiki_read::{TreeNode, VersionedPage};
 use crate::fs_safe::{plain_folder_name, safe_entry};
@@ -337,9 +337,7 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
             notes.push("A recorded document had a name that was not safe and was left alone".to_string());
         }
     }
-    // The key the stages will be named with: this workspace's own, if it takes it (see `take_own_key`).
-    let own = feature_key(&new_path, snap.feature.id);
-    let feature_id = own_key_move(reg, &own).unwrap_or_else(|| reg.wiki.feature_id.clone());
+    let feature_id = reg.wiki.feature_id.clone();
     let mut actions = BTreeMap::new();
     let mut fetch = Vec::new();
     let linked = linked_fetch(dir, &inputs);
@@ -474,20 +472,18 @@ pub fn apply_setup(
     }
     reg.inputs = new_inputs;
 
-    // The key first: the stages are named with the key that results.
-    let moved = take_own_key(reg, feature_key(&new_path, snap.feature.id), today);
-    match moved {
-        Some(note) => notes.push(note),
-        None if first && reg.wiki.feature_id.is_made() => notes.push(no_id_note(&reg.wiki.feature_id)),
-        None => {}
-    }
-
     // Stages.
     let feature_id = reg.wiki.feature_id.clone();
     for spec in STAGES.iter() {
         let action = plan.actions.get(spec.key).map(String::as_str).unwrap_or("nothing on the wiki");
         let view = stage_view(&new_path, &feature_id, spec, snap);
         apply_stage(dir, reg, spec, action, &view, fetched, &mut notes)?;
+    }
+    // Once the stages are synced (each attachment found is recorded with its name): the key.
+    match take_own_key(reg, feature_key(&new_path, snap.feature.id), today) {
+        Some(note) => notes.push(note),
+        None if first && reg.wiki.feature_id.is_made() => notes.push(no_id_note(&reg.wiki.feature_id)),
+        None => {}
     }
     if plan.inputs_changed {
         for spec in STAGES.iter() {

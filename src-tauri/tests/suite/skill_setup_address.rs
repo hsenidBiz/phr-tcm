@@ -217,6 +217,33 @@ async fn an_old_workspace_with_the_number_of_the_page_above_takes_its_own_key() 
 }
 
 #[tokio::test]
+async fn an_old_workspace_whose_wiki_holds_attachments_under_its_key_keeps_it() {
+    let s = MockServer::start().await;
+    let feature = "/Feature 135592/Step1 - Cycle Setup";
+    wiki(&s, feature, Some(77), "F135592-journeys-v1.svg").await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&s, root.path(), json!({ "wiki_page": feature, "wiki": "HRM.wiki" })).await;
+    assert_eq!(code, 200, "{out}");
+    let ws = only_workspace(root.path());
+    let mut reg = load(&ws).unwrap().unwrap();
+    for st in [&mut reg.stages.analysis, &mut reg.stages.design] {
+        st.attachments.clear();
+    }
+    reg.wiki.feature_id = 135592.into();
+    reg.ledger.clear();
+    save(&ws, &mut reg).unwrap();
+    std::fs::remove_file(ws.join("test-analysis/journeys.svg")).ok();
+    let folder = out["feature"].as_str().unwrap().to_string();
+    let (code, out) = setup(&s, root.path(), json!({ "feature": folder, "prefer": "wiki" })).await;
+    assert_eq!(code, 200, "{out}");
+    assert!(ws.join("test-analysis/journeys.svg").is_file(), "{out}");
+    assert!(!strings(&out["notes"]).iter().any(|n| n.contains("key in the attachment names changed")), "{out}");
+    let reg = load(&ws).unwrap().unwrap();
+    assert_eq!(reg.wiki.feature_id, 135592.into());
+    assert!(!reg.ledger.iter().any(|l| l.contains("attachment key changed")), "{:?}", reg.ledger);
+}
+
+#[tokio::test]
 async fn a_page_with_no_id_in_a_deep_path_sets_up_and_reads_its_tree() {
     let s = MockServer::start().await;
     let feature = "/HRMWiki/PD AI Journey Pilot/PD Feature Documentation/Feature 169813 Employee Attributes";
