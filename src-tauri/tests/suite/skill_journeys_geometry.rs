@@ -1,9 +1,12 @@
-//! The journeys geometry is the drawn picture's own placement and routing.
+//! The journeys geometry is the drawn picture's own placement and routing;
+//! the screen's only difference is its shorter rows (`SCREEN_RH`).
 
 use serde_json::{json, Value};
 use v2_lib::skills::draw::journeys::{
-    place, validate, JourneyGeometry, JourneyLabel, JourneyLane, JourneyRow, ORIGIN_Y,
+    place, place_rows, validate, JourneyGeometry, JourneyLabel, JourneyLane, JourneyRow,
+    ORIGIN_Y, SCREEN_RH,
 };
+use v2_lib::skills::draw::journeys::route::RH;
 use v2_lib::skills::draw::pyfmt::{f1, py_float};
 
 const EXAMPLE: &str = include_str!("../fixtures/skills/journeys-example.json");
@@ -15,8 +18,9 @@ fn example() -> Value {
     serde_json::from_str(EXAMPLE).unwrap()
 }
 
+/// At the picture's own row height, so it can be checked against the SVG.
 fn geometry(spec: &Value) -> JourneyGeometry {
-    place(&validate(spec).unwrap())
+    place_rows(&validate(spec).unwrap(), RH)
 }
 
 fn polylines(svg: &str) -> Vec<String> {
@@ -73,7 +77,11 @@ fn every_step_box_is_where_the_svg_draws_it() {
                     py_float(y)
                 )
             };
-            assert!(svg.contains(&drawn), "node {} is not drawn at {drawn}", n.id);
+            assert!(
+                svg.contains(&drawn),
+                "node {} is not drawn at {drawn}",
+                n.id
+            );
         }
         let band_x = (40 + validate(&spec).unwrap().lanes_from_col * 260 - 16) as f64;
         for l in &g.lanes {
@@ -90,7 +98,7 @@ fn every_step_box_is_where_the_svg_draws_it() {
 
 #[test]
 fn example_values() {
-    let g = place(&validate(&example()).unwrap());
+    let g = place_rows(&validate(&example()).unwrap(), RH);
     assert_eq!((g.width, g.height), (1350.0, 584.0));
     assert_eq!(
         g.lanes[0],
@@ -139,6 +147,30 @@ fn example_values() {
 }
 
 #[test]
+fn the_screen_packs_rows_closer_and_keeps_everything_else() {
+    for json in [EXAMPLE, ROUTES] {
+        let layout = validate(&serde_json::from_str(json).unwrap()).unwrap();
+        let (screen, picture) = (place(&layout), place_rows(&layout, RH));
+        assert!(SCREEN_RH < RH);
+        assert!(screen.height < picture.height);
+        assert_eq!(screen.width, picture.width);
+        assert!(screen.rows.iter().all(|r| r.h == SCREEN_RH as f64));
+        assert_eq!(screen.nodes.len(), picture.nodes.len());
+        assert_eq!(screen.edges.len(), picture.edges.len());
+        for (s, p) in screen.nodes.iter().zip(&picture.nodes) {
+            assert_eq!((&s.id, s.x, s.w, s.h), (&p.id, p.x, p.w, p.h));
+            // every step, the tallest (a decision) included, still sits inside its row
+            let row = &screen.rows[s.row as usize];
+            assert!(s.y >= row.y && s.y + s.h <= row.y + row.h, "{} leaves its row", s.id);
+        }
+        // rows stay in order and never overlap
+        for w in screen.rows.windows(2) {
+            assert!(w[0].y + w[0].h <= w[1].y);
+        }
+    }
+}
+
+#[test]
 fn steps_come_in_reading_order() {
     let mut spec = example();
     spec["nodes"].as_array_mut().unwrap().reverse();
@@ -169,7 +201,10 @@ fn steps_come_in_reading_order() {
     let ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
     assert_eq!(ids, ["top", "a", "gap", "b"]);
     let lane_of = |id: &str| g.nodes.iter().find(|n| n.id == id).unwrap().lane;
-    assert_eq!((lane_of("a"), lane_of("b"), lane_of("gap")), (Some(1), Some(0), None));
+    assert_eq!(
+        (lane_of("a"), lane_of("b"), lane_of("gap")),
+        (Some(1), Some(0), None)
+    );
 }
 
 #[test]

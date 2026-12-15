@@ -6,8 +6,8 @@ pub mod svg;
 pub mod validate;
 
 pub use geometry::{
-    place, JourneyEdge, JourneyGeometry, JourneyKind, JourneyLabel, JourneyLane, JourneyNode,
-    JourneyPoint, JourneyRow, LANE_TITLE, ORIGIN_Y,
+    place, place_rows, JourneyEdge, JourneyGeometry, JourneyKind, JourneyLabel, JourneyLane,
+    JourneyNode, JourneyPoint, JourneyRow, LANE_TITLE, ORIGIN_Y, SCREEN_RH,
 };
 pub use svg::{draw, Drawn};
 pub use validate::{validate, Edge, Kind, Layout, Node};

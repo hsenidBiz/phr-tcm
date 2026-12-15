@@ -51,16 +51,23 @@ pub struct Grid<'a> {
     pub ncols: i64,
     /// `y` after the last row (an int in the script).
     pub y_end: i64,
+    /// Each row's height: `RH` for the wiki picture, less on the screen.
+    pub rh: i64,
 }
 
 impl<'a> Grid<'a> {
     /// The grid of a layout: its nodes, with room for each lane's heading.
     pub fn of(layout: &'a Layout) -> Grid<'a> {
-        let lane_first: Vec<i64> = layout.lanes.iter().map(|l| l.1).collect();
-        Grid::new(&layout.nodes, &lane_first)
+        Grid::with_rows(layout, RH)
     }
 
-    pub fn new(nodes: &'a [Node], lane_first: &[i64]) -> Grid<'a> {
+    /// The same grid with rows `rh` tall instead of `RH`.
+    pub fn with_rows(layout: &'a Layout, rh: i64) -> Grid<'a> {
+        let lane_first: Vec<i64> = layout.lanes.iter().map(|l| l.1).collect();
+        Grid::new(&layout.nodes, &lane_first, rh)
+    }
+
+    pub fn new(nodes: &'a [Node], lane_first: &[i64], rh: i64) -> Grid<'a> {
         let ncols = nodes.iter().map(|n| n.col).max().unwrap_or(0) + 1;
         let nrows = nodes.iter().map(|n| n.row).max().unwrap_or(0) + 1;
         let mut row_y = Vec::new();
@@ -69,8 +76,8 @@ impl<'a> Grid<'a> {
             if lane_first.contains(&r) {
                 y += LANE_HEAD;
             }
-            row_y.push(y as f64 + RH as f64 / 2.0);
-            y += RH;
+            row_y.push(y as f64 + rh as f64 / 2.0);
+            y += rh;
         }
         let mut placed = Vec::new();
         let mut index = HashMap::new();
@@ -79,7 +86,11 @@ impl<'a> Grid<'a> {
             placed.push(Placed {
                 node: n,
                 cx: (X0 + n.col * CW) as f64 + BW as f64 / 2.0,
-                cy: row_y.get(n.row.max(0) as usize).or(row_y.last()).copied().unwrap_or(0.0),
+                cy: row_y
+                    .get(n.row.max(0) as usize)
+                    .or(row_y.last())
+                    .copied()
+                    .unwrap_or(0.0),
                 hw: BW as f64 / 2.0,
                 hh: if n.kind == Kind::Decision {
                     DH as f64 / 2.0
@@ -98,6 +109,7 @@ impl<'a> Grid<'a> {
             nrows,
             ncols,
             y_end: y,
+            rh,
         }
     }
 
@@ -147,8 +159,8 @@ pub fn lane_span(g: &Grid, first: i64, last: i64) -> (f64, f64) {
             .unwrap_or(0.0)
     };
     (
-        row_at(first) - RH as f64 / 2.0 - LANE_HEAD as f64 + 6.0,
-        row_at(last) + RH as f64 / 2.0 - 4.0,
+        row_at(first) - g.rh as f64 / 2.0 - LANE_HEAD as f64 + 6.0,
+        row_at(last) + g.rh as f64 / 2.0 - 4.0,
     )
 }
 

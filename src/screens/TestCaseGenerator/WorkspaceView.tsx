@@ -109,7 +109,7 @@ export default function WorkspaceView({
             aria-selected={tab === id}
             aria-label={id === "analysis" && waiting > 0 ? `${label}, ${waiting} ${waiting === 1 ? "question" : "questions"} waiting` : undefined}
             className={cn(
-              "-mb-px border-b-2 px-3 py-1.5 text-sm font-medium transition-colors",
+              "-mb-px inline-flex items-center border-b-2 px-3 py-1.5 text-sm font-medium transition-colors",
               tab === id ? "border-accent text-text" : "border-transparent text-muted hover:text-accent",
             )}
             onClick={() => {
