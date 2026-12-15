@@ -331,3 +331,14 @@ async fn a_percent_before_a_multibyte_character_in_a_url_query_never_panics() {
         assert!((400..500).contains(&code), "{query}: {code} {out}");
     }
 }
+
+#[tokio::test]
+async fn a_workspace_with_another_key_finds_the_attachments_on_the_wiki() {
+    let s = MockServer::start().await;
+    wiki(&s, "/Feature 77 Page", Some(77), "F135592-journeys-v1.svg").await;
+    let root = tempfile::tempdir().unwrap();
+    let (code, out) = setup(&s, root.path(), json!({ "wiki_page": "/Feature 77 Page", "wiki": "HRM.wiki" })).await;
+    assert_eq!(code, 200, "{out}");
+    let ws = only_workspace(root.path());
+    assert_eq!(std::fs::read_to_string(ws.join("test-analysis/journeys.svg")).unwrap(), "<svg/>");
+}

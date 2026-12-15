@@ -232,13 +232,13 @@ struct StageView {
     notes: Vec<String>,
 }
 
-fn stage_view(feature_path: &str, feature_id: &FeatureKey, spec: &StageSpec, snap: &Snapshot) -> StageView {
+fn stage_view(feature_path: &str, spec: &StageSpec, snap: &Snapshot) -> StageView {
     let links = stage_page_links(feature_path, spec);
     let mut view = StageView { pages: BTreeMap::new(), attached: BTreeMap::new(), notes: Vec::new() };
     let Some(on_wiki) = snap.stage_pages.get(spec.key) else { return view };
     for (file, _) in spec.pages {
         let Some(page) = on_wiki.get(file) else { continue };
-        let (text, found) = from_wiki(&page.content, feature_id, &links);
+        let (text, found) = from_wiki(&page.content, &links);
         view.pages.insert(file.to_string(), ViewPage { path: page.path.clone(), version: page.version.clone(), text });
         for (local, (name, n)) in found {
             if attachment_ok(&local, &name) {
@@ -342,7 +342,7 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
     let mut fetch = Vec::new();
     let linked = linked_fetch(dir, &inputs);
     for spec in STAGES.iter() {
-        let view = stage_view(&new_path, &feature_id, spec, snap);
+        let view = stage_view(&new_path, spec, snap);
         notes.extend(view.notes.iter().cloned());
         let action = stage_action(dir, reg, spec, &view, prefer);
         if action == "download" || action == "adopt" {
@@ -476,7 +476,7 @@ pub fn apply_setup(
     let feature_id = reg.wiki.feature_id.clone();
     for spec in STAGES.iter() {
         let action = plan.actions.get(spec.key).map(String::as_str).unwrap_or("nothing on the wiki");
-        let view = stage_view(&new_path, &feature_id, spec, snap);
+        let view = stage_view(&new_path, spec, snap);
         apply_stage(dir, reg, spec, action, &view, fetched, &mut notes)?;
     }
     // Once the stages are synced (each attachment found is recorded with its name): the key.
