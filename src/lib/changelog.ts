@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.23",
+    date: "2026-12-15",
+    items: [
+      "Test Case Generator: wiki page names in the feature search show spaces where the wiki stores dashes, the way the wiki itself shows them",
+    ],
+  },
+  {
     version: "2.5.3-beta.22",
     date: "2026-12-15",
     items: [
