@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::route::{band_x, base_width, label_at, lane_span, route, Grid, Pt, BH, BW, CW, DH, X0};
+use super::route::{band_x, base_width, label_at, lane_span, route, Grid, Pt, BH, BW, CW, DH, GAP, X0};
 use super::validate::{Kind, Layout};
 use crate::skills::draw::palette::{FONT, GREY, INK, LINE, MONO, ORANGE, PURPLE, STYLE};
 use crate::skills::draw::pyfmt::{chip_w, clen, f1, py_float, py_round, py_str, text, uac_text};
@@ -202,7 +202,7 @@ pub fn draw(layout: &Layout) -> Drawn {
     }
 
     // ---------- lanes ----------
-    let band_x = band_x(layout.lanes_from_col);
+    let band_x = band_x(layout.lanes_from_col, CW);
     for (i, (title, first, last)) in layout.lanes.iter().enumerate() {
         let (y0, y1) = lane_span(&g, *first, *last);
         let (fill, stroke) = [("#F8FAFF", "#C5D6F5"), ("#F8FCF9", "#C4E3CE")][i % 2];
@@ -394,7 +394,7 @@ pub fn draw(layout: &Layout) -> Drawn {
             d.join(" ")
         ));
         if let Some(label) = &e.label {
-            let (x, y, anchor) = label_at(&pts);
+            let (x, y, anchor) = label_at(&pts, GAP as f64);
             text(&mut top, x, y, label, "12", anchor, "600", DARK, FONT, true);
         }
     }

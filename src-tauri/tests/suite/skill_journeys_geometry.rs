@@ -1,12 +1,13 @@
 //! The journeys geometry is the drawn picture's own placement and routing;
-//! the screen's only difference is its shorter rows (`SCREEN_RH`).
+//! the screen's only differences are its grid pitch: shorter rows
+//! (`SCREEN_RH`) and columns wide enough for their labels (`screen_cw`).
 
 use serde_json::{json, Value};
 use v2_lib::skills::draw::journeys::{
-    place, place_rows, validate, JourneyGeometry, JourneyLabel, JourneyLane, JourneyRow,
-    ORIGIN_Y, SCREEN_RH,
+    place, place_with, screen_cw, validate, JourneyGeometry, JourneyLabel, JourneyLane,
+    JourneyRow, ORIGIN_Y, SCREEN_GAP_MAX, SCREEN_RH,
 };
-use v2_lib::skills::draw::journeys::route::RH;
+use v2_lib::skills::draw::journeys::route::{BW, CW, GAP, RH};
 use v2_lib::skills::draw::pyfmt::{f1, py_float};
 
 const EXAMPLE: &str = include_str!("../fixtures/skills/journeys-example.json");
@@ -20,7 +21,7 @@ fn example() -> Value {
 
 /// At the picture's own row height, so it can be checked against the SVG.
 fn geometry(spec: &Value) -> JourneyGeometry {
-    place_rows(&validate(spec).unwrap(), RH)
+    place_with(&validate(spec).unwrap(), RH, CW)
 }
 
 fn polylines(svg: &str) -> Vec<String> {
@@ -98,7 +99,7 @@ fn every_step_box_is_where_the_svg_draws_it() {
 
 #[test]
 fn example_values() {
-    let g = place_rows(&validate(&example()).unwrap(), RH);
+    let g = place_with(&validate(&example()).unwrap(), RH, CW);
     assert_eq!((g.width, g.height), (1350.0, 584.0));
     assert_eq!(
         g.lanes[0],
@@ -150,7 +151,8 @@ fn example_values() {
 fn the_screen_packs_rows_closer_and_keeps_everything_else() {
     for json in [EXAMPLE, ROUTES] {
         let layout = validate(&serde_json::from_str(json).unwrap()).unwrap();
-        let (screen, picture) = (place(&layout), place_rows(&layout, RH));
+        let cw = screen_cw(&layout);
+        let (screen, picture) = (place(&layout), place_with(&layout, RH, cw));
         assert!(SCREEN_RH < RH);
         assert!(screen.height < picture.height);
         assert_eq!(screen.width, picture.width);
@@ -168,6 +170,37 @@ fn the_screen_packs_rows_closer_and_keeps_everything_else() {
             assert!(w[0].y + w[0].h <= w[1].y);
         }
     }
+}
+
+#[test]
+fn a_long_label_between_columns_opens_the_gap_so_it_clears_both_boxes() {
+    let spec = |label: &str| {
+        json!({
+            "nodes": [
+                {"id": "a", "kind": "human", "label": "Start", "col": 0, "row": 0, "uac": ["UAC 1.1"]},
+                {"id": "b", "kind": "human", "label": "Next", "col": 1, "row": 0, "uac": ["UAC 1.1"]},
+                {"id": "c", "kind": "human", "label": "Below", "col": 1, "row": 1, "uac": ["UAC 1.1"]}
+            ],
+            "edges": [
+                {"from": "a", "to": "b", "label": label},
+                {"from": "b", "to": "c", "label": "A very long label on a line straight down"}
+            ]
+        })
+    };
+    // a short label keeps the picture's gap; the long label straight down does not count
+    assert_eq!(screen_cw(&validate(&spec("Yes")).unwrap()), CW);
+    for text in ["Employee record", "Renew certificate", "Clear or switch off"] {
+        let g = place(&validate(&spec(text)).unwrap());
+        let (a, b) = (&g.nodes[0], &g.nodes[1]);
+        let label = g.edges[0].label.as_ref().unwrap();
+        let half = text.chars().count() as f64 * 6.2 / 2.0;
+        assert!(label.x - half >= a.x + a.w + 12.0, "{text} reaches back into its first box");
+        assert!(label.x + half <= b.x - 12.0, "{text} runs into the next box");
+    }
+    // the widening stops at SCREEN_GAP_MAX
+    let huge = screen_cw(&validate(&spec(&"x".repeat(200))).unwrap());
+    assert_eq!(huge, BW + SCREEN_GAP_MAX);
+    assert!(GAP < SCREEN_GAP_MAX);
 }
 
 #[test]
