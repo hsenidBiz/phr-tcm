@@ -669,6 +669,8 @@ async fn a_feature_with_no_requirement_page_creates_nothing() {
         serde_json::json!({"path":"/Feature","id":1234,"subPages":[{"path":"/Feature/Solution","id":3}]}),
     )
     .await;
+    // The feature page waits to be sorted, so its text is read: this one has none.
+    page(&s, "/Feature", 1234, Some(""), "\"f1\"").await;
     let c = AdoClient::with_base_url("t".into(), s.uri());
     let root = tempfile::tempdir().unwrap();
     let (code, text) = skill_setup_in(&c, root.path(), "org", "HRM", r#"{"wiki_page":"/Feature","wiki":"HRM.wiki"}"#).await;

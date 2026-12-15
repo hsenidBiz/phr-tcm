@@ -168,7 +168,7 @@ pub fn sort_choices(
 
 /// Give each page under the feature page its place. A saved choice decides first, at any depth;
 /// then the start of a top-level page's name. Returns `(roots, unsorted)`: the unsorted pages are
-/// the top-level pages nothing sorts, or the feature page itself when nothing lies under it.
+/// the top-level pages nothing sorts, or the feature page itself when no page is a requirement.
 pub fn sort_pages<'a>(reg: &Registry, tree: &'a TreeNode) -> (Vec<Root<'a>>, Vec<&'a TreeNode>) {
     fn visit<'a>(reg: &Registry, node: &'a TreeNode, top: bool, roots: &mut Vec<Root<'a>>, unsorted: &mut Vec<&'a TreeNode>) {
         let page = rel_path(&reg.wiki.feature_path, &node.path);
@@ -192,8 +192,8 @@ pub fn sort_pages<'a>(reg: &Registry, tree: &'a TreeNode) -> (Vec<Root<'a>>, Vec
     }
     if let Some(kind) = reg.sorting.get(".") {
         roots.push(Root { node: tree, page: ".".to_string(), kind: kind.clone(), by: "choice" });
-    } else if tops.is_empty() {
-        // A feature page with nothing under it may be the document itself.
+    } else if !roots.iter().any(|r| r.kind == "requirement") {
+        // No page is a requirement, so the feature page may be the document itself.
         unsorted.push(tree);
     }
     (roots, unsorted)

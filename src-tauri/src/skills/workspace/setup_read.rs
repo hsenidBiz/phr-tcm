@@ -80,7 +80,13 @@ async fn read_snapshot(
     tree: TreeNode,
     sort_lines: Vec<String>,
 ) -> Result<Snapshot, Failure> {
-    let (roots, waiting) = sort_pages(reg, &tree);
+    let (roots, mut waiting) = sort_pages(reg, &tree);
+    // The feature page waits only while it has text: an empty one is no document.
+    if let Some(i) = waiting.iter().position(|p| p.path == tree.path) {
+        if read_content(c, w, &tree.path).await?.content.trim().is_empty() {
+            waiting.remove(i);
+        }
+    }
     if waiting.is_empty() && !roots.iter().any(|r| r.kind == "requirement") {
         return Err(fail(400, NO_REQUIREMENT));
     }
