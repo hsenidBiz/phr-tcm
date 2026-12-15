@@ -9,7 +9,7 @@ use v2_lib::ado::wiki_read::TreeNode;
 use v2_lib::ado::AdoClient;
 use v2_lib::skills::workspace::setup_read::skill_setup_in;
 use v2_lib::skills::workspace::sorting::{opening, own_page, rel_path, OPENING};
-use v2_lib::skills::workspace::load;
+use v2_lib::skills::workspace::{load, FeatureKey};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -423,7 +423,7 @@ async fn an_empty_feature_page_with_documents_named_by_number_sets_up_and_waits_
     assert_eq!(out["next"], "setup");
     assert!(strings(&out["notes"]).contains(&"3 page(s) under the feature page are not sorted yet".to_string()));
     let ws = only_workspace(root.path());
-    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, 169813.into());
+    assert_eq!(load(&ws).unwrap().unwrap().wiki.feature_id, FeatureKey::parse("pab1f13a0").unwrap());
 
     let folder = ws.file_name().unwrap().to_str().unwrap().to_string();
     let body = json!({

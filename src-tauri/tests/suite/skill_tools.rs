@@ -66,6 +66,7 @@ fn catalogue_has_the_skill_tools() {
     assert_eq!(required("pairwise"), ["parameters"]);
     let desc = |name: &str| listed.iter().find(|t| t["name"] == name).unwrap()["description"].as_str().unwrap().to_string();
     assert!(desc("skill_publish").contains("Never ask for that yes in the chat."));
+    assert_eq!(desc("skill_setup"), "Set up a feature's workspace record for a skill run from the feature's wiki page URL, as the browser shows it (a page path with wiki is accepted too), or a feature name; prefer says whether the wiki's copy or the local one wins when both exist. Writes only the workspace folder on this machine.");
     assert!(desc("ask_user").contains("Waits up to 4 minutes"));
     assert_eq!(desc("skill_names"), "Read or set the Module and Feature names the workspace keeps. An empty value clears one. Give none to read them.");
     for kind in ["human", "system", "decision", "outcome", "stop", "question"] {

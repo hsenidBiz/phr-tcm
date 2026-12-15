@@ -6,7 +6,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::registry::sha;
+use super::registry::{log, sha, stage_of, Registry};
+use super::stages::STAGES;
 
 /// A key made from a path: `^p[0-9a-f]{8}$`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,4 +76,23 @@ pub fn feature_key(path: &str, page_id: Option<i64>) -> FeatureKey {
         Some(id) => FeatureKey::Id(id),
         None => FeatureKey::Made(MadeKey(format!("p{}", &sha(path.to_lowercase().as_bytes())[..8]))),
     }
+}
+
+/// The key `reg` would take: `own`, when no stage records an attachment with a name and the key differs.
+pub fn own_key_move(reg: &Registry, own: &FeatureKey) -> Option<FeatureKey> {
+    let named = STAGES.iter().any(|spec| stage_of(reg, spec).attachments.values().any(|a| a.name.is_some()));
+    (!named && *own != reg.wiki.feature_id).then(|| own.clone())
+}
+
+/// workspace.py take_own_key: None when any stage records an attachment with a name, or the key is already `own`.
+/// Otherwise sets reg.wiki.feature_id = own, logs "attachment key changed from {old} to {own}", returns the note.
+pub fn take_own_key(reg: &mut Registry, own: FeatureKey, today: &str) -> Option<String> {
+    let own = own_key_move(reg, &own)?;
+    let old = std::mem::replace(&mut reg.wiki.feature_id, own.clone());
+    log(reg, &format!("attachment key changed from {old} to {own}"), today);
+    Some(format!("The key in the attachment names changed from {old} to {own}. No attachment had the old one"))
+}
+
+pub fn no_id_note(key: &FeatureKey) -> String {
+    format!("Azure DevOps gave the feature page no ID. Its attachments are named with the key {key}")
 }

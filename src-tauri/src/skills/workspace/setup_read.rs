@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::feature_key::feature_key;
 use super::linked::LinkSource;
 use super::links::page_link;
 use super::registry::{load, new_registry, Registry, WikiBlock};
@@ -61,39 +62,10 @@ pub(crate) async fn find_feature_page(c: &AdoClient, w: &WikiRef, path: &str, gu
     }
 }
 
-/// The number in a `Feature <number>` page name: the last segment that has one wins.
-/// Kept as it was until setup makes a key from the path (replaced then).
-fn number_in_path(path: &str) -> Option<i64> {
-    static FEATURE_NUMBER: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)Feature[ -]+(\d+)\b").expect("feature number pattern"));
-    path.split('/').rev().find_map(|seg| FEATURE_NUMBER.captures(seg).and_then(|c| c[1].parse().ok()))
-}
-
-/// The feature's attachment key: the page's id, or the `Feature <number>` in its path.
-fn feature_id_of(feature: &VersionedPage) -> Result<FeatureKey, Failure> {
-    feature.id.or_else(|| number_in_path(&feature.path)).map(FeatureKey::from).ok_or_else(|| {
-        fail(
-            400,
-            format!(
-                "The page {} has no ID in Azure DevOps and its path names no 'Feature <number>' page, so its attachments cannot be named. Give a page under a 'Feature <number>' page",
-                feature.path
-            ),
-        )
-    })
-}
-
 /// Read the feature page and the tree under it.
-/// `stored_id` is the id a refresh already holds: the path is then taken as it is and no id is needed.
-async fn read_feature(
-    c: &AdoClient,
-    w: &WikiRef,
-    feature_path: &str,
-    stored_id: Option<&FeatureKey>,
-) -> Result<(VersionedPage, TreeNode), Failure> {
-    let feature = find_feature_page(c, w, feature_path, stored_id.is_none()).await?;
-    if stored_id.is_none() {
-        feature_id_of(&feature)?;
-    }
+/// `guess` is false for a refresh by name: the stored path is taken as it is.
+async fn read_feature(c: &AdoClient, w: &WikiRef, feature_path: &str, guess: bool) -> Result<(VersionedPage, TreeNode), Failure> {
+    let feature = find_feature_page(c, w, feature_path, guess).await?;
     let tree = c.wiki_tree(w, &feature.path).await.map_err(|e| ado_text(&e))?;
     Ok((feature, tree))
 }
@@ -266,10 +238,10 @@ async fn setup_inner(
         (None, Some((_, reg))) => Some(reg.wiki.feature_id.clone()),
         _ => None,
     };
-    let (feature, tree) = read_feature(c, &w, &feature_path, stored_id.as_ref()).await?;
+    let (feature, tree) = read_feature(c, &w, &feature_path, stored_id.is_none()).await?;
     let feature_id = match stored_id {
         Some(id) => id,
-        None => feature_id_of(&feature)?,
+        None => feature_key(&normalize_path(&feature.path), feature.id),
     };
     let folder = match &named {
         Some((f, _)) => f.clone(),

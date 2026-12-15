@@ -17,12 +17,13 @@ use super::registry::{
 };
 use super::sorting::{Placed, Waiting};
 use super::stages::{StageSpec, ATTACHMENT_TYPES, STAGES};
+use super::feature_key::{feature_key, no_id_note, own_key_move, take_own_key};
 use super::{feature_dir_in, join_no_links, valid_feature, FeatureKey};
 use crate::ado::wiki_read::{TreeNode, VersionedPage};
 use crate::fs_safe::{plain_folder_name, safe_entry};
 
 pub const NO_REQUIREMENT: &str = "No page under the feature page was taken as a requirement";
-pub const STALE_REASON: &str = "a requirement or solution page changed on the wiki";
+pub const STALE_REASON: &str = "the requirement or solution documents changed";
 const INPUT_FOLDERS: [&str; 2] = ["requirement", "solution"];
 const ATTACHMENTS_FOLDER: &str = INPUT_FILES;
 const MAX_ATTACHMENT_NAME_BYTES: usize = 200;
@@ -336,7 +337,9 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
             notes.push("A recorded document had a name that was not safe and was left alone".to_string());
         }
     }
-    let feature_id = reg.wiki.feature_id.clone();
+    // The key the stages will be named with: this workspace's own, if it takes it (see `take_own_key`).
+    let own = feature_key(&new_path, snap.feature.id);
+    let feature_id = own_key_move(reg, &own).unwrap_or_else(|| reg.wiki.feature_id.clone());
     let mut actions = BTreeMap::new();
     let mut fetch = Vec::new();
     let linked = linked_fetch(dir, &inputs);
@@ -354,7 +357,7 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
         actions.insert(spec.key, action);
     }
     if inputs_changed {
-        notes.push("A requirement or solution page changed on the wiki since the last setup".to_string());
+        notes.push("The requirement or solution documents changed since the last setup".to_string());
     }
     Ok(SetupPlan { actions, fetch, linked, notes, inputs_changed })
 }
@@ -470,6 +473,14 @@ pub fn apply_setup(
         }
     }
     reg.inputs = new_inputs;
+
+    // The key first: the stages are named with the key that results.
+    let moved = take_own_key(reg, feature_key(&new_path, snap.feature.id), today);
+    match moved {
+        Some(note) => notes.push(note),
+        None if first && reg.wiki.feature_id.is_made() => notes.push(no_id_note(&reg.wiki.feature_id)),
+        None => {}
+    }
 
     // Stages.
     let feature_id = reg.wiki.feature_id.clone();

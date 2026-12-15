@@ -180,8 +180,8 @@ fn changed_input_marks_stale() {
     let (plan, out) = step(dir.path(), &mut reg, &second, None);
     assert!(plan.inputs_changed);
     assert_eq!(out["stages"]["analysis"]["state"], "stale");
-    assert_eq!(out["stages"]["analysis"]["because"], "a requirement or solution page changed on the wiki");
-    assert!(out["notes"].to_string().contains("changed on the wiki since the last setup"));
+    assert_eq!(out["stages"]["analysis"]["because"], "the requirement or solution documents changed");
+    assert!(out["notes"].to_string().contains("The requirement or solution documents changed since the last setup"));
     assert_eq!(std::fs::read_to_string(dir.path().join("requirement/Doc A.md")).unwrap(), "alpha 2");
 }
 

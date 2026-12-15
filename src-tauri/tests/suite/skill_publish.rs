@@ -1083,7 +1083,7 @@ mod publish_run {
         let _g = serial::skill_ask();
         let (t, dir) = root();
         let (s, mut reg) = published_wiki(&dir).await;
-        reg.stages.analysis.stale = Some("a requirement or solution page changed on the wiki".into());
+        reg.stages.analysis.stale = Some("the requirement or solution documents changed".into());
         save(&dir, &mut reg).unwrap();
         assert_eq!(load(&dir).unwrap().unwrap().stages.analysis.state, "stale");
         let answerer = answer_when_asked(true);
