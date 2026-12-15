@@ -1,10 +1,11 @@
 //! The journeys layout as data: the same placement and routing that draw the
 //! wiki picture (`route.rs`), handed to the screen so it draws the same
-//! layout rather than a second one of its own.
+//! layout rather than a second one of its own. Only the row height differs:
+//! the screen's rows are `SCREEN_RH` tall, the picture's `RH`.
 
 use serde::Serialize;
 
-use super::route::{band_x, base_width, label_at, lane_span, route, Grid, RH};
+use super::route::{band_x, base_width, label_at, lane_span, route, Grid};
 use super::validate::{Kind, Layout};
 use crate::skills::draw::pyfmt::py_str;
 
@@ -13,6 +14,10 @@ use crate::skills::draw::pyfmt::py_str;
 pub const ORIGIN_Y: f64 = 116.0;
 /// `LANE_HEAD - 6`: a lane's top to its first row's top.
 pub const LANE_TITLE: f64 = 38.0;
+/// The screen's row height. The wiki picture keeps `RH` (150), the skill's
+/// own spacing; the screen packs rows closer so a journey reads at a glance.
+/// A decision (84 tall) plus its chips still fits with room for the edge labels.
+pub const SCREEN_RH: i64 = 120;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -111,15 +116,21 @@ pub struct JourneyGeometry {
     pub edges: Vec<JourneyEdge>,
 }
 
-/// Places a validated layout. Nodes, rows, lanes and routes are the ones the
-/// wiki picture draws, moved up by `ORIGIN_Y`; edges keep the layout's order
+/// Places a validated layout for the screen. Nodes, rows, lanes and routes are
+/// the ones the wiki picture draws with rows `SCREEN_RH` tall, moved up by
+/// `ORIGIN_Y`; edges keep the layout's order
 /// and nodes come in reading order (lane by lane, then row, then column).
 ///
 /// The width is the picture's before its legend: when an "Existing" step
 /// widens the SVG to fit its legend entry, the screen's lanes are narrower
 /// than the SVG's, since that band is left off the screen.
 pub fn place(layout: &Layout) -> JourneyGeometry {
-    let g = Grid::of(layout);
+    place_rows(layout, SCREEN_RH)
+}
+
+/// `place` with rows `rh` tall: `route::RH` gives exactly the wiki picture's layout.
+pub fn place_rows(layout: &Layout, rh: i64) -> JourneyGeometry {
+    let g = Grid::with_rows(layout, rh);
     let width = base_width(&g) as f64;
     let height = (g.y_end + 30) as f64 - ORIGIN_Y;
     let band = band_x(layout.lanes_from_col);
@@ -128,8 +139,8 @@ pub fn place(layout: &Layout) -> JourneyGeometry {
         .row_y
         .iter()
         .map(|cy| JourneyRow {
-            y: cy - RH as f64 / 2.0 - ORIGIN_Y,
-            h: RH as f64,
+            y: cy - rh as f64 / 2.0 - ORIGIN_Y,
+            h: rh as f64,
         })
         .collect();
 
