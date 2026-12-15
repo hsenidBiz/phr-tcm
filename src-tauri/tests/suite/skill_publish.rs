@@ -142,7 +142,8 @@ fn first_publish_plans_creates() {
     assert!(p.pages[1].new_text.contains("](/Feature/Test-Analysis/Test-analysis)"));
     assert!(p.changed);
     assert!(p.comment.is_none());
-    let j = dry_run_json(&p);
+    let j = dry_run_json(&p, &[]);
+    assert_eq!(j["notes"], serde_json::json!([]));
     assert_eq!(j["dry_run"], true);
     assert_eq!(j["parent_page"]["action"], "create");
     assert_eq!(j["attachments"][1]["file"], "test-analysis/journeys.svg");
@@ -165,7 +166,7 @@ fn unchanged_svg_keeps_name() {
     let p = plan(dir.path(), &reg, &fresh()).unwrap();
     assert_eq!(p.names["journeys.svg"], "F1234-journeys-v1.svg");
     assert_eq!(p.uploads, vec![("journeys.json".to_string(), 1)]);
-    assert_eq!(dry_run_json(&p)["attachments"][1]["action"], "keep");
+    assert_eq!(dry_run_json(&p, &[])["attachments"][1]["action"], "keep");
 }
 
 #[test]
@@ -213,7 +214,7 @@ fn nothing_changed() {
     assert!(p.pages.iter().all(|pg| pg.action == "unchanged" && pg.old_text.is_none()));
     assert!(p.uploads.is_empty());
     assert_eq!(p.names["journeys.svg"], "F1234-journeys-v1.svg");
-    assert_eq!(dry_run_json(&p)["parent_page"]["action"], "exists");
+    assert_eq!(dry_run_json(&p, &[])["parent_page"]["action"], "exists");
     // The wiki holding CRLF is the same text.
     let mut cur = published_current(&first);
     let crlf = first.pages[0].new_text.replace('\n', "\r\n");
@@ -239,7 +240,7 @@ fn an_edited_page_is_an_update_with_the_old_text() {
     assert_eq!(p.pages[1].old_text.as_deref(), Some(old.as_str()), "the wiki's text, line endings as LF");
     assert!(p.pages[1].diff_omitted.is_none());
     assert_ne!(p.pages[1].old_text.as_deref(), Some(p.pages[1].new_text.as_str()));
-    let j = dry_run_json(&p);
+    let j = dry_run_json(&p, &[]);
     assert_eq!(j["pages"][1]["old_text"], old);
     assert_eq!(j["pages"][1]["new_text"], p.pages[1].new_text);
     assert!(j["pages"][1]["diff_omitted"].is_null());
@@ -261,7 +262,7 @@ fn an_oversized_page_gets_diff_omitted() {
     assert!(p.pages[1].old_text.is_none());
     assert_eq!(p.pages[1].diff_omitted, Some(DIFF_OMITTED));
     assert_eq!(DIFF_OMITTED, "too large to show the changes");
-    assert_eq!(dry_run_json(&p)["pages"][1]["diff_omitted"], DIFF_OMITTED);
+    assert_eq!(dry_run_json(&p, &[])["pages"][1]["diff_omitted"], DIFF_OMITTED);
 }
 
 #[test]
@@ -280,7 +281,7 @@ fn an_oversized_new_page_gets_diff_omitted() {
     assert_eq!(p.pages[1].action, "update");
     assert!(p.pages[1].old_text.is_none());
     assert_eq!(p.pages[1].diff_omitted, Some(DIFF_OMITTED));
-    assert!(dry_run_json(&p)["pages"][1]["new_text"].is_null(), "a page over the cap is not repeated in the answer");
+    assert!(dry_run_json(&p, &[])["pages"][1]["new_text"].is_null(), "a page over the cap is not repeated in the answer");
 }
 
 #[test]
@@ -424,7 +425,7 @@ fn plan_carries_the_comment_and_the_task() {
     let (id, lines) = p.comment.clone().unwrap();
     assert_eq!(id, 42);
     assert_eq!(lines[0].0, "Test analysis uploaded to the wiki.");
-    let j = dry_run_json(&p);
+    let j = dry_run_json(&p, &[]);
     assert_eq!(j["comment"]["task"], 42);
     assert_eq!(j["comment"]["title"], "Do <it>");
     assert_eq!(j["comment"]["type"], "Task");
@@ -523,11 +524,14 @@ fn the_registry_is_bound_to_its_folder() {
         assert_eq!(paths_to_read(dir.path(), &reg, &ANALYSIS).unwrap_err(), mismatch, "{path}");
         assert_eq!(plan(dir.path(), &reg, &fresh()).unwrap_err(), mismatch);
     }
-    // The slug with the page id is the other name setup may have picked.
+    // The slug with a key is the other name setup may have picked, whichever key it was then.
     let dir = ws_named("feature-1234");
     analysis(dir.path());
     assert!(paths_to_read(dir.path(), &registry(), &ANALYSIS).is_ok());
     let dir = ws_named("feature-9999");
+    analysis(dir.path());
+    assert!(paths_to_read(dir.path(), &registry(), &ANALYSIS).is_ok());
+    let dir = ws_named("other-1234");
     analysis(dir.path());
     assert_eq!(paths_to_read(dir.path(), &registry(), &ANALYSIS).unwrap_err(), mismatch);
 }
@@ -563,17 +567,29 @@ fn a_withheld_create_page_says_so() {
 ".repeat(200 * 1024));
     let p = plan(dir.path(), &registry(), &fresh()).unwrap();
     assert_eq!(p.pages[1].action, "create");
-    let j = dry_run_json(&p);
+    let j = dry_run_json(&p, &[]);
     assert!(j["pages"][1]["new_text"].is_null());
     assert_eq!(j["pages"][1]["diff_omitted"], DIFF_OMITTED);
     assert!(j["pages"][0]["diff_omitted"].is_null());
 }
 
 /// The whole route: the person's yes in TCM, then the writes, against a mock wiki.
+#[test]
+fn folder_fits_takes_the_slug_or_any_key_suffix() {
+    use v2_lib::skills::workspace::folder_fits;
+    assert!(folder_fits("geo-fencing", "/X/Geo Fencing"));
+    assert!(folder_fits("geo-fencing-135592", "/X/Geo Fencing"));
+    assert!(folder_fits("geo-fencing-p0ec3f5f6", "/X/Geo Fencing"));
+    assert!(!folder_fits("other-135592", "/X/Geo Fencing"));
+    assert!(!folder_fits("geo-fencing-q1", "/X/Geo Fencing"));
+    // A leading zero does not survive the key: the folder is not the one setup would name.
+    assert!(!folder_fits("geo-fencing-0135592", "/X/Geo Fencing"));
+}
+
 mod publish_run {
     use std::time::Duration;
 
-    use serde_json::Value;
+    use serde_json::{json, Value};
     use v2_lib::ado::AdoClient;
     use v2_lib::skills::ask::{self, answer, AskAnswer};
     use v2_lib::skills::workspace::publish::{registry_org_is, skill_publish_with};
@@ -590,7 +606,11 @@ mod publish_run {
     const PARENT: &str = "/Feature/Test Analysis";
 
     async fn get_page(s: &MockServer, p: &str, content: Option<&str>, etag: &str) {
-        let mut b = serde_json::json!({"id": 5, "path": p});
+        get_page_with_id(s, p, content, etag, 5).await;
+    }
+
+    async fn get_page_with_id(s: &MockServer, p: &str, content: Option<&str>, etag: &str, id: i64) {
+        let mut b = serde_json::json!({"id": id, "path": p});
         if let Some(c) = content {
             b["content"] = c.into();
         }
@@ -612,9 +632,9 @@ mod publish_run {
             .await;
     }
 
-    /// The feature page is there, found by its path (publish no longer asks for it by id).
+    /// The feature page is there, found by its path, and its id is `block()`'s key (so no key moves).
     async fn feature_id(s: &MockServer) {
-        get_page(s, "/Feature", None, "\"f\"").await;
+        get_page_with_id(s, "/Feature", None, "\"f\"", 1234).await;
     }
 
     /// A wiki that has the root page only, takes every write, and knows task 5.
@@ -729,6 +749,87 @@ mod publish_run {
         assert_eq!(code, 200, "{out}");
         assert_eq!(out["dry_run"], true);
         assert_eq!(out["answer"], "timed_out");
+        assert_eq!(out["notes"], json!([MOVE_NOTE]));
+    }
+
+    const MOVE_NOTE: &str = "The key in the attachment names changed from 135592 to 1234. No attachment had the old one";
+
+    fn with_key(dir: &Path, key: i64) {
+        let mut reg = load(dir).unwrap().unwrap();
+        reg.wiki.feature_id = key.into();
+        save(dir, &mut reg).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_dry_run_shows_the_key_move_and_saves_nothing() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        with_key(&dir, 135592);
+        let before = std::fs::read_to_string(dir.join(REGISTRY)).unwrap();
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_millis(50)).await;
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["notes"], json!([MOVE_NOTE]));
+        assert!(out["attachments"].to_string().contains("F1234-journeys-v1.svg"), "{out}");
+        assert_eq!(std::fs::read_to_string(dir.join(REGISTRY)).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn yes_moves_the_key_and_the_result_says_so() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        with_key(&dir, 135592);
+        let answerer = answer_when_asked(true);
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_secs(5)).await;
+        answerer.await.unwrap();
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["notes"], json!([MOVE_NOTE]));
+        let w = writes(&s).await;
+        assert!(w.contains(&"PUT attach F1234-journeys-v1.svg".to_string()), "{w:?}");
+        let reg = load(&dir).unwrap().unwrap();
+        assert_eq!(reg.wiki.feature_id, 1234.into());
+        assert!(reg.ledger.iter().any(|l| l.contains("attachment key changed from 135592 to 1234")), "{:?}", reg.ledger);
+    }
+
+    #[tokio::test]
+    async fn the_key_stays_once_an_attachment_has_its_name() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let (t, dir) = root();
+        let mut reg = load(&dir).unwrap().unwrap();
+        reg.wiki.feature_id = 135592.into();
+        reg.stages.analysis.attachments.insert(
+            "journeys.svg".into(),
+            AttRec { name: Some("F135592-journeys-v1.svg".into()), n: 1, sha: Some("old".into()) },
+        );
+        save(&dir, &mut reg).unwrap();
+        let (code, out) = run(&s, t.path(), BODY, Duration::from_millis(50)).await;
+        assert_eq!(code, 200, "{out}");
+        assert_eq!(out["notes"], json!([]));
+        let names = out["attachments"].to_string();
+        assert!(names.contains("F135592-journeys-v"), "{names}");
+        assert!(!names.contains("F1234-"), "{names}");
+    }
+
+    #[tokio::test]
+    async fn a_folder_named_with_the_old_key_still_publishes() {
+        let _g = serial::skill_ask();
+        let s = wiki().await;
+        let t = tempfile::tempdir().unwrap();
+        let name = v2_lib::skills::workspace::folder_candidates("/Feature", &135592.into())[1].clone();
+        assert_eq!(name, "feature-135592");
+        let dir = t.path().join(&name);
+        std::fs::create_dir_all(&dir).unwrap();
+        analysis(&dir);
+        let mut reg = registry();
+        reg.wiki.feature_id = 135592.into();
+        save(&dir, &mut reg).unwrap();
+        let body = r#"{"feature":"feature-135592","stage":"analysis"}"#;
+        let (code, out) = run(&s, t.path(), body, Duration::from_millis(50)).await;
+        assert_eq!(code, 200, "{out}");
+        assert!(!out.to_string().contains("does not match"), "{out}");
+        assert_eq!(out["notes"], json!([MOVE_NOTE]));
     }
 
     #[tokio::test]

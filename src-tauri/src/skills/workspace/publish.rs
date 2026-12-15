@@ -21,6 +21,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::feature_key::{feature_key, take_own_key};
 use super::links::{attachment_link, attachment_name, page_url, stage_page_links};
 use super::publish_progress::Progress;
 use super::publish_plan::{dry_run_json, parent_path, paths_to_read, plan_publish, Current, PublishPlan};
@@ -239,22 +240,34 @@ async fn publish_inner(
     let w = WikiRef { org: org.trim().to_string(), project: reg.wiki.project.clone(), wiki: reg.wiki.wiki.clone() };
 
     let cur = read_current(c, &w, &dir, &reg, &spec, task).await?;
-    let plan = plan_publish(&dir, &reg, &spec, &cur).map_err(|e| {
+    // The registry's project and wiki decide where pages go: its feature page must be there. The check is
+    // by path: a feature number taken from the path is not a page id.
+    let feature_path = normalize_path(&reg.wiki.feature_path);
+    let page = match c.wiki_page_versioned(&w, &feature_path, false).await {
+        Ok(Some(page)) => page,
+        // No page: if the plan finds the wiki itself missing, that is the better answer.
+        Ok(None) => {
+            return Err(match plan_publish(&dir, &reg, &spec, &cur) {
+                Err(e) if e == super::publish_plan::WIKI_NOT_FOUND => fail(404, e),
+                _ => fail(400, NOT_THIS_FEATURE),
+            })
+        }
+        Err(e) => return Err(ado_text(&e)),
+    };
+    // The workspace takes the page's own key while no attachment has a name. Here that is only a
+    // picture on a copy: nothing is saved before the person says yes.
+    let own = feature_key(&feature_path, page.id);
+    let mut planned = reg.clone();
+    let notes: Vec<String> = take_own_key(&mut planned, own.clone(), &today()).into_iter().collect();
+    let plan = plan_publish(&dir, &planned, &spec, &cur).map_err(|e| {
         if e == super::publish_plan::WIKI_NOT_FOUND {
             fail(404, e)
         } else {
             fail(400, e)
         }
     })?;
-    // The registry's project and wiki decide where pages go: its feature page must be there. The check is
-    // by path: a feature number taken from the path is not a page id.
-    match c.wiki_page_versioned(&w, &normalize_path(&reg.wiki.feature_path), false).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return Err(fail(400, NOT_THIS_FEATURE)),
-        Err(e) => return Err(ado_text(&e)),
-    }
     let stale = stage_of(&reg, &spec).stale.as_deref().is_some_and(|s| !s.is_empty());
-    let mut dry = dry_run_json(&plan);
+    let mut dry = dry_run_json(&plan, &notes);
     dry["wiki"] = json!({ "project": reg.wiki.project, "wiki": reg.wiki.wiki, "parent_page": plan.parent.0 });
     if !plan.changed && !stale {
         let mut out = not_sent(dry, None);
@@ -308,6 +321,8 @@ async fn publish_inner(
     if reg_now.wiki != reg.wiki || now.pages != before.pages || now.attachments != before.attachments {
         return Err(fail(409, CHANGED_WHILE_WAITING));
     }
+    // Only now is the move kept: execute_in saves it, with its line in the ledger.
+    take_own_key(&mut reg_now, own, &today());
     let again = plan_publish(&dir, &reg_now, &spec, &cur).map_err(|_| fail(409, CHANGED_WHILE_WAITING))?;
     if again != plan {
         return Err(fail(409, CHANGED_WHILE_WAITING));
@@ -315,10 +330,15 @@ async fn publish_inner(
     // The comment goes to the task's own project (from Azure DevOps), else to the signed-in one.
     let result = execute_in(c, &w, project, &dir, &mut reg_now, &again, &cur, &today()).await;
     crate::skills::events::workspace_changed(feature);
-    result.map_err(|m| {
-        crate::applog::warn(format!("skills: publish stopped: {m}"));
-        fail(502, m)
-    })
+    result
+        .map(|mut out| {
+            out["notes"] = json!(notes);
+            out
+        })
+        .map_err(|m| {
+            crate::applog::warn(format!("skills: publish stopped: {m}"));
+            fail(502, m)
+        })
 }
 
 /// Do what the plan says, in the published script's order: the attachments, the

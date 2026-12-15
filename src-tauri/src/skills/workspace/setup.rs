@@ -597,6 +597,17 @@ pub fn folder_candidates(feature_path: &str, key: &FeatureKey) -> [String; 2] {
     [cut(&base, MAX_FOLDER_CHARS), format!("{}{suffix}", cut(&base, MAX_FOLDER_CHARS.saturating_sub(suffix.len())))]
 }
 
+/// The folder is this feature's: the plain slug, or the slug and a key suffix that parses as a
+/// FeatureKey. The key a folder was named with may have moved since, so the current key is not asked.
+pub fn folder_fits(folder: &str, feature_path: &str) -> bool {
+    if folder == folder_candidates(feature_path, &FeatureKey::Id(0))[0] {
+        return true;
+    }
+    folder.rsplit_once('-').is_some_and(|(_, suffix)| {
+        FeatureKey::parse(suffix).is_some_and(|k| folder_candidates(feature_path, &k)[1] == folder)
+    })
+}
+
 /// The feature's folder under the work root: its slug, or the slug with the
 /// page id when that name is a Windows device name or another feature's.
 pub fn pick_folder(work_root: &Path, feature_path: &str, key: &FeatureKey) -> Result<String, String> {

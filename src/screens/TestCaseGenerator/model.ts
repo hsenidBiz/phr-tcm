@@ -334,6 +334,7 @@ export type PublishView = {
   pages: PublishPage[];
   attachments: { file: string; name: string; action: "upload" | "keep" }[];
   loose: string[];
+  notes: string[];
   comment: { task: number; title: string | null; type: string | null; text: string } | null;
 };
 
@@ -380,6 +381,12 @@ export function readPublishPlan(payload: unknown): PublishView | null {
       attachments.push({ file: a.file, name: a.name, action: a.action });
     }
   }
+  let notes: string[] = [];
+  if (payload.notes !== undefined && payload.notes !== null) {
+    // Fail closed: a note the panel cannot read must not pass as no note.
+    if (!Array.isArray(payload.notes) || !payload.notes.every((n) => typeof n === "string")) return null;
+    notes = payload.notes as string[];
+  }
   let comment: PublishView["comment"] = null;
   if (payload.comment !== undefined && payload.comment !== null) {
     if (!isObj(payload.comment) || typeof payload.comment.task !== "number" || typeof payload.comment.text !== "string") {
@@ -398,6 +405,7 @@ export function readPublishPlan(payload: unknown): PublishView | null {
     pages,
     attachments,
     loose: strings(payload.links_left_as_they_are),
+    notes,
     comment,
   };
 }

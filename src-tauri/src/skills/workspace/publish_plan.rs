@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::links::{attachment_name, link_targets, page_path, page_url, stage_page_links, to_wiki, unknown_links};
 use super::registry::{blocked, LOCAL_ONLY, file_sha, read_cases, refresh, stage_files, stage_of, Registry};
-use super::setup::folder_candidates;
+use super::setup::folder_fits;
 use super::stages::{StageSpec, ANALYSIS, STAGES};
 use crate::skills::answers::guard::answers_removed;
 use super::join_no_links;
@@ -122,7 +122,7 @@ fn check_wiki(dir: &Path, reg: &Registry) -> Result<(), String> {
         return Err("The workspace record names a wiki Test Case Manager cannot use: run skill_setup again.".to_string());
     }
     let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if !folder_candidates(&w.feature_path, &w.feature_id).iter().any(|c| c == folder) {
+    if !folder_fits(folder, &w.feature_path) {
         return Err("This workspace does not match its feature page: run skill_setup again.".to_string());
     }
     Ok(())
@@ -301,7 +301,7 @@ pub fn plan_publish(dir: &Path, reg: &Registry, stage: &StageSpec, cur: &Current
 }
 
 /// The dry-run answer of the published script, plus the texts for showing the changes.
-pub fn dry_run_json(p: &PublishPlan) -> Value {
+pub fn dry_run_json(p: &PublishPlan, notes: &[String]) -> Value {
     let folder = STAGES.iter().find(|s| s.key == p.stage).map_or("", |s| s.folder);
     let attachments: Vec<Value> = p
         .names
@@ -350,5 +350,6 @@ pub fn dry_run_json(p: &PublishPlan) -> Value {
         "links_left_as_they_are": p.loose,
         "comment": comment,
         "changed": p.changed,
+        "notes": notes,
     })
 }

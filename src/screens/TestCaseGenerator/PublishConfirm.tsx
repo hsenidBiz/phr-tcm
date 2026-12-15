@@ -32,6 +32,13 @@ export default function PublishConfirm({ plan }: { plan: PublishView }) {
           <WikiPageDiff page={page} />
         </section>
       ))}
+      {plan.notes.length > 0 && (
+        <ul aria-label="Notes" className="text-sm text-muted">
+          {plan.notes.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
+      )}
       {plan.attachments.length > 0 && (
         <table aria-label="Files attached" className="w-full text-left text-xs">
           <thead className="text-muted">
