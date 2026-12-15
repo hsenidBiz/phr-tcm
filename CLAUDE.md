@@ -194,9 +194,10 @@ before pushing anyway.
   parses as a pathspec; and a failing cleanup command later in the same
   block aborts it so the commit silently never lands. Confirm with
   `git log -1`.
-- **Releases: run `scripts/release-v2.ps1 -Version X.Y.Z`.** It gates
-  (cargo test + vitest + a production build), pushes source **first**,
-  builds, packs with Velopack, and publishes to `hsenidBiz/phr-tcm`.
+- **Releases: run `scripts/release-v2.ps1 -Version X.Y.Z`.** It builds the
+  frontend, compiles the app in the background while the gates (cargo
+  test + vitest) run, pushes source **first** once they pass, waits for
+  the app build, packs with Velopack, and publishes to `hsenidBiz/phr-tcm`.
   Never publish without the source pushed. A failed upload is
   fatal — half-published is what strands people — and the fix is to re-run
   the one named upload, never the whole release. A version `X.Y.Z-beta.N`
