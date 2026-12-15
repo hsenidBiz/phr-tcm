@@ -59,7 +59,7 @@ if ($IsBeta) { $uploadArgs += "--pre" }
 # part of a stable build after the compile (owner, 2026-11-10), and the MSI
 # one refuses a beta's non-numeric prerelease label anyway.
 $buildArgs = @("run", "tauri", "build", "--", "--no-bundle")
-# The gates below already ran the production frontend build on this exact
+# The production frontend build runs first (see below) on this exact
 # tree, so `tauri build` does not run it a second time: this config drops its
 # beforeBuildCommand. With -SkipChecks nothing has built it, so Tauri still
 # does.
@@ -124,38 +124,72 @@ Write-Host "Building on $jobs of $total cores at below-normal priority."
 # ever removes cache, and does nothing while another cargo is running.
 & (Join-Path $PSScriptRoot "trim-cargo-cache.ps1")
 
+# --- Frontend, then the app build alongside the gates -------------------------
+# The app build and the test gates used to run one after the other (8.5 min
+# of release compile after 13 min of tests). They do not depend on each
+# other, so the app now compiles in the background WHILE the tests run.
+# Nothing about the binary changes: same tree, same command, same config.
+# What keeps it safe: nothing is pushed or published until every gate has
+# passed, and a failed gate kills the background build. Debug (tests) and
+# release (app) builds live in separate target folders with separate locks.
+#
+# The PRODUCTION frontend build runs first, before anything else and before
+# the push - not just as a side effect of `tauri build`. tsc and vitest never
+# compile the CSS, so a broken stylesheet passes both and only dies in the
+# bundler. That is exactly what happened on 1.17.8: a stray */ closed a
+# comment early, every test was green, the source went to master, and the
+# build failed a step later. The app embeds dist/, so it must exist before
+# the app build starts.
+Push-Location $v2
+if (-not $SkipChecks) {
+    npm run build
+    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "production build failed - nothing pushed" }
+}
+$buildLog = Join-Path $v2 "src-tauri\target\release-app-build.log"
+New-Item -ItemType Directory -Force (Split-Path $buildLog) | Out-Null
+$buildCmd = "npm " + (($buildArgs | ForEach-Object { if ($_ -match ' ') { '"' + $_ + '"' } else { $_ } }) -join ' ')
+$build = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "$buildCmd > `"$buildLog`" 2>&1") `
+    -WorkingDirectory $v2 -NoNewWindow -PassThru
+# PS 5.1 only reports ExitCode for a process whose handle was taken early.
+$null = $build.Handle
+Write-Host "App build started in the background (log: src-tauri\target\release-app-build.log)."
+Pop-Location
+
+function Stop-AppBuild {
+    # Only the build this script started, by its process id and its children.
+    if ($build -and -not $build.HasExited) { & taskkill /PID $build.Id /T /F 2>$null | Out-Null }
+}
+
 # --- Gates -----------------------------------------------------------------
 if (-not $SkipChecks) {
     Push-Location (Join-Path $v2 "src-tauri")
     cargo test -j $jobs -- --test-threads=$jobs
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "cargo test failed" }
+    if ($LASTEXITCODE -ne 0) { Pop-Location; Stop-AppBuild; throw "cargo test failed - nothing pushed" }
     Pop-Location
     Push-Location $v2
+    # The frontend was built before the tests, so a test that rewrites a
+    # tracked file (the bindings generator, when bindings.ts is stale) would
+    # leave the build and the pushed source disagreeing. Refuse instead.
+    $dirty = @(git status --porcelain --untracked-files=no)
+    if ($dirty.Count -gt 0) { Pop-Location; Stop-AppBuild; throw "The tests changed tracked files ($($dirty -join ', ')): commit them and release again - nothing pushed" }
     npm test -- --maxWorkers=$jobs
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "npm test failed" }
-    # The PRODUCTION build, before the push - not just as a side effect of
-    # `tauri build` afterwards. tsc and vitest never compile the CSS, so a
-    # broken stylesheet passes both and only dies in the bundler. That is
-    # exactly what happened on 1.17.8: a stray */ closed a comment early,
-    # every test was green, the source went to master, and the build failed
-    # a step later - leaving master briefly unbuildable, which is the one
-    # thing the source-first rule exists to prevent.
-    npm run build
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "production build failed - nothing pushed" }
+    if ($LASTEXITCODE -ne 0) { Pop-Location; Stop-AppBuild; throw "npm test failed - nothing pushed" }
     Pop-Location
 }
 
-# --- Source first, then build -----------------------------------------
+# --- Source first, then publish ----------------------------------------
 Push-Location $v2
 # Both repositories carry the same source: the company one (origin) and
 # the personal one. A release is never published from source only one has.
 foreach ($remote in @("origin", "personal")) {
     git push $remote HEAD
-    if ($LASTEXITCODE -ne 0) { Pop-Location; throw "git push $remote failed - source must be pushed to both repositories before publishing" }
+    if ($LASTEXITCODE -ne 0) { Pop-Location; Stop-AppBuild; throw "git push $remote failed - source must be pushed to both repositories before publishing" }
 }
 
-& npm @buildArgs
-if ($LASTEXITCODE -ne 0) { Pop-Location; throw "tauri build failed" }
+if (-not $build.HasExited) { Write-Host "Waiting for the app build to finish." }
+$build.WaitForExit()
+Get-Content $buildLog -Tail 15
+if ($build.ExitCode -ne 0) { Pop-Location; throw "tauri build failed (exit $($build.ExitCode)) - see src-tauri\target\release-app-build.log" }
 Pop-Location
 
 # --- Pack ------------------------------------------------------------------
