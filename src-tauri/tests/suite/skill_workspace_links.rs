@@ -82,8 +82,8 @@ fn round_trip() {
 
 #[test]
 fn lazy_split_matches_python() {
-    // Python printed: ('![a](a-v1.svg) b-v1.svg.png x c d.svg\n/.attachments/F999-j-v1.svg',
-    //   {'a-v1.svg': ('F1234-a-v1-v2.svg', 2), 'b-v1.svg.png': ('F1234-b-v1.svg-v3.png', 3), 'c d.svg': ('F1234-c d-v2.svg', 2)})
+    // Python printed: ('![a](a-v1.svg) b-v1.svg.png x c d.svg\nj.svg',
+    //   {'a-v1.svg': ('F1234-a-v1-v2.svg', 2), 'b-v1.svg.png': ('F1234-b-v1.svg-v3.png', 3), 'c d.svg': ('F1234-c d-v2.svg', 2), 'j.svg': ('F999-j-v1.svg', 1)})
     let t = "![a](/.attachments/F1234-a-v1-v2.svg) /.attachments/F1234-b-v1.svg-v3.png x /.attachments/F1234-c%20d-v2.svg\n/.attachments/F999-j-v1.svg";
     let (down, found) = from_wiki(t, &BTreeMap::new());
     assert_eq!(down, "![a](a-v1.svg) b-v1.svg.png x c d.svg\nj.svg");

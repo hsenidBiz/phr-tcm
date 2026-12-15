@@ -337,7 +337,6 @@ pub fn plan_setup(dir: &Path, reg: &Registry, snap: &Snapshot, prefer: Option<Pr
             notes.push("A recorded document had a name that was not safe and was left alone".to_string());
         }
     }
-    let feature_id = reg.wiki.feature_id.clone();
     let mut actions = BTreeMap::new();
     let mut fetch = Vec::new();
     let linked = linked_fetch(dir, &inputs);
@@ -473,7 +472,6 @@ pub fn apply_setup(
     reg.inputs = new_inputs;
 
     // Stages.
-    let feature_id = reg.wiki.feature_id.clone();
     for spec in STAGES.iter() {
         let action = plan.actions.get(spec.key).map(String::as_str).unwrap_or("nothing on the wiki");
         let view = stage_view(&new_path, spec, snap);
