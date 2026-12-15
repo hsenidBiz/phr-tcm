@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.20",
+    date: "2026-12-15",
+    items: [
+      "Test Case Generator: the user journeys sit closer together, so more of a journey fits on screen",
+      "Test Case Generator: the Analysis tab's count of waiting questions now sits beside the tab name",
+    ],
+  },
+  {
     version: "2.5.3-beta.19",
     date: "2026-12-14",
     items: [
