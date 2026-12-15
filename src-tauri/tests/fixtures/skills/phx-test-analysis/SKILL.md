@@ -1,7 +1,7 @@
 ---
 name: phx-test-analysis
 description: Use when asked for test analysis of a requirement, with or without its solution design, a user-journey flow diagram mapped to UACs, a question list for the BA or Solution Engineer, or a re-check after answers or new document versions come back.
-argument-hint: "[draft|update] [--requirement <folder>] [--solution <folder>] [--code <folder>] [--knowledge [<source>]] [--module <name>] [--feature <name>] [--area <name>]"
+argument-hint: "[draft|update] [--requirement <folder>] [--solution <folder>] [--code <folder>] [--knowledge [<source>]] [--module <name>] [--feature <name>]"
 ---
 
 # Test analysis: user journeys mapped to UACs
@@ -62,7 +62,7 @@ Both runs start with the input check.
 
 When either is given, or `test-analysis.md` lists code or a knowledge source from an earlier run, read `references/existing-behaviour.md` before the input check and follow it through the run.
 
-`--module <name>`, `--feature <name>` and `--area <name>` name the Module, the Feature and the Area the analysis belongs to. The Area is a part of the feature and is optional. Each name is taken from the argument, or else from the line at the top of `test-analysis.md` from the last run. They are written on that line, as they were given.
+`--module <name>` and `--feature <name>` name the Module and the Feature the analysis belongs to. Each name is taken from the argument, or else from the line at the top of `test-analysis.md` from the last run. They are written on that line, as they were given.
 
 A run, folder, knowledge source or name the user gives in the request counts the same as its word or argument.
 
@@ -81,9 +81,9 @@ Do this before anything else in every run. Show and confirm everything in the ch
 | Update run | a document listed in `test-analysis.md` is not among the documents of this run |
 | Update run | no document listed in `test-analysis.md` has a different version now |
 
-3. Say whether this is the draft run or the update run. On a draft run that replaces files from an earlier run, name those files and say that their questions and answers will be lost. Then show the user the documents of this run in a table: folder, file and version. On an update run, add the version recorded in `test-analysis.md` and mark each document that is new. When the run is in requirement-only mode, say so above the table and give the reason: no `--solution` argument, or no `solution/` folder. Above the table, give the Module, the Feature and the Area. Under the table, name each picture or file a document links that is missing or that you could not read.
+3. Say whether this is the draft run or the update run. On a draft run that replaces files from an earlier run, name those files and say that their questions and answers will be lost. Then show the user the documents of this run in a table: folder, file and version. On an update run, add the version recorded in `test-analysis.md` and mark each document that is new. When the run is in requirement-only mode, say so above the table and give the reason: no `--solution` argument, or no `solution/` folder. Above the table, give the Module and the Feature. Under the table, name each picture or file a document links that is missing or that you could not read.
 4. With no deviation, ask the user for permission to run with these documents, and wait for the answer.
-5. With a deviation, name each one under the table and stop. Ask the user to have a version added to each document that has none, to give the Module or the Feature when none is known, or to put right whatever else deviates. Ask for the Area in the same message, as optional. Do nothing else in the run.
+5. With a deviation, name each one under the table and stop. Ask the user to have a version added to each document that has none, to give the Module or the Feature when none is known, or to put right whatever else deviates. Do nothing else in the run.
 
 Go on with a deviation only when the user tells you to. Then list each one in the opening section of `test-analysis.md` when you write the file at the end of the run.
 

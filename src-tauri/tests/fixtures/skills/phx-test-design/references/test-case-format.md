@@ -4,23 +4,23 @@ Read this file before you write a test case: its title, its steps and its expect
 
 | Part | Format in short |
 |---|---|
-| Title | `{Feature} \| {Area} \| Verify {what is under test and its outcome}` |
+| Title | `{Feature} \| {Functional layer} \| Verify {what is under test and its outcome}` |
 | Step | one specific action: a verb, the control by its label, the exact data |
 | Expected result | what the tester sees, written with "should", "should be" or "should have" |
 
 ## Title
 
 ```
-{Feature} | {Area} | Verify {what is under test and its outcome}
+{Feature} | {Functional layer} | Verify {what is under test and its outcome}
 ```
 
 | Part | What it is | Who writes it |
 |---|---|---|
 | Feature | the Feature's name, as given | the script, from `feature` at the top of `test-cases.json` |
-| Area | the Area's name, as given. Left out, with its bar, when no Area was given. | the script, from `area` |
+| Functional layer | the name of the functional layer the test case is under on the mind map (see Mind map) | the script, from the map |
 | Verify ... | the one thing the test case shows | you, in `title` of the test case |
 
-Write only the part from "Verify" in `title`. Never type the Feature or the Area there.
+Write only the part from "Verify" in `title`. Never type the Feature or the functional layer there.
 
 The part from "Verify":
 

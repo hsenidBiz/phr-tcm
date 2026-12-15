@@ -9,7 +9,7 @@ A test case has one priority and three groups of tags:
 | Priority | you | `priority` of the test case |
 | `functional`, `smoke`, `regression`, `To Be Automated` | you | `tags` of the test case |
 | One `RTM/` tag for each UAC | the script | made from the UACs on the map |
-| Module, Feature slug, Area slug | you, once | the top of `test-cases.json` |
+| Module, Feature slug | you, once | the top of `test-cases.json` |
 
 ## Priority
 
@@ -87,14 +87,13 @@ The script makes these tags from the UAC labels on the branches that lead to the
 
 ## Tags of every test case
 
-Every test case also has the tags of its Module, its Feature and its Area. They are the same for all test cases, so they are written once, at the top of `test-cases.json`:
+Every test case also has the tags of its Module and its Feature. They are the same for all test cases, so they are written once, at the top of `test-cases.json`:
 
 | Tag | Made from | Written in | Example |
 |---|---|---|---|
 | Module | the Module's name, as given | `module` | `Employee Documents` |
 | Feature slug | the Feature, in two or three words, in lower case, joined with hyphens | `feature_slug` | `document-upload` |
-| Area slug | the Area, in the same form. Only when an Area was given. | `area_slug` | `my-documents` |
 
-Write the names themselves in `module`, `feature` and `area`. Propose the tags in the input check. The script writes the names at the top of `test-design.md`, and the tags in the Tags line of each test case in `test-cases.md`. They are not drawn on the map.
+Write the names themselves in `module` and `feature`. Propose the tags in the input check. The script writes the names at the top of `test-design.md`, and the tags in the Tags line of each test case in `test-cases.md`. They are not drawn on the map.
 
 One more tag is added to every test case when the test cases are uploaded to Azure DevOps: the ID of the PBI. This skill does not write it, so it is not in `test-cases.json` or on the pages.

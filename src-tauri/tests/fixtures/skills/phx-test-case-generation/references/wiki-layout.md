@@ -29,7 +29,7 @@ Each sub-page of the feature page gets a place: `requirement/`, `solution/`, or 
 | a page the registry has a place for | the script | the saved place |
 | its name starts with `Requirement` or `Solution`, in any case, so `Requirements` and `Solution Design` also match | the script | that folder |
 | any other page | the skill | by the next table |
-| the feature page itself, when it has text and no page under it | the skill | by the next table. It is named `.` |
+| the feature page itself, when it has text and no page was taken as a requirement | the skill | by the next table. It is named `.` |
 
 The skill sorts a page by what it holds:
 
@@ -41,7 +41,8 @@ The skill sorts a page by what it holds:
 | holds both kinds in its sub-pages | left out itself, and each sub-page gets its own place |
 | could be either after reading it | the closer fit, marked as unsure in the report |
 
-- A place covers the page and every page under it. A place given to a deeper page wins over the one above it.
+- A place covers the page and every page under it. A place given to a deeper page wins over the one above it. So a nested page that is no document, such as an effort estimate under the solution page, is left out on its own.
+- The feature page as `.` is one document, `requirement/<feature page name>.md`. The pages under it keep their own places.
 - A place is given with `setup --requirement`, `--solution` or `--leave-out`, and is saved in the registry (`sorting`). A page is named by its path under the feature page, such as `FRD` or `Docs/Screens`.
 - With no requirement document and no page left to sort, setup stops. With no solution document, the workspace is in requirement-only mode.
 - While no requirement document is downloaded, the `analysis` step is blocked.
@@ -71,12 +72,22 @@ The SVG and JSON files of a stage are wiki attachments.
 
 | Local file | Attachment name |
 |---|---|
-| `test-analysis/journeys.svg` | `F<feature page ID>-journeys-v<n>.svg` |
-| `test-analysis/journeys.json` | `F<feature page ID>-journeys-v<n>.json` |
-| `test-design/test-cases.svg` | `F<feature page ID>-test-cases-v<n>.svg` |
-| `test-design/test-cases.json` | `F<feature page ID>-test-cases-v<n>.json` |
+| `test-analysis/journeys.svg` | `F<key>-journeys-v<n>.svg` |
+| `test-analysis/journeys.json` | `F<key>-journeys-v<n>.json` |
+| `test-design/test-cases.svg` | `F<key>-test-cases-v<n>.svg` |
+| `test-design/test-cases.json` | `F<key>-test-cases-v<n>.json` |
 
-Azure DevOps returns no ID for some pages. The feature page ID is then the number of the nearest `Feature <number>` page in the path, for example `F135592-journeys-v1.svg`. Setup stops when the path has no such page.
+The key keeps the files of one feature apart from those of another. The first setup takes the first of these that exists, and saves it in the registry as `feature_id`:
+
+| Order | Key | Example |
+|---|---|---|
+| 1 | the feature page's ID in Azure DevOps | `F9425-journeys-v1.svg` |
+| 2 | a key made from the page's own path: `p` and eight characters | `Fp3fa9c21b-journeys-v1.svg` |
+
+- Azure DevOps returns no ID for some pages. Setup does not stop for it. When it makes the key from the path, it says so in a note.
+- A number in the name of a page above, such as `Feature 135592`, is not used as the key. Every page under that page would share it.
+- A workspace with an attachment on the wiki keeps its key. A workspace with none yet takes the key by the table, at setup and when a stage is uploaded. A note says so when the key changes.
+- The key only names new uploads. An attachment on the command's pages is recognised under any key. So a second workspace of the feature finds the files, even when its own key differs because the page was renamed or got an ID later.
 
 A wiki attachment cannot be replaced under the same name. So a file gets a new name, with the next number, only when its bytes changed. An unchanged file keeps its name and is not uploaded again. When a name is already taken on the wiki, the next number is tried.
 
