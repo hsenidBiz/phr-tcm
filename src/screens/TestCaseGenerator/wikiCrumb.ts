@@ -1,10 +1,13 @@
 /**
- * A page or folder name as the wiki shows it: the repository writes a hyphen in a
- * name as `%2D` (any case) and may escape other characters too. Display only; the
- * path itself is never changed. A broken escape is left as it is.
+ * A page or folder name as the wiki shows it: the repository writes a space in a
+ * name as `-` and a real hyphen as `%2D` (any case), and may escape other characters
+ * too. Display only; the path itself is never changed. A broken escape is left as it is.
  */
 export function wikiName(segment: string): string {
-  const name = segment.replace(/\.md$/i, "").replace(/%2D/gi, "-");
+  const name = segment
+    .replace(/\.md$/i, "")
+    .replace(/-/g, " ")
+    .replace(/%2D/gi, "-");
   try {
     return decodeURIComponent(name);
   } catch {
@@ -13,7 +16,7 @@ export function wikiName(segment: string): string {
 }
 
 /**
- * A wiki page's parent folders as a location line, e.g. "HRMWiki › PD › … › Docs › Feature-1-Name":
+ * A wiki page's parent folders as a location line, e.g. "HRMWiki › PD › … › Docs › Feature 1 Name":
  * up to four parents in full, else the first one and the last two around an ellipsis.
  */
 export function wikiCrumb(path: string, wikiName_: string): string {
