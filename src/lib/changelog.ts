@@ -27,6 +27,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.24",
+    date: "2026-12-15",
+    items: [
+      "Test Case Generator follows the 12 December test case generation skills: test case titles carry the functional layer instead of an area, and tags are the module and the feature",
+      "Test Case Generator: a feature page with no ID gets its own key for attachment names, and a workspace moves to its own key while no attachment uses the old one, with a note saying so",
+      "Test Case Generator: attachments on the wiki are read back whatever key their names carry, and a name the wiki says already exists is taken and the next one is used",
+      "Test Case Generator: when no page is chosen as a requirement, the feature page itself waits to be sorted",
+      "Test Case Generator: cases already in the queue get the new titles and tags once before upload, and a skill copy from before 12 December is flagged with a request to update it",
+    ],
+  },
+  {
     version: "2.5.3-beta.23",
     date: "2026-12-15",
     items: [
