@@ -105,6 +105,16 @@ test("a template hit is not listed; a normal hit shows its name and location and
   expect(screen.getByText('/tcm:generate-test-cases setup "/X/Leave/FRD-1.md" --wiki "HR.wiki"')).toBeInTheDocument();
 });
 
+test("a name with %2D shows its hyphen but the set-up line keeps the real path", async () => {
+  mockIPC((cmd) => (cmd === "search_wiki_pages" ? [hit("Geo-Fencing-Re%2DRun.md", "/X/Geo-Fencing-Re%2DRun.md")] : null));
+  mount([]);
+  fireEvent.change(screen.getByLabelText("Find the feature's wiki page"), { target: { value: "geo" } });
+  const row = await screen.findByRole("button", { name: "Geo-Fencing-Re-Run" }, { timeout: 2000 });
+  expect(screen.queryByText(/%2D/)).toBeNull();
+  fireEvent.click(row);
+  expect(screen.getByText('/tcm:generate-test-cases setup "/X/Geo-Fencing-Re%2DRun.md" --wiki "HR.wiki"')).toBeInTheDocument();
+});
+
 test("when every hit is a template the no-match line shows", async () => {
   mockIPC((cmd) => (cmd === "search_wiki_pages" ? [hit("FRD-{ID}.md", "/X/Feature-{ID}/FRD-{ID}.md")] : null));
   mount([]);

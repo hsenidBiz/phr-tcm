@@ -1,18 +1,27 @@
 import { expect, test } from "vitest";
-import { isTemplatePage, wikiCrumb } from "../../../src/screens/TestCaseGenerator/wikiCrumb";
+import { isTemplatePage, wikiCrumb, wikiName } from "../../../src/screens/TestCaseGenerator/wikiCrumb";
 
-test("a deep path keeps the first and last parent around an ellipsis", () => {
+test("up to four parents show in full", () => {
   expect(
     wikiCrumb(
       "/HRMWiki/PD-AI-Journey-Pilot/PD-Feature-Documentation/Feature-169813-Employee-Attributes/FRD-169813.md",
       "HRMWiki",
     ),
-  ).toBe("HRMWiki › … › Feature-169813-Employee-Attributes");
-});
-
-test("two or fewer parents follow the wiki name", () => {
+  ).toBe("HRMWiki › HRMWiki › PD-AI-Journey-Pilot › PD-Feature-Documentation › Feature-169813-Employee-Attributes");
   expect(wikiCrumb("/A/B/page.md", "W")).toBe("W › A › B");
   expect(wikiCrumb("/A/page.md", "W")).toBe("W › A");
+});
+
+test("a deeper path keeps the first parent and the last two around an ellipsis", () => {
+  expect(wikiCrumb("/A/B/C/D/E/page.md", "W")).toBe("W › A › … › D › E");
+});
+
+test("a hyphen written as %2D shows as a hyphen, in names and in the location", () => {
+  expect(wikiName("Geo-Fencing-Re%2DRun.md")).toBe("Geo-Fencing-Re-Run");
+  expect(wikiName("Hot%2dFix")).toBe("Hot-Fix");
+  expect(wikiName("Q%26A")).toBe("Q&A");
+  expect(wikiName("100%-done")).toBe("100%-done");
+  expect(wikiCrumb("/US%2D&%2DUACs/Re%2DRun/page.md", "W")).toBe("W › US-&-UACs › Re-Run");
 });
 
 test("no parents falls back to the wiki name", () => {
