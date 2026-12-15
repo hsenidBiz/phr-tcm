@@ -79,7 +79,7 @@ fn norm(title: &str) -> String {
     title.trim().to_lowercase()
 }
 
-/// The full title (`Feature | Area | Title`), lowercased: what two cases are compared by.
+/// The full title (`Feature | functional layer | Title`), lowercased: what two cases are compared by.
 fn case_title(spec: &Value, case: &Value) -> String {
     case_full_title(spec, case).to_lowercase()
 }

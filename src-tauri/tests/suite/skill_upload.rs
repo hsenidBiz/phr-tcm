@@ -119,8 +119,9 @@ fn mapping_survives_the_real_importer() {
     assert_eq!(parsed.cases.len(), 2);
     let common = "The Documents module is active.\nThe tester is signed in as an employee whose user group can see the Documents menu.";
     for (tc, src) in parsed.cases.iter().zip(&first_two) {
-        let (feature, area) = (spec["feature"].as_str().unwrap(), spec["area"].as_str().unwrap());
-        assert_eq!(tc.title, format!("{feature} | {area} | {}", src["title"].as_str().unwrap().trim()));
+        let feature = spec["feature"].as_str().unwrap();
+        let layer = spec["topics"][0]["label"].as_str().unwrap().trim();
+        assert_eq!(tc.title, format!("{feature} | {layer} | {}", src["title"].as_str().unwrap().trim()));
         assert_eq!(src["_title"], tc.title.as_str());
         assert_eq!(tc.priority, Some(src["priority"].as_i64().unwrap() as i32));
         let own: Vec<&str> = src["tags"].as_array().map(|t| t.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
@@ -129,7 +130,6 @@ fn mapping_survives_the_real_importer() {
         want.push(PBI.to_string());
         want.push(spec["module"].as_str().unwrap_or(MODULE).to_string());
         want.push("document-upload".to_string());
-        want.extend(spec["area_slug"].as_str().map(str::to_string));
         assert_eq!(tc.tags, want.join("; "));
         assert_eq!(tc.module_value, MODULE);
         assert_eq!(tc.preconditions, common);
@@ -153,8 +153,8 @@ fn an_ado_id_in_the_cases_file_never_reaches_the_import() {
 fn tags_keep_their_order_and_a_name_cannot_split_one() {
     let case = json!({"tags": ["a;b,c", "a b c", "x", "x"], "_uacs": ["UAC 1.1", "UAC 1.1", "U;2"]});
     let common = common_tags(&json!({"feature_slug": "slug", "area_slug": "area"}), 7, "Mod");
-    assert_eq!(common, vec!["7", "Mod", "slug", "area"]);
-    assert_eq!(case_tags(&case, &common), vec!["a b c", "x", "RTM/UAC 1.1", "RTM/U 2", "7", "Mod", "slug", "area"]);
+    assert_eq!(common, vec!["7", "Mod", "slug"]);
+    assert_eq!(case_tags(&case, &common), vec!["a b c", "x", "RTM/UAC 1.1", "RTM/U 2", "7", "Mod", "slug"]);
     assert_eq!(case_tags(&json!({}), &common_tags(&json!({}), 0, "")), Vec::<String>::new());
     // The test design's Module wins the tag over the workspace's.
     assert_eq!(common_tags(&json!({"module": "Documents"}), 7, "Mod"), vec!["7", "Documents"]);
@@ -258,7 +258,7 @@ async fn queues_then_returns_ids_by_exact_mapping() {
     let text = std::fs::read_to_string(queue_file(&dir)).unwrap();
     let parsed = parse_json_text(&text).unwrap();
     assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
-    assert_eq!(parsed.cases.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["First case", "Second case"]);
+    assert_eq!(parsed.cases.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["T | First case", "T | Second case"]);
     let doc = parse(&text);
     assert_eq!(doc["test_cases"][0]["design_id"], "TC01");
     assert_eq!(doc["test_cases"][1]["design_id"], "TC02");
@@ -287,7 +287,7 @@ async fn an_unrelated_same_title_case_is_reported_not_adopted() {
     let root = tempfile::tempdir().unwrap();
     let dir = workspace(root.path(), &two_cases());
     first_call(root.path()).await;
-    let (code, out) = call(root.path(), &[(555, "  FIRST case ")]).await;
+    let (code, out) = call(root.path(), &[(555, "  t | FIRST case ")]).await;
     assert_eq!(code, 200, "{out}");
     assert!(out.get("done").is_none());
     assert_eq!(out["waiting"], 2);
@@ -583,10 +583,10 @@ async fn no_plan_and_no_suite_creates_both_then_the_linked_test_cases() {
     let out = first_call(root.path()).await;
     assert_eq!(out["queued"], 1);
     let entry = &read_queue(&dir)["test_cases"][0];
-    assert_eq!(entry["title"], "Document upload | My Documents | Verify a PDF is accepted");
+    assert_eq!(entry["title"], "Document upload | T | Verify a PDF is accepted");
     assert_eq!(
         entry["tags"],
-        format!("functional; smoke; regression; To Be Automated; RTM/UAC 1.1; RTM/UAC 1.2; {PBI}; Documents; document-upload; my-documents")
+        format!("functional; smoke; regression; To Be Automated; RTM/UAC 1.1; RTM/UAC 1.2; {PBI}; Documents; document-upload")
     );
     assert_eq!(entry["module"], MODULE);
 }
@@ -599,7 +599,7 @@ async fn the_same_full_title_on_the_pbi_is_reported_by_full_title() {
     // A short title is not the case's title any more; the full one is.
     let (_, out) = call(root.path(), &[(555, "Verify a PDF is accepted")]).await;
     assert!(out.get("same_title_on_pbi").is_none(), "{out}");
-    let (_, out) = call(root.path(), &[(556, "  DOCUMENT UPLOAD | my documents | verify a pdf is accepted ")]).await;
+    let (_, out) = call(root.path(), &[(556, "  DOCUMENT UPLOAD | t | verify a pdf is accepted ")]).await;
     assert_eq!(out["same_title_on_pbi"], json!([{"case": "TC01", "ado_id": 556}]));
 }
 
@@ -619,7 +619,7 @@ async fn the_answer_names_the_common_tags_and_a_module_mismatch() {
     let root = tempfile::tempdir().unwrap();
     workspace(root.path(), &full_cases());
     let out = first_call(root.path()).await;
-    assert_eq!(out["common_tags"], json!([PBI.to_string(), "Documents", "document-upload", "my-documents"]));
+    assert_eq!(out["common_tags"], json!([PBI.to_string(), "Documents", "document-upload"]));
     let note = out["notes"][0].as_str().unwrap();
     assert_eq!(
         note,

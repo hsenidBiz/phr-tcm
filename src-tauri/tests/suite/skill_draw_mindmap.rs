@@ -588,7 +588,7 @@ fn pages_never_panic_on_odd_checked_files() {
     let loose = json!({"topics": [{"label": "L", "uac": ["a"], "cases": [{"id": "C1", "type": "edge",
         "priority": 3, "title": "t", "technique": "T"}]}], "techniques": [{"name": "T"}]});
     let p = pages(&check(&loose, false).unwrap());
-    assert!(p.cases_md.contains("\n### C1. t\n"));
+    assert!(p.cases_md.contains("\n### C1. L | t\n"));
     assert_eq!(p.warnings, [
         "no documents list: the sources of the run and their versions are not on the design page",
         "no sources list: the test cases page does not say which sources the run used",
@@ -695,7 +695,7 @@ fn v2_errors_match_mindkit() {
         v2_case(5, json!({"tags": [], "note": "Not automated.   "})),
         v2_case(6, json!({"tags": ["smoke", "functional", "To Be Automated"]})),
     ];
-    let mut spec = v2_spec(cases, json!({"area": "A"}));
+    let mut spec = v2_spec(cases, json!({}));
     spec.as_object_mut().unwrap().remove("module");
     assert_eq!(
         errs(&spec, true),
@@ -710,10 +710,9 @@ fn v2_errors_match_mindkit() {
             "TC5: the note gives no reason after 'Not automated.'",
             "TC6: a test case with the tag 'smoke' has the tag 'regression' too",
             "module is missing: the Module these test cases belong to",
-            "area and area_slug go together: give both, or neither",
         ]
     );
-    // the map alone has no page rules: the tag, the note, the names and the area stay unchecked
+    // the map alone has no page rules: the tag, the note and the names stay unchecked
     assert_eq!(
         errs(&spec, false),
         vec![
@@ -729,10 +728,6 @@ fn v2_errors_match_mindkit() {
 #[test]
 fn v2_names_and_slugs() {
     let one = || vec![v2_case(1, json!({}))];
-    let e = errs(&v2_spec(one(), json!({"area": "A", "area_slug": "Bad Slug"})), true);
-    assert_eq!(e, vec!["area_slug is not lower case words joined with hyphens, such as my-documents"]);
-    let e = errs(&v2_spec(one(), json!({"area_slug": "a"})), true);
-    assert_eq!(e, vec!["area and area_slug go together: give both, or neither"]);
     let e = errs(&v2_spec(one(), json!({"module": "  ", "feature": ""})), true);
     assert_eq!(
         e,
@@ -741,9 +736,16 @@ fn v2_names_and_slugs() {
             "feature is missing: the Feature these test cases belong to",
         ]
     );
-    assert!(check(&v2_spec(one(), json!({"area": "A", "area_slug": "my-documents"})), true).is_ok());
     // the map alone asks for none of it
-    assert!(check(&v2_spec(one(), json!({"module": "", "area_slug": "a"})), false).is_ok());
+    assert!(check(&v2_spec(one(), json!({"module": ""})), false).is_ok());
+}
+
+#[test]
+fn area_keys_are_ignored_by_the_check() {
+    let one = || vec![v2_case(1, json!({}))];
+    assert!(check(&v2_spec(one(), json!({"area_slug": "Bad Slug"})), true).is_ok());
+    assert!(check(&v2_spec(one(), json!({"area": "A"})), true).is_ok());
+    assert!(check(&v2_spec(one(), json!({"area": "A", "area_slug": "a"})), true).is_ok());
 }
 
 #[test]
@@ -753,14 +755,14 @@ fn v2_warnings_match_mindkit() {
         {"do": "a", "expect": "so SHOULD it"}, {"do": "a", "expect": "c"}]);
     let spec = v2_spec(
         vec![v2_case(1, json!({"title": "x".repeat(250)})), v2_case(2, json!({"steps": steps}))],
-        json!({"area": "AA", "area_slug": "aa"}),
+        json!({}),
     );
     let c = check(&spec, true).unwrap();
     assert_eq!(
         c.warnings,
         vec![
             "TC1: the title does not start with 'Verify'",
-            "TC1: the whole title, with the Feature and the Area, is longer than 255 characters",
+            "TC1: the whole title, with the Feature and the functional layer, is longer than 255 characters",
             "TC2: no 'should' in the expected result of steps 1, 2, 4",
             "no test case has the tag 'smoke': the main path of each journey needs one",
         ]
@@ -771,7 +773,7 @@ fn v2_warnings_match_mindkit() {
         c.warnings,
         vec![
             "TC1: the title does not start with 'Verify'",
-            "TC1: the whole title, with the Feature and the Area, is longer than 255 characters",
+            "TC1: the whole title, with the Feature and the functional layer, is longer than 255 characters",
         ]
     );
     // one step with no 'should' is the singular
@@ -780,14 +782,15 @@ fn v2_warnings_match_mindkit() {
 }
 
 #[test]
-fn the_title_a_case_goes_by_joins_feature_area_and_title() {
+fn the_title_a_case_goes_by_joins_feature_layer_and_title() {
     use v2_lib::skills::draw::mindmap::full_title;
     let spec = json!({"feature": "F", "area": "A"});
     let case = |t: Value| t.as_object().unwrap().clone();
-    assert_eq!(full_title(&spec, &case(json!({"title": "Verify x"}))), "F | A | Verify x");
-    assert_eq!(full_title(&json!({"feature": "F"}), &case(json!({"title": "Verify x"}))), "F | Verify x");
-    assert_eq!(full_title(&json!({}), &case(json!({"title": "Verify x"}))), "Verify x");
-    assert_eq!(full_title(&json!({"feature": "F", "area": ""}), &case(json!({"title": 5}))), "F | 5");
+    assert_eq!(full_title(&spec, Some("L"), &case(json!({"title": "Verify x"}))), "F | L | Verify x");
+    assert_eq!(full_title(&json!({"feature": "F"}), None, &case(json!({"title": "Verify x"}))), "F | Verify x");
+    assert_eq!(full_title(&json!({}), None, &case(json!({"title": "Verify x"}))), "Verify x");
+    assert_eq!(full_title(&json!({"feature": "F"}), Some(" L "), &case(json!({"title": 5}))), "F | L | 5");
+    assert_eq!(full_title(&json!({"feature": "F"}), None, &case(json!({"title": 5}))), "F | 5");
 }
 
 #[test]
@@ -796,11 +799,11 @@ fn the_pages_carry_the_names_tags_and_traceability() {
         v2_case(1, json!({"tags": ["functional", "smoke", "regression", "To Be Automated"], "uac": ["UAC 2"]})),
         v2_case(2, json!({"tags": [], "note": "Conflict. The solution says 5 MB. Not automated. Needs a person | at the desk."})),
     ];
-    let spec = v2_spec(cases, json!({"area": "A", "area_slug": "a-b", "uacs": ["UAC 1", "UAC 2", "UAC 3"]}));
+    let spec = v2_spec(cases, json!({"uacs": ["UAC 1", "UAC 2", "UAC 3"]}));
     let p = pages(&check(&spec, true).unwrap());
     let d = &p.design_md;
-    assert!(d.contains("\nModule: M. Feature: F. Area: A.\n"), "{d}");
-    assert!(d.contains("Every test case also has these tags: `M`, `f`, `a-b`. They are not drawn on the map.\n"), "{d}");
+    assert!(d.contains("\nModule: M. Feature: F.\n"), "{d}");
+    assert!(d.contains("Every test case also has these tags: `M`, `f`. They are not drawn on the map.\n"), "{d}");
     for row in [
         "| `functional` | TC1 | 1 |\n",
         "| `smoke` | TC1 | 1 |\n",
@@ -819,12 +822,12 @@ fn the_pages_carry_the_names_tags_and_traceability() {
          | UAC | Test cases | Total |\n|---|---|---|\n| UAC 1 | TC1, TC2 | 2 |\n| UAC 2 | TC1 | 1 |\n| UAC 3 | None | 0 |\n"
     ), "{d}");
     let c = &p.cases_md;
-    assert!(c.contains("\n#### TC1. F | A | Verify t\n"), "{c}");
+    assert!(c.contains("\n#### TC1. F | L | Verify t\n"), "{c}");
     assert!(c.contains(
-        "- Tags: functional, smoke, regression, To Be Automated, RTM/UAC 1, RTM/UAC 2, M, f, a-b.\n"
+        "- Tags: functional, smoke, regression, To Be Automated, RTM/UAC 1, RTM/UAC 2, M, f.\n"
     ), "{c}");
     // a case with no tags of its own: the UAC and common tags only
-    assert!(c.contains("- Tags: RTM/UAC 1, M, f, a-b.\n"), "{c}");
+    assert!(c.contains("- Tags: RTM/UAC 1, M, f.\n"), "{c}");
     // the conflict stops where the note says the case is not automated
     assert!(c.contains("| TC2 | The solution says 5 MB. |\n"), "{c}");
     // every case automated: the sentence says so and no table follows
@@ -862,7 +865,7 @@ fn the_map_draws_a_grey_pill_for_each_tag_and_a_legend_entry() {
 fn an_old_design_file_without_a_module_still_loads() {
     // R5: a file from before the update has no module, feature or area
     let mut old = example();
-    for k in ["module", "feature", "area", "area_slug"] {
+    for k in ["module", "feature"] {
         old.as_object_mut().unwrap().remove(k);
     }
     let c = check(&old, false).unwrap();
@@ -883,6 +886,16 @@ fn the_example_counts_what_is_not_automated() {
     let c = check(&example(), true).unwrap();
     assert_eq!(c.left_out.len(), 2);
     assert_eq!(c.by_tag.iter().map(Vec::len).collect::<Vec<_>>(), vec![9, 2, 5, 7]);
-    assert_eq!(c.common_tags, vec!["Employee Documents", "document-upload", "my-documents"]);
+    assert_eq!(c.common_tags, vec!["Employee Documents", "document-upload"]);
     assert_eq!(c.by_uac.first().map(|u| u.0.as_str()), Some("UAC 1.1"));
+}
+
+#[test]
+fn a_long_whole_title_warns_with_the_feature_and_the_functional_layer() {
+    use v2_lib::skills::draw::mindmap::TITLE_MAX;
+    let spec = v2_spec(vec![v2_case(1, json!({"title": format!("Verify {}", "x".repeat(250))}))], json!({}));
+    let c = check(&spec, false).unwrap();
+    assert!(c.warnings.contains(&format!(
+        "TC1: the whole title, with the Feature and the functional layer, is longer than {TITLE_MAX} characters"
+    )), "{:?}", c.warnings);
 }

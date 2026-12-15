@@ -440,3 +440,43 @@ fn the_view_carries_local_only_and_the_names() {
     assert_eq!(view.next.as_deref(), Some("analysis"));
     assert!(view.blocked.iter().any(|b| b.step == "upload" && b.reason == LOCAL_ONLY));
 }
+
+fn titles_of(spec: &str) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    cases_file(dir.path(), spec);
+    let (_, cases) = read_cases(dir.path()).unwrap();
+    cases.iter().map(|c| c["_title"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_case_takes_the_functional_layer_above_it() {
+    let titles = titles_of(
+        r#"{"feature":"Document upload","module":"M","feature_slug":"document-upload","topics":[
+        {"label":"Upload area","children":[{"label":"PDF","cases":[{"id":"TC01","title":"Verify a PDF is accepted"}]}]},
+        {"label":" File list ","cases":[{"id":"TC02","title":"Verify Remove deletes the file"}]}]}"#,
+    );
+    assert_eq!(
+        titles,
+        [
+            "Document upload | Upload area | Verify a PDF is accepted",
+            "Document upload | File list | Verify Remove deletes the file"
+        ]
+    );
+}
+
+#[test]
+fn an_unlabelled_top_topic_hands_its_child_label_down() {
+    let titles = titles_of(
+        r#"{"feature":"F","topics":[{"label":"","children":[{"label":"Upload","cases":[{"title":"T"}]}]}]}"#,
+    );
+    assert_eq!(titles, ["F | Upload | T"]);
+}
+
+#[test]
+fn an_area_in_a_test_design_from_an_earlier_run_is_not_used() {
+    let titles = titles_of(
+        r#"{"feature":"Document upload","area":"My Documents","area_slug":"my-documents","topics":[
+        {"label":"Upload","cases":[{"id":"TC01","title":"Verify a PDF is accepted"}]}]}"#,
+    );
+    assert_eq!(titles, ["Document upload | Upload | Verify a PDF is accepted"]);
+}

@@ -107,7 +107,7 @@ fn design_page(c: &Checked, warnings: &mut Vec<String>) -> String {
         page.push(get("subtitle").map(py_str).unwrap_or_default());
         page.push(String::new());
     }
-    let names: Vec<String> = [("Module", get("module")), ("Feature", get("feature")), ("Area", get("area"))]
+    let names: Vec<String> = [("Module", get("module")), ("Feature", get("feature"))]
         .into_iter()
         .filter(|(_, v)| truthy(*v))
         .map(|(k, v)| format!("{k}: {}.", py_str(v.unwrap_or(&Value::Null))))
@@ -280,19 +280,24 @@ fn write_cases(
     common: &[String],
     page: &mut Vec<String>,
     conflicts: &mut Vec<(String, String)>,
+    layer: Option<&str>,
 ) {
     if depth > 0 {
         page.push(format!("{} {}", "#".repeat(depth + 1), node.get("label").map(py_str).unwrap_or_default()));
         page.push(String::new());
     }
+    // The functional layer: the label of the top node on the way down.
+    let own_label = node.get("label").filter(|v| truthy(Some(v))).map(py_str);
+    let layer = layer.map(str::to_string).or(own_label);
+    let layer = layer.as_deref();
     if depth < MAX_WRITE_DEPTH {
         for k in rows(node.get("children")).into_iter().filter_map(Value::as_object) {
-            write_cases(spec, k, depth + 1, uacs, common, page, conflicts);
+            write_cases(spec, k, depth + 1, uacs, common, page, conflicts, layer);
         }
     }
     for c in rows(node.get("cases")).into_iter().filter_map(Value::as_object) {
         let id = field(c, "id");
-        page.push(format!("{} {id}. {}", "#".repeat(depth + 2), full_title(spec, c)));
+        page.push(format!("{} {id}. {}", "#".repeat(depth + 2), full_title(spec, layer, c)));
         page.push(String::new());
         page.push(format!("- Test scenario: {}", field(c, "scenario")));
         let own_uacs: &[String] = uacs.get(id.as_str()).map(|u| u.as_slice()).unwrap_or(&[]);
@@ -346,7 +351,7 @@ fn cases_page(c: &Checked, warnings: &mut Vec<String>) -> String {
     let mut conflicts = Vec::new();
     // the root has no cases of its own: only its topics
     for k in rows(get("topics")).into_iter().filter_map(Value::as_object) {
-        write_cases(spec, k, 1, &uacs, &c.common_tags, &mut body, &mut conflicts);
+        write_cases(spec, k, 1, &uacs, &c.common_tags, &mut body, &mut conflicts, None);
     }
     let root_name = get("root").map(py_str).unwrap_or_default();
     let heading = format!("# Test cases: {root_name}");

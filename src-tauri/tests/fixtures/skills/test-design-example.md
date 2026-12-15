@@ -2,7 +2,7 @@
 
 Requirement V.1.0. Solution design V.0.3. Test analysis of 2026-12-02. Drawn 2026-12-04.
 
-Module: Employee Documents. Feature: Document upload. Area: My Documents.
+Module: Employee Documents. Feature: Document upload.
 
 | Source | File | Version |
 |---|---|---|
@@ -30,7 +30,7 @@ Each test case, with its preconditions and steps, is in [test-cases.md](test-cas
 
 ## Priority and tags
 
-Every test case also has these tags: `Employee Documents`, `document-upload`, `my-documents`. They are not drawn on the map.
+Every test case also has these tags: `Employee Documents`, `document-upload`. They are not drawn on the map.
 
 | Priority or tag | Test cases | Total |
 |---|---|---|

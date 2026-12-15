@@ -107,7 +107,7 @@ fn test_design_with_pages_writes_all_three() {
 fn an_old_design_file_without_a_module_draws_the_map_but_not_the_pages() {
     // R5: a file from before the update has no module and no feature
     let mut old: serde_json::Value = serde_json::from_str(T_JSON).unwrap();
-    for k in ["module", "feature", "area", "area_slug"] {
+    for k in ["module", "feature"] {
         old.as_object_mut().unwrap().remove(k);
     }
     let old = old.to_string();

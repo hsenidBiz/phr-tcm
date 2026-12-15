@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use super::stages::{StageSpec, ANALYSIS, ATTACHMENT_TYPES, DESIGN, STAGES};
 use super::REGISTRY;
 use crate::skills::draw::mindmap::upload_title;
+use crate::skills::draw::pyfmt::{py_str, truthy};
 use crate::skills::draw::MAX_LAYOUT_BYTES;
 use crate::skills::local::{read_capped, ReadError};
 
@@ -322,7 +323,7 @@ fn uac_list(v: Option<&Value>) -> Vec<Value> {
     v.and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
-fn collect(spec: &Value, topics: Option<&Value>, branch: &[Value], out: &mut Vec<Value>, depth: usize) {
+fn collect(spec: &Value, topics: Option<&Value>, branch: &[Value], layer: Option<&str>, out: &mut Vec<Value>, depth: usize) {
     let Some(list) = topics.and_then(|t| t.as_array()) else { return };
     if depth > MAX_TOPIC_DEPTH {
         return;
@@ -330,6 +331,8 @@ fn collect(spec: &Value, topics: Option<&Value>, branch: &[Value], out: &mut Vec
     for topic in list {
         let mut here = branch.to_vec();
         here.extend(uac_list(topic.get("uac")));
+        // The functional layer: the label of the top topic, or the first below it that has one.
+        let top: Option<String> = layer.map(str::to_string).or_else(|| topic.get("label").filter(|v| truthy(Some(v))).map(py_str));
         if let Some(cases) = topic.get("cases").and_then(|c| c.as_array()) {
             for case in cases.iter().filter(|c| c.is_object()) {
                 let mut case = case.clone();
@@ -339,7 +342,7 @@ fn collect(spec: &Value, topics: Option<&Value>, branch: &[Value], out: &mut Vec
                         uacs.push(u);
                     }
                 }
-                let title = case.as_object().map(|o| upload_title(spec, o)).unwrap_or_default();
+                let title = case.as_object().map(|o| upload_title(spec, top.as_deref(), o)).unwrap_or_default();
                 if let Some(o) = case.as_object_mut() {
                     o.insert("_uacs".into(), Value::Array(uacs));
                     o.insert("_title".into(), Value::String(title));
@@ -347,7 +350,7 @@ fn collect(spec: &Value, topics: Option<&Value>, branch: &[Value], out: &mut Vec
                 out.push(case);
             }
         }
-        collect(spec, topic.get("children"), &here, out, depth + 1);
+        collect(spec, topic.get("children"), &here, top.as_deref(), out, depth + 1);
     }
 }
 
@@ -376,7 +379,7 @@ fn read_cases_with(dir: &Path, expand: bool) -> Result<(Option<Value>, Vec<Value
             .map_err(|_| "test-design/test-cases.json has step blocks that cannot be expanded: draw the test design again.".to_string())?;
     }
     let mut cases = Vec::new();
-    collect(&spec, spec.get("topics"), &[], &mut cases, 0);
+    collect(&spec, spec.get("topics"), &[], None, &mut cases, 0);
     Ok((Some(spec), cases))
 }
 

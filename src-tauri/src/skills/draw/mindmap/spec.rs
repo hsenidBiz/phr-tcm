@@ -1,5 +1,5 @@
 //! What mindkit v2 reads from the test case file besides the cases
-//! themselves: the tag names, the Module / Feature / Area names, and the
+//! themselves: the tag names, the Module / Feature names, and the
 //! one title a test case goes by once those names are put before it.
 
 use serde_json::{Map, Value};
@@ -16,26 +16,24 @@ pub const NOT_AUTOMATED: &str = "Not automated.";
 /// The longest title Azure DevOps takes.
 pub const TITLE_MAX: usize = 255;
 
-/// `full_title`: `Feature | Area | Verify ...`. A part that is missing or
-/// falsy is left out, so a file with no Area gives `Feature | Verify ...`.
-pub fn full_title(spec: &Value, case: &Map<String, Value>) -> String {
-    joined_title(spec, case, false)
+/// `full_title`: `Feature | functional layer | Verify ...`. The layer is the
+/// label of the top topic a case sits under. A part that is missing or falsy
+/// is left out, so a case with no layer gives `Feature | Verify ...`. Every
+/// part is stripped of surrounding space, as mindkit and workspace both do.
+pub fn full_title(spec: &Value, layer: Option<&str>, case: &Map<String, Value>) -> String {
+    let layer = layer.map(|l| Value::String(l.to_string()));
+    [spec.get("feature"), layer.as_ref(), case.get("title")]
+        .into_iter()
+        .filter(|v| truthy(*v))
+        .map(|v| py_str(v.unwrap_or(&Value::Null)).trim_matches(is_py_space).to_string())
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 /// The title a test case gets in Azure DevOps (`workspace.py`'s `_title`):
-/// the same parts as `full_title`, each stripped of surrounding space.
-pub fn upload_title(spec: &Value, case: &Map<String, Value>) -> String {
-    joined_title(spec, case, true)
-}
-
-fn joined_title(spec: &Value, case: &Map<String, Value>, strip: bool) -> String {
-    [spec.get("feature"), spec.get("area"), case.get("title")]
-        .into_iter()
-        .filter(|v| truthy(*v))
-        .map(|v| py_str(v.unwrap_or(&Value::Null)))
-        .map(|p| if strip { p.trim_matches(is_py_space).to_string() } else { p })
-        .collect::<Vec<_>>()
-        .join(" | ")
+/// the same as `full_title`.
+pub fn upload_title(spec: &Value, layer: Option<&str>, case: &Map<String, Value>) -> String {
+    full_title(spec, layer, case)
 }
 
 /// `own_tags`: the case's own tags that are known, in the order of `TAGS`.
@@ -47,10 +45,10 @@ pub fn own_tags(case: &Map<String, Value>) -> Vec<&'static str> {
     TAGS.iter().copied().filter(|t| own.iter().any(|o| o.as_str() == Some(t))).collect()
 }
 
-/// `common_tags`: the Module, the Feature slug and the Area slug, each only
+/// `common_tags`: the Module and the Feature slug, each only
 /// when it is given. Every test case has them; they are not drawn.
 pub fn common_tags(spec: &Value) -> Vec<String> {
-    ["module", "feature_slug", "area_slug"]
+    ["module", "feature_slug"]
         .into_iter()
         .filter_map(|k| spec.get(k).filter(|v| truthy(Some(v))))
         .map(py_str)
