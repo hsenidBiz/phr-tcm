@@ -3765,6 +3765,8 @@ async fn a_save_after_the_shared_steps_leaves_a_stand_that_is_not_carried_across
     store::save_script(dir.path(), &b).unwrap();
     let (d, app) = app();
     let mut d = d.with_net_record();
+    // The settle after the page's POST is virtual time, not real.
+    d.idle_clock = Some(Default::default());
     d.events_when = Some((post_after_clicking(&app, "#open"), vec![a_post()]));
     let (mut account, mut held, mut guarded) = (None, Held::supervised(), None);
 
@@ -3790,6 +3792,8 @@ async fn a_look_only_replay_never_reports_a_save_but_is_not_carried_on_from() {
     project(dir.path(), &a);
     let (d, app) = app();
     let mut d = d.with_net_record();
+    // The settle after the page's POST is virtual time, not real.
+    d.idle_clock = Some(Default::default());
     d.events_when = Some((post_after_clicking(&app, "#open"), vec![a_post()]));
     let (mut account, mut held, mut guarded) = (None, Held::supervised(), None);
     let (end, marks) = replay_to_step_five(&mut d, dir.path(), &a, &mut account, &mut held, &mut guarded).await;
@@ -3885,6 +3889,8 @@ async fn a_save_once_seen_stays_seen_at_every_later_checkpoint() {
     project(dir.path(), &a);
     let (d, app) = app();
     let mut d = d.with_net_record();
+    // The settle after the page's POST is virtual time, not real.
+    d.idle_clock = Some(Default::default());
     d.events_when = Some((post_after_clicking(&app, "#s2"), vec![a_post()]));
     let (mut account, mut held, mut guarded) = (None, Held::supervised(), None);
     let (_, marks) = replay_to_step_five(&mut d, dir.path(), &a, &mut account, &mut held, &mut guarded).await;

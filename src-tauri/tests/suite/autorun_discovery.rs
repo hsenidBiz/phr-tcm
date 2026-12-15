@@ -5748,6 +5748,8 @@ async fn an_old_refusal_never_stops_a_batch_after_many_actions() {
     let _leases = crate::serial::account_leases();
     let dir = root_with_recipe_and_account();
     let mut d = telling_page(|_, _| vec![], usize::MAX).with_mark_ring();
+    // Forty actions each settle after their step: virtual time, not real.
+    d.idle_clock = Some(Default::default());
     let url = "https://hr.example.internal/api/eval-rules";
     let event = |method: &str, params: Value| Event { method: method.into(), params };
     for e in [
@@ -6672,7 +6674,10 @@ async fn fill_form_counts_as_one_of_twenty() {
     let typed = Arc::new(Mutex::new(Vec::new()));
     let names = ["A1", "A2", "A3", "A4", "A5"];
     let controls: Vec<FormControl> = names.iter().map(|n| text_box(n)).collect();
-    let (mut browser, _) = slot(form_page(controls, typed.clone(), None), exploring("Leave"));
+    let mut page = form_page(controls, typed.clone(), None);
+    // Twenty actions each settle after their step: virtual time, not real.
+    page.idle_clock = Some(Default::default());
+    let (mut browser, _) = slot(page, exploring("Leave"));
     let fields: serde_json::Map<String, Value> = names.iter().map(|n| (n.to_string(), json!("v"))).collect();
     let mut actions: Vec<Action> = (0..19).map(|_| click("#a")).collect();
     actions.insert(7, fill_form_action(json!({ "kind": "fill_form", "fields": fields })));
@@ -7275,14 +7280,14 @@ async fn the_call_budget_running_out_between_fields_answers_504_with_the_earlier
     let _leases = crate::serial::account_leases();
     let dir = root_with_recipe_and_account();
     let typed = Arc::new(Mutex::new(Vec::new()));
-    // The call began five seconds short of its budget ago; the first field's own
+    // The call began three seconds short of its budget ago; the first field's own
     // second read of the live notes (after its action) takes longer than that.
     let mut notes_read = 0;
     let page = form_page(three_text_boxes(), typed.clone(), None).answering_first(move |method, params| {
         if method == "Runtime.evaluate" && params["expression"].as_str().is_some_and(|e| e.contains("[role=alert]")) {
             notes_read += 1;
             if notes_read == 2 {
-                std::thread::sleep(std::time::Duration::from_millis(6000));
+                std::thread::sleep(std::time::Duration::from_millis(3500));
             }
         }
         None
@@ -7292,7 +7297,7 @@ async fn the_call_budget_running_out_between_fields_answers_504_with_the_earlier
         json!({ "kind": "fill_form", "fields": { "First name": "Ann", "Last name": "Lee", "Notes": "n" } }),
     );
     let began = std::time::Instant::now()
-        .checked_sub(std::time::Duration::from_millis(CALL_BUDGET_MS - 5000))
+        .checked_sub(std::time::Duration::from_millis(CALL_BUDGET_MS - 3000))
         .expect("clock too young for this test");
     let (status, text) = CALL_STARTED
         .scope(began, discover_actions_in(&mut browser, dir.path(), ORG, PROJECT, &[form, click("#a")], None, None, true, &no_stop()))
