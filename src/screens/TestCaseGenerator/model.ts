@@ -166,10 +166,10 @@ export function wikiMarkdown(md: string): string {
     .join("");
 }
 
-/** `Module: m · Feature: f · Area: a`, an unset name shown as "not set". */
-export function namesLine(names: { module: string | null; feature: string | null; area: string | null }): string {
+/** `Module: m · Feature: f`, an unset name shown as "not set". */
+export function namesLine(names: { module: string | null; feature: string | null }): string {
   const v = (x: string | null) => (x && x.trim() !== "" ? x : "not set");
-  return `Module: ${v(names.module)} · Feature: ${v(names.feature)} · Area: ${v(names.area)}`;
+  return `Module: ${v(names.module)} · Feature: ${v(names.feature)}`;
 }
 
 /** Azure DevOps writes a picture's size inside the link: `![a](x.png =400x)`. Marked would read it all as the address. */

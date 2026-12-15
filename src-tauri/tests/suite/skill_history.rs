@@ -501,3 +501,17 @@ fn the_drop_list_comes_from_the_files_even_when_no_watch_was_live() {
     let bare = named(&work_dir(&t.path().join("work2")), "two", "Two");
     assert!(paths_to_drop(&bare, Vec::new()).is_empty());
 }
+
+#[test]
+fn an_old_record_with_an_area_still_lists() {
+    let t = tempfile::tempdir().unwrap();
+    let (work, hist) = (t.path().join("work"), t.path().join("hist"));
+    named(&work_dir(&work), "one", "One");
+    let entry = clear_in(&work, &hist, "org", "one", at(11, 9, 30, 12), false).unwrap();
+    let path = hist.join("20261211T093012Z").join("one").join(RECORD);
+    let mut value: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    value["area"] = serde_json::json!("X");
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let back: SkillHistoryEntry = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(back, entry);
+}

@@ -67,7 +67,7 @@ fn catalogue_has_the_skill_tools() {
     let desc = |name: &str| listed.iter().find(|t| t["name"] == name).unwrap()["description"].as_str().unwrap().to_string();
     assert!(desc("skill_publish").contains("Never ask for that yes in the chat."));
     assert!(desc("ask_user").contains("Waits up to 4 minutes"));
-    assert_eq!(desc("skill_names"), "Read or set the Module, Feature and Area names the workspace keeps. An empty value clears one. Give none to read them.");
+    assert_eq!(desc("skill_names"), "Read or set the Module and Feature names the workspace keeps. An empty value clears one. Give none to read them.");
     for kind in ["human", "system", "decision", "outcome", "stop", "question"] {
         assert!(desc("draw_journeys").contains(&format!("`{kind}`")), "draw_journeys does not name the kind {kind}");
     }
@@ -93,7 +93,7 @@ fn dispatch_routes() {
         ("skill_upload", "/skills/upload", json!({"feature": "f", "pbi": 12, "module": "m"})),
         ("ask_user", "/skills/ask", json!({"kind": "confirm", "title": "t"})),
         ("skill_sources", "/skills/sources", json!({"feature": "f", "code": "c", "knowledge": "k"})),
-        ("skill_names", "/skills/names", json!({"feature": "f", "module": "m", "feature_name": "n", "area": "a"})),
+        ("skill_names", "/skills/names", json!({"feature": "f", "module": "m", "feature_name": "n"})),
         ("pairwise", "/skills/pairwise", json!({"parameters": ["A=1,2", "B=x,y"]})),
     ] {
         let (m, t, b) = get(tool, args.clone());

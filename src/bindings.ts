@@ -9250,7 +9250,6 @@ export type SkillHistoryEntry = {
 	local_only: boolean,
 	module: string | null,
 	feature_name: string | null,
-	area: string | null,
 	analysis: string,
 	design: string,
 	upload: string,
@@ -9292,7 +9291,6 @@ export type SkillMindmapView = {
 export type SkillNamesView = {
 	module: string | null,
 	feature: string | null,
-	area: string | null,
 };
 
 /**  A skill preview page was defined, replaced or removed (`id`); Skill previews reads its list again. */

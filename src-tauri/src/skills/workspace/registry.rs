@@ -125,8 +125,6 @@ pub struct Registry {
     #[serde(default)]
     pub feature: Option<String>,
     #[serde(default)]
-    pub area: Option<String>,
-    #[serde(default)]
     pub inputs: Vec<Input>,
     pub stages: Stages,
     #[serde(default)]
@@ -152,7 +150,6 @@ pub fn new_registry(wiki: WikiBlock) -> Registry {
         sources: Sources::default(),
         module: None,
         feature: None,
-        area: None,
         inputs: Vec::new(),
         stages: Stages {
             analysis: pending_stage(),
@@ -512,7 +509,7 @@ pub fn status(dir: &Path, reg: &mut Registry) -> Value {
         "requirement_only": !reg.inputs.iter().any(|i| i.kind == "solution"),
         "sources": reg.sources,
         "module": reg.module,
-        "names": { "module": reg.module, "feature": reg.feature, "area": reg.area },
+        "names": { "module": reg.module, "feature": reg.feature },
     });
     // A cases file that cannot be read must not look like "no cases".
     if let Err(note) = read_cases(dir) {

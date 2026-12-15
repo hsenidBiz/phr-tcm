@@ -156,7 +156,7 @@ async fn sources_and_pairwise_reach_their_handlers() {
     set_up(d.path(), "demo");
     let got = skills_names_in(d.path(), r#"{"feature":"demo","area":"a"}"#).await;
     assert_eq!(got.0, 200, "{got:?}");
-    assert_eq!(serde_json::from_str::<Value>(&got.1).unwrap(), json!({"module":null,"feature":null,"area":"a"}));
+    assert_eq!(serde_json::from_str::<Value>(&got.1).unwrap(), json!({"module":null,"feature":null}));
 
     let got = skills_pairwise(&json!({ "parameters": ["A=1,2", "B=x,y"] }).to_string()).await;
     assert_eq!(got.0, 200, "{got:?}");

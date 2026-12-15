@@ -93,12 +93,11 @@ pub(super) fn skill_tool_entries() -> Vec<serde_json::Value> {
         },
         {
             "name": "skill_names",
-            "description": "Read or set the Module, Feature and Area names the workspace keeps. An empty value clears one. Give none to read them.",
+            "description": "Read or set the Module and Feature names the workspace keeps. An empty value clears one. Give none to read them.",
             "inputSchema": schema(serde_json::json!({
                 "feature": { "type": "string", "description": "The workspace's folder name." },
                 "module": { "type": "string", "description": "The Module the test cases belong to." },
                 "feature_name": { "type": "string", "description": "The Feature these test cases belong to." },
-                "area": { "type": "string", "description": "The Area the test cases belong to." },
             }), &["feature"]),
         },
         {

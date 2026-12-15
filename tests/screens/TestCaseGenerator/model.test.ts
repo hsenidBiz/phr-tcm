@@ -179,7 +179,7 @@ test("a local-only setup line ends in --no-upload", () => {
 });
 
 test("the names line shows not set for a missing name", () => {
-  expect(namesLine({ module: "My Documents", feature: null, area: "Upload" })).toBe("Module: My Documents · Feature: not set · Area: Upload");
+  expect(namesLine({ module: "My Documents", feature: null })).toBe("Module: My Documents · Feature: not set");
   expect(LOCAL_ONLY_SENTENCE).toBe("The workspace is local only. Run setup --upload to turn uploads on");
 });
 

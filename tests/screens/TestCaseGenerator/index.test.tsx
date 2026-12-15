@@ -18,7 +18,7 @@ const INSTALLED = [{ kit: "qa-kit", name: "phx-test-case-generation", source: "F
 const STATUS = {
   feature: "leave", title: "Leave", feature_path: "/HR/Leave", wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "pending", because: null }, design: { state: "pending", because: null }, upload: { state: "pending", because: null },
-  upload_pbi: null, next: "analysis", blocked: [], inputs: [], files: [], module: null, local_only: false, names: { module: null, feature: null, area: null }, note: null,
+  upload_pbi: null, next: "analysis", blocked: [], inputs: [], files: [], module: null, local_only: false, names: { module: null, feature: null }, note: null,
 };
 
 function renderScreen(answers: Record<string, unknown>, over: Partial<Parameters<typeof TestCaseGenerator>[0]> = {}) {
@@ -415,7 +415,7 @@ const THREE = [
   { feature: "c", title: "Gamma", feature_path: "/HR/Gamma" },
 ];
 const hrow = (feature: string, title: string, cleared: string | null) => ({
-  feature, title, feature_path: `/HR/${title}`, wiki: "HR.wiki", local_only: false, module: null, feature_name: null, area: null,
+  feature, title, feature_path: `/HR/${title}`, wiki: "HR.wiki", local_only: false, module: null, feature_name: null,
   analysis: "pending", design: "pending", upload: "pending", case_ids: [], cleared,
 });
 

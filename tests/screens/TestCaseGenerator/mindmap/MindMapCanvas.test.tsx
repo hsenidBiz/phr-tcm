@@ -214,7 +214,7 @@ const STATUS = (feature: string): SkillWorkspaceView => ({
   feature, title: feature, feature_path: `/HR/${feature}`, wiki: "HR.wiki", requirement_only: false,
   analysis: { state: "published", because: null }, design: { state: "published", because: null }, upload: { state: "pending", because: null },
   upload_pbi: null, next: "upload", blocked: [], inputs: [], files: ["test-design/test-cases.svg"], module: null, local_only: false,
-  names: { module: null, feature: null, area: null }, note: null,
+  names: { module: null, feature: null }, note: null,
 }) as SkillWorkspaceView;
 
 test("folds survive Design, Analysis and back, and reset on another feature", async () => {
