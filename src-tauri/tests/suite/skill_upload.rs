@@ -11,7 +11,8 @@ use v2_lib::import_parser::parse_json_text;
 use v2_lib::skills::draw::MAX_LAYOUT_BYTES;
 use v2_lib::skills::workspace::upload::{ado_ids_text, skill_upload_in, MODULE_NEEDED, SELECT_PBI_FIRST};
 use v2_lib::skills::workspace::upload_map::{case_priority, case_tags, common_tags, import_json, preconditions_text};
-use v2_lib::skills::workspace::{file_sha, load, new_registry, read_cases, save, AttRec, WikiBlock};
+use v2_lib::skills::workspace::upload_restamp::legacy_entry;
+use v2_lib::skills::workspace::{file_sha, load, new_registry, read_cases, read_cases_expanded, save, text_sha, AttRec, WikiBlock};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -653,4 +654,101 @@ async fn a_file_still_holding_step_blocks_uploads_full_steps() {
     assert_eq!(steps.len(), 2, "{entry}");
     assert_eq!(steps[0]["action"], "Open it.");
     assert_eq!(steps[0]["expected"], "It opens.");
+}
+
+/// A design from before the Area left the titles: it still names an Area and an Area slug.
+fn design_with_an_area() -> String {
+    let mut d: Value = parse(&two_cases());
+    d["feature"] = json!("Document upload");
+    d["area"] = json!("My Documents");
+    d["area_slug"] = json!("my-documents");
+    d["topics"][0]["label"] = json!("Uploads");
+    d.to_string()
+}
+
+/// The stamp the registry holds for an entry: `<pbi>:<sha of its JSON>`.
+fn stamp_of(entry: &Value) -> String {
+    format!("{PBI}:{}", text_sha(&entry.to_string()))
+}
+
+/// Queue file and registry as 2.5.3-beta.23 left them: every case under its old title.
+fn queued_the_old_way(dir: &Path) -> Vec<Value> {
+    let (spec, cases) = read_cases_expanded(dir).unwrap();
+    let spec = spec.unwrap();
+    let old: Vec<Value> = cases.iter().map(|c| legacy_entry(&spec, c, PBI, MODULE)).collect();
+    put(dir, &format!("upload/pbi-{PBI}.json"), &(serde_json::to_string_pretty(&json!({ "test_cases": old })).unwrap() + "\n"));
+    let mut reg = load(dir).unwrap().unwrap();
+    reg.module = Some(MODULE.into());
+    for (case, entry) in cases.iter().zip(&old) {
+        reg.stages.upload.queued.insert(case["id"].as_str().unwrap().into(), stamp_of(entry));
+    }
+    save(dir, &mut reg).unwrap();
+    old
+}
+
+#[test]
+fn the_legacy_entry_is_what_2_5_3_beta_23_built() {
+    let dir = tempfile::tempdir().unwrap();
+    put(dir.path(), "test-design/test-cases.json", &design_with_an_area());
+    let (spec, cases) = read_cases_expanded(dir.path()).unwrap();
+    let spec = spec.unwrap();
+    let first = legacy_entry(&spec, &cases[0], PBI, MODULE);
+    assert_eq!(first["title"], "Document upload | My Documents | First case");
+    assert_eq!(first["tags"], "144816; Leave Management; document-upload; my-documents");
+    let second = legacy_entry(&spec, &cases[1], PBI, MODULE);
+    assert_eq!(second["title"], "Document upload | My Documents | Second case");
+    assert_eq!(second["tags"], "regression; 144816; Leave Management; document-upload; my-documents");
+    // Only the title and the tags differ from what is built now.
+    let now = v2_lib::skills::workspace::upload_map::entry_for(&spec, &cases[0], PBI, MODULE);
+    assert_eq!(now["title"], "Document upload | Uploads | First case");
+    assert_eq!(now["tags"], "144816; Leave Management; document-upload");
+    for key in ["steps", "preconditions", "reviewer_notes", "design_id", "module", "priority"] {
+        assert_eq!(first[key], now[key], "{key}");
+    }
+}
+
+#[tokio::test]
+async fn a_case_queued_under_the_old_title_takes_the_new_one_and_is_not_changed() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &design_with_an_area());
+    let old = queued_the_old_way(&dir);
+    assert_eq!(old[0]["title"], "Document upload | My Documents | First case");
+
+    let (code, out) = call(root.path(), &[]).await;
+    assert_eq!(code, 200, "{out}");
+    assert!(out["changed_since_queued"].as_array().map_or(true, |a| a.is_empty()), "{out}");
+    assert_eq!(out["waiting"], 2);
+    let q = read_queue(&dir);
+    assert_eq!(q["test_cases"][0]["title"], "Document upload | Uploads | First case");
+    assert_eq!(q["test_cases"][1]["title"], "Document upload | Uploads | Second case");
+    assert!(!q["test_cases"][0]["tags"].as_str().unwrap().contains("my-documents"));
+    assert!(!q["test_cases"][1]["tags"].as_str().unwrap().contains("my-documents"));
+    let reg = load(&dir).unwrap().unwrap();
+    assert_eq!(reg.stages.upload.queued["TC01"], stamp_of(&q["test_cases"][0]));
+    assert!(reg.ledger.iter().any(|l| l.contains("upload: 2 queued test case(s) took the new title")), "{:?}", reg.ledger);
+
+    // It runs once: the next call finds stamps that already match and leaves the file alone.
+    let bytes = std::fs::read(queue_file(&dir)).unwrap();
+    let (_, again) = call(root.path(), &[]).await;
+    assert!(again["changed_since_queued"].as_array().map_or(true, |a| a.is_empty()), "{again}");
+    assert_eq!(std::fs::read(queue_file(&dir)).unwrap(), bytes);
+}
+
+#[tokio::test]
+async fn a_queued_case_edited_after_queueing_is_left_for_the_changed_check() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &design_with_an_area());
+    queued_the_old_way(&dir);
+    // The person edited TC01's steps in the queue; TC02 is as TCM wrote it.
+    let mut doc = read_queue(&dir);
+    doc["test_cases"][0]["steps"][0]["action"] = json!("Open it another way.");
+    std::fs::write(queue_file(&dir), doc.to_string()).unwrap();
+
+    let (code, out) = call(root.path(), &[]).await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(out["changed_since_queued"], json!(["TC01"]));
+    let q = read_queue(&dir);
+    assert_eq!(q["test_cases"][0], doc["test_cases"][0], "the edited entry is untouched");
+    assert_eq!(q["test_cases"][0]["title"], "Document upload | My Documents | First case");
+    assert_eq!(q["test_cases"][1]["title"], "Document upload | Uploads | Second case");
 }

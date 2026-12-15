@@ -26,6 +26,7 @@ use super::setup::describe;
 use super::common::{ado_text, blocking, fail, today, Failure, SIGN_IN_FIRST};
 use super::SETUP_LOCK;
 use super::upload_map::{case_tags, case_full_title, common_tags, entry_for, import_json, module_note};
+use super::upload_restamp::restamp_queued;
 use super::{join_no_links, open_in};
 use crate::ado::AdoClient;
 use crate::ai_bridge::BridgeContext;
@@ -140,7 +141,7 @@ fn ids_in_file(cases: &[Value], have: &BTreeMap<String, i64>) -> BTreeMap<String
 
 /// What the registry records for a queued case: the PBI it was queued for and a
 /// hash of the entry TCM wrote, as `<pbi>:<sha>`. It is only ever compared, never used as a path.
-fn queued_stamp(pbi: i32, entry: &Value) -> String {
+pub(crate) fn queued_stamp(pbi: i32, entry: &Value) -> String {
     format!("{pbi}:{}", sha(entry.to_string().as_bytes()))
 }
 
@@ -276,7 +277,7 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     }
 
     let file = join_no_links(&dir, &[UPLOAD_DIR, &queued_name(pbi)]).map_err(|e| fail(400, e))?;
-    let queued_file = read_queued(&file)?;
+    let mut queued_file = read_queued(&file)?;
     let linked = c.get_pbi_test_cases(&ctx.org, pbi).await.map_err(|e| {
         crate::applog::warn(format!("skills: skill_upload could not read the PBI's test cases: {e:?}"));
         ado_text(&e)
@@ -317,6 +318,20 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
     let pending: Vec<&Value> = cases.iter().filter(|c| case_id(c).is_some_and(|id| !have.contains_key(&id))).collect();
     let pending_ids: Vec<String> = pending.iter().filter_map(|c| case_id(c)).collect();
     reg.stages.upload.queued.retain(|id, stamp| pending_ids.contains(id) && stamp.starts_with(&prefix));
+
+    // Cases queued under the old `Feature | Area | Title` take the new entry once, so they do not read as changed.
+    if let Some(q) = queued_file.as_mut() {
+        let n = restamp_queued(&mut q.doc, &mut reg.stages.upload.queued, &spec, &pending, pbi, &module);
+        if n > 0 {
+            let mut text = serde_json::to_string_pretty(&q.doc).map_err(|_| fail(500, "The test cases could not be written for the queue."))?;
+            text.push('\n');
+            crate::ai_tools::atomic_write(&file, &text).map_err(|e| {
+                crate::applog::warn(format!("skills: could not write the queued file: {e}"));
+                fail(500, "The test cases could not be written for the queue.")
+            })?;
+            log(&mut reg, &format!("upload: {n} queued test case(s) took the new title"), &today());
+        }
+    }
 
     if pending.is_empty() {
         if adopted > 0 {

@@ -24,6 +24,7 @@ pub mod sources;
 pub mod stages;
 pub mod upload;
 pub mod upload_map;
+pub mod upload_restamp;
 pub mod view;
 
 use std::path::{Path, PathBuf};
