@@ -752,3 +752,25 @@ async fn a_queued_case_edited_after_queueing_is_left_for_the_changed_check() {
     assert_eq!(q["test_cases"][0]["title"], "Document upload | My Documents | First case");
     assert_eq!(q["test_cases"][1]["title"], "Document upload | Uploads | Second case");
 }
+
+#[tokio::test]
+async fn a_file_re_stamped_before_its_stamp_was_saved_only_resets_the_stamp() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = workspace(root.path(), &design_with_an_area());
+    let old = queued_the_old_way(&dir);
+    // A call that failed after writing the file: the entries are the new ones, the registry still holds the legacy stamps.
+    let (spec, cases) = read_cases_expanded(&dir).unwrap();
+    let spec = spec.unwrap();
+    let new: Vec<Value> = cases.iter().map(|c| v2_lib::skills::workspace::upload_map::entry_for(&spec, c, PBI, MODULE)).collect();
+    put(&dir, &format!("upload/pbi-{PBI}.json"), &(serde_json::to_string_pretty(&json!({ "test_cases": new })).unwrap() + "\n"));
+    assert_eq!(load(&dir).unwrap().unwrap().stages.upload.queued["TC01"], stamp_of(&old[0]));
+    let bytes = std::fs::read(queue_file(&dir)).unwrap();
+
+    let (code, out) = call(root.path(), &[]).await;
+    assert_eq!(code, 200, "{out}");
+    assert!(out["changed_since_queued"].as_array().map_or(true, |a| a.is_empty()), "{out}");
+    let reg = load(&dir).unwrap().unwrap();
+    assert_eq!(reg.stages.upload.queued["TC01"], stamp_of(&new[0]));
+    assert_eq!(reg.stages.upload.queued["TC02"], stamp_of(&new[1]));
+    assert_eq!(std::fs::read(queue_file(&dir)).unwrap(), bytes, "no file write is needed");
+}

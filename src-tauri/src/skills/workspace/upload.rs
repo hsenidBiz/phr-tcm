@@ -321,14 +321,17 @@ async fn upload_inner(ctx: &BridgeContext, c: &AdoClient, work_root: &Path, body
 
     // Cases queued under the old `Feature | Area | Title` take the new entry once, so they do not read as changed.
     if let Some(q) = queued_file.as_mut() {
+        let before = q.doc.clone();
         let n = restamp_queued(&mut q.doc, &mut reg.stages.upload.queued, &spec, &pending, pbi, &module);
         if n > 0 {
-            let mut text = serde_json::to_string_pretty(&q.doc).map_err(|_| fail(500, "The test cases could not be written for the queue."))?;
-            text.push('\n');
-            crate::ai_tools::atomic_write(&file, &text).map_err(|e| {
-                crate::applog::warn(format!("skills: could not write the queued file: {e}"));
-                fail(500, "The test cases could not be written for the queue.")
-            })?;
+            if q.doc != before {
+                let mut text = serde_json::to_string_pretty(&q.doc).map_err(|_| fail(500, "The test cases could not be written for the queue."))?;
+                text.push('\n');
+                crate::ai_tools::atomic_write(&file, &text).map_err(|e| {
+                    crate::applog::warn(format!("skills: could not write the queued file: {e}"));
+                    fail(500, "The test cases could not be written for the queue.")
+                })?;
+            }
             log(&mut reg, &format!("upload: {n} queued test case(s) took the new title"), &today());
         }
     }

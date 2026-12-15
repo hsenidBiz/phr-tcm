@@ -69,10 +69,11 @@ pub fn restamp_queued(doc: &mut Value, queued: &mut BTreeMap<String, String>, sp
             continue;
         }
         let Some(slot) = list.iter_mut().find(|e| design_id_of(e).as_deref() == Some(id.as_str())) else { continue };
-        if *slot != old {
+        let new = entry_for(spec, case, pbi, module);
+        // A slot already holding the new entry is a file written before its stamp was saved: only the stamp is reset.
+        if *slot != old && *slot != new {
             continue;
         }
-        let new = entry_for(spec, case, pbi, module);
         queued.insert(id, queued_stamp(pbi, &new));
         *slot = new;
         done += 1;
