@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.21",
+    date: "2026-12-15",
+    items: [
+      "Test Case Generator: click a box or test case on the mind map to keep its branch highlighted; click it again, click the background or press Esc to clear",
+      "Test Case Generator: the mind map's show and hide buttons are now an eye, so they no longer look like a dropdown",
+      "Test Case Generator: labels on the user journeys' lines no longer run into the next step",
+    ],
+  },
+  {
     version: "2.5.3-beta.20",
     date: "2026-12-15",
     items: [
