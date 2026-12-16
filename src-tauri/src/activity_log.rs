@@ -91,11 +91,19 @@ pub fn record(kind: Kind, mut entry: serde_json::Value) {
         map.insert("at".to_string(), serde_json::Value::String(at));
     }
     let path = dir.join(file_name(kind, &date));
+    let Ok(mut line) = serde_json::to_string(&entry) else { return };
+    line.push('\n');
+    // One record is one line, whoever else is recording. `writeln!` on an
+    // unbuffered `File` writes the JSON and the newline separately, so two
+    // threads appending at once interleaved into `{a}{b}\n\n` - a line no
+    // reader can parse, losing both records. The whole line goes in one
+    // write, and the lock keeps this process's appends from meeting at all.
+    static WRITE: Mutex<()> = Mutex::new(());
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) else {
         return;
     };
-    if let Ok(line) = serde_json::to_string(&entry) {
-        let _ = writeln!(f, "{line}");
+    if f.write_all(line.as_bytes()).is_ok() {
         if kind == Kind::Assistant {
             ASSISTANT_CHANGED.store(true, std::sync::atomic::Ordering::SeqCst);
         }

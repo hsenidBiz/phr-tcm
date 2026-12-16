@@ -21,6 +21,40 @@ fn a_record_lands_in_todays_file_for_its_kind() {
     assert!(!crate::common::activity_records(dir.path(), "api").iter().any(|r| r["sql"] == marker));
 }
 
+/// Records written at the same moment from several threads each stay one
+/// whole line. The folder is process-wide and other modules' tests record
+/// into it without this lock, so two appends can meet: written as the JSON
+/// and then its newline, they interleaved into `{a}{b}` - a line that parses
+/// as nothing, which is how the marker test above once read back no record.
+#[test]
+fn records_written_at_once_never_share_a_line() {
+    let _g = crate::serial::activity_log();
+    let dir = tempfile::tempdir().unwrap();
+    activity_log::init(dir.path().to_path_buf());
+    const THREADS: usize = 8;
+    const EACH: usize = 200;
+    std::thread::scope(|s| {
+        for t in 0..THREADS {
+            s.spawn(move || {
+                for i in 0..EACH {
+                    activity_log::record(Kind::Db, json!({ "sql": "concurrent-marker", "t": t, "i": i }));
+                }
+            });
+        }
+    });
+    let text: String = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("db-"))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .collect();
+    let ours: Vec<_> = text.lines().filter(|l| l.contains("concurrent-marker")).collect();
+    for line in &ours {
+        assert!(serde_json::from_str::<serde_json::Value>(line).is_ok(), "a record shares its line: {line}");
+    }
+    assert_eq!(ours.len(), THREADS * EACH);
+}
+
 #[test]
 fn file_names_are_kind_and_date() {
     assert_eq!(activity_log::file_name(Kind::Api, "2026-09-28"), "api-2026-09-28.jsonl");
