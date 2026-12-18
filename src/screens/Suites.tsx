@@ -497,13 +497,11 @@ export default function Suites({
       <li key={s.id} className="cv-row" style={{ "--cv-size": "32px" } as CSSProperties}>
         {/* The row's own button and its actions sit side by side: a button
             cannot hold buttons. */}
-        <div
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent-soft"
-          style={{ paddingLeft: 8 + depth * 18 }}
-        >
+        <div className="suite-row flex w-full items-center gap-2 rounded pr-2 text-sm hover:bg-accent-soft">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 text-left text-text"
+          className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-0 text-left text-text"
+          style={{ paddingLeft: 8 + depth * 18 }}
           onClick={() =>
             isFolder ? toggleFolder() : setOpenSuite((o) => (o === s.id ? null : s.id))
           }

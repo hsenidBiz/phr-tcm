@@ -1216,3 +1216,32 @@ test("a suite row's actions are real buttons beside the row's toggle, not inside
     expect(toggle.contains(control), label).toBe(false);
   }
 });
+
+// src/index.css draws the tree's guide lines on `.suite-tree > li > .suite-row`
+// (the elbow, anchored by that row's own box). jsdom cannot paint, so this
+// pins the structure those selectors rely on.
+test("a nested suite's row is the .suite-row the tree's guide lines hang from, holding the toggle that carries the indent", async () => {
+  baseMock((cmd) => {
+    if (cmd === "list_plans_with_suites")
+      return [
+        {
+          plan: PLAN,
+          suites: [
+            { id: 95, name: "Parent", suite_type: "staticTestSuite", requirement_id: null, parent_id: null },
+            { id: 96, name: "Child", suite_type: "staticTestSuite", requirement_id: null, parent_id: 95 },
+          ],
+        },
+      ];
+  });
+  renderSuites();
+  fireEvent.click(await screen.findByText("Parent"));
+  const child = (await screen.findByText("Child")).closest("button")!;
+  const row = child.parentElement!;
+  expect(row).toHaveClass("suite-row");
+  expect(row.parentElement!.tagName).toBe("LI");
+  expect(row.parentElement!.parentElement).toHaveClass("suite-tree");
+  expect(row.firstElementChild).toBe(child);
+  // The toggle fills the row and carries the indent, so a click in the indent strip toggles.
+  expect(child).toHaveClass("flex-1");
+  expect(child.style.paddingLeft).toBe("26px");
+});

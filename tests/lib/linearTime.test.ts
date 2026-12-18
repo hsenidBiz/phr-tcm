@@ -22,12 +22,15 @@ import { suggestFolder } from "../../src/screens/Playwright/folderSuggest";
 import type { TestCase } from "../../src/bindings";
 
 const BIG = 100_000;
-/** Runs `work` and fails if it takes a second or more. */
+/** Runs `work` and fails if it takes a second or more, thrown or not. */
 function fast<T>(work: () => T): T {
   const t0 = performance.now();
-  const out = work();
-  expect(performance.now() - t0).toBeLessThan(1000);
-  return out;
+  try {
+    return work();
+  } finally {
+    // Also when `work` throws: a refusal must be fast too.
+    expect(performance.now() - t0).toBeLessThan(1000);
+  }
 }
 
 /** A small deterministic generator, so a failure names the same input again. */
