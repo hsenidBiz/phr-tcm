@@ -1432,7 +1432,7 @@ impl<T: Transport> Cdp<T> {
     /// by the browser. Asked again with another folder, later downloads go
     /// there and the ones so far are kept.
     pub async fn enable_downloads(&mut self, dir: &Path) -> Result<(), CdpError> {
-        std::fs::create_dir_all(dir).map_err(|e| CdpError::Protocol {
+        tokio::fs::create_dir_all(dir).await.map_err(|e| CdpError::Protocol {
             method: "Browser.setDownloadBehavior".to_string(),
             message: format!("the download folder could not be made: {e}"),
         })?;

@@ -13,7 +13,7 @@
 //! Tauri commands live here (see `commands/guide.rs`).
 
 use std::future::Future;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -448,6 +448,7 @@ impl GuideSource for GithubGuide {
     }
 
     async fn download(&self, to: &Path, on_progress: &mut (dyn FnMut(u64, u64) + Send)) -> Result<(), String> {
+        use tokio::io::AsyncWriteExt;
         let url = self.url(GUIDE_ZIP);
         // Without a read deadline, a server that takes the connection and
         // never answers would hold `send()` - and the one-at-a-time claim -
@@ -465,7 +466,7 @@ impl GuideSource for GithubGuide {
         if total > MAX_ZIP_BYTES {
             return Err(format!("{GUIDE_ZIP} is {total} bytes, over the {MAX_ZIP_BYTES} limit"));
         }
-        let mut file = std::fs::File::create(to).map_err(|e| format!("create {}: {e}", to.display()))?;
+        let mut file = tokio::fs::File::create(to).await.map_err(|e| format!("create {}: {e}", to.display()))?;
         let mut received: u64 = 0;
         loop {
             let chunk = tokio::time::timeout(self.quiet, resp.chunk())
@@ -477,10 +478,12 @@ impl GuideSource for GithubGuide {
             if received > MAX_ZIP_BYTES {
                 return Err(format!("{GUIDE_ZIP} passed the {MAX_ZIP_BYTES} byte limit"));
             }
-            file.write_all(&chunk).map_err(|e| format!("write {}: {e}", to.display()))?;
+            file.write_all(&chunk).await.map_err(|e| format!("write {}: {e}", to.display()))?;
             on_progress(received, total);
         }
-        file.flush().map_err(|e| format!("write {}: {e}", to.display()))?;
+        file.flush().await.map_err(|e| format!("write {}: {e}", to.display()))?;
+        // Closed here, not in the background: the zip is opened next.
+        drop(file.into_std().await);
         Ok(())
     }
 }
@@ -628,7 +631,7 @@ pub async fn download<S: GuideSource>(
 
     let n = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let temp = TempZip(std::env::temp_dir().join(format!("phr-tcm-how-to-use-{}-{n}.zip", std::process::id())));
-    let _ = std::fs::remove_file(&temp.0);
+    let _ = tokio::fs::remove_file(&temp.0).await;
     let total = published.size;
     let mut report = |received: u64, told: u64| on_progress(received, if told == 0 { total } else { told });
     if let Err(e) = source.download(&temp.0, &mut report).await {

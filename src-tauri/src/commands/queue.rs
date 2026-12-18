@@ -172,9 +172,9 @@ pub async fn fetch_shared_queue(
         std::process::id(),
         share.attachment_id
     ));
-    std::fs::write(&path, &json).map_err(|e| e.to_string())?;
+    tokio::fs::write(&path, &json).await.map_err(|e| e.to_string())?;
     let parsed = import_parser::parse_file(path.to_str().unwrap_or_default());
-    let _ = std::fs::remove_file(&path);
+    let _ = tokio::fs::remove_file(&path).await;
     // The `?` here is why the revoke waits until after it. A link is
     // one-time use, and burning it on a draft the importer then refused
     // left the recipient with nothing to retry and the sender having to

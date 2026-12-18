@@ -283,7 +283,7 @@ impl AdoClient {
         dest: &std::path::Path,
         deadline: std::time::Duration,
     ) -> Result<u64, AdoError> {
-        use std::io::Write;
+        use tokio::io::AsyncWriteExt;
         let mut resp = self
             .send(reqwest::Method::GET, &url, |r| {
                 r.timeout(deadline).header("Accept", "application/octet-stream")
@@ -311,13 +311,13 @@ impl AdoClient {
             crate::applog::warn(format!("saving a download failed: {e}"));
             AdoError::Http { status: 0, body: format!("Could not save the file: {e}") }
         };
-        let mut file = std::fs::File::create(&part).map_err(local)?;
+        let mut file = tokio::fs::File::create(&part).await.map_err(local)?;
         let mut written: u64 = 0;
         let result: Result<(), AdoError> = async {
             loop {
                 match resp.chunk().await {
                     Ok(Some(chunk)) => {
-                        file.write_all(&chunk).map_err(local)?;
+                        file.write_all(&chunk).await.map_err(local)?;
                         written += chunk.len() as u64;
                     }
                     Ok(None) => break,
@@ -327,12 +327,17 @@ impl AdoClient {
                     }
                 }
             }
-            file.flush().map_err(local)?;
+            file.flush().await.map_err(local)?;
             Ok(())
         }
         .await;
-        drop(file);
-        let result = result.and_then(|()| std::fs::rename(&part, dest).map_err(local));
+        // Back to a plain file to close it: the rename below needs the handle
+        // gone (Windows), and a tokio file closes in the background on drop.
+        drop(file.into_std().await);
+        let result = match result {
+            Ok(()) => tokio::fs::rename(&part, dest).await.map_err(local),
+            Err(e) => Err(e),
+        };
         if result.is_ok() {
             guard.disarm();
         }

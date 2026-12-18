@@ -441,10 +441,10 @@ pub(crate) async fn begin_writing(
     // Blowing away somebody's notes to leave a plan in their place is not
     // a trade this tool gets to make on its own.
     let refused = matches!(
-        std::fs::read_to_string(&plan_path),
+        tokio::fs::read_to_string(&plan_path).await,
         Ok(existing) if !existing.starts_with(crate::intake::PLAN_HEADING)
     );
-    let written = !refused && std::fs::write(&plan_path, &plan).is_ok();
+    let written = !refused && tokio::fs::write(&plan_path, &plan).await.is_ok();
     (
         200,
         serde_json::json!({
@@ -816,7 +816,7 @@ pub(crate) async fn check_coverage_route(body: &str) -> (u16, String) {
 
     let mut inventories: Vec<(String, crate::speccov::Inventory)> = Vec::with_capacity(req.spec_paths.len());
     for spec_path in &req.spec_paths {
-        match std::fs::read_to_string(spec_path) {
+        match tokio::fs::read_to_string(spec_path).await {
             Ok(text) => inventories.push((spec_path.clone(), crate::speccov::parse_inventory(&text))),
             Err(e) => {
                 return (

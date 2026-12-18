@@ -66,10 +66,11 @@ pub async fn start_listener(
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = state.token.clone();
     if let Some(path) = handshake {
-        std::fs::write(
+        tokio::fs::write(
             path,
             serde_json::json!({ "port": port, "token": token, "version": state.version }).to_string(),
         )
+        .await
         .map_err(|e| e.to_string())?;
     }
 
