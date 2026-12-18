@@ -21,6 +21,7 @@ import { useAutoRunMode } from "../screens/AutoRun/useAutoRunMode";
 import { useAppSimpleMode } from "../lib/appSimpleMode";
 import type { SuiteScope } from "../lib/scope";
 import { useAutoDbCheck } from "./useAutoDbCheck";
+import { logUi } from "../lib/uiLog";
 
 type Args = {
   signedIn: boolean;
@@ -122,10 +123,12 @@ export function useBridgeContextSync({
       })
       .catch(() => {
         // The old switch is kept when it did not move; the next start tries again.
+        logUi("bridge sync: moving the old writing-style switch failed");
       });
     migrateLegacyDbConnection()
       .catch(() => {
         // A failed move leaves everything as it was for the next start to retry.
+        logUi("bridge sync: moving the old database connection failed");
       })
       .finally(() => {
         if (live) setDbMigrated(true);

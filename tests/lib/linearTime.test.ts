@@ -139,7 +139,7 @@ test("cubic-bezier easings are read as before", () => {
   for (const bad of ["cubic-bezier(1,2,3)", "cubic-bezier(1,2,3,4))", "cubic-bezier(,2,3,4)", "cubic-bezier(1,2,3,)", "ease"]) {
     expect(() => parseEasing(bad), bad).toThrow(/not a cubic-bezier/);
   }
-  expect(fast(() => () => parseEasing("cubic-bezier(" + ",".repeat(BIG)))).toBeTypeOf("function");
+  expect(() => fast(() => parseEasing("cubic-bezier(" + ",".repeat(BIG)))).toThrow(/not a cubic-bezier/);
   expect(() => fast(() => parseEasing("cubic-bezier(" + "1".repeat(BIG)))).toThrow(/not a cubic-bezier/);
 });
 

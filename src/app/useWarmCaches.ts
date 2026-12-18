@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { commands, type PlanWithSuites } from "../bindings";
 import { CACHE, cacheEntry, cacheKeys, persistentQuery } from "../lib/cache";
 import { readSuiteSeed, type SuiteSeed, writeSuiteSeed } from "../lib/suiteSeed";
+import { logUi } from "../lib/uiLog";
 import { unwrap } from "../lib/ipc";
 
 /** Warms what the next screen will ask for, in the background, so it is
@@ -87,7 +88,9 @@ export function useWarmCaches(
         gcTime: 30 * 60_000,
       });
     })().catch(() => {
-      // Warming is best-effort: Run Tests loads what it needs when opened.
+      // Best-effort: Run Tests loads what it needs when opened. Logged so a
+      // failure still shows in a bug report.
+      logUi("warm caches: the Run Tests warm-up failed");
     });
   }, [signedIn, org, project, pbiId, qc, tourOpen]);
 }
