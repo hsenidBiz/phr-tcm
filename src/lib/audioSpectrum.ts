@@ -66,7 +66,7 @@ export function useAudioSpectrum(enabled: boolean): Float32Array {
   useEffect(() => {
     if (!enabled) return;
     let raf = 0;
-    acquire();
+    void acquire(); // acquire() swallows its own failures: decorative
     const tick = () => {
       for (let i = 0; i < BAND_COUNT; i++) {
         const target = latest[i];

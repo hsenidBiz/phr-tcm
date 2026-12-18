@@ -70,6 +70,8 @@ export function watchOverview(ov: HTMLElement): void {
   document.fonts?.ready.then(() => {
     lastW = -1;
     run();
+  }).catch(() => {
+    // The labels keep the layout they were given before the font arrived.
   });
 }
 

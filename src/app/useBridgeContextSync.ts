@@ -116,12 +116,20 @@ export function useBridgeContextSync({
     // The old risk-tiered trial switch becomes the starting writing style
     // switched on - here, not on the AI Bridge tab, so it moves over even
     // if that tab is never opened.
-    void migrateOldTrialSwitch().then((saved) => {
-      if (saved) void qc.invalidateQueries({ queryKey: WRITING_STYLE_QUERY });
-    });
-    migrateLegacyDbConnection().finally(() => {
-      if (live) setDbMigrated(true);
-    });
+    migrateOldTrialSwitch()
+      .then((saved) => {
+        if (saved) void qc.invalidateQueries({ queryKey: WRITING_STYLE_QUERY });
+      })
+      .catch(() => {
+        // The old switch is kept when it did not move; the next start tries again.
+      });
+    migrateLegacyDbConnection()
+      .catch(() => {
+        // A failed move leaves everything as it was for the next start to retry.
+      })
+      .finally(() => {
+        if (live) setDbMigrated(true);
+      });
     return () => {
       live = false;
     };

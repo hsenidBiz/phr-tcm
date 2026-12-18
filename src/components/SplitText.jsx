@@ -35,7 +35,10 @@ const SplitText = ({
     if (document.fonts.status === 'loaded') {
       setFontsLoaded(true);
     } else {
+      // A failed font load still lets the text animate in the fallback font.
       document.fonts.ready.then(() => {
+        setFontsLoaded(true);
+      }).catch(() => {
         setFontsLoaded(true);
       });
     }

@@ -86,6 +86,8 @@ export function useWarmCaches(
         queryFn: () => unwrap(commands.listTestPoints(org, project, s.plan_id, s.suite_id)),
         gcTime: 30 * 60_000,
       });
-    })();
+    })().catch(() => {
+      // Warming is best-effort: Run Tests loads what it needs when opened.
+    });
   }, [signedIn, org, project, pbiId, qc, tourOpen]);
 }
