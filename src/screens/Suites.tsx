@@ -28,7 +28,6 @@ import { toTestCase } from "../lib/testCaseConvert";
 import { matchesQuery, searchPlaceholder } from "../lib/search";
 import { outcomeLabel } from "./RunPanel";
 import { SpinHolder } from "../components/ui/spin-holder";
-import { onActivateKey } from "../lib/activateKey";
 
 // The same colours Run Tests and the runner give each outcome: Paused is
 // the muted grey and Not Applicable the theme's own ink, so the two differ.
@@ -420,25 +419,19 @@ export default function Suites({
   /** `label` names the chip for assistive tech: every row carries the same
    *  words, so the suite's name is what tells them apart. */
   const chip = (text: string, label: string, onClick: () => void) => (
-    <span
-      role="button"
-      tabIndex={0}
+    <button
+      type="button"
       aria-label={label}
+      disabled={busy}
       className={cn(
         "whitespace-nowrap rounded-md border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-muted transition-colors",
         "hover:border-accent hover:bg-accent-soft hover:text-accent",
-        busy && "pointer-events-none opacity-50",
+        "disabled:pointer-events-none disabled:opacity-50",
       )}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      onKeyDown={onActivateKey(() => {
-        if (!busy) onClick();
-      })}
+      onClick={onClick}
     >
       <span className="label-trim">{text}</span>
-    </span>
+    </button>
   );
 
   const renderNode = (node: SuiteNode, planId: number, depth: number): ReactNode => {
@@ -502,9 +495,15 @@ export default function Suites({
 
     return (
       <li key={s.id} className="cv-row" style={{ "--cv-size": "32px" } as CSSProperties}>
-        <button
-          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-text hover:bg-accent-soft"
+        {/* The row's own button and its actions sit side by side: a button
+            cannot hold buttons. */}
+        <div
+          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent-soft"
           style={{ paddingLeft: 8 + depth * 18 }}
+        >
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left text-text"
           onClick={() =>
             isFolder ? toggleFolder() : setOpenSuite((o) => (o === s.id ? null : s.id))
           }
@@ -533,55 +532,36 @@ export default function Suites({
               wider; centred while the window is narrow (where it wraps),
               left-aligned once there is room, like a tree label. */}
           <span className="min-w-0 flex-1 break-words text-center lg:text-left">{s.name}</span>
+        </button>
           <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-            <span
-              role="button"
-              tabIndex={0}
+            <button
+              type="button"
               aria-label={`Open ${s.name} in Azure DevOps`}
               title="Open in Azure DevOps"
-              className={cn(
-                "rounded p-1 text-muted transition-colors hover:text-accent",
-                busy && "pointer-events-none opacity-50",
-              )}
-              onClick={(e) => {
-                e.stopPropagation();
+              disabled={busy}
+              className="rounded p-1 text-muted transition-colors hover:text-accent disabled:pointer-events-none disabled:opacity-50"
+              onClick={() => {
                 openUrl(suiteUrl(planId, s.id)).catch(() =>
                   toast.error("Could not open the browser."),
                 );
               }}
-              onKeyDown={onActivateKey(() => {
-                if (busy) return;
-                openUrl(suiteUrl(planId, s.id)).catch(() =>
-                  toast.error("Could not open the browser."),
-                );
-              })}
             >
               <ExternalLink size={13} />
-            </span>
-            <span
-              role="button"
-              tabIndex={0}
+            </button>
+            <button
+              type="button"
               aria-label={`Copy link to ${s.name}`}
               title="Copy link"
-              className={cn(
-                "rounded p-1 text-muted transition-colors hover:text-accent",
-                busy && "pointer-events-none opacity-50",
-              )}
-              onClick={(e) => {
-                e.stopPropagation();
+              disabled={busy}
+              className="rounded p-1 text-muted transition-colors hover:text-accent disabled:pointer-events-none disabled:opacity-50"
+              onClick={() => {
                 copyText(suiteUrl(planId, s.id))
                   .then(() => toast.success("Link copied."))
                   .catch(() => toast.error("Could not copy to clipboard."));
               }}
-              onKeyDown={onActivateKey(() => {
-                if (busy) return;
-                copyText(suiteUrl(planId, s.id))
-                  .then(() => toast.success("Link copied."))
-                  .catch(() => toast.error("Could not copy to clipboard."));
-              })}
             >
               <Copy size={13} />
-            </span>
+            </button>
             {chip("View", `View ${s.name}`, () => view.mutate({ planId, suiteIds: allIds, label: s.name }))}
             {pbiSuite
               ? chip("Edit cases", `Edit cases in ${s.name}`, () => pbiSuite(pbiOf(), "edit"))
@@ -592,7 +572,7 @@ export default function Suites({
                 View and Edit first. */}
             <MoreActionsMenu label={`More actions for ${s.name}`} actions={more} disabled={busy} />
           </span>
-        </button>
+        </div>
         {!isFolder && (
           <Collapse open={openSuite === s.id} animateIn={settled}>
             <SuitePoints org={org} project={projectOf(planId)} planId={planId} suite={s} indent={pointsIndent(depth)} />

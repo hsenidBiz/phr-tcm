@@ -19,6 +19,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { ReactElement } from "react";
 import AiBridge from "../src/screens/AiBridge";
 import PrPanel from "../src/screens/PrPanel";
+import Suites from "../src/screens/Suites";
 import Settings from "../src/screens/Settings";
 import SignIn from "../src/screens/SignIn";
 import WorkBoard from "../src/screens/WorkBoard";
@@ -186,4 +187,22 @@ test("the Playwright pipeline pill is accessible in each of its states", async (
     cleanup();
   }
   setSpecsPill(null);
+});
+
+test("Test suites, with a row's actions showing, is accessible", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "plugin:event|listen") return 1;
+    if (cmd === "plugin:event|unlisten") return null;
+    if (cmd === "list_plans_with_suites")
+      return [
+        {
+          plan: { id: 9, name: "Auth - Test Plan", area_path: "Proj\\Auth", root_suite_id: 90 },
+          suites: [
+            { id: 95, name: "Regression", suite_type: "staticTestSuite", requirement_id: null, parent_id: null },
+            { id: 96, name: "Sprint stories", suite_type: "requirementTestSuite", requirement_id: 42, parent_id: null },
+          ],
+        },
+      ];
+  });
+  await expectAccessible(<Suites org="acme" project="Web" allProjects={false} onEditCases={() => {}} />);
 });

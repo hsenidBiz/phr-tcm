@@ -171,7 +171,7 @@ test("a static suite offers no Use as current PBI", async () => {
       return [{ plan: PLAN, suites: [{ id: 93, name: "Sprint stories", suite_type: "staticTestSuite", requirement_id: null, parent_id: null }] }];
   });
   renderSuites(() => {}, undefined, () => {}, () => {});
-  const row = (await screen.findByText("Sprint stories")).closest("button")!;
+  const row = (await screen.findByText("Sprint stories")).closest("button")!.parentElement!;
   fireEvent.mouseEnter(within(row).getByRole("button", { name: "More actions for Sprint stories" }));
   const menu = screen.getByRole("menu", { name: "More actions for Sprint stories" });
   expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Manage", "Run Tests", "Report", "Export JSON"]);
@@ -200,7 +200,7 @@ test("a folder row carries Manage too - a static suite can hold cases as well as
   renderSuites(undefined, undefined, (planId, suiteId) => managed.push([planId, suiteId]));
 
   const folderRow = await screen.findByText("Regression");
-  const row = folderRow.closest("button")!;
+  const row = folderRow.closest("button")!.parentElement!;
   fireEvent.click(within(row).getByRole("button", { name: "More actions for Regression" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Manage" }));
   expect(managed).toEqual([[9, 95]]);
@@ -531,7 +531,7 @@ test("a row shows View and Edit cases, with Manage, Run Tests and Report behind 
   });
   renderSuites(() => {}, undefined, () => {});
   const name = await screen.findByText("Sprint stories");
-  const row = name.closest("button")!;
+  const row = name.closest("button")!.parentElement!;
   expect(within(row).getByText("View")).toBeInTheDocument();
   expect(within(row).getByText("Edit cases")).toBeInTheDocument();
   // Every row carries the same chips, so each is named for its suite - and
@@ -1146,7 +1146,7 @@ test("Export JSON writes a folder's cases, its subfolders' included, in the impo
     }
   });
   renderSuites();
-  const row = (await screen.findByText("Regression / Web\\UI")).closest("button")!;
+  const row = (await screen.findByText("Regression / Web\\UI")).closest("button")!.parentElement!;
   fireEvent.mouseEnter(within(row).getByRole("button", { name: "More actions for Regression / Web\\UI" }));
   fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Export JSON" }));
 
@@ -1191,9 +1191,8 @@ test("Auto Test in the More menu hands the suite and its plan up, for a requirem
   ]);
 });
 
-test("a suite's Copy link control is reachable by keyboard and Enter and Space run it", async () => {
-  let copied = "";
-  baseMock((cmd, args) => {
+test("a suite row's actions are real buttons beside the row's toggle, not inside it", async () => {
+  baseMock((cmd) => {
     if (cmd === "list_plans_with_suites")
       return [
         {
@@ -1203,19 +1202,17 @@ test("a suite's Copy link control is reachable by keyboard and Enter and Space r
           ],
         },
       ];
-    if (String(cmd).startsWith("plugin:clipboard-manager|")) {
-      copied = JSON.stringify(args);
-      return null;
-    }
   });
   renderSuites();
-  await screen.findByText("Regression");
-
-  const copy = screen.getByRole("button", { name: "Copy link to Regression" });
-  expect(copy).toHaveAttribute("tabindex", "0");
-  expect(screen.getByRole("button", { name: "Open Regression in Azure DevOps" })).toHaveAttribute("tabindex", "0");
-  expect(screen.getByRole("button", { name: "View Regression" })).toHaveAttribute("tabindex", "0");
-
-  fireEvent.keyDown(copy, { key: "Enter" });
-  await vi.waitFor(() => expect(copied).toContain(`suiteId=95`));
+  const name = await screen.findByText("Regression");
+  const toggle = name.closest("button")!;
+  for (const label of [
+    "Copy link to Regression",
+    "Open Regression in Azure DevOps",
+    "View Regression",
+  ]) {
+    const control = screen.getByRole("button", { name: label });
+    expect(control.tagName, label).toBe("BUTTON");
+    expect(toggle.contains(control), label).toBe(false);
+  }
 });
