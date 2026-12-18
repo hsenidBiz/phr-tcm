@@ -27,6 +27,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.25",
+    date: "2026-12-18",
+    items: [
+      "Keyboard and screen readers: suite rows in Search Suites and pull request rows now have their actions as real buttons beside the row, and Work board cards open from their title button, so every action can be reached with Tab",
+      "A few background tasks that could fail without a trace now note the failure in the log",
+      "Some text checks are faster on very long input, and file reads and writes no longer hold up other work while they run",
+    ],
+  },
+  {
     version: "2.5.3-beta.24",
     date: "2026-12-15",
     items: [
