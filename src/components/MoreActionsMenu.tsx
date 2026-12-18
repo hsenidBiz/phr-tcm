@@ -207,6 +207,7 @@ export default function MoreActionsMenu({
           <div
             ref={menu}
             role="menu"
+            tabIndex={-1}
             aria-label={label}
             // Shrinking away: gone for assistive tech and the pointer, still
             // painted for the length of the animation.

@@ -1190,3 +1190,32 @@ test("Auto Test in the More menu hands the suite and its plan up, for a requirem
     { planId: 9, suiteId: 93, planName: "Auth - Test Plan", title: "Sprint stories", project: "Web" },
   ]);
 });
+
+test("a suite's Copy link control is reachable by keyboard and Enter and Space run it", async () => {
+  let copied = "";
+  baseMock((cmd, args) => {
+    if (cmd === "list_plans_with_suites")
+      return [
+        {
+          plan: PLAN,
+          suites: [
+            { id: 95, name: "Regression", suite_type: "staticTestSuite", requirement_id: null, parent_id: null },
+          ],
+        },
+      ];
+    if (String(cmd).startsWith("plugin:clipboard-manager|")) {
+      copied = JSON.stringify(args);
+      return null;
+    }
+  });
+  renderSuites();
+  await screen.findByText("Regression");
+
+  const copy = screen.getByRole("button", { name: "Copy link to Regression" });
+  expect(copy).toHaveAttribute("tabindex", "0");
+  expect(screen.getByRole("button", { name: "Open Regression in Azure DevOps" })).toHaveAttribute("tabindex", "0");
+  expect(screen.getByRole("button", { name: "View Regression" })).toHaveAttribute("tabindex", "0");
+
+  fireEvent.keyDown(copy, { key: "Enter" });
+  await vi.waitFor(() => expect(copied).toContain(`suiteId=95`));
+});

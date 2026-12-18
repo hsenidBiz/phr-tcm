@@ -28,6 +28,7 @@ import { toTestCase } from "../lib/testCaseConvert";
 import { matchesQuery, searchPlaceholder } from "../lib/search";
 import { outcomeLabel } from "./RunPanel";
 import { SpinHolder } from "../components/ui/spin-holder";
+import { onActivateKey } from "../lib/activateKey";
 
 // The same colours Run Tests and the runner give each outcome: Paused is
 // the muted grey and Not Applicable the theme's own ink, so the two differ.
@@ -421,6 +422,7 @@ export default function Suites({
   const chip = (text: string, label: string, onClick: () => void) => (
     <span
       role="button"
+      tabIndex={0}
       aria-label={label}
       className={cn(
         "whitespace-nowrap rounded-md border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-muted transition-colors",
@@ -431,6 +433,9 @@ export default function Suites({
         e.stopPropagation();
         onClick();
       }}
+      onKeyDown={onActivateKey(() => {
+        if (!busy) onClick();
+      })}
     >
       <span className="label-trim">{text}</span>
     </span>
@@ -531,6 +536,7 @@ export default function Suites({
           <span className="flex shrink-0 flex-wrap items-center justify-end gap-1">
             <span
               role="button"
+              tabIndex={0}
               aria-label={`Open ${s.name} in Azure DevOps`}
               title="Open in Azure DevOps"
               className={cn(
@@ -543,11 +549,18 @@ export default function Suites({
                   toast.error("Could not open the browser."),
                 );
               }}
+              onKeyDown={onActivateKey(() => {
+                if (busy) return;
+                openUrl(suiteUrl(planId, s.id)).catch(() =>
+                  toast.error("Could not open the browser."),
+                );
+              })}
             >
               <ExternalLink size={13} />
             </span>
             <span
               role="button"
+              tabIndex={0}
               aria-label={`Copy link to ${s.name}`}
               title="Copy link"
               className={cn(
@@ -560,6 +573,12 @@ export default function Suites({
                   .then(() => toast.success("Link copied."))
                   .catch(() => toast.error("Could not copy to clipboard."));
               }}
+              onKeyDown={onActivateKey(() => {
+                if (busy) return;
+                copyText(suiteUrl(planId, s.id))
+                  .then(() => toast.success("Link copied."))
+                  .catch(() => toast.error("Could not copy to clipboard."));
+              })}
             >
               <Copy size={13} />
             </span>

@@ -1449,3 +1449,18 @@ test("switched off the panel asks the picked project as before", async () => {
   expect(screen.queryByText("Project:", { exact: false })).not.toBeInTheDocument();
   expect(localStorage.getItem("tcm-v2-pr-repos:acme/*")).toBeNull();
 });
+
+test("the row's link controls are real buttons beside the row, not inside it", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "pr_overview") return { awaiting: [], mine: [pr(7)] };
+    if (cmd === "list_repos") return [];
+  });
+  renderPanel();
+  const row = (await screen.findByText("!7")).closest("[aria-expanded]")!;
+  const copy = screen.getByRole("button", { name: "Copy link to !7" });
+  const open = screen.getByRole("button", { name: "Open !7 in Azure DevOps" });
+  expect(copy.tagName).toBe("BUTTON");
+  expect(open.tagName).toBe("BUTTON");
+  expect(row.contains(copy)).toBe(false);
+  expect(row.contains(open)).toBe(false);
+});

@@ -186,3 +186,10 @@ test("arrow keys skip a disabled item", () => {
   fireEvent.keyDown(screen.getByRole("menuitem", { name: "Third" }), { key: "ArrowUp" });
   expect(first).toHaveFocus();
 });
+
+test("the open menu is itself focusable, so its role is reachable", () => {
+  vi.useFakeTimers();
+  const { trigger } = setup();
+  fireEvent.mouseEnter(trigger);
+  expect(screen.getByRole("menu")).toHaveAttribute("tabindex", "-1");
+});

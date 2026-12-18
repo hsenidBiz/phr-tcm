@@ -1497,3 +1497,25 @@ test("clicking the strip outside the button reopens the column once; the button 
   expect(localStorage.getItem("tcm-v2-hidden-cols")).toBe(JSON.stringify([]));
   localStorage.removeItem("tcm-v2-hidden-cols");
 });
+
+test("a card is a keyboard stop and Enter opens it; a key inside it does not", async () => {
+  const opened: string[] = [];
+  mockIPC((cmd) => {
+    if (cmd === "fetch_board") return boardData;
+    if (cmd === "classification_paths") return [];
+    if (cmd === "work_item_detail") opened.push(cmd);
+    return null;
+  });
+  renderBoard();
+  const id = await screen.findByText("#11");
+  const card = id.closest("[draggable]") as HTMLElement;
+  expect(card).toHaveAttribute("role", "button");
+  expect(card).toHaveAttribute("tabindex", "0");
+
+  fireEvent.keyDown(id, { key: "Enter" });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(opened).toEqual([]);
+
+  fireEvent.keyDown(card, { key: "Enter" });
+  await vi.waitFor(() => expect(opened).toEqual(["work_item_detail"]));
+});

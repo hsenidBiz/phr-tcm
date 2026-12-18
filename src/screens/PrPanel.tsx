@@ -267,18 +267,17 @@ function BuildCard({ b, total }: { b: PrBuild; total: number }) {
           <span className="label-trim">{b.is_validation ? "PR validation" : "CI"}</span>
         </span>
         {b.web_url && (
-          <span
-            role="button"
+          <button
+            type="button"
             aria-label={`Open build ${b.number} in Azure DevOps`}
             title="Open build in Azure DevOps"
             className="ml-auto shrink-0 rounded p-0.5 text-muted hover:text-accent"
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               openUrl(b.web_url).catch(() => toast.error("Could not open the browser."));
             }}
           >
             <ExternalLink size={12} />
-          </span>
+          </button>
         )}
       </div>
       {b.stages.length > 0 && (
@@ -522,9 +521,12 @@ function PrRow({
       )}
     >
       {/* Clicking the row expands the detail; the external-link button is
-          the way out to Azure DevOps. */}
+          the way out to Azure DevOps. The two buttons sit beside the row's
+          own button, not inside it: a button holding buttons cannot be
+          reached or named by assistive technology. */}
+      <div className="flex items-start gap-3 pr-3">
       <button
-        className="flex w-full items-start gap-3 px-3 py-2 text-left"
+        className="flex min-w-0 flex-1 items-start gap-3 py-2 pl-3 text-left"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
@@ -588,33 +590,32 @@ function PrRow({
             );
           })}
         </span>
-        <span
-          role="button"
-          aria-label={`Open !${pr.id} in Azure DevOps`}
-          title="Open in Azure DevOps"
-          className="mt-0.5 shrink-0 rounded p-1 text-muted hover:text-accent"
-          onClick={(e) => {
-            e.stopPropagation();
-            openUrl(pr.web_url).catch(() => toast.error("Could not open the browser."));
-          }}
-        >
-          <ExternalLink size={13} />
-        </span>
-        <span
-          role="button"
-          aria-label={`Copy link to !${pr.id}`}
-          title="Copy link"
-          className="mt-0.5 shrink-0 rounded p-1 text-muted hover:text-accent"
-          onClick={(e) => {
-            e.stopPropagation();
-            copyText(pr.web_url)
-              .then(() => toast.success("Link copied."))
-              .catch(() => toast.error("Could not copy to clipboard."));
-          }}
-        >
-          <Copy size={13} />
-        </span>
       </button>
+      <button
+        type="button"
+        aria-label={`Open !${pr.id} in Azure DevOps`}
+        title="Open in Azure DevOps"
+        className="mt-2.5 shrink-0 rounded p-1 text-muted hover:text-accent"
+        onClick={() => {
+          openUrl(pr.web_url).catch(() => toast.error("Could not open the browser."));
+        }}
+      >
+        <ExternalLink size={13} />
+      </button>
+      <button
+        type="button"
+        aria-label={`Copy link to !${pr.id}`}
+        title="Copy link"
+        className="mt-2.5 shrink-0 rounded p-1 text-muted hover:text-accent"
+        onClick={() => {
+          copyText(pr.web_url)
+            .then(() => toast.success("Link copied."))
+            .catch(() => toast.error("Could not copy to clipboard."));
+        }}
+      >
+        <Copy size={13} />
+      </button>
+      </div>
 
       <Collapse open={open}>
         <div className="border-t border-border/60 px-9 py-2 text-xs">

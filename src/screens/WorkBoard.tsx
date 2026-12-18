@@ -19,6 +19,7 @@ import { PageHeader } from "../components/ui/page-header";
 import { cn } from "../lib/cn";
 import { requiredFieldsFromError } from "../lib/adoFieldErrors";
 import { unwrap } from "../lib/ipc";
+import { onActivateKey } from "../lib/activateKey";
 import { priorityText, matchesQuery, searchPlaceholder } from "../lib/search";
 import { CACHE, cacheKeys, persistentQuery } from "../lib/cache";
 import { IconCollapseAll, IconExpandAll, IconHideColumn, IconShowColumn } from "../lib/actionIcons";
@@ -108,9 +109,16 @@ const Card = memo(function Card({
   }, []);
   return (
     <div
+      role="button"
+      tabIndex={0}
       draggable={!pressingId}
       onDragStart={() => onDragStart(item)}
-      onClick={() => onOpen(item)}
+      onClick={(e) => {
+        // The id is selectable text: a click on it must not open the drawer.
+        if ((e.target as Element).closest("[data-no-open]")) return;
+        onOpen(item);
+      }}
+      onKeyDown={onActivateKey(() => onOpen(item))}
       title={isStale ? `No changes in ${stale} days` : undefined}
       className={cn(
         "cv-row cursor-pointer space-y-1 rounded-md border border-border bg-surface p-2 text-sm hover:border-accent",
@@ -126,9 +134,9 @@ const Card = memo(function Card({
         {/* Selectable, and a click on it does not open the drawer: the
             first click of a double-click would. */}
         <span
+          data-no-open
           className="id-mono cursor-text select-text text-xs text-faint"
           onPointerDown={pressId}
-          onClick={(e) => e.stopPropagation()}
         >
           #{item.id}
         </span>
