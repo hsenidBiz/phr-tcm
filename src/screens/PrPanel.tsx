@@ -267,18 +267,17 @@ function BuildCard({ b, total }: { b: PrBuild; total: number }) {
           <span className="label-trim">{b.is_validation ? "PR validation" : "CI"}</span>
         </span>
         {b.web_url && (
-          <span
-            role="button"
+          <button
+            type="button"
             aria-label={`Open build ${b.number} in Azure DevOps`}
             title="Open build in Azure DevOps"
             className="ml-auto shrink-0 rounded p-0.5 text-muted hover:text-accent"
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               openUrl(b.web_url).catch(() => toast.error("Could not open the browser."));
             }}
           >
             <ExternalLink size={12} />
-          </span>
+          </button>
         )}
       </div>
       {b.stages.length > 0 && (
@@ -522,99 +521,101 @@ function PrRow({
       )}
     >
       {/* Clicking the row expands the detail; the external-link button is
-          the way out to Azure DevOps. */}
-      <button
-        className="flex w-full items-start gap-3 px-3 py-2 text-left"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {open ? (
-          <ChevronDown size={14} className="mt-1 shrink-0 text-muted" />
-        ) : (
-          <ChevronRight size={14} className="mt-1 shrink-0 text-muted" />
-        )}
-        {/* No pull-request glyph here: every row on this tab is a pull
-            request, so the icon repeated the heading rather than telling
-            the rows apart. The chevron already carries the affordance. */}
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-medium text-text">
-              <span className="id-mono text-faint">!{pr.id}</span> {pr.title}
-            </span>
-            {pr.is_draft && (
-              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted">
-                <span className="label-trim">Draft</span>
+          the way out to Azure DevOps. The two buttons sit beside the row's
+          own button, not inside it: a button holding buttons cannot be
+          reached or named by assistive technology. */}
+      <div className="flex items-start gap-3 pr-3">
+        <button
+          className="flex min-w-0 flex-1 items-start gap-3 py-2 pl-3 text-left"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? (
+            <ChevronDown size={14} className="mt-1 shrink-0 text-muted" />
+          ) : (
+            <ChevronRight size={14} className="mt-1 shrink-0 text-muted" />
+          )}
+          {/* No pull-request glyph here: every row on this tab is a pull
+              request, so the icon repeated the heading rather than telling
+              the rows apart. The chevron already carries the affordance. */}
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-sm font-medium text-text">
+                <span className="id-mono text-faint">!{pr.id}</span> {pr.title}
               </span>
-            )}
-            {pr.has_conflicts && (
-              <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-medium text-warning">
-                <span className="label-trim">Conflicts</span>
-              </span>
-            )}
-            {/* Quiet when everything is settled, like the pipeline pill -
-                the pill exists to pick out rows that still need someone. */}
-            {toResolve > 0 && (
-              <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-medium text-warning">
-                <span className="label-trim">
-                  {toResolve} comment{toResolve === 1 ? "" : "s"} to resolve
+              {pr.is_draft && (
+                <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-muted">
+                  <span className="label-trim">Draft</span>
                 </span>
+              )}
+              {pr.has_conflicts && (
+                <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-medium text-warning">
+                  <span className="label-trim">Conflicts</span>
+                </span>
+              )}
+              {/* Quiet when everything is settled, like the pipeline pill -
+                  the pill exists to pick out rows that still need someone. */}
+              {toResolve > 0 && (
+                <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-medium text-warning">
+                  <span className="label-trim">
+                    {toResolve} comment{toResolve === 1 ? "" : "s"} to resolve
+                  </span>
+                </span>
+              )}
+              <PipelinePill state={buildState} />
+            </span>
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+              {/* Same repo-pill treatment as the board's PR chips. */}
+              <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                <span className="label-trim">{pr.repo}</span>
               </span>
-            )}
-            <PipelinePill state={buildState} />
-          </span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-            {/* Same repo-pill treatment as the board's PR chips. */}
-            <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent">
-              <span className="label-trim">{pr.repo}</span>
+              {showProject && pr.project && <ProjectChip project={pr.project} />}
+              <span className="flex items-center gap-1">
+                <GitBranch size={11} />
+                {pr.source_branch} → {pr.target_branch}
+              </span>
+              <span>{pr.author}</span>
             </span>
-            {showProject && pr.project && <ProjectChip project={pr.project} />}
-            <span className="flex items-center gap-1">
-              <GitBranch size={11} />
-              {pr.source_branch} → {pr.target_branch}
-            </span>
-            <span>{pr.author}</span>
           </span>
-        </span>
-        {/* Reviewer pips: one dot per reviewer, tinted by vote. */}
-        <span className="mt-1 flex shrink-0 items-center gap-1">
-          {pr.reviewers.map((r, i) => {
-            const d = voteDot(r.vote);
-            return (
-              <span
-                key={i}
-                className={cn("inline-block h-2 w-2 rounded-full", d.cls)}
-                title={`${r.display_name}: ${d.label}`}
-              />
-            );
-          })}
-        </span>
-        <span
-          role="button"
+          {/* Reviewer pips: one dot per reviewer, tinted by vote. */}
+          <span className="mt-1 flex shrink-0 items-center gap-1">
+            {pr.reviewers.map((r, i) => {
+              const d = voteDot(r.vote);
+              return (
+                <span
+                  key={i}
+                  className={cn("inline-block h-2 w-2 rounded-full", d.cls)}
+                  title={`${r.display_name}: ${d.label}`}
+                />
+              );
+            })}
+          </span>
+        </button>
+        <button
+          type="button"
           aria-label={`Open !${pr.id} in Azure DevOps`}
           title="Open in Azure DevOps"
-          className="mt-0.5 shrink-0 rounded p-1 text-muted hover:text-accent"
-          onClick={(e) => {
-            e.stopPropagation();
+          className="mt-2.5 shrink-0 rounded p-1 text-muted hover:text-accent"
+          onClick={() => {
             openUrl(pr.web_url).catch(() => toast.error("Could not open the browser."));
           }}
         >
           <ExternalLink size={13} />
-        </span>
-        <span
-          role="button"
+        </button>
+        <button
+          type="button"
           aria-label={`Copy link to !${pr.id}`}
           title="Copy link"
-          className="mt-0.5 shrink-0 rounded p-1 text-muted hover:text-accent"
-          onClick={(e) => {
-            e.stopPropagation();
+          className="mt-2.5 shrink-0 rounded p-1 text-muted hover:text-accent"
+          onClick={() => {
             copyText(pr.web_url)
               .then(() => toast.success("Link copied."))
               .catch(() => toast.error("Could not copy to clipboard."));
           }}
         >
           <Copy size={13} />
-        </span>
-      </button>
+        </button>
+      </div>
 
       <Collapse open={open}>
         <div className="border-t border-border/60 px-9 py-2 text-xs">

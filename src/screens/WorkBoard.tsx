@@ -110,10 +110,9 @@ const Card = memo(function Card({
     <div
       draggable={!pressingId}
       onDragStart={() => onDragStart(item)}
-      onClick={() => onOpen(item)}
       title={isStale ? `No changes in ${stale} days` : undefined}
       className={cn(
-        "cv-row cursor-pointer space-y-1 rounded-md border border-border bg-surface p-2 text-sm hover:border-accent",
+        "cv-row relative cursor-pointer space-y-1 rounded-md border border-border bg-surface p-2 text-sm hover:border-accent",
         isStale && "border-l-2 border-l-warning",
       )}
       style={{ "--cv-size": "84px" } as CSSProperties}
@@ -126,9 +125,8 @@ const Card = memo(function Card({
         {/* Selectable, and a click on it does not open the drawer: the
             first click of a double-click would. */}
         <span
-          className="id-mono cursor-text select-text text-xs text-faint"
+          className="id-mono relative z-10 cursor-text select-text text-xs text-faint"
           onPointerDown={pressId}
-          onClick={(e) => e.stopPropagation()}
         >
           #{item.id}
         </span>
@@ -136,7 +134,16 @@ const Card = memo(function Card({
           <span className="ml-auto truncate text-[10px] text-faint">{item.assigned_to}</span>
         )}
       </div>
-      <div className="text-text">{item.title}</div>
+      {/* The title is the card's button: its overlay (after:inset-0) covers
+          the whole card, so a click anywhere on the card opens it, and the
+          id and the PR chips sit above the overlay (z-10) to stay their own. */}
+      <button
+        type="button"
+        className="block w-full cursor-pointer text-left text-text after:absolute after:inset-0 after:content-['']"
+        onClick={() => onOpen(item)}
+      >
+        {item.title}
+      </button>
       {/* Wraps, so a long tag or the PR chips take a line of their own
           instead of running past the card's right edge on a narrow column. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
@@ -156,7 +163,7 @@ const Card = memo(function Card({
               <button
                 key={l.pr_id}
                 className={cn(
-                  "flex min-w-0 max-w-32 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                  "relative z-10 flex min-w-0 max-w-32 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
                   l.status === "active"
                     ? "bg-accent-soft text-accent"
                     : "bg-surface-2 text-muted",

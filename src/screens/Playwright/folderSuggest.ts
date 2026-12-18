@@ -8,6 +8,8 @@
 // suggestMember: an area that is a group of folders needs a member picked for
 // each case. The sections the case clicks open come first, then its title.
 
+import { trimSlashes } from "../../lib/trimRuns";
+
 /** Lower-case words of a name or title: split on anything that is not a
  * letter or digit, and on camelCase boundaries (`ratingMethods`, `DWPreview`). */
 function words(text: string): string[] {
@@ -19,7 +21,6 @@ function words(text: string): string[] {
     .filter(Boolean);
 }
 
-const trimSlashes = (p: string) => p.trim().replace(/[\s/]+$/, "");
 const parentOf = (p: string) => p.split("/").slice(0, -1).join("/");
 const lastOf = (p: string) => p.split("/").pop() ?? "";
 

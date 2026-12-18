@@ -286,7 +286,7 @@ pub async fn save_with(root: &Path, store: &dyn SecretStore, env: EnvInput) -> R
     if address_moved {
         // `id` matched an entry the file check passed, so it is a
         // well-formed id and this path stays inside the root.
-        match std::fs::remove_dir_all(crate::autorun::accounts::sessions_dir_for(root, &id)) {
+        match tokio::fs::remove_dir_all(crate::autorun::accounts::sessions_dir_for(root, &id)).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => crate::applog::warn(format!(
                 "Environments: the saved sessions of a moved environment stayed behind: {e}"
             )),

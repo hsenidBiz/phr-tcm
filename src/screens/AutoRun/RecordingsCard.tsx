@@ -10,6 +10,7 @@ import { commands, type RecordingEntry } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { IconExport, IconPlayVideo, IconRemove } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
+import { trimEndWhile } from "../../lib/trimRuns";
 import { toast } from "../../lib/toast";
 import { VIDEO_GONE } from "./CaseVideo";
 import { useVideoFile } from "./useVideoFile";
@@ -28,11 +29,13 @@ const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 /** A title made safe as a file name: characters Windows refuses (including
  * both slashes) are dropped, and a reserved device name falls back. */
 export function fileNameFor(title: string): string {
-  const clean = title
-    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[. ]+$/, "");
+  const clean = trimEndWhile(
+    title
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+    (c) => c === "." || c === " ",
+  );
   if (!clean || RESERVED.test(clean)) return "recording.mp4";
   return `${clean}.mp4`;
 }

@@ -1,4 +1,5 @@
 import { define, Term } from "../../components/Term";
+import { trimEndWhile, trimStartWhile } from "../../lib/trimRuns";
 import { GROUP_BODY, GROUP_COLUMN, GROUP_HEADER_ROW } from "../../components/ui/group-header";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -56,10 +57,8 @@ function stageLine(t: SavedTemplate["template"], flows: Map<string, Flow>): Stag
 
 /** The file name an export offers: the project's name, made safe for one. */
 function exportFileName(project: string): string {
-  const slug = project
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  const dashed = project.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const slug = trimEndWhile(trimStartWhile(dashed, (c) => c === "-"), (c) => c === "-");
   return `api-templates-${slug || "project"}.json`;
 }
 

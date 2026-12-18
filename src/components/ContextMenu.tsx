@@ -92,6 +92,7 @@ export default function ContextMenu({
     <div
       ref={menu}
       role="menu"
+      tabIndex={-1}
       aria-label={label}
       className="t-dropdown fixed z-50 min-w-40 rounded-md border border-border bg-surface p-1 shadow-2xl"
       style={pos}

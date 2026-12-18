@@ -463,7 +463,7 @@ pub async fn view_execution_report(
         std::process::id(),
         points.len()
     ));
-    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    tokio::fs::write(&path, html).await.map_err(|e| e.to_string())?;
     tauri_plugin_opener::open_path(path.to_string_lossy().as_ref(), None::<&str>)
         .map_err(|e| e.to_string())
 }

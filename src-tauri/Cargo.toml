@@ -49,7 +49,7 @@ specta-serde = "=0.0.12"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 # "process": sqlcmd is the one child process the database tools spawn, and
 # it has to be awaited under a timeout that kills it - see db/sqlcmd.rs.
-tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "process"] }
+tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "process", "fs"] }
 thiserror = "2.0.18"
 reqwest = { version = "0.13.4", features = ["form", "json", "native-tls", "blocking"], default-features = false }
 sha2 = "0.11.0"

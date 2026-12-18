@@ -137,3 +137,14 @@ test("validImageB64 waits as long as it is told to for the decoder", async () =>
   await vi.advanceTimersByTimeAsync(5001);
   expect(await pending).toBe(true);
 });
+
+test("blobToB64 rejects with an Error when the file cannot be read", async () => {
+  const spy = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader) {
+    setTimeout(() => this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>));
+  });
+  try {
+    await expect(blobToB64(new Blob(["x"]))).rejects.toBeInstanceOf(Error);
+  } finally {
+    spy.mockRestore();
+  }
+});

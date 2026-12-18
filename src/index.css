@@ -861,7 +861,7 @@ table {
    from its parent's chevron (--tree-x, set inline per list). Each child
    row gets an elbow - down from the parent, then across to its own
    chevron - and every child but the last carries the trunk on down to
-   the next. The elbow is drawn on the row's button at half ITS height,
+   the next. The elbow is drawn on the row (.suite-row) at half ITS height,
    so it meets the centre of a tall row (a PBI badge, a wrapped name) as
    well as a plain one. */
 .suite-tree {
@@ -870,7 +870,7 @@ table {
 .suite-tree > li {
   position: relative;
 }
-.suite-tree > li > button {
+.suite-tree > li > .suite-row {
   position: relative;
 }
 /* The trunk: the full height of the child (subtree included), for every
@@ -888,7 +888,7 @@ table {
   display: none;
 }
 /* The elbow: down to the row's centre, then across to the chevron. */
-.suite-tree > li > button::after {
+.suite-tree > li > .suite-row::after {
   content: "";
   position: absolute;
   left: var(--tree-x);

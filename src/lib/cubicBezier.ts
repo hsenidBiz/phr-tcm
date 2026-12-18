@@ -51,13 +51,36 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): Eas
   };
 }
 
+const CUBIC_OPEN = "cubic-bezier(";
+
+/** The four argument texts of `cubic-bezier(a, b, c, d)`, or null when the
+ * string is not one. The first three run to a comma, the fourth to the
+ * closing bracket, which must be the last character; none may be empty. */
+function cubicBezierArgs(css: string): [string, string, string, string] | null {
+  const s = css.trim();
+  if (!s.startsWith(CUBIC_OPEN) || !s.endsWith(")")) return null;
+  const inner = s.slice(CUBIC_OPEN.length, -1);
+  const a = inner.indexOf(",");
+  const b = a < 0 ? -1 : inner.indexOf(",", a + 1);
+  const c = b < 0 ? -1 : inner.indexOf(",", b + 1);
+  if (c < 0) return null;
+  const parts: [string, string, string, string] = [
+    inner.slice(0, a),
+    inner.slice(a + 1, b),
+    inner.slice(b + 1, c),
+    inner.slice(c + 1),
+  ];
+  if (parts.some((p) => p === "") || parts[3].includes(")")) return null;
+  return parts;
+}
+
 /** A `cubic-bezier(...)` string (as the motion tokens are written), or
  * `linear`, as a function. Anything else is a programming error. */
 export function parseEasing(css: string): Easing {
   if (css.trim() === "linear") return (x) => Math.min(1, Math.max(0, x));
-  const m = css.match(/^\s*cubic-bezier\(\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^)]+)\)\s*$/);
-  if (!m) throw new Error(`not a cubic-bezier easing: ${css}`);
-  const [x1, y1, x2, y2] = m.slice(1).map(Number);
+  const parts = cubicBezierArgs(css);
+  if (!parts) throw new Error(`not a cubic-bezier easing: ${css}`);
+  const [x1, y1, x2, y2] = parts.map(Number);
   return cubicBezier(x1, y1, x2, y2);
 }
 

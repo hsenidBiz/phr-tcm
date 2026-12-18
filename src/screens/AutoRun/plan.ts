@@ -3,6 +3,7 @@
 // no case titles - the screen has the case list and supplies them.
 
 import { commands, type Pause, type PlanView, type RunScope } from "../../bindings";
+import { isSpace } from "../../lib/trimRuns";
 
 /**
  * The plan for these cases. Null when the answer is not a plan for exactly
@@ -92,6 +93,52 @@ const NOT_A_STAGE = new Set(["is", "to", "of"]);
 
 const upFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/** `cycle <digits>` in a name, as a word of its own: it starts the name or
+ * follows space, and takes the space before it (and a "of" before that)
+ * along, so the leftover reads on. Linear: a pattern that opens with
+ * "spaces, then cycle" retries from each space of a long run. */
+function findCycle(text: string): { whole: string; number: string } | null {
+  for (const m of text.matchAll(/cycle\s+(\d+)\b/gi)) {
+    const at = m.index;
+    if (at > 0 && !isSpace(text[at - 1])) continue;
+    let start = at;
+    while (start > 0 && isSpace(text[start - 1])) start--;
+    // "of" with space before it, ahead of the space before "cycle".
+    if (start < at && start >= 3 && text.slice(start - 2, start).toLowerCase() === "of" && isSpace(text[start - 3])) {
+      start -= 2;
+      while (start > 0 && isSpace(text[start - 1])) start--;
+    }
+    return { whole: text.slice(start, at + m[0].length), number: m[1] };
+  }
+  return null;
+}
+
+/** The word in front of "stage" (`intermediate_competency stage`): a run of
+ * word characters and hyphens, then space, then the word "stage". */
+function findWordBeforeStage(text: string): { whole: string; word: string } | null {
+  for (const m of text.matchAll(/stage\b/gi)) {
+    let gap = m.index;
+    while (gap > 0 && isSpace(text[gap - 1])) gap--;
+    if (gap === m.index) continue;
+    let start = gap;
+    while (start > 0 && /[\w-]/.test(text[start - 1])) start--;
+    if (start === gap) continue;
+    return { whole: text.slice(start, m.index + m[0].length), word: text.slice(start, gap) };
+  }
+  return null;
+}
+
+/** A name without the "of" the chips left hanging at its start ("of of x")
+ * or its end ("x of of"), in any case. Walks in from each end: a pattern for
+ * "repeated of, then the end" retries from every "of" of a long run. */
+function dropOfEdges(s: string): string {
+  let from = 0;
+  while (s.slice(from, from + 3).toLowerCase() === "of ") from += 3;
+  let to = s.length;
+  while (to - 3 >= from && s.slice(to - 3, to).toLowerCase() === " of") to -= 3;
+  return s.slice(from, to);
+}
+
 /** Split a setting's name like `000015 stage intermediate_competency of cycle
  * 11892` into chips (employee number at the start, cycle, stage) and the
  * words left over. A name with none of them is not recognised: null. */
@@ -99,7 +146,7 @@ export function parseSetName(name: string): { chips: string[]; rest: string } | 
   let text = name;
   const employee = /^\s*(\d{6})\b/.exec(text);
   if (employee) text = text.slice(employee[0].length);
-  const cycle = /(\s+of)?(?:^|\s+)cycle\s+(\d+)\b/i.exec(text);
+  const cycle = findCycle(text);
   let stage: RegExpExecArray | null = null;
   for (const m of text.matchAll(/\bstage\s+([\w-]+)/gi)) {
     if (!NOT_A_STAGE.has(m[1].toLowerCase())) {
@@ -107,19 +154,16 @@ export function parseSetName(name: string): { chips: string[]; rest: string } | 
       break;
     }
   }
-  const before = stage ? null : /([\w-]+)\s+stage\b/i.exec(text);
-  const stageHit = stage ?? before;
+  const before = stage ? null : findWordBeforeStage(text);
+  const stageHit = stage ? { whole: stage[0], word: stage[1] } : before;
   if (!employee && !cycle && !stageHit) return null;
-  for (const m of [cycle, stageHit]) if (m) text = text.replace(m[0], " ");
-  const rest = text
-    .replace(/[,\s]+/g, " ")
-    .replace(/^(of )+|( of)+$/gi, "")
-    .trim();
+  for (const m of [cycle?.whole, stageHit?.whole]) if (m) text = text.replace(m, " ");
+  const rest = dropOfEdges(text.replace(/[,\s]+/g, " ")).trim();
   // Always employee, cycle, stage, whatever order the name uses.
   const chips = [
     ...(employee ? ["Employee " + employee[1]] : []),
-    ...(cycle ? ["Cycle " + cycle[2]] : []),
-    ...(stageHit ? ["Stage " + stageHit[1]] : []),
+    ...(cycle ? ["Cycle " + cycle.number] : []),
+    ...(stageHit ? ["Stage " + stageHit.word] : []),
   ];
   return { chips, rest };
 }

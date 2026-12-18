@@ -8,7 +8,7 @@
  */
 export function cssLengthPx(name: string, fallback: number, root: HTMLElement = document.documentElement): number {
   const raw = getComputedStyle(root).getPropertyValue(name).trim();
-  const m = /^(-?\d*\.?\d+)(px|rem)$/.exec(raw);
+  const m = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem)$/.exec(raw);
   if (!m) return fallback;
   const n = parseFloat(m[1]);
   if (m[2] === "px") return n;

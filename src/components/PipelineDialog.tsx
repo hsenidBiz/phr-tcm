@@ -28,6 +28,7 @@ import { unwrap } from "../lib/ipc";
 import { matchesQuery } from "../lib/search";
 import { SearchInput } from "./ui/search-input";
 import { Modal } from "./ui/modal";
+import { trimEndWhile, isSpace } from "../lib/trimRuns";
 
 /** Tone for a pipeline/environment outcome. Anything still moving reads as
  * accent, so "in flight" is distinct from both pass and fail. */
@@ -150,8 +151,14 @@ export function logLineTone(line: string): string {
 /** Splits a leading ISO timestamp off an ADO log line so it can render
  * dimmed, the way ADO's own pane does. */
 function splitStamp(line: string): [string, string] {
-  const m = line.match(/^(\d{4}-\d{2}-\d{2}T[\d:.]+Z?)\s?(.*)$/);
-  return m ? [m[1], m[2]] : ["", line];
+  const m = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z?/.exec(line);
+  if (!m) return ["", line];
+  // At most one space after the stamp is part of the separator. A line
+  // break in the rest means the whole line is not one log line.
+  const rest = line.slice(m[0].length);
+  const text = rest.length > 0 && isSpace(rest[0]) ? rest.slice(1) : rest;
+  if (/[\n\r\u2028\u2029]/.test(text)) return ["", line];
+  return [m[0], text];
 }
 
 /** One step's output in its own wide dialog - the inline tree stays
@@ -185,7 +192,7 @@ export function LogDialog({
 
   const [copied, setCopied] = useState(false);
   const raw = log.data ?? "";
-  const lines = raw.replace(/\s+$/, "").split("\n");
+  const lines = trimEndWhile(raw, isSpace).split("\n");
 
   const copy = async () => {
     try {
