@@ -81,7 +81,9 @@ export function bubbleFor(a: AgentActivity): string | null {
 /** The assistant's own number, from the end of its label ("Assistant 2" is
  * "2"), or null when the label carries none. */
 export function deskNumber(label: string): string | null {
-  return /(\d+)$/.exec(label)?.[1] ?? null;
+  let from = label.length;
+  while (from > 0 && label[from - 1] >= "0" && label[from - 1] <= "9") from--;
+  return from < label.length ? label.slice(from) : null;
 }
 
 export type Corner = "lab" | "map" | "lounge";

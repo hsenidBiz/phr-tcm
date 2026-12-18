@@ -1,4 +1,5 @@
 import DOMPurify from "dompurify";
+import { trimEndWhile } from "./trimRuns";
 import { Marked, marked, type MarkedExtension, type Token, type Tokens } from "marked";
 
 /**
@@ -371,7 +372,7 @@ function stepPieces(tokens: Token[]): StepPiece[] {
           else sub.unshift({ html: marker, code: false });
           out.push(...sub);
           // The blank lines after an item, before the next one.
-          if (i < t.items.length - 1) out.push({ blank: blankLines(item.raw.match(/\n*$/)?.[0] ?? "") });
+          if (i < t.items.length - 1) out.push({ blank: blankLines(item.raw.slice(trimEndWhile(item.raw, (c) => c === "\n").length)) });
         });
         break;
       }

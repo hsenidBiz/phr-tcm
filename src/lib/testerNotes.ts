@@ -14,9 +14,27 @@
  */
 import type { SubmitItemResult, TestCase } from "../bindings";
 import type { CaseDiff, StepDiff } from "./caseDiff";
+import { isSpace } from "./trimRuns";
 
 /** One line of a value, however many it had. */
-const oneLine = (v: string) => v.replace(/\s*\n+\s*/g, " / ").trim();
+export function oneLine(v: string): string {
+  // Every run of whitespace that holds a line break becomes " / ". One pass:
+  // a pattern for "spaces, breaks, spaces" retries from each space of a long run.
+  let out = "";
+  let i = 0;
+  while (i < v.length) {
+    if (!isSpace(v[i])) {
+      out += v[i++];
+      continue;
+    }
+    let end = i;
+    while (end < v.length && isSpace(v[end])) end++;
+    const run = v.slice(i, end);
+    out += run.includes("\n") ? " / " : run;
+    i = end;
+  }
+  return out.trim();
+}
 const shown = (v: string) => (oneLine(v) === "" ? "(empty)" : `"${oneLine(v)}"`);
 
 /** A Shared Steps reference has no action/expected text of its own -

@@ -31,7 +31,22 @@ export interface PreviewNotes {
 // sigil (`{Year}`, not `{@Year}` or `{?Year}`), so it has no dot and is not
 // a field; an unknown function has no braces at all. Both stay in the
 // other notes.
-const FIELD = /^formula error: unknown name: (\{[^{}]*\.[^{}]*\})/;
+const FIELD_PREFIX = "formula error: unknown name: ";
+
+/** The `{Table.field}` an unknown-name note names, or null for any other
+ * note: a brace, then text with no brace in it and at least one dot, then
+ * the closing brace. Read with indexOf, not a pattern, so a long line of
+ * brackets costs one pass. */
+function unknownField(line: string): string | null {
+  if (!line.startsWith(FIELD_PREFIX)) return null;
+  const at = FIELD_PREFIX.length;
+  if (line[at] !== "{") return null;
+  const close = line.indexOf("}", at + 1);
+  if (close < 0) return null;
+  const inner = line.slice(at + 1, close);
+  if (inner.includes("{") || !inner.includes(".")) return null;
+  return line.slice(at, close + 1);
+}
 const GLYPHS = /^font '.*?' lacks glyph\(s\) '(.+?)' \(U\+/;
 
 /** `{Command.emp_display_number}` as "Emp display number". */
@@ -50,9 +65,8 @@ export function classifyNotes(lines: readonly string[]): PreviewNotes {
   const glyphs: string[] = [];
   const other: string[] = [];
   for (const line of lines) {
-    const field = FIELD.exec(line);
-    if (field) {
-      const raw = field[1];
+    const raw = unknownField(line);
+    if (raw !== null) {
       if (!fields.some((f) => f.raw === raw)) fields.push({ raw, name: friendlyFieldName(raw) });
       continue;
     }

@@ -54,6 +54,7 @@ import AreaGroupEditor from "./AreaGroupEditor";
 import FinishInRepo from "./FinishInRepo";
 import { foldersUnder, isGroup, presentMembers } from "./folderGroups";
 import { suggestFolder, suggestMember } from "./folderSuggest";
+import { trimSlashes } from "../../lib/trimRuns";
 import NewFolder from "./NewFolder";
 import { Card, Hint, STRUCTURE_KEY, Stat, StatusBadge } from "./parts";
 
@@ -205,12 +206,12 @@ export default function PlaywrightExportDialog({
   for (const [name, p] of Object.entries(areas ?? {})) {
     if (isGroup(p)) {
       // A group is never blank: it needs its parent and a ticked folder.
-      const parent = p.parent.trim().replace(/[\s/]+$/, "");
+      const parent = trimSlashes(p.parent);
       if (parent && p.members.length > 0) draftAreas[name] = { parent, members: [...p.members].sort(byName) };
       else invalid.add(name);
       continue;
     }
-    const typed = p.path.trim().replace(/[\s/]+$/, "");
+    const typed = trimSlashes(p.path);
     if (typed) draftAreas[name] = { path: typed };
     else if (p.path.trim() || name in savedAreas) invalid.add(name);
   }
@@ -225,7 +226,7 @@ export default function PlaywrightExportDialog({
   const invalidOwn = new Set<number>();
   const draftCases: Record<number, Placement> = {};
   for (const [id, raw] of Object.entries(own)) {
-    const typed = raw.trim().replace(/[\s/]+$/, "");
+    const typed = trimSlashes(raw);
     if (typed) draftCases[Number(id)] = { path: typed };
     else invalidOwn.add(Number(id));
   }
@@ -293,7 +294,7 @@ export default function PlaywrightExportDialog({
   // A typed path that is not one of the clone's features: Export creates it.
   // Only said once the clone's folders are read, and never blocks anything.
   const isNewFolder = (raw: string) => {
-    const typed = raw.trim().replace(/[\s/]+$/, "");
+    const typed = trimSlashes(raw);
     return featurePaths.length > 0 && typed !== "" && !featurePaths.includes(typed);
   };
 
@@ -303,7 +304,7 @@ export default function PlaywrightExportDialog({
   const changeKind = (name: string, kind: string) => {
     const cur = place(name);
     if (kind === "group" && !isGroup(cur)) {
-      const parts = cur.path.trim().replace(/[\s/]+$/, "").split("/");
+      const parts = trimSlashes(cur.path).split("/");
       const last = parts.pop() ?? "";
       const parent = parts.join("/");
       const listed = foldersUnder(parent, featurePaths).find((f) => f.toLowerCase() === last.toLowerCase());
@@ -329,7 +330,7 @@ export default function PlaywrightExportDialog({
     else groups.push([name, [c]]);
   }
 
-  const tidy = (path: string) => path.trim().replace(/[\s/]+$/, "");
+  const tidy = (path: string) => trimSlashes(path);
   /**
    * The folder the case's area holds now: the area's field as edited, not as
    * saved, found by the area name the script's route spells (the key as

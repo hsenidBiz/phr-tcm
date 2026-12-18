@@ -1,4 +1,5 @@
 import type { TestCase } from "../bindings";
+import { trimEndWhile } from "./trimRuns";
 
 /** Client-side mirror of the Rust TestCase::is_valid rules, so the review
  * gate can flag problems before anything is submitted. The Rust check still
@@ -117,7 +118,7 @@ export function qualityWarnings(tc: TestCase): string[] {
     const n = i + 1;
     if (!expected) {
       out.push(`Step ${n} has no expected result`);
-    } else if (VAGUE_EXPECTED.includes(expected.replace(/\.+$/, "").trim().toLowerCase())) {
+    } else if (VAGUE_EXPECTED.includes(trimEndWhile(expected, (c) => c === ".").trim().toLowerCase())) {
       out.push(`Step ${n}'s expected result says nothing to check: "${expected}"`);
     }
   });

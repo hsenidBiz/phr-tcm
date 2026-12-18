@@ -6,6 +6,8 @@
 // bridge push, Import Test Cases' copy-in and the AI Bridge gate never had to
 // learn about the list. Observable so they all react the moment it moves.
 
+import { trimEndWhile } from "./trimRuns";
+
 const LIST_KEY = "tcm-v2-repositories";
 const CURRENT_KEY = "tcm-v2-current-repo";
 /** The single-value key from before the list; migrated on first read. */
@@ -16,7 +18,7 @@ export const CASES_DIR = ".test-cases";
 
 export type Repository = { path: string; enabled: boolean };
 
-const norm = (p: string) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+const norm = (p: string) => trimEndWhile(p.replace(/\//g, "\\"), (c) => c === "\\").toLowerCase();
 
 /** Two spellings of one folder - case and slash style do not make a
  * second repository on Windows. */
@@ -198,7 +200,7 @@ export function repositoriesSnapshot(): Repository[] {
 }
 
 export function casesDir(root: string): string {
-  return `${root.replace(/[\\/]+$/, "")}\\${CASES_DIR}`;
+  return `${trimEndWhile(root, (c) => c === "\\" || c === "/")}\\${CASES_DIR}`;
 }
 
 /** Is `path` inside `<root>/.test-cases`? A sibling folder that merely

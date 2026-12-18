@@ -23,6 +23,8 @@
  * A folder always has >= 2 members; everything else lands in a final
  * "" (Ungrouped) group. Every index appears exactly once. */
 
+import { isSpace } from "./trimRuns";
+
 export type TitleGroup = { name: string; indices: number[] };
 
 // A bare "-" is deliberately excluded - too common inside ordinary words
@@ -55,7 +57,21 @@ const MAX_LONG_PREFIX_WORDS = 8;
 
 /** Separators a word-matched name must not end on: "Report -" is
  * "Report". */
-const TRAILING_SEPARATOR = /(\s+(?:-|–|—|:|\||>|>>|\/))+$/;
+const SEPARATORS = new Set(["-", "–", "—", ":", "|", ">", ">>", "/"]);
+
+/** `name` without the separators it ends on, each with the space before it:
+ * "Report - :" is "Report". Walks back a word at a time. */
+export function dropTrailingSeparators(name: string): string {
+  let end = name.length;
+  for (;;) {
+    let start = end;
+    while (start > 0 && !isSpace(name[start - 1])) start--;
+    if (start === 0 || start === end || !SEPARATORS.has(name.slice(start, end))) break;
+    end = start;
+    while (end > 0 && isSpace(name[end - 1])) end--;
+  }
+  return name.slice(0, end);
+}
 
 /** The leading "[A][B]" tags, trimmed and space-collapsed; null when the
  * title does not start with one. */
@@ -106,7 +122,7 @@ function commonWordPrefix(titles: string[]): string {
     }
   }
   const name = common.length ? common.join(" ") : first[0];
-  return name.replace(TRAILING_SEPARATOR, "") || name;
+  return dropTrailingSeparators(name) || name;
 }
 
 export function groupIndices(titles: string[]): TitleGroup[] {

@@ -19,6 +19,7 @@
 // out over a script it cannot read.
 
 import type { Action, LocatorStep, Target } from "../../bindings";
+import { isSpace } from "../../lib/trimRuns";
 
 /** Words, or a selector shown as it stands. Either can carry the full
  * selector as a `title`, for an element named from its CSS. */
@@ -167,9 +168,47 @@ const ORDINAL = ["first", "second", "third", "fourth", "fifth"];
 const ordinal = (nth: number): string => ORDINAL[nth] ?? `number ${nth + 1}`;
 
 /** The last compound of a selector: what it finally points at. */
-function lastCompound(css: string): string {
-  const parts = css.trim().split(/\s*[>+~]\s*|\s+(?![^[]*\])/);
+export function lastCompound(css: string): string {
+  const parts = splitCompounds(css.trim());
   return parts[parts.length - 1] ?? css;
+}
+
+/** A selector cut at each combinator (`>`, `+`, `~`, with the space around
+ * it) and at each run of space that is not inside a `[...]`. One pass, with
+ * "is the next bracket a closing one" worked out from the back first. */
+function splitCompounds(css: string): string[] {
+  // insideBracket[i]: from i on, a `]` comes before any `[`.
+  const insideBracket: boolean[] = new Array(css.length + 1).fill(false);
+  for (let i = css.length - 1; i >= 0; i--) {
+    insideBracket[i] = css[i] === "]" ? true : css[i] === "[" ? false : insideBracket[i + 1];
+  }
+  const parts: string[] = [];
+  let from = 0;
+  let i = 0;
+  while (i < css.length) {
+    if (isSpace(css[i]) || ">+~".includes(css[i])) {
+      let end = i;
+      while (end < css.length && isSpace(css[end])) end++;
+      const combinator = end < css.length && ">+~".includes(css[end]);
+      if (combinator) {
+        end++;
+        while (end < css.length && isSpace(css[end])) end++;
+        parts.push(css.slice(from, i));
+        from = i = end;
+        continue;
+      }
+      if (end > i && !insideBracket[end]) {
+        parts.push(css.slice(from, i));
+        from = i = end;
+        continue;
+      }
+      i = end > i ? end : i + 1;
+      continue;
+    }
+    i++;
+  }
+  parts.push(css.slice(from));
+  return parts;
 }
 
 /** The name a CSS selector gives its element, when it gives one in words:
