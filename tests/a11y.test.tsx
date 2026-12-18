@@ -131,7 +131,8 @@ test("Work Manager board with swimlanes is accessible", async () => {
         states_by_type: {},
       };
     if (cmd === "classification_paths") return [];
-    if (cmd === "board_pr_links") return [];
+    if (cmd === "board_pr_links")
+      return [{ work_item_id: 22, pr_id: 7, status: "active", title: "Loose", repo: "web", web_url: "https://x/7" }];
   });
   await expectAccessible(<WorkBoard org="acme" project="Web" allProjects={false} homeProject="Web" />);
 });
