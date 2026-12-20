@@ -114,6 +114,19 @@ pub fn activity_log() -> MutexGuard<'static, ()> {
     hold(&L)
 }
 
+/// The stored database write verdicts (`db::permissions`, in the
+/// process-wide cache). Taken by every test that relies on a verdict for a
+/// SHIPPED database's login (the dev login preset), and by every test that
+/// calls `credentials::forget_all` or `forget_login`: those rightly drop the
+/// verdict of every shipped login, so one of them landing mid-test turned
+/// another test's dev login read only. A test with its own unique login
+/// needs none of this. Taken LAST, after any other lock the test holds;
+/// nothing is taken after it.
+pub fn db_write_verdicts() -> MutexGuard<'static, ()> {
+    static L: Mutex<()> = Mutex::new(());
+    hold(&L)
+}
+
 /// The one-at-a-time API template run slot (`api_templates::runner::claim`):
 /// a claim one test holds would make another test's claim come back `None`.
 pub fn api_template_run() -> MutexGuard<'static, ()> {

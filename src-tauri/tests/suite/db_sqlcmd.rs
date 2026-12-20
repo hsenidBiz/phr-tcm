@@ -56,9 +56,16 @@ fn read_only_preset() -> Connection {
     parse_connection(DB_PRESETS[0].connection_string).unwrap()
 }
 
+/// The dev login preset, with a can-write verdict stored for it: `run_sql`
+/// writes only for a login the server has said can write. The verdict is
+/// process-wide and `credentials::forget_all` drops it, so a caller holds
+/// `serial::db_write_verdicts()` - without both, these tests passed only when
+/// another module's test had stored one for the same preset just before.
 fn dev_login_preset() -> Connection {
     let p = DB_PRESETS.iter().find(|p| p.id == "dev-login").expect("the dev login preset");
-    parse_connection(p.connection_string).unwrap()
+    let c = parse_connection(p.connection_string).unwrap();
+    v2_lib::db::permissions::store(&c, true);
+    c
 }
 
 /// The value sqlcmd would receive for a flag, so a test never has to care
@@ -403,6 +410,7 @@ async fn the_runner_is_handed_the_exe_the_arguments_and_a_thirty_second_timeout(
 
 #[tokio::test]
 async fn the_guard_is_the_only_door_to_the_runner() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let fake = FakeRunner::answering("n\n1\n");
     let read_only = read_only_preset();
 
@@ -442,6 +450,7 @@ async fn the_guard_is_the_only_door_to_the_runner() {
 /// cap already applies to anything sqlcmd prints, procedure output included.
 #[tokio::test]
 async fn exec_of_a_procedure_reaches_sqlcmd_unwrapped_and_is_capped_like_a_select() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let sql = "EXEC dbo.GetLeave @EmpId = 5";
     let dev = dev_login_preset();
 
@@ -664,6 +673,7 @@ async fn a_long_object_body_goes_through_a_file() {
     // held-back module needs the machine unlocked.
     let _on = crate::serial::crystal_on();
     let _m = crate::serial::modules();
+    let _verdicts = crate::serial::db_write_verdicts();
     let head = "CREATE OR ALTER PROCEDURE dbo.rpt_Long AS\n-- é ü 中\n";
     let line = "SELECT 1 AS n;\n";
     let sql = format!("{head}{}", line.repeat(150_000 / line.len()));

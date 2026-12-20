@@ -2397,6 +2397,7 @@ mod db_tests {
     async fn a_write_with_the_switch_off_never_reaches_the_process_either() {
         let _log = crate::serial::log_tail();
         let _act = crate::serial::activity_log();
+        let _verdicts = crate::serial::db_write_verdicts();
         let dir = tempfile::tempdir().unwrap();
         v2_lib::activity_log::init(dir.path().to_path_buf());
         let fake = FakeRunner::answering("");
@@ -2436,6 +2437,7 @@ mod db_tests {
     async fn a_write_needs_both_the_switch_and_the_dev_login_and_is_logged_whole() {
         let _log = crate::serial::log_tail();
         let _act = crate::serial::activity_log();
+        let _verdicts = crate::serial::db_write_verdicts();
         let dir = tempfile::tempdir().unwrap();
         v2_lib::activity_log::init(dir.path().to_path_buf());
         let fake = FakeRunner::answering("");
@@ -2520,6 +2522,7 @@ mod db_tests {
     async fn a_refused_statement_is_refused_on_the_dev_login_too() {
         let _log = crate::serial::log_tail();
         let _act = crate::serial::activity_log();
+        let _verdicts = crate::serial::db_write_verdicts();
         let dir = tempfile::tempdir().unwrap();
         v2_lib::activity_log::init(dir.path().to_path_buf());
         let fake = FakeRunner::answering("");
@@ -2558,6 +2561,7 @@ mod db_tests {
         // now - held so a concurrent test's own tempdir assertions never
         // see a stray write from this one (see serial::activity_log).
         let _act = crate::serial::activity_log();
+        let _verdicts = crate::serial::db_write_verdicts();
         let password = "abc123@@@###";
         let fake = FakeRunner::failing(&format!(
             "Sqlcmd: Error: Microsoft ODBC Driver 17: Login failed (-P {password})"
@@ -2579,6 +2583,7 @@ mod db_tests {
     async fn an_unreachable_database_says_to_try_again() {
         use v2_lib::db::query::{is_unreachable, DB_UNREACHABLE};
         let _act = crate::serial::activity_log();
+        let _verdicts = crate::serial::db_write_verdicts();
         let said = "Sqlcmd: Error: Microsoft ODBC Driver 17 for SQL Server : Named Pipes Provider: Could not open a connection to SQL Server [53].";
         let fake = FakeRunner::failing(said);
         let refused = run_query(&fake, &exe(), &dev_login(), false, "SELECT 1 AS n").await.unwrap_err();
