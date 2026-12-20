@@ -24,7 +24,7 @@
 [CmdletBinding()]
 param(
     [int]$Days = 3,
-    [int]$StaleDays = 14,
+    [int]$StaleDays = 3,
     [int]$MaxIncrementalGB = 40,
     [switch]$WhatIf
 )
