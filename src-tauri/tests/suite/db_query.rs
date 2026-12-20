@@ -61,6 +61,7 @@ const PROC: &str = "CREATE OR ALTER PROCEDURE dbo.rpt_Leave @From DATE AS SELECT
 // Was keyed on the `_devlogin` name; the verdict is the server's answer now.
 #[test]
 fn a_writer_makes_objects_only_with_both_modules_on() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let set = |ms: &[Module]| ms.iter().copied().collect::<BTreeSet<Module>>();
     let both = set(&[Module::CrystalReports, Module::DbAccess]);
     let writer = dev_login();
@@ -106,6 +107,7 @@ async fn an_object_change_needs_the_writes_switch_and_the_dev_login() {
     let _on = crate::serial::crystal_on();
     let _m = crate::serial::modules();
     let _act = crate::serial::activity_log();
+    let _verdicts = crate::serial::db_write_verdicts();
     let fake = FakeRunner::default();
     let (status, said) = run_query(&fake, &exe(), &dev_login(), false, PROC).await.unwrap_err();
     assert_eq!((status, said.as_str()), (400, WRITES_OFF));
@@ -140,6 +142,7 @@ fn the_module_sentence_is_what_the_dev_login_hears_without_crystal_reports() {
 async fn a_batch_never_carries_an_object() {
     let _m = crate::serial::modules();
     let _act = crate::serial::activity_log();
+    let _verdicts = crate::serial::db_write_verdicts();
     let fake = FakeRunner::default();
     let statements = [
         BatchStatement { sql: "UPDATE dbo.Leave SET d = d WHERE id = 1".to_string(), expect_rows: Some(1) },

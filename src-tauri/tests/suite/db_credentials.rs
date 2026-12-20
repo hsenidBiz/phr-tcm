@@ -80,6 +80,7 @@ fn a_shipped_form_cannot_move_the_server() {
 
 #[test]
 fn forget_all_removes_every_override() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let s = MemoryStore::default();
     save(&s, OWN_ID, &DbCredentialsForm { server: "h".into(), port: None, database: "d".into(), user: "u".into(), password: Some("p".into()), trust_cert: false }).unwrap();
     save(&s, DB_PRESETS[0].id, &form("x", Some("y"))).unwrap();
@@ -368,6 +369,7 @@ fn a_list_that_cannot_be_read_is_left_alone_and_hides_only_the_own_ones() {
 /// list itself: what is left is how a fresh install starts.
 #[test]
 fn forget_all_clears_every_own_login_and_the_list() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let dir = tempfile::tempdir().unwrap();
     let s = listed(&dir);
     let a = add_custom(&s, "Staging", &login("a")).unwrap();
@@ -393,6 +395,7 @@ fn forget_all_clears_every_own_login_and_the_list() {
 /// saved again later is asked about again, not trusted from before.
 #[test]
 fn forget_all_also_forgets_the_stored_write_verdicts() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let dir = tempfile::tempdir().unwrap();
     let s = listed(&dir);
     let a = add_custom(&s, "Forget-verdict box", &DbCredentialsForm {
@@ -446,6 +449,7 @@ fn a_view_of_an_own_database_never_carries_its_password() {
 /// off the machine - and one that no list ever named.
 #[test]
 fn forget_all_clears_own_logins_even_with_the_list_gone() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let dir = tempfile::tempdir().unwrap();
     let s = listed(&dir);
     let a = add_custom(&s, "Staging", &login("a")).unwrap();
@@ -485,6 +489,7 @@ fn an_add_whose_list_cannot_be_saved_leaves_no_login_behind() {
 
 #[test]
 fn forget_login_clears_one_login_and_keeps_the_database() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let dir = tempfile::tempdir().unwrap();
     let s = listed(&dir);
     let a = add_custom(&s, "Staging", &login("someone")).unwrap();
@@ -512,6 +517,7 @@ fn forget_login_clears_one_login_and_keeps_the_database() {
 
 #[test]
 fn forget_login_on_a_shipped_database_keeps_its_place_and_reset_brings_the_login_back() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let s = MemoryStore::default();
     let first = DB_PRESETS[0];
     let d = forget_login(&s, first.id).unwrap();
@@ -529,6 +535,7 @@ fn forget_login_on_a_shipped_database_keeps_its_place_and_reset_brings_the_login
 
 #[test]
 fn forget_login_refuses_an_unknown_id_and_is_harmless_with_no_login() {
+    let _verdicts = crate::serial::db_write_verdicts();
     let dir = tempfile::tempdir().unwrap();
     let s = listed(&dir);
     assert_eq!(forget_login(&s, "custom-00000000").unwrap_err(), "That database is not one the app knows.");
