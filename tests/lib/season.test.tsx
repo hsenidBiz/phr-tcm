@@ -485,6 +485,19 @@ describe("Christmas by year", () => {
     expect(getAccent()).toBe("default");
   });
 
+  test("Y.g: picking the 2026 theme while the 2027 season runs keeps it", () => {
+    ocean();
+    setExtrasForTest(true);
+    go(at(2027, 12, 8));
+    expect(getThemeChoice()).toBe("christmas-2027");
+    setThemeChoice("christmas");
+    go(at(2027, 12, 9));
+    expect(getThemeChoice()).toBe("christmas");
+    expect(root.getAttribute("data-theme")).toBe("christmas");
+    go(at(2028, 1, 1));
+    expect(getThemeChoice()).toBe("christmas");
+  });
+
   test("Y.f: a stored pick of one year's theme is not worn in the other year's window, gate closed", () => {
     setExtrasForTest(false);
     localStorage.setItem("tcm-v2-theme-id", "christmas-2027");

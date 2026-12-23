@@ -15,6 +15,8 @@ const SETTLE_S = 70;
 // The top lights keep off the title bar's ends: the badge on the left of the
 // content, the window buttons on the right. Too short a string is left out.
 const LIGHTS_FROM_LEFT = 40;
+// The title bar starts at the window's edge, so a collapsed rail cannot bring the string onto its title and badges.
+const LIGHTS_MIN_START = 300;
 const LIGHTS_FROM_RIGHT = 150;
 const LIGHTS_MIN_SPAN = 80;
 
@@ -150,7 +152,7 @@ export class Scene {
   }
 
   private drawTopLights(dot: Dot): void {
-    const start = this.left + LIGHTS_FROM_LEFT;
+    const start = Math.max(this.left + LIGHTS_FROM_LEFT, LIGHTS_MIN_START);
     const end = this.w - LIGHTS_FROM_RIGHT;
     if (end - start < LIGHTS_MIN_SPAN) return;
     for (let x = start, i = 0; x <= end; x += 8, i++) {

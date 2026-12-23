@@ -97,24 +97,30 @@ describe("a narrow window", () => {
 
 describe("the lights along the top", () => {
   // Everything the scene draws in the top 24 px: the title bar's height.
-  const top = (w: number) => {
+  const top = (w: number, left = LEFT) => {
     const s = new Scene(seeded());
-    run(s, 1, { w });
+    run(s, 1, { w, left });
     const { g, rects } = fakeContext();
     s.draw(g, PALETTE);
     return rects.filter((r) => r.y <= 24).map((r) => r.x);
   };
 
   test("clear the badge on the left and the window buttons on the right", () => {
-    const xs = top(W);
-    expect(Math.min(...xs)).toBe(LEFT + 40);
+    const xs = top(W, 400);
+    expect(Math.min(...xs)).toBe(440);
     expect(Math.max(...xs)).toBeLessThanOrEqual(W - 150);
     expect(Math.max(...xs)).toBeGreaterThan(W - 160);
   });
 
+  test("with the rail collapsed, still start past the window's title and badges", () => {
+    expect(Math.min(...top(W, 56))).toBe(300);
+    expect(Math.min(...top(W))).toBe(300);
+  });
+
   test("are left out when there is under 80 px for them", () => {
-    expect(top(LEFT + 40 + 150 + 80).length).toBeGreaterThan(0);
-    expect(top(LEFT + 40 + 150 + 79)).toEqual([]);
+    expect(top(400 + 40 + 150 + 80, 400).length).toBeGreaterThan(0);
+    expect(top(400 + 40 + 150 + 79, 400)).toEqual([]);
+    expect(top(300 + 150 + 79, 56)).toEqual([]);
   });
 });
 
