@@ -4,7 +4,7 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import Settings from "../../src/screens/Settings";
 import { extrasKnown, hydrateExtras, resetExtrasStore, setExtrasForTest, subscribeExtras } from "../../src/lib/extras";
-import { SEASON_KEY } from "../../src/lib/season";
+import { christmasOffered, christmasTheme, SEASON_KEY } from "../../src/lib/season";
 import { getAccent, getThemeChoice, initRunnerTheme, initTheme, setAccent, setThemeChoice, visibleThemes } from "../../src/lib/theme";
 
 const OCT29 = new Date(2026, 9, 29, 12).getTime();
@@ -271,7 +271,7 @@ describe("Christmas, offered to everyone from 7 to 31 December", () => {
     go(JAN1);
     expect(getThemeChoice()).toBe("ocean");
     go(at(2027, 12, 7));
-    expect(getThemeChoice()).toBe("christmas");
+    expect(getThemeChoice()).toBe("christmas-2027");
     expect(localStorage.getItem(xmasKey(2027))).not.toBeNull();
     expect(localStorage.getItem(xmasKey(2026))).not.toBeNull();
   });
@@ -385,14 +385,114 @@ describe("Christmas, offered to everyone from 7 to 31 December", () => {
     ocean();
     setExtrasForTest(false);
     go(at(2027, 12, 20));
-    expect(getThemeChoice()).toBe("christmas");
+    expect(getThemeChoice()).toBe("christmas-2027");
     expect(localStorage.getItem(xmasKey(2027))).not.toBeNull();
     go(at(2027, 12, 21));
-    expect(getThemeChoice()).toBe("christmas");
+    expect(getThemeChoice()).toBe("christmas-2027");
     // The clock is corrected to 2026: the 2027 record is not in its window.
     go(at(2026, 11, 20));
     expect(getThemeChoice()).toBe("ocean");
     expect(JSON.parse(localStorage.getItem(xmasKey(2027)) ?? "{}").themeState).toBe("done");
+  });
+});
+
+describe("Christmas by year", () => {
+  const xmasKey = (y: number) => `tcm-v2-season-christmas-${y}`;
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
+  const christmases = (open: boolean, now: number) =>
+    visibleThemes(open, now)
+      .map((t) => t.id)
+      .filter((id) => id.startsWith("christmas"));
+
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
+  afterEach(() => vi.useRealTimers());
+  function go(now: number) {
+    vi.setSystemTime(now);
+    initTheme(now);
+  }
+
+  test("Y.a: 2026 and earlier keep the 2026 theme, every later year the 2027 one", () => {
+    expect([2025, 2026, 2027, 2028, 2035].map(christmasTheme)).toEqual([
+      "christmas",
+      "christmas",
+      "christmas-2027",
+      "christmas-2027",
+      "christmas-2027",
+    ]);
+  });
+
+  test("Y.b: the window and the card it offers to everyone, year by year", () => {
+    const table: [number, string[]][] = [
+      [at(2026, 12, 6), []],
+      [at(2026, 12, 7), ["christmas"]],
+      [at(2026, 12, 31), ["christmas"]],
+      [at(2027, 1, 1), []],
+      [at(2027, 12, 6), []],
+      [at(2027, 12, 7), ["christmas-2027"]],
+      [at(2027, 12, 31), ["christmas-2027"]],
+      [at(2028, 1, 1), []],
+      [at(2028, 12, 7), ["christmas-2027"]],
+    ];
+    for (const [now, ids] of table) {
+      expect(christmasOffered(now), new Date(now).toDateString()).toBe(ids.length > 0);
+      expect(christmases(false, now), new Date(now).toDateString()).toEqual(ids);
+      expect(christmases(true, now), new Date(now).toDateString()).toEqual(["christmas", "christmas-2027"]);
+    }
+  });
+
+  test("Y.c: 2027 switches onto the new theme and gives the person's look back on 1 January", () => {
+    ocean();
+    setExtrasForTest(false);
+    go(at(2027, 12, 7));
+    expect(getThemeChoice()).toBe("christmas-2027");
+    expect(getAccent()).toBe("default");
+    expect(root.getAttribute("data-theme")).toBe("christmas-2027");
+    expect(root.classList.contains("dark")).toBe(true);
+    go(at(2028, 1, 1));
+    expect(getThemeChoice()).toBe("ocean");
+    expect(getAccent()).toBe("blue");
+    go(at(2028, 12, 7));
+    expect(getThemeChoice()).toBe("christmas-2027");
+    expect(localStorage.getItem(xmasKey(2028))).not.toBeNull();
+  });
+
+  test("Y.d: a 2026 record never opened in January restores, then 2027 switches to the new theme", () => {
+    ocean();
+    setExtrasForTest(false);
+    go(at(2026, 12, 8));
+    go(at(2027, 12, 8));
+    expect(getThemeChoice()).toBe("christmas-2027");
+    go(at(2028, 1, 2));
+    expect(getThemeChoice()).toBe("ocean");
+    expect(getAccent()).toBe("blue");
+  });
+
+  test("Y.e: in 2027, leaving for another theme puts the accent back; choosing the new one keeps the look", () => {
+    ocean();
+    setExtrasForTest(false);
+    go(at(2027, 12, 7));
+    setThemeChoice("slate");
+    expect(getAccent()).toBe("blue");
+
+    localStorage.clear();
+    ocean();
+    setExtrasForTest(true);
+    go(at(2027, 12, 7));
+    setThemeChoice("christmas-2027");
+    expect(getAccent()).toBe("default");
+    go(at(2028, 1, 5));
+    expect(getThemeChoice()).toBe("christmas-2027");
+    expect(getAccent()).toBe("default");
+  });
+
+  test("Y.f: a stored pick of one year's theme is not worn in the other year's window, gate closed", () => {
+    setExtrasForTest(false);
+    localStorage.setItem("tcm-v2-theme-id", "christmas-2027");
+    vi.setSystemTime(at(2026, 12, 20));
+    expect(getThemeChoice()).toBe("light");
+    localStorage.setItem("tcm-v2-theme-id", "christmas");
+    vi.setSystemTime(at(2027, 12, 20));
+    expect(getThemeChoice()).toBe("light");
   });
 });
 

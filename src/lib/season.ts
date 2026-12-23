@@ -17,7 +17,8 @@ const PREFIX = "tcm-v2-season-";
 
 type Season = {
   id: string;
-  theme: string;
+  /** The theme a record of this season wears. */
+  themeFor: (key: string) => string;
   gated?: boolean;
   /** Every record key of this season starts with this. */
   prefix: string;
@@ -38,6 +39,15 @@ export function christmasOffered(now: number): boolean {
   return d.getMonth() === 11 && d.getDate() >= 7;
 }
 
+/** Which Christmas theme a year wears: the 2026 one up to 2026, the 2027 one
+ * from then on. */
+export function christmasTheme(year: number): "christmas" | "christmas-2027" {
+  return year <= 2026 ? "christmas" : "christmas-2027";
+}
+
+/** The year at the end of a yearly record's key. */
+const yearOf = (key: string) => Number(key.slice(key.lastIndexOf("-") + 1));
+
 /** True from 1 December 00:00 through 31 December 23:59:59 local time, every
  * year: when snow falls in the themes that have none of their own. It ends
  * where the Christmas window does. */
@@ -51,7 +61,7 @@ const SEASONS: Season[] = [
     // Held back behind the gate now: that date has passed, so this never
     // fires again, and it can never switch anyone without the gate.
     id: "halloween",
-    theme: "halloween",
+    themeFor: () => "halloween",
     gated: true,
     prefix: SEASON_KEY,
     keyAt: (now) => (now < new Date(2026, 10, 1).getTime() ? SEASON_KEY : null),
@@ -61,13 +71,13 @@ const SEASONS: Season[] = [
     // Every year, 7 December to 1 January (local time), for everyone; the
     // end is fixed.
     id: "christmas",
-    theme: "christmas",
+    themeFor: (key) => christmasTheme(yearOf(key)),
     prefix: `${PREFIX}christmas-`,
     keyAt: (now) => {
       return christmasOffered(now) ? `${PREFIX}christmas-${new Date(now).getFullYear()}` : null;
     },
-    endOf: (key) => new Date(Number(key.slice(key.lastIndexOf("-") + 1)) + 1, 0, 1).getTime(),
-    startOf: (key) => new Date(Number(key.slice(key.lastIndexOf("-") + 1)), 11, 7).getTime(),
+    endOf: (key) => new Date(yearOf(key) + 1, 0, 1).getTime(),
+    startOf: (key) => new Date(yearOf(key), 11, 7).getTime(),
   },
 ];
 
@@ -155,7 +165,7 @@ export function runSeason(now: number = Date.now(), opts: { gateOpen?: boolean; 
       const early = season.startOf !== undefined && now < season.startOf(key);
       if (!held && !early && now < season.endOf(key, rec)) continue;
       // Only what is still the season's own look goes back.
-      if (rec.themeState === "active" && localStorage.getItem(THEME_KEY) === season.theme) {
+      if (rec.themeState === "active" && localStorage.getItem(THEME_KEY) === season.themeFor(key)) {
         restore(THEME_KEY, rec.prevTheme);
       }
       if (rec.accentState === "active" && localStorage.getItem(ACCENT_KEY) === "default") {
@@ -178,7 +188,7 @@ export function runSeason(now: number = Date.now(), opts: { gateOpen?: boolean; 
         accentState: "active",
       });
       if (!saved) return;
-      localStorage.setItem(THEME_KEY, season.theme);
+      localStorage.setItem(THEME_KEY, season.themeFor(key));
       localStorage.setItem(ACCENT_KEY, "default");
       return;
     }
@@ -206,7 +216,7 @@ export function seasonThemePicked(choice: string): void {
     for (const [season, key, rec] of allRecords()) {
       const next = { ...rec, themeState: "done" as const };
       if (rec.accentState === "active") {
-        if (choice !== season.theme) restore(ACCENT_KEY, rec.prevAccent);
+        if (choice !== season.themeFor(key)) restore(ACCENT_KEY, rec.prevAccent);
         next.accentState = "done";
       }
       if (isActive(rec)) writeRecord(key, next);

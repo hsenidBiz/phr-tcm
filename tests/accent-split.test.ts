@@ -51,6 +51,7 @@ const DARK_THEMES: Record<string, string> = {
   Ocean: ':root[data-theme="ocean"]',
   Halloween: ':root[data-theme="halloween"]',
   Christmas: ':root[data-theme="christmas"]',
+  "Christmas 2027": ':root[data-theme="christmas-2027"]',
 };
 
 const violet = () => rule(css, '.dark[data-accent="violet"]');
@@ -102,7 +103,11 @@ describe("a seasonal theme's own accent", () => {
     hex(fg)
       .map((c, i) => Math.round(c * a + hex(bg)[i] * (1 - a)).toString(16).padStart(2, "0"))
       .join("");
-  const SEASONAL = { Halloween: DARK_THEMES.Halloween, Christmas: DARK_THEMES.Christmas };
+  const SEASONAL = {
+    Halloween: DARK_THEMES.Halloween,
+    Christmas: DARK_THEMES.Christmas,
+    "Christmas 2027": DARK_THEMES["Christmas 2027"],
+  };
 
   test.each(Object.entries(SEASONAL))("on %s, its words clear 4.5:1 on bg, surface, surface-2 and the soft tint", (_n, selector) => {
     const t = rule(css, selector);
@@ -121,21 +126,35 @@ describe("a seasonal theme's own accent", () => {
     expect(contrast(t["--color-on-accent"], t["--color-accent-hover"]), "ink on hover").toBeGreaterThanOrEqual(4.5);
   });
 
+  const hue = (h: string) => {
+    const [r, g, b] = hex(h).map((c) => c / 255);
+    const mx = Math.max(r, g, b);
+    const d = mx - Math.min(r, g, b);
+    if (d === 0) return 0;
+    const x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (x * 60 + 360) % 360;
+  };
+  const hueGap = (a: string, b: string) => {
+    const gap = Math.abs(hue(a) - hue(b));
+    return Math.min(gap, 360 - gap);
+  };
+
+  test("on Christmas 2027, warning and danger are each a different hue from the gold accent", () => {
+    const t = rule(css, DARK_THEMES["Christmas 2027"]);
+    for (const token of ["--color-warning", "--color-danger"]) {
+      for (const surface of [t["--color-bg"], t["--color-surface"], t["--color-surface-2"]]) {
+        expect(contrast(t[token], surface), `${token} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(hueGap(t[token], t["--color-accent"]), token).toBeGreaterThanOrEqual(15);
+    }
+  });
+
   test("on Christmas, danger reads as words and is a different hue from the accent", () => {
     const t = rule(css, DARK_THEMES.Christmas);
     for (const surface of [t["--color-bg"], t["--color-surface"], t["--color-surface-2"]]) {
       expect(contrast(t["--color-danger"], surface), `danger on ${surface}`).toBeGreaterThanOrEqual(4.5);
     }
-    const hue = (h: string) => {
-      const [r, g, b] = hex(h).map((c) => c / 255);
-      const mx = Math.max(r, g, b);
-      const d = mx - Math.min(r, g, b);
-      if (d === 0) return 0;
-      const x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-      return (x * 60 + 360) % 360;
-    };
-    const gap = Math.abs(hue(t["--color-danger"]) - hue(t["--color-accent"]));
-    expect(Math.min(gap, 360 - gap)).toBeGreaterThanOrEqual(15);
+    expect(hueGap(t["--color-danger"], t["--color-accent"])).toBeGreaterThanOrEqual(15);
   });
 });
 
