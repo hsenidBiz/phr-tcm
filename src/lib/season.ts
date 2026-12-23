@@ -19,6 +19,9 @@ type Season = {
   id: string;
   /** The theme a record of this season wears. */
   themeFor: (key: string) => string;
+  /** Other themes that are still this season's own look: a build from before
+   * the season had a theme per year stored those. */
+  alsoOwn?: readonly string[];
   gated?: boolean;
   /** Every record key of this season starts with this. */
   prefix: string;
@@ -72,6 +75,7 @@ const SEASONS: Season[] = [
     // end is fixed.
     id: "christmas",
     themeFor: (key) => christmasTheme(yearOf(key)),
+    alsoOwn: ["christmas", "christmas-2027"],
     prefix: `${PREFIX}christmas-`,
     keyAt: (now) => {
       return christmasOffered(now) ? `${PREFIX}christmas-${new Date(now).getFullYear()}` : null;
@@ -163,9 +167,16 @@ export function runSeason(now: number = Date.now(), opts: { gateOpen?: boolean; 
       // A clock moved back before the window (a machine set to a future
       // year) ends the record as well.
       const early = season.startOf !== undefined && now < season.startOf(key);
-      if (!held && !early && now < season.endOf(key, rec)) continue;
+      const stored = localStorage.getItem(THEME_KEY);
+      const own = stored !== null && (stored === season.themeFor(key) || !!season.alsoOwn?.includes(stored));
+      if (!held && !early && now < season.endOf(key, rec)) {
+        // Still running, and nobody has picked: a record an older build left
+        // on last year's theme moves to this year's.
+        if (rec.themeState === "active" && own) localStorage.setItem(THEME_KEY, season.themeFor(key));
+        continue;
+      }
       // Only what is still the season's own look goes back.
-      if (rec.themeState === "active" && localStorage.getItem(THEME_KEY) === season.themeFor(key)) {
+      if (rec.themeState === "active" && own) {
         restore(THEME_KEY, rec.prevTheme);
       }
       if (rec.accentState === "active" && localStorage.getItem(ACCENT_KEY) === "default") {

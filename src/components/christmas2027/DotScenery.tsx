@@ -73,8 +73,8 @@ function Canvas({ random, now }: { random: Random; now: () => Date }) {
     const field = new SnowField(random);
     const scene = new Scene(random);
     const colours = readColours();
-    let w = 0;
-    let h = 0;
+    let w = -1;
+    let h = -1;
     let left = 0;
     let ratio = 1;
     let request = 0;
@@ -98,8 +98,9 @@ function Canvas({ random, now }: { random: Random; now: () => Date }) {
     const tick = (dt: number) => {
       const snowOn = !reduced && !off.current;
       if (!reduced) {
-        // The wind keeps blowing with the snow off: the smoke leans with it.
-        field.step(dt);
+        // With the snow off only the wind goes on: the smoke leans with it.
+        if (snowOn) field.step(dt);
+        else field.blowOn(dt);
         // Read each frame, so a window left open over midnight follows.
         if (!isNewYearsEve(now())) {
           untilFirework = FIRST_FIREWORK_S;
@@ -109,9 +110,7 @@ function Canvas({ random, now }: { random: Random; now: () => Date }) {
           untilFirework = lo + random() * (hi - lo);
         }
       }
-      if (!snowOn) field.clear();
       scene.step(reduced ? 0 : dt, { wind: field.wind, pile: field.pile, w, h, left, snowOn });
-      placeCabin();
       if (!g) return;
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
       g.clearRect(0, 0, w, h);
@@ -119,15 +118,19 @@ function Canvas({ random, now }: { random: Random; now: () => Date }) {
       if (snowOn) field.draw(g, colours.snow);
     };
 
+    // Called on every step of the rail's open and close: only a new window
+    // size is worth a new canvas and new drifts.
     const fit = () => {
-      w = window.innerWidth;
-      h = window.innerHeight;
-      ratio = window.devicePixelRatio || 1;
+      const [nextW, nextH, nextRatio] = [window.innerWidth, window.innerHeight, window.devicePixelRatio || 1];
       left = Math.max(0, column.getBoundingClientRect().left);
-      el.width = Math.round(w * ratio);
-      el.height = Math.round(h * ratio);
-      field.resize(w, h);
+      if (nextW !== w || nextH !== h || nextRatio !== ratio) {
+        [w, h, ratio] = [nextW, nextH, nextRatio];
+        el.width = Math.round(w * ratio);
+        el.height = Math.round(h * ratio);
+        field.resize(w, h);
+      }
       tick(0);
+      placeCabin();
     };
 
     const frame = (time: number) => {
@@ -179,7 +182,10 @@ function Canvas({ random, now }: { random: Random; now: () => Date }) {
         if (!document.hidden) scene.celebrate();
       });
     }
-    redraw.current = () => tick(0);
+    redraw.current = () => {
+      if (off.current) field.clear();
+      tick(0);
+    };
     start();
 
     return () => {

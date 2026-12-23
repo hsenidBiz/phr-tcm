@@ -95,6 +95,29 @@ describe("a narrow window", () => {
   });
 });
 
+describe("the lights along the top", () => {
+  // Everything the scene draws in the top 24 px: the title bar's height.
+  const top = (w: number) => {
+    const s = new Scene(seeded());
+    run(s, 1, { w });
+    const { g, rects } = fakeContext();
+    s.draw(g, PALETTE);
+    return rects.filter((r) => r.y <= 24).map((r) => r.x);
+  };
+
+  test("clear the badge on the left and the window buttons on the right", () => {
+    const xs = top(W);
+    expect(Math.min(...xs)).toBe(LEFT + 40);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(W - 150);
+    expect(Math.max(...xs)).toBeGreaterThan(W - 160);
+  });
+
+  test("are left out when there is under 80 px for them", () => {
+    expect(top(LEFT + 40 + 150 + 80).length).toBeGreaterThan(0);
+    expect(top(LEFT + 40 + 150 + 79)).toEqual([]);
+  });
+});
+
 describe("bursts", () => {
   test("a celebration and a firework end by themselves", () => {
     const s = new Scene(seeded());

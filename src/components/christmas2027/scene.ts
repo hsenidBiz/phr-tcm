@@ -12,6 +12,11 @@ const CABIN_MIN_WIDTH = 420;
 const MAX_STEP_S = 0.1;
 /** Seconds for a bare tree or roof to be fully dusted again. */
 const SETTLE_S = 70;
+// The top lights keep off the title bar's ends: the badge on the left of the
+// content, the window buttons on the right. Too short a string is left out.
+const LIGHTS_FROM_LEFT = 40;
+const LIGHTS_FROM_RIGHT = 150;
+const LIGHTS_MIN_SPAN = 80;
 
 export type ScenePalette = Record<Tone, string>;
 
@@ -145,8 +150,11 @@ export class Scene {
   }
 
   private drawTopLights(dot: Dot): void {
-    for (let x = this.left, i = 0; x < this.w; x += 8, i++) {
-      const y = 6 + 9 * Math.abs(Math.sin(((x - this.left) / 168) * Math.PI));
+    const start = this.left + LIGHTS_FROM_LEFT;
+    const end = this.w - LIGHTS_FROM_RIGHT;
+    if (end - start < LIGHTS_MIN_SPAN) return;
+    for (let x = start, i = 0; x <= end; x += 8, i++) {
+      const y = 6 + 9 * Math.abs(Math.sin(((x - start) / 168) * Math.PI));
       dot(x, y, "g", 0.5, 1.8);
       if (i % 5 !== 2) continue;
       const on = 0.5 + 0.5 * Math.sin(this.t * 1.3 + i * 1.9);

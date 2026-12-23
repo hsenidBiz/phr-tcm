@@ -196,6 +196,18 @@ describe("the snow", () => {
     expect(draw).toHaveBeenCalled();
   });
 
+  test("with the switch off the drifts are cleared once, and the wind keeps blowing", () => {
+    view();
+    const clear = vi.spyOn(SnowField.prototype, "clear");
+    const land = vi.spyOn(SnowField.prototype, "step");
+    const scene = vi.spyOn(Scene.prototype, "step");
+    act(() => setSnowOff(true));
+    ahead(40_000);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(land).not.toHaveBeenCalled();
+    expect(Math.max(...scene.mock.calls.map(([, f]) => Math.abs(f.wind)))).toBeGreaterThan(30);
+  });
+
   test("reduced motion: one still picture, redrawn on resize, and no snow", () => {
     reducedMotion();
     const draw = vi.spyOn(Scene.prototype, "draw");
@@ -214,6 +226,99 @@ describe("the snow", () => {
     expect(snow).not.toHaveBeenCalled();
     expect(burst).not.toHaveBeenCalled();
     expect(firework).not.toHaveBeenCalled();
+  });
+});
+
+describe("the content column", () => {
+  let resized = () => {};
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+  const column = (left: number) => {
+    const el = document.body.appendChild(document.createElement("div"));
+    el.style.left = `${left}px`;
+    const { container } = render(<DotScenery random={seeded(5)} />, { container: el });
+    return { el, cabin: container.querySelector<HTMLElement>(".dots-cabin")! };
+  };
+
+  test("the cabin stands 32 px into it, and follows when its edge moves", () => {
+    const { el, cabin } = column(200);
+    expect(cabin.style.left).toBe("232px");
+    el.style.left = "300px";
+    act(() => resized());
+    expect(cabin.style.left).toBe("332px");
+    el.remove();
+  });
+
+  test("a move that leaves the window's size alone does not rebuild the canvas or the drifts", () => {
+    const { el } = column(200);
+    const canvasEl = el.querySelector("canvas")!;
+    const rebuild = vi.spyOn(SnowField.prototype, "resize");
+    const setWidth = vi.spyOn(HTMLCanvasElement.prototype, "width", "set");
+    el.style.left = "90px";
+    act(() => resized());
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(setWidth).not.toHaveBeenCalled();
+    vi.stubGlobal("devicePixelRatio", 2);
+    act(() => resized());
+    expect(rebuild).toHaveBeenCalledTimes(1);
+    expect(canvasEl.width).toBe(window.innerWidth * 2);
+    el.remove();
+  });
+
+  test("the cabin box is placed when the layout changes, not every frame", () => {
+    const { el, cabin } = column(200);
+    cabin.style.left = "1px";
+    ahead(500);
+    expect(cabin.style.left).toBe("1px");
+    el.remove();
+  });
+});
+
+describe("reduced motion turned on and off while open", () => {
+  test("frames and the pointer stop, then carry on", () => {
+    let reduce = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return reduce && query.includes("reduce");
+      },
+      addEventListener: (_type: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_type: string, l: () => void) => listeners.delete(l),
+    }));
+    const toggle = (value: boolean) => {
+      reduce = value;
+      act(() => listeners.forEach((l) => l()));
+    };
+    view();
+    const step = vi.spyOn(Scene.prototype, "step");
+    const sweep = vi.spyOn(SnowField.prototype, "sweep");
+
+    toggle(true);
+    expect(vi.getTimerCount()).toBe(0);
+    step.mockClear();
+    ahead(1000);
+    move(10, 700);
+    move(60, 700);
+    expect(step).not.toHaveBeenCalled();
+    expect(sweep).not.toHaveBeenCalled();
+
+    toggle(false);
+    step.mockClear();
+    ahead(500);
+    move(10, 700);
+    move(60, 700);
+    expect(step.mock.calls.length).toBeGreaterThan(5);
+    expect(sweep).toHaveBeenCalled();
   });
 });
 

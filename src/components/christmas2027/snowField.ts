@@ -91,7 +91,8 @@ export class SnowField {
     this.gustLeft = this.between(2.5, 5);
   }
 
-  step(seconds: number): void {
+  /** The wind alone, for when no snow is shown: nothing falls or lands. */
+  blowOn(seconds: number): void {
     const dt = Math.max(0, Math.min(MAX_STEP_S, seconds));
     this.time += dt;
     if (this.gustLeft > 0) {
@@ -104,6 +105,11 @@ export class SnowField {
       this.gust();
     }
     this.blow += (this.gustTo - this.blow) * Math.min(1, dt * 1.2);
+  }
+
+  step(seconds: number): void {
+    const dt = Math.max(0, Math.min(MAX_STEP_S, seconds));
+    this.blowOn(dt);
     if (this.w <= 0 || this.h <= 0) return;
     for (let i = 0; i < this.falling.length; i++) {
       const f = this.falling[i];

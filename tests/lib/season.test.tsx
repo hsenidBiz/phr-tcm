@@ -496,6 +496,62 @@ describe("Christmas by year", () => {
   });
 });
 
+describe("a December record left by a build that had one Christmas theme", () => {
+  const KEY = "tcm-v2-season-christmas-2027";
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setExtrasForTest(false);
+  });
+  afterEach(() => vi.useRealTimers());
+  function go(now: number) {
+    vi.setSystemTime(now);
+    initTheme(now);
+  }
+  /** What 2.5.2 leaves after switching in December 2027. */
+  function seed(themeState: "active" | "done" = "active") {
+    localStorage.setItem("tcm-v2-theme-id", "christmas");
+    localStorage.setItem("tcm-v2-accent", "default");
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        switchedAt: at(2027, 12, 8),
+        prevTheme: "ocean",
+        prevAccent: "blue",
+        themeState,
+        accentState: "active",
+      }),
+    );
+  }
+
+  test("O.a: it moves onto the 2027 theme, and 1 January gives the person's look back", () => {
+    seed();
+    go(at(2027, 12, 20));
+    expect(getThemeChoice()).toBe("christmas-2027");
+    expect(root.getAttribute("data-theme")).toBe("christmas-2027");
+    expect(getAccent()).toBe("default");
+    go(at(2028, 1, 1));
+    expect(getThemeChoice()).toBe("ocean");
+    expect(getAccent()).toBe("blue");
+  });
+
+  test("O.b: first opened by the new build only on 1 January, the look still comes back", () => {
+    seed();
+    go(at(2028, 1, 1));
+    expect(getThemeChoice()).toBe("ocean");
+    expect(getAccent()).toBe("blue");
+  });
+
+  test("O.c: a theme the person picked is never moved", () => {
+    seed("done");
+    go(at(2027, 12, 20));
+    expect(localStorage.getItem("tcm-v2-theme-id")).toBe("christmas");
+    go(at(2028, 1, 1));
+    expect(localStorage.getItem("tcm-v2-theme-id")).toBe("christmas");
+  });
+});
+
 describe("a gated season while the gate's answer has not come yet (Halloween)", () => {
   const OCT30 = OCT29 + DAY;
 
