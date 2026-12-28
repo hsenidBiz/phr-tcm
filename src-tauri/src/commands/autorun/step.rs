@@ -34,6 +34,7 @@ pub async fn auto_run_step(
     case_id: i32,
     step: StepScript,
     db_read_access: bool,
+    environment: String,
 ) -> Result<StepRun, String> {
     let root = root(&app)?;
     // The case's script is not deleted while it is run step by step: noted
@@ -44,6 +45,7 @@ pub async fn auto_run_step(
     // changed; a value still missing refuses the step with its sentence.
     let step = crate::autorun::setup::resolve_step(&root, &organization, &project, case_id, &step)?;
     let mut slot = SESSION.lock().await;
+    crate::commands::run_environment::refuse_if_moved(&root, &environment)?;
     // A discovery's browser is the assistant's: a step would act behind its
     // back, and could lift a mapping run's save guard (`guard_supervised`).
     // One that has gone is let go rather than refused for.

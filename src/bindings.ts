@@ -579,7 +579,7 @@ export const commands = {
 	/**  The database the environment uses now. */
 	to: string,
 } | null, string>(__TAURI_INVOKE("env_fill_db_change")),
-	autoRunOpenBrowser: (browserName: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_open_browser", { browserName })),
+	autoRunOpenBrowser: (browserName: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_open_browser", { browserName, environment })),
 	autoRunCloseBrowser: () => typedError<null, string>(__TAURI_INVOKE("auto_run_close_browser")),
 	/**
 	 *  Whether the assistant is exploring the app in the Auto Test browser:
@@ -687,7 +687,7 @@ export const commands = {
 	 *  the end come back as the `ReplayEnd` with its sentence, which the pane
 	 *  shows as it is; `Err` is a browser that would not open.
 	 */
-	autoRunReplayToStep: (organization: string, project: string, caseId: number, step: number, dbReadAccess: boolean) => typedError<ReplayAnswer_Serialize, string>(__TAURI_INVOKE("auto_run_replay_to_step", { organization, project, caseId, step, dbReadAccess })),
+	autoRunReplayToStep: (organization: string, project: string, caseId: number, step: number, dbReadAccess: boolean, environment: string) => typedError<ReplayAnswer_Serialize, string>(__TAURI_INVOKE("auto_run_replay_to_step", { organization, project, caseId, step, dbReadAccess, environment })),
 	/**
 	 *  The replay's stop control: the replay going, if any, ends at its next
 	 *  look and says where it stopped.
@@ -701,7 +701,7 @@ export const commands = {
 	 *  which does the actual work; this command is just the IPC-facing shell
 	 *  around it.
 	 */
-	autoRunStep: (organization: string, project: string, caseId: number, step: StepScript_Deserialize, dbReadAccess: boolean) => typedError<StepRun_Serialize, string>(__TAURI_INVOKE("auto_run_step", { organization, project, caseId, step, dbReadAccess })),
+	autoRunStep: (organization: string, project: string, caseId: number, step: StepScript_Deserialize, dbReadAccess: boolean, environment: string) => typedError<StepRun_Serialize, string>(__TAURI_INVOKE("auto_run_step", { organization, project, caseId, step, dbReadAccess, environment })),
 	/**
 	 *  A supervised case's preconditions, checked where the case starts and
 	 *  before its sign-in. `blocked`: the case is Blocked, with the sentence
@@ -714,7 +714,7 @@ export const commands = {
 	 *  saved, a shared fixture never built or a failed setup run is `blocked` with its
 	 *  sentence, and what the setup gave is kept for the case's steps.
 	 */
-	autoRunCheckPreconditions: (organization: string, project: string, caseId: number, dbReadAccess: boolean) => typedError<PreconditionCheck, string>(__TAURI_INVOKE("auto_run_check_preconditions", { organization, project, caseId, dbReadAccess })),
+	autoRunCheckPreconditions: (organization: string, project: string, caseId: number, dbReadAccess: boolean, environment: string) => typedError<PreconditionCheck, string>(__TAURI_INVOKE("auto_run_check_preconditions", { organization, project, caseId, dbReadAccess, environment })),
 	/**
 	 *  The editor's view of case `case_id`'s setup: its fixture, account,
 	 *  steps and what it makes. `None` when the saved script has no setup.
@@ -1240,9 +1240,9 @@ export const commands = {
 	 *  anything else holds (`autorun::lease`) is refused at once, with the
 	 *  sentence that says who has it, and the browser is left as it was.
 	 */
-	autoRunSignIn: (organization: string, project: string, accountKey: string) => typedError<SignInOutcome_Serialize, string>(__TAURI_INVOKE("auto_run_sign_in", { organization, project, accountKey })),
+	autoRunSignIn: (organization: string, project: string, accountKey: string, environment: string) => typedError<SignInOutcome_Serialize, string>(__TAURI_INVOKE("auto_run_sign_in", { organization, project, accountKey, environment })),
 	/**  Throw a saved session away, so the next sign-in goes through the form. */
-	autoRunForgetSession: (accountKey: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_forget_session", { accountKey })),
+	autoRunForgetSession: (accountKey: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_forget_session", { accountKey, environment })),
 	/**
 	 *  Remove the named cases' scripts from this machine, for the "Clear
 	 *  scripts" button on the (development-only) Auto Test toolbar. Nothing in
@@ -1274,7 +1274,7 @@ export const commands = {
 	 *  `db_read_access` is the Database Access module being on:
 	 *  while it is off no precondition is checked (`autorun::preconditions`).
 	 */
-	autoRunReplay: (organization: string, project: string, scope: RunScope, cases: ReplayCase[], account: string | null, browserName: string, watch: boolean, retryTransient: boolean, dbReadAccess: boolean) => typedError<LocalRun_Serialize, string>(__TAURI_INVOKE("auto_run_replay", { organization, project, scope, cases, account, browserName, watch, retryTransient, dbReadAccess })),
+	autoRunReplay: (organization: string, project: string, setUp: ReplaySetUp, cases: ReplayCase[], account: string | null, browserName: string, watch: boolean, retryTransient: boolean, dbReadAccess: boolean) => typedError<LocalRun_Serialize, string>(__TAURI_INVOKE("auto_run_replay", { organization, project, setUp, cases, account, browserName, watch, retryTransient, dbReadAccess })),
 	/**  Ask the unattended run in progress to stop after the step it is on. */
 	autoRunReplayCancel: () => __TAURI_INVOKE<void>("auto_run_replay_cancel"),
 	/**
@@ -1316,7 +1316,7 @@ export const commands = {
 	 *  Open a visible browser, sign in as `account`, go home, and start
 	 *  listening. Each captured click arrives as a `RecordingEvent`.
 	 */
-	autoRunRecordStart: (organization: string, project: string, module: string, area: string, account: string, browserName: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_record_start", { organization, project, module, area, account, browserName })),
+	autoRunRecordStart: (organization: string, project: string, module: string, area: string, account: string, browserName: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_record_start", { organization, project, module, area, account, browserName, environment })),
 	/**
 	 *  Stop, close the recording browser, replay the path in a fresh signed-in
 	 *  browser, and save it only if every click found its one element and the
@@ -1344,14 +1344,14 @@ export const commands = {
 	 */
 	autoRunRecordingIsOpen: () => __TAURI_INVOKE<boolean>("auto_run_recording_is_open"),
 	/**  The same check a recording must pass, on a saved area. */
-	autoRunTryModulePath: (organization: string, project: string, area: string, account: string, browserName: string) => typedError<ModuleTryResult, string>(__TAURI_INVOKE("auto_run_try_module_path", { organization, project, area, account, browserName })),
+	autoRunTryModulePath: (organization: string, project: string, area: string, account: string, browserName: string, environment: string) => typedError<ModuleTryResult, string>(__TAURI_INVOKE("auto_run_try_module_path", { organization, project, area, account, browserName, environment })),
 	/**
 	 *  Check the sign-in of one saved account, and walk it to `area` (an area
 	 *  name, optional). The Accounts dialog calls this for each account it ticks,
 	 *  one after another. One password is typed per attempt, in a browser of its
 	 *  own that is closed after, and is never in the answer.
 	 */
-	autoRunCheckSignIn: (organization: string, project: string, accountKey: string, area: string | null, dbReadAccess: boolean) => typedError<CheckedAccount, string>(__TAURI_INVOKE("auto_run_check_sign_in", { organization, project, accountKey, area, dbReadAccess })),
+	autoRunCheckSignIn: (organization: string, project: string, accountKey: string, area: string | null, dbReadAccess: boolean, environment: string) => typedError<CheckedAccount, string>(__TAURI_INVOKE("auto_run_check_sign_in", { organization, project, accountKey, area, dbReadAccess, environment })),
 	/**
 	 *  The last check of each account of the active environment, by key: when,
 	 *  whether it reached its area, and the words.
@@ -1377,7 +1377,7 @@ export const commands = {
 	 *  Open a visible browser with nobody signed in, go to `start_url`, and
 	 *  listen. Each step arrives as a `RecordingEvent`.
 	 */
-	autoRunRecordSignInStart: (organization: string, project: string, startUrl: string, browserName: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_record_sign_in_start", { organization, project, startUrl, browserName })),
+	autoRunRecordSignInStart: (organization: string, project: string, startUrl: string, browserName: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_record_sign_in_start", { organization, project, startUrl, browserName, environment })),
 	/**
 	 *  Pick mode: the next click in the recording browser is the signed-in
 	 *  check, and is not carried out. Again picks again.
@@ -1394,7 +1394,7 @@ export const commands = {
 	 *  that works. A failed check keeps the draft, so the choices can change
 	 *  and be saved again without recording again.
 	 */
-	autoRunRecordSignInSave: (organization: string, project: string, account: string, browserName: string, fields: FieldChoice[]) => typedError<SignInSaveResult, string>(__TAURI_INVOKE("auto_run_record_sign_in_save", { organization, project, account, browserName, fields })),
+	autoRunRecordSignInSave: (organization: string, project: string, account: string, browserName: string, fields: FieldChoice[], environment: string) => typedError<SignInSaveResult, string>(__TAURI_INVOKE("auto_run_record_sign_in_save", { organization, project, account, browserName, fields, environment })),
 	autoRunSignInProposal: (organization: string, project: string) => typedError<{
 	/**  A path only, or "this environment's address". */
 	address: string,
@@ -2118,7 +2118,7 @@ export const commands = {
 	 *  command. A headless browser, as a template run from the AI Bridge uses;
 	 *  the run holds the one-at-a-time template slot throughout.
 	 */
-	apiFixtureRun: (organization: string, project: string, id: string) => typedError<FixtureReport_Serialize, string>(__TAURI_INVOKE("api_fixture_run", { organization, project, id })),
+	apiFixtureRun: (organization: string, project: string, id: string, environment: string) => typedError<FixtureReport_Serialize, string>(__TAURI_INVOKE("api_fixture_run", { organization, project, id, environment })),
 	/**
 	 *  Removes a fixture and its run history - the person's, as removing a
 	 *  template is. What it made stays in the record of test-made drafts.
@@ -8423,6 +8423,15 @@ export type ReplayProgress = {
 	steps: number,
 	/**  Meaningful for "done". */
 	proposed: string,
+};
+
+/**
+ *  What the run window set up: its cases' scope, and the environment it was
+ *  set up in (`run_environment`).
+ */
+export type ReplaySetUp = {
+	scope: RunScope,
+	environment: string,
 };
 
 /**

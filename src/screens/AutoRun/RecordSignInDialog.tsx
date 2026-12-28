@@ -37,6 +37,7 @@ import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { chosenBrowser } from "./AreasDialog";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** One recorded step as the recording lists it. */
@@ -146,6 +147,7 @@ export default function RecordSignInDialog({
   );
 
   // A recorded draft is for the environment it was recorded in: drop it.
+  const setUpIn = useSetUpEnvironment();
   useCloseOnEnvironmentChange(() => {
     if (phaseRef.current.kind !== "before") void commands.autoRunRecordCancel().catch(() => {});
     onClose();
@@ -217,7 +219,7 @@ export default function RecordSignInDialog({
     cancelAsked.current = false;
     setPhase({ kind: "starting" });
     try {
-      const r = await commands.autoRunRecordSignInStart(org, project, startValue.trim(), chosenBrowser());
+      const r = await commands.autoRunRecordSignInStart(org, project, startValue.trim(), chosenBrowser(), setUpIn());
       if (cancelAsked.current) {
         // The Cancel crossed Start's success: end the recording after all.
         if (r.status === "ok") await commands.autoRunRecordCancel().catch(() => {});
@@ -274,7 +276,7 @@ export default function RecordSignInDialog({
     setPhase({ kind: "checking", draft, roles });
     const back = (failure: string) => setPhase({ kind: "review", draft, roles, failure });
     try {
-      const r = await commands.autoRunRecordSignInSave(org, project, who, chosenBrowser(), roles);
+      const r = await commands.autoRunRecordSignInSave(org, project, who, chosenBrowser(), roles, setUpIn());
       if (cancelAsked.current && (r.status === "error" || !r.data.saved)) {
         toast.info("The check was cancelled. The recipe was not saved.");
         back("");

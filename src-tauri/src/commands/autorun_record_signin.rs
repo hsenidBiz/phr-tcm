@@ -207,6 +207,7 @@ pub async fn auto_run_record_sign_in_start(
     project: String,
     start_url: String,
     browser_name: String,
+    environment: String,
 ) -> Result<(), String> {
     let start_url = start_url.trim().to_string();
     check_start_url(&start_url)?;
@@ -215,6 +216,7 @@ pub async fn auto_run_record_sign_in_start(
     }
     drop_a_finished_recording().await;
     let claim = claim_the_recorder().await?;
+    crate::commands::run_environment::refuse_if_moved_since(&super::autorun::root(&app)?, &environment).await?;
     forget_draft();
     let which = Browser::from_name(&browser_name);
     let (mut cdp, browser) = open_browser(which, true).await?;
@@ -300,10 +302,12 @@ pub async fn auto_run_record_sign_in_save(
     account: String,
     browser_name: String,
     fields: Vec<FieldChoice>,
+    environment: String,
 ) -> Result<SignInSaveResult, String> {
     let root = super::autorun::root(&app)?;
     let which = Browser::from_name(&browser_name);
-    let out = save_checked(
+    let out = save_checked_in(
+        Some(&environment),
         &root,
         &organization,
         &project,
@@ -359,6 +363,26 @@ where
     D: Driver,
     Fut: std::future::Future<Output = Result<(D, G), String>>,
 {
+    save_checked_in(None, root, organization, project, account, fields, timing, open).await
+}
+
+/// `save_checked` for the window, which names the environment the recording
+/// was saved from: refused, with the draft kept, once another is active.
+#[allow(clippy::too_many_arguments)]
+pub async fn save_checked_in<D, G, Fut>(
+    set_up_in: Option<&str>,
+    root: &Path,
+    organization: &str,
+    project: &str,
+    account: &str,
+    fields: &[FieldChoice],
+    timing: &Timing,
+    open: impl FnOnce() -> Fut,
+) -> Result<(), String>
+where
+    D: Driver,
+    Fut: std::future::Future<Output = Result<(D, G), String>>,
+{
     let recipe = build_recipe(root, organization, project, fields)?;
     let who = find_account(root, account)?.ok_or_else(|| {
         format!("there is no account \"{account}\" on this machine - add it in Auto Test, Accounts")
@@ -366,6 +390,9 @@ where
     rec::check_marker_for(&recipe.signed_in, &who)?;
     drop_a_finished_recording().await;
     let _claim = claim_the_recorder().await?;
+    if let Some(env) = set_up_in {
+        crate::commands::run_environment::refuse_if_moved_since(root, env).await?;
+    }
     // The account first: one something else holds is refused before any
     // browser opens. Held until the check's browser is closed.
     let mut lease = Held::setup();

@@ -21,12 +21,13 @@ pub async fn auto_run_replay_to_step(
     case_id: i32,
     step: i32,
     db_read_access: bool,
+    environment: String,
 ) -> Result<crate::autorun::replay_to::ReplayAnswer, String> {
     let db_read_access = crate::autorun::preconditions::read_access(db_read_access);
     let req = crate::autorun::replay_to::ReplayRequest { case_id, step, db_read_access };
     // The person's own replay, as their own step: it may lift an earlier
     // case's guard. The tabs its steps ran in go to the pane beside them.
-    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None).await?;
+    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment)).await?;
     // The clean-up named as such: noted by this replay's steps.
     let cleanup = crate::autorun::replay_to::cleanup_at();
     Ok(crate::autorun::replay_to::ReplayAnswer::with_tabs(end, tabs, cleanup))
@@ -103,6 +104,7 @@ pub(crate) async fn replay_supervised(
     req: crate::autorun::replay_to::ReplayRequest,
     by: ReplayBy,
     holder: Option<&crate::autorun::agents::AgentKey>,
+    set_up_in: Option<&str>,
 ) -> Result<
     (
         crate::autorun::replay_to::ReplayEnd,
@@ -149,6 +151,11 @@ pub(crate) async fn replay_supervised(
     // again for a replay the person has already stopped.
     if let Some(stopped) = replay_to::stopped_before_opening(&replay_to::state(n).cancel) {
         return Ok((stopped, Vec::new(), DiscoveryEnded::default(), None, BEGINNING, Default::default(), overrides_now_in(n)));
+    }
+    // The person's replay is for the environment their pane was set up in;
+    // the assistant's names none. Said as a refusal: nothing was opened.
+    if let Some(Err(why)) = set_up_in.map(|env| crate::commands::run_environment::refuse_if_moved(&root, env)) {
+        return Ok((ReplayEnd::Refused(why), Vec::new(), DiscoveryEnded::default(), None, BEGINNING, Default::default(), overrides_now_in(n)));
     }
     // A replay never runs beside a discovery. The person's is refused; the
     // assistant's ends its own discovery first, the way End discovery does,

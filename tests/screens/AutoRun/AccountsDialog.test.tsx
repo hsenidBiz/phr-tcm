@@ -670,6 +670,7 @@ test("the area picker sends the area, and none sends the sign-in alone", async (
     project: "Web",
     accountKey: "admin",
     area: null,
+    environment: "qa",
   });
 
   fireEvent.click(screen.getByRole("combobox", { name: "Walk to" }));

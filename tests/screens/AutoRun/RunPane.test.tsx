@@ -360,7 +360,7 @@ test("a case that names an account is signed in once the browser opens", async (
   renderPane([{ id: 1, title: "Leave request" }]);
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   expect(await screen.findByText("signed in as HR Admin from a saved session")).toBeInTheDocument();
-  expect(s.asked).toEqual([{ organization: "acme", project: "Web", accountKey: "hr.admin" }]);
+  expect(s.asked).toEqual([{ organization: "acme", project: "Web", accountKey: "hr.admin", environment: "" }]);
 });
 
 test("a case with no account signs nobody in", async () => {
@@ -417,7 +417,7 @@ test("a step is sent with the project and the case it belongs to", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   fireEvent.click(await screen.findByRole("button", { name: /Run step 1/ }));
   await waitFor(() =>
-    expect(s.stepped).toEqual([{ organization: "acme", project: "Web", caseId: 1, step: STEPS[0], dbReadAccess: true }]),
+    expect(s.stepped).toEqual([{ organization: "acme", project: "Web", caseId: 1, step: STEPS[0], dbReadAccess: true, environment: "" }]),
   );
 });
 
@@ -571,7 +571,7 @@ test("a case whose precondition is not met is Blocked before its sign-in and run
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
 
   expect(await screen.findByText(`Blocked before step 1: ${NOT_MET}`)).toBeInTheDocument();
-  expect(s.checked).toEqual([{ organization: "acme", project: "Web", caseId: 1, dbReadAccess: true }]);
+  expect(s.checked).toEqual([{ organization: "acme", project: "Web", caseId: 1, dbReadAccess: true, environment: "" }]);
   expect(s.asked).toEqual([]);
   expect(screen.getByRole("button", { name: /Run step 1/ })).toBeDisabled();
 
@@ -619,7 +619,7 @@ test("with the Database Access module off the case says its preconditions were n
 
   const notice = await screen.findByText(NOT_CHECKED);
   expect(notice).toHaveClass("text-warning");
-  expect(s.checked).toEqual([{ organization: "acme", project: "Web", caseId: 1, dbReadAccess: false }]);
+  expect(s.checked).toEqual([{ organization: "acme", project: "Web", caseId: 1, dbReadAccess: false, environment: "" }]);
   // Not a block: the case signs in and its steps can run.
   expect(await screen.findByText("signed in as HR Admin from a saved session")).toBeInTheDocument();
   expect(s.asked).toHaveLength(1);
@@ -729,6 +729,7 @@ test("a pane opened for a replay starts it at once, for that case and step, with
     caseId: 1,
     step: 3,
     dbReadAccess: true,
+    environment: "",
   });
   // The replay opens the browser itself.
   expect(r.named("auto_run_open_browser")).toHaveLength(0);
@@ -1588,4 +1589,35 @@ test("verdicts held only in memory at a pause between batches are unsaved work",
   await reachTheReset(s);
   expect(s.saved).toHaveLength(0);
   expect(unsavedWorkHeld()).toBe(true);
+});
+
+// A switch can land before the window has caught up: the app is told which
+// environment the pane was opened in, and refuses the rest.
+test("every start names the environment the pane was opened in", async () => {
+  setActiveEnvId("env-a");
+  const sent: [string, unknown][] = [];
+  const names = [
+    "auto_run_open_browser",
+    "auto_run_check_preconditions",
+    "auto_run_sign_in",
+    "auto_run_step",
+  ];
+  mockIPC((cmd, args) => {
+    if (names.includes(cmd)) sent.push([cmd, (args as { environment?: string }).environment]);
+    if (cmd === "auto_run_load_script") {
+      return { case_id: 1, title: "s", steps: STEPS, account: "admin", preconditions: [{ sql: "select 1" }] };
+    }
+    if (cmd === "auto_run_check_preconditions") return { blocked: null, notice: null };
+    if (cmd === "auto_run_sign_in") return { ok: true, detail: "", used_saved_session: false, steps: [] };
+    if (cmd === "auto_run_step") return { outcomes: [], tab: null, page_errors_seen: 0, dialog: null };
+    return null;
+  });
+  renderPane([{ id: 1, title: "Valid login" }]);
+  await screen.findByRole("button", { name: "Open browser" });
+  act(() => setActiveEnvId("env-b"));
+  fireEvent.click(screen.getByRole("button", { name: "Open browser" }));
+  await waitFor(() => expect(sent.map((s) => s[0])).toContain("auto_run_sign_in"));
+  fireEvent.click(await screen.findByRole("button", { name: "Run step 1" }));
+  await waitFor(() => expect(sent.map((s) => s[0])).toContain("auto_run_step"));
+  expect(sent).toEqual(names.map((n) => [n, "env-a"]));
 });

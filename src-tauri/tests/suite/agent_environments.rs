@@ -74,6 +74,13 @@ fn three() -> Root {
     Root { _dir: dir, path, default, qa, live }
 }
 
+/// Two environments of one folder, by id, for a test of what a switch leaves
+/// behind: a test one and another.
+pub(crate) fn two_environments() -> (tempfile::TempDir, String, String) {
+    let r = three();
+    (r._dir, r.qa, r.live)
+}
+
 /// The app's side: switches the file, and says the window has caught up or not.
 struct Host {
     root: PathBuf,

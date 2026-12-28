@@ -43,6 +43,7 @@ import { dbReadAccessOn } from "../../lib/mcpTools";
 import { activeEnvironment, envKeys, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The small word over each field, shown only while a row is stacked. */
@@ -130,6 +131,7 @@ export default function AccountsDialog({
   const qc = useQueryClient();
   // Its rows and typed passwords are one environment's accounts.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const tabIds = useId();
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   // The dialog opens on Accounts, unless asked for the Proposed tab.
@@ -485,7 +487,7 @@ export default function AccountsDialog({
       let refused = false;
       try {
         const done = await unwrapStr(
-          commands.autoRunCheckSignIn(org, project, key, checkArea || null, dbReadAccessOn()),
+          commands.autoRunCheckSignIn(org, project, key, checkArea || null, dbReadAccessOn(), setUpIn()),
         );
         line = {
           text: done.summary,

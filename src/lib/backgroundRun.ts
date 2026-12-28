@@ -262,9 +262,15 @@ subscribeActiveEnv(() => {
     patchRun({ envId: now });
     return;
   }
-  setState({ ...state, run: null });
-  toast.info(CLOSED_BY_SWITCH);
+  dropForSwitch(r);
 });
+
+/** A run of an environment no longer on goes. Said only while its window is
+ * open: a failed run with its window shut keeps its results in Past runs. */
+function dropForSwitch(r: BackgroundRun) {
+  setState({ ...state, run: null });
+  if (r.open) toast.info(CLOSED_BY_SWITCH);
+}
 
 /** A setup nobody started goes with the screen that opened it. */
 export function cancelRunSetup(): void {
@@ -337,6 +343,11 @@ export async function startRun(opts: RunOptions): Promise<void> {
   if (!r || (r.phase !== "setup" && r.phase !== "failed")) return;
   // A discovery that began after the setup opened holds the browser.
   if (discoveryIsActive()) return;
+  // A run that failed just after a switch is still of the environment before.
+  if (r.envId !== "" && r.envId !== activeEnvIdSnapshot()) {
+    dropForSwitch(r);
+    return;
+  }
   stopListening();
   generation += 1;
   const gen = generation;
@@ -375,7 +386,7 @@ export async function startRun(opts: RunOptions): Promise<void> {
     const res = await commands.autoRunReplay(
       r.org,
       r.project,
-      toRunScope(r.scope),
+      { scope: toRunScope(r.scope), environment: r.envId },
       r.cases.map((c) => ({ case_id: c.id, title: c.title, module: c.module?.trim() || null })),
       opts.account,
       opts.browserName,

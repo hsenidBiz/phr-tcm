@@ -28,7 +28,7 @@ use v2_lib::commands::autorun::close_autorun_browsers;
 use v2_lib::commands::autorun_record::{auto_run_record_cancel, recording_is_going, RecorderClaim};
 use v2_lib::commands::autorun_record_signin::{
     auto_run_record_sign_in_pick, auto_run_record_sign_in_stop, build_recipe, check_sign_in, current_draft,
-    forget_draft, keep_draft, listen, open_the_recording, save_checked, sign_in_recording_is_open, Listening, SignInFor,
+    forget_draft, keep_draft, listen, open_the_recording, save_checked, save_checked_in, sign_in_recording_is_open, Listening, SignInFor,
     NO_DRAFT, OTHER_PROJECT,
 };
 use v2_lib::events::RecordingEvent;
@@ -1192,3 +1192,26 @@ async fn a_saves_check_holds_the_account_until_its_browser_closes() {
     assert!(held.load(Ordering::SeqCst), "the account was let go before the check's browser closed");
     assert!(!lease::is_held(&env, "admin"), "the check kept the account after it ended");
 }
+
+#[tokio::test]
+async fn a_save_set_up_in_another_environment_opens_nothing_and_keeps_the_draft() {
+    let _claims = crate::serial::autorun();
+    let dir = tempfile::tempdir().unwrap();
+    v2_lib::environments::load_or_init(dir.path(), None).unwrap();
+    save_accounts(dir.path(), &[account()]).unwrap();
+    let fields = [choice(FieldRole::Username, ""), choice(FieldRole::Password, "")];
+    keep_draft(stateful_draft());
+    let opened = AtomicBool::new(false);
+    let err = save_checked_in(Some("another"), dir.path(), "acme", "Web", "admin", &fields, &quick(), || async {
+        opened.store(true, Ordering::SeqCst);
+        Ok::<_, String>((ScriptedDriver::new(|_, _| Ok(json!({}))), ()))
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(err, v2_lib::commands::run_environment::ENVIRONMENT_CHANGED);
+    assert!(!opened.load(Ordering::SeqCst));
+    assert!(current_draft().is_some());
+    assert!(load_recipe(dir.path(), "acme", "Web").unwrap().is_none());
+    forget_draft();
+}
+

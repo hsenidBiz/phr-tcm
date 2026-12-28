@@ -740,7 +740,7 @@ async fn a_proposal_lists_the_accounts_that_reached_the_area_asked_first() {
 
 // ---- Who may ask, and when ---------------------------------------------------
 
-use v2_lib::commands::autorun_check_signin::{check_with, refusal};
+use v2_lib::commands::autorun_check_signin::{check_in, check_with, refusal};
 use v2_lib::commands::autorun_replay::OneAtATime;
 
 #[tokio::test]
@@ -947,3 +947,21 @@ fn the_not_tried_answer_says_how_a_reset_is_turned_on() {
     assert!(!elsewhere.contains("Reset expired passwords"), "{elsewhere}");
     assert!(!on_test.contains("http") && !elsewhere.contains("http"));
 }
+
+#[tokio::test]
+async fn a_check_asked_for_in_another_environment_opens_no_browser() {
+    let _a = crate::serial::autorun();
+    let _h = crate::serial::held_browsers();
+    let _l = crate::serial::account_leases();
+    let dir = tempfile::tempdir().unwrap();
+    v2_lib::environments::load_or_init(dir.path(), None).unwrap();
+    project(dir.path());
+    accounts(dir.path(), &["admin"]);
+    let mut fake = Fake::new(|| menu(&full_menu()));
+    let none: Option<&Answers> = None;
+    let refused = check_in(Some("another"), &mut fake, none, ("", ""), dir.path(), ORG, PROJECT, &keys(&["admin"]), Some("Leave")).await;
+    assert_eq!(refused.unwrap_err(), v2_lib::commands::run_environment::ENVIRONMENT_CHANGED);
+    assert_eq!(fake.opened, 0);
+    assert!(refusal().is_none(), "the refused check left its claim behind");
+}
+

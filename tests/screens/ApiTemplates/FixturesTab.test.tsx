@@ -104,6 +104,7 @@ test("a fixture that was never built offers Run, and Run calls the command then 
     organization: "acme",
     project: "proj",
     id: "draft-cycle",
+    environment: "",
   });
   expect(screen.getByRole("listitem", { name: "Draft cycle" })).toHaveTextContent("cycle_id = 272");
 });

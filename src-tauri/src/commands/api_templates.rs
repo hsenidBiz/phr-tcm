@@ -108,6 +108,7 @@ pub async fn api_fixture_run(
     organization: String,
     project: String,
     id: String,
+    environment: String,
 ) -> Result<FixtureReport, String> {
     refuse_unless_offered()?;
     let root = crate::commands::autorun::root(&app)?;
@@ -116,7 +117,7 @@ pub async fn api_fixture_run(
     let timing = crate::commands::autorun_replay::replay_timing(false);
     // The person's own run: nothing to look at again.
     let source = crate::api_templates::here::TrySource::Plain;
-    fixture_run::run_saved(&mut browsers, &root, &organization, &project, &id, &timing, || Ok(()), source)
+    fixture_run::run_saved(&mut browsers, &root, &organization, &project, &id, &timing, || crate::commands::run_environment::refuse_if_moved(&root, &environment), source)
         .await
         .map_err(|e| e.to_string())
 }

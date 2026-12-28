@@ -1074,7 +1074,7 @@ mod card {
         assert!(body(&bridge, "async fn autorun_discover_start(").contains(", n, holder)"));
         assert!(body(&bridge, "pub trait ReplayHost").contains("holder: Option<AgentKey>"));
         let host = include_str!("../../src/commands/ai_bridge.rs").replace("\r\n", "\n");
-        assert!(host.contains("ReplayBy::Assistant, holder.as_ref())"), "the host does not pass the holder on");
+        assert!(host.contains("ReplayBy::Assistant, holder.as_ref(), None)"), "the host does not pass the holder on");
         for head in ["pub(crate) async fn open_for_discovery(", "pub(crate) async fn replay_supervised("] {
             let b = body(&commands, head);
             assert!(b.contains("holder: Option<&crate::autorun::agents::AgentKey>"), "{head} takes no holder");

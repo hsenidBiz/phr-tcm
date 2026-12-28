@@ -419,6 +419,7 @@ pub async fn auto_run_record_start(
     area: String,
     account: String,
     browser_name: String,
+    environment: String,
 ) -> Result<(), String> {
     let module = module.trim().to_string();
     if module.is_empty() {
@@ -428,6 +429,7 @@ pub async fn auto_run_record_start(
     drop_a_finished_recording().await;
     let claim = claim_the_recorder().await?;
     let root = super::autorun::root(&app)?;
+    crate::commands::run_environment::refuse_if_moved_since(&root, &environment).await?;
     // A name another module holds is refused now, not after the person has
     // recorded and checked a path that could never be saved.
     nav::check_area_free(&nav::load_nav(&root, &organization, &project)?, &area, &module)?;
@@ -589,10 +591,12 @@ pub async fn auto_run_try_module_path(
     area: String,
     account: String,
     browser_name: String,
+    environment: String,
 ) -> Result<ModuleTryResult, String> {
     drop_a_finished_recording().await;
     let _claim = claim_the_recorder().await?;
     let root = super::autorun::root(&app)?;
+    crate::commands::run_environment::refuse_if_moved_since(&root, &environment).await?;
     let nav_file = nav::load_nav(&root, &organization, &project)?;
     let path = area_to_try(&nav_file, &area)?;
     let which = Browser::from_name(&browser_name);

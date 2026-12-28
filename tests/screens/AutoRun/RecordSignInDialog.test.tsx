@@ -106,6 +106,7 @@ function recorder(save: Handler = () => ({ saved: true, failure: "" }), extra: H
 }
 
 test("Start needs an address and an account, and records with them in the chosen browser", async () => {
+  setActiveEnvId("env-a");
   const started: unknown[] = [];
   mount((cmd, args) => {
     if (cmd === "auto_run_record_sign_in_start") {
@@ -128,7 +129,7 @@ test("Start needs an address and an account, and records with them in the chosen
   fireEvent.click(start);
   await screen.findByRole("button", { name: "Finish" });
   expect(started).toEqual([
-    { organization: "acme", project: "Web", startUrl: "https://hr.example.internal/", browserName: "chrome" },
+    { organization: "acme", project: "Web", startUrl: "https://hr.example.internal/", browserName: "chrome", environment: "env-a" },
   ]);
 });
 
@@ -295,6 +296,7 @@ test("a failed check shows why and keeps the review; a second try saves, closes 
       { role: "password", text: "" },
       { role: "text", text: "CORP" },
     ],
+    environment: "",
   });
   expect(onClose).not.toHaveBeenCalled();
 
@@ -525,7 +527,7 @@ test("a check picked in plain view carries no menu note", async () => {
 });
 
 test("searching the Check with account list narrows it to the matching accounts, and picking one is saved by key", async () => {
-  const saves: { account: string }[] = [];
+  const saves: { account: string; environment: string }[] = [];
   mount(
     recorder((_cmd, args) => {
       saves.push(args as never);
@@ -549,6 +551,7 @@ test("searching the Check with account list narrows it to the matching accounts,
   fireEvent.click(screen.getByRole("button", { name: "Check and save" }));
   await waitFor(() => expect(saves).toHaveLength(1));
   expect(saves[0].account).toBe("evelyn1");
+  expect(saves[0].environment).toBe("");
 });
 
 test("a switch of environment closes the review and drops the draft unsaved", async () => {

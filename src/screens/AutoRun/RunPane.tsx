@@ -38,6 +38,7 @@ import ResetNeededPanel from "./ResetNeededPanel";
 import BatchList from "./BatchList";
 import { stoppedAtPause } from "./plan";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 const BROWSERS = [
@@ -106,6 +107,7 @@ export default function RunPane({
   // Between browsers a switch can land, and what has run belongs to the
   // environment it ran in: close without saving.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   // Where we are in the selection.
   const [idx, setIdx] = useState(0);
   const current = cases[idx] ?? cases[0];
@@ -235,7 +237,7 @@ export default function RunPane({
   const openBrowser = async () => {
     setBusy(true);
     try {
-      const r = await commands.autoRunOpenBrowser(browserName);
+      const r = await commands.autoRunOpenBrowser(browserName, setUpIn());
       if (r.status === "error") {
         toast.error(`Could not open the browser: ${r.error}`);
         return;
@@ -265,7 +267,7 @@ export default function RunPane({
     }
     setBusy(true);
     try {
-      const r = await commands.autoRunStep(org, project, caseId, step, dbReadAccessOn());
+      const r = await commands.autoRunStep(org, project, caseId, step, dbReadAccessOn(), setUpIn());
       if (r.status === "error") {
         // A no-save case whose guard could not be set up never runs
         // unguarded: Blocked, with the sentence, as an unattended run
@@ -318,8 +320,8 @@ export default function RunPane({
     setBusy(true);
     setSignIn({ state: "working", account, out: null });
     try {
-      if (afresh) await commands.autoRunForgetSession(account).catch(() => {});
-      const r = await commands.autoRunSignIn(org, project, account);
+      if (afresh) await commands.autoRunForgetSession(account, setUpIn()).catch(() => {});
+      const r = await commands.autoRunSignIn(org, project, account, setUpIn());
       const out: SignInOutcome =
         r.status === "error" ? { ok: false, detail: r.error, used_saved_session: false, steps: [] } : r.data;
       if (launchRef.current !== forLaunch) return false;
@@ -405,7 +407,7 @@ export default function RunPane({
     let blocked: string | null;
     let notice = "";
     try {
-      const r = await commands.autoRunCheckPreconditions(org, project, caseId, dbReadAccessOn());
+      const r = await commands.autoRunCheckPreconditions(org, project, caseId, dbReadAccessOn(), setUpIn());
       if (r.status === "error") {
         blocked = `precondition could not be checked: ${r.error}`;
       } else {
@@ -463,7 +465,7 @@ export default function RunPane({
       })
       .catch(() => null);
     try {
-      const r = await commands.autoRunReplayToStep(org, project, caseId, step, dbReadAccessOn());
+      const r = await commands.autoRunReplayToStep(org, project, caseId, step, dbReadAccessOn(), setUpIn());
       if (r.status === "error") {
         setReplay(null);
         toast.error(`Could not open the browser: ${r.error}`);
@@ -653,7 +655,7 @@ export default function RunPane({
   const freshBrowser = async () => {
     await commands.autoRunCloseBrowser().catch(() => {});
     try {
-      const r = await commands.autoRunOpenBrowser(browserName);
+      const r = await commands.autoRunOpenBrowser(browserName, setUpIn());
       if (r.status === "error") throw new Error(r.error);
       setLaunches((n) => n + 1);
     } catch (e) {

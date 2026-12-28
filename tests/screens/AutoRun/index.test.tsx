@@ -1873,7 +1873,7 @@ test("Replay in Past runs opens the supervised pane on that case and starts the 
   expect(await screen.findByRole("button", { name: "Stop replay" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "#1 Alpha check" })).toBeInTheDocument();
   await waitFor(() =>
-    expect(replays).toEqual([{ organization: "acme", project: "proj", caseId: 1, step: 2, dbReadAccess: true }]),
+    expect(replays).toEqual([{ organization: "acme", project: "proj", caseId: 1, step: 2, dbReadAccess: true, environment: "" }]),
   );
 });
 
@@ -2435,7 +2435,7 @@ test("an unattended run on a suite plans and replays with the suite scope", asyn
       return PLANNED([1]);
     }
     if (cmd === "auto_run_replay") {
-      seen.push({ cmd, scope: (args as { scope: unknown }).scope });
+      seen.push({ cmd, scope: (args as { setUp: { scope: unknown } }).setUp.scope });
       return new Promise(() => {});
     }
     return null;

@@ -10,6 +10,7 @@
 // machine, beside the project's sign-in recipe.
 
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, events } from "../../bindings";
@@ -69,6 +70,7 @@ export default function AreasDialog({
 }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const qc = useQueryClient();
   const { mode, loading: modeLoading } = useAutoRunMode();
   /** Simple never lets a script open a page by address, so the switch is
@@ -185,7 +187,7 @@ export default function AreasDialog({
     cancelAsked.current = false;
     setPhase({ kind: "starting", module, area });
     try {
-      const r = await commands.autoRunRecordStart(org, project, module, area, who, chosenBrowser());
+      const r = await commands.autoRunRecordStart(org, project, module, area, who, chosenBrowser(), setUpIn());
       if (r.status === "error") {
         if (cancelAsked.current) {
           cancelled();
@@ -287,7 +289,7 @@ export default function AreasDialog({
       setTried((t) => ({ ...t, [area]: { ok: result.ok, detail: result.detail } }));
     };
     try {
-      const r = await commands.autoRunTryModulePath(org, project, area, who, chosenBrowser());
+      const r = await commands.autoRunTryModulePath(org, project, area, who, chosenBrowser(), setUpIn());
       show(r.status === "ok" ? r.data : { ok: false, detail: r.error });
     } catch (e) {
       show({ ok: false, detail: message(e) });

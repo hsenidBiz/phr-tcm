@@ -172,7 +172,7 @@ impl crate::ai_bridge::ReplayHost for AppReplayHost {
     ) -> crate::ai_bridge::HostFuture<'_, Result<crate::ai_bridge::AssistantReplay, String>> {
         Box::pin(async move {
             use crate::commands::autorun::{replay_supervised, ReplayBy};
-            replay_supervised(&self.0, slot, &organization, &project, req, ReplayBy::Assistant, holder.as_ref())
+            replay_supervised(&self.0, slot, &organization, &project, req, ReplayBy::Assistant, holder.as_ref(), None)
                 .await
                 .map(|(end, _tabs, discovery, left_open, from, reuse, overrides)| crate::ai_bridge::AssistantReplay {
                     end,
