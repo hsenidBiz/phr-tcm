@@ -52,8 +52,8 @@ pub fn shipped() -> Protected {
     AccountLookup::default().into()
 }
 
-/// The shipped lookup plus every environment's. A list that cannot be read
-/// leaves the shipped one.
+/// The shipped lookup plus every environment's. An `Err` when the environments
+/// file cannot be read, so the caller refuses rather than guess.
 pub fn protected_in(root: &Path) -> Result<Vec<Protected>, String> {
     let mut out = vec![shipped()];
     for lookup in crate::environments::read_lookups(root)? {
@@ -71,6 +71,8 @@ enum Token {
     /// The inside of a string literal.
     Literal(String),
     Punct(char),
+    /// A word cut into too many parts by invisible characters to be read.
+    Unreadable,
 }
 
 /// The form two names are compared in, the way the server's usual collation
@@ -87,15 +89,39 @@ fn fold(name: &str) -> String {
         .collect()
 }
 
-/// A character the server's comparison gives no weight: a control or a
-/// zero-width one.
-fn weightless(c: char) -> bool {
-    (c.is_control() && !c.is_whitespace())
-        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
+fn zero_width(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
 }
 
+/// A character the server's comparison gives no weight inside a name: a
+/// control or a zero-width one.
+fn weightless(c: char) -> bool {
+    (c.is_control() && !c.is_whitespace()) || zero_width(c)
+}
+
+/// Controls are not in: outside brackets and quotes they are white space.
 fn name_char(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '$') || weightless(c)
+    c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '$') || zero_width(c)
+}
+
+/// The most parts of one word that are read every way.
+const MOST_PARTS: usize = 32;
+
+/// A bare word. Whether the server joins it across a zero-width character or
+/// splits it there is not certain, so every run of its parts is a name: each
+/// part, the whole, and what lies between. The last is the last part alone,
+/// which is what stands before a `(`.
+fn push_word(word: &str, out: &mut Vec<Token>) {
+    let parts: Vec<&str> = word.split(zero_width).filter(|p| !p.is_empty()).collect();
+    if parts.len() > MOST_PARTS {
+        out.push(Token::Unreadable);
+        return;
+    }
+    for end in 1..=parts.len() {
+        for start in 0..end {
+            out.push(Token::Name(fold(&parts[start..end].concat())));
+        }
+    }
 }
 
 /// Whether the word `name` is `target`, or `target` with a number glued in
@@ -177,9 +203,9 @@ fn tokens(sql: &str) -> Vec<Token> {
                 while let Some(next) = chars.next_if(|c| name_char(*c)) {
                     word.push(next);
                 }
-                out.push(Token::Name(fold(&word)));
+                push_word(&word, &mut out);
             }
-            c if c.is_whitespace() => {}
+            c if c.is_whitespace() || c.is_control() => {}
             other => out.push(Token::Punct(other)),
         }
     }
@@ -198,6 +224,9 @@ fn counts(tokens: &[Token], at: usize) -> bool {
 /// everything in a statement that names a protected table.
 pub fn check(sql: &str, protected: &[Protected]) -> Result<(), String> {
     let tokens = tokens(sql);
+    if tokens.iter().any(|t| matches!(t, Token::Unreadable)) {
+        return Err(PASSWORD_COLUMN_REFUSED.to_string());
+    }
     let names = || tokens.iter().filter_map(|t| if let Token::Name(n) = t { Some(n.as_str()) } else { None });
     let everything = tokens
         .iter()

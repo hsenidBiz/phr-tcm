@@ -181,6 +181,25 @@ fn zero_width_and_control_characters_do_not_split_a_name() {
     }
 }
 
+/// The server reads a control character between words as white space, and a
+/// zero-width one there may or may not be: both readings are checked.
+#[test]
+fn invisible_characters_between_words_do_not_join_them() {
+    for gap in ["\u{1}", "\u{1f}", "\u{200b}", "\u{feff}"] {
+        for sql in [
+            "SELECT_USRACC_PASSWORD_FROM_PeoplesHR.HS_SM_USER_ACCOUNT",
+            "SELECT_USRACC_PASSWORD_FROM HS_SM_USER_ACCOUNT",
+        ] {
+            refused(&sql.replace("T_U", &format!("T{gap}U")).replace("D_F", &format!("D{gap}F")).replace("M_P", &format!("M{gap}P")).replace("M_H", &format!("M{gap}H")), PASSWORD_COLUMN_REFUSED);
+        }
+        refused(&format!("SELECT{gap}*{gap}FROM{gap}HS_SM_USER_ACCOUNT"), NAME_THE_COLUMNS);
+        allowed(&format!("SELECT COUNT({gap}*{gap}) FROM HS_SM_USER_ACCOUNT"));
+    }
+    // A zero-width character both between the words and inside the name.
+    refused("SELECT\u{200b}USRACC\u{200b}_PASS\u{200b}WORD\u{200b}FROM HS_SM_USER_ACCOUNT", PASSWORD_COLUMN_REFUSED);
+    refused(&format!("SELECT {}x FROM HS_SM_USER_ACCOUNT", "a\u{200b}".repeat(40)), PASSWORD_COLUMN_REFUSED);
+}
+
 #[test]
 fn the_lexer_holds_at_its_corners() {
     // Doubled closers, a nested comment, DISTINCT * and a multiplication.
