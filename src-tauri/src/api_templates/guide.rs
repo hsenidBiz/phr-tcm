@@ -426,7 +426,10 @@ how to find test users with the read-only database tools and offer them
 with `propose_accounts`. Never invent a password, and never read or send one: on a
 test environment the app looks each login's password up itself. The user accounts
 are generally in the HS_SM_USER_ACCOUNT table: look there first (with `db_query`,
-usernames and roles only) for the logins; if `propose_accounts` says the lookup
+usernames and roles only) for the logins. On a test environment use
+`search_database_logins` and `add_database_logins` for logins the job needs,
+`sync_account_passwords` when a saved password is out of date, and
+`propose_accounts` when the person should choose; if `propose_accounts` says the lookup
 did not run, fix it with `set_account_lookup`.
 
 ## Fixtures

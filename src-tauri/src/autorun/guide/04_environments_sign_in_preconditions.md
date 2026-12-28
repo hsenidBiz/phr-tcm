@@ -24,6 +24,10 @@ Each environment has its own Auto Test scripts, areas, components, quirks, disco
   and in seed scripts and specs. Then call `propose_accounts` with a key,
   a label and a username for each, and a role when you know it. The tools
   only read: never write to the database to create or change a user.
+- On a test environment, use `search_database_logins` and
+  `add_database_logins` for logins the job needs, `sync_account_passwords`
+  when a saved password is out of date, and `propose_accounts` when the
+  person should choose.
 - Find the logins WITHOUT reading or sending passwords. On a test
   environment the app looks each login's password up itself, in the
   environment's account lookup table (HS_SM_USER_ACCOUNT in PeoplesHR; the

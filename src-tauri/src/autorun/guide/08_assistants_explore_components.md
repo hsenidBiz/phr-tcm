@@ -7,7 +7,10 @@ alone always uses the main one, as before.
 - Each assistant needs an account of its own: signing an account in anywhere
   ends its session everywhere else. `get_accounts` says who uses an account
   (`in_use_by`); pick a free one with the role your cases need, and when every
-  such account is in use, `propose_accounts` so the person can add one.
+  such account is in use, `propose_accounts` so the person can add one. On a
+  test environment `search_database_logins` and `add_database_logins` add one
+  the job needs, `sync_account_passwords` refreshes an out-of-date password,
+  and `propose_accounts` is for when the person should choose.
 - Split the work so no two assistants share a case or an account. A case
   another assistant works on, or an account another browser holds, is refused
   at once: that is not an error to retry in a loop - take other work, or
