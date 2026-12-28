@@ -141,13 +141,17 @@ pub fn parse_file(path: &str) -> Result<ParsedFile, String> {
 /// which is the recoverable half of being wrong.
 fn work_item_id(raw: &str) -> Option<i32> {
     // A JSON writer may render an integral id as "123.0" - tolerate that
-    // exact shape and nothing looser. (NaN and infinity fail `fract() == 0`,
-    // so they need no separate check.)
-    let f = raw.parse::<f64>().ok()?;
-    if f.fract() != 0.0 || f < 1.0 || f > i32::MAX as f64 {
+    // exact shape and nothing looser. Read as digits, never as a float: a
+    // float takes "1e3" for 1000 and rounds "12.0000000000000000001" to 12.
+    let whole = match raw.split_once('.') {
+        Some((whole, zeros)) if !zeros.is_empty() && zeros.bytes().all(|b| b == b'0') => whole,
+        Some(_) => return None,
+        None => raw,
+    };
+    if !whole.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    Some(f as i32)
+    whole.parse().ok().filter(|id| *id > 0)
 }
 
 /// The work item id a case object names, read exactly as the importer reads

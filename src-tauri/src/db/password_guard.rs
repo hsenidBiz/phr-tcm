@@ -100,8 +100,9 @@ fn weightless(c: char) -> bool {
 }
 
 /// Controls are not in: outside brackets and quotes they are white space.
+/// The full-width marks are: `fold` reads them as the plain ones.
 fn name_char(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '$') || zero_width(c)
+    c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '$' | '＿' | '＠' | '＃' | '＄') || zero_width(c)
 }
 
 /// The most parts of one word that are read every way.

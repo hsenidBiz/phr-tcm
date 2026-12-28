@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.28",
+    date: "2026-12-28",
+    items: [
+      "Importing test cases: an id that is not a plain whole number, such as 1e3, creates a new test case with a warning instead of updating the wrong work item",
+      "Database queries from an assistant that write the password column with a full-width underscore are now refused too",
+    ],
+  },
+  {
     version: "2.5.3-beta.27",
     date: "2026-12-28",
     items: [
