@@ -32,6 +32,9 @@ fn the_password_column_is_refused_however_it_is_written() {
         "WITH a AS (SELECT 1 AS n), b AS (SELECT USRACC_PASSWORD FROM HS_SM_USER_ACCOUNT) SELECT n FROM a, b",
         "SELECT ＵＳＲＡＣＣ_ＰＡＳＳＷＯＲＤ FROM HS_SM_USER_ACCOUNT",
         "SELECT USRACC＿PASSWORD FROM HS_SM_USER_ACCOUNT",
+        "SELECT USRACC_PAßWORD FROM HS_SM_USER_ACCOUNT",
+        "SELECT [usracc_paẞword] FROM HS_SM_USER_ACCOUNT",
+        "SELECT [USRACC_\u{202a}PASS\u{fe0f}WORD] FROM HS_SM_USER_ACCOUNT",
     ] {
         refused(sql, PASSWORD_COLUMN_REFUSED);
     }

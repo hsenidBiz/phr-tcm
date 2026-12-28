@@ -8,7 +8,17 @@
 //! never fail by chance. To look further, with other inputs and more of them:
 //! `PROPTEST_RNG_SEED=7 PROPTEST_CASES=20000 cargo test --test suite property`
 
+use proptest::sample::Index;
 use proptest::test_runner::{Config, RngSeed};
+
+/// A document with a few characters taken out at `at` and `put` there instead:
+/// broken text that a reader still gets well into.
+pub fn damaged(doc: &str, at: Index, take: usize, put: &str) -> String {
+    let chars: Vec<char> = doc.chars().collect();
+    let at = at.index(chars.len());
+    let rest = (at + take).min(chars.len());
+    chars[..at].iter().copied().chain(put.chars()).chain(chars[rest..].iter().copied()).collect()
+}
 
 pub fn config(cases: u32) -> Config {
     let from_env = Config::default();

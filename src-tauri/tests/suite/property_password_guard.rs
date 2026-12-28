@@ -14,10 +14,12 @@ fn protected() -> Vec<Protected> {
     vec![Protected { table: format!("PeoplesHR.{TABLE}"), password_column: Some(COLUMN.into()) }]
 }
 
-/// Each letter as it is, in lower case, or full width in either case.
+/// Each letter as it is, in lower case, or full width in either case; a
+/// double S may be a sharp one.
 fn spelled(name: &'static str) -> impl Strategy<Value = Vec<char>> {
-    proptest::collection::vec(0..6u8, name.len()).prop_map(move |how| {
-        name.chars()
+    (proptest::collection::vec(0..6u8, name.len()), 0..4u8).prop_map(move |(how, sharp)| {
+        let mut chars: Vec<char> = name
+            .chars()
             .zip(how)
             .map(|(c, how)| {
                 let wide = |c: char| char::from_u32(c as u32 + 0xfee0).unwrap();
@@ -28,7 +30,11 @@ fn spelled(name: &'static str) -> impl Strategy<Value = Vec<char>> {
                     _ => wide(c.to_ascii_lowercase()),
                 }
             })
-            .collect()
+            .collect();
+        if let (0, Some(at)) = (sharp, name.find("SS")) {
+            chars.splice(at..at + 2, ['ß']);
+        }
+        chars
     })
 }
 
@@ -43,7 +49,7 @@ fn hiding(name: &'static str, unseen: &'static [char]) -> impl Strategy<Value = 
     })
 }
 
-const ZERO_WIDTH: &[char] = &['\u{ad}', '\u{200b}', '\u{200d}', '\u{2060}', '\u{feff}'];
+const ZERO_WIDTH: &[char] = &['\u{ad}', '\u{200b}', '\u{200d}', '\u{202a}', '\u{2060}', '\u{2069}', '\u{fe0f}', '\u{feff}'];
 /// Inside brackets or quotes a control character is part of the name too.
 const UNSEEN_IN_QUOTES: &[char] = &['\u{1}', '\u{1f}', '\u{7f}', '\u{ad}', '\u{200b}', '\u{feff}'];
 

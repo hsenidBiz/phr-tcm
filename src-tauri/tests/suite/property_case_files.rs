@@ -2,7 +2,7 @@
 //! returns as it left, and an id updates exactly the work item it names. The
 //! examples are in `import_parser` and `draft_merge`.
 
-use crate::property::config;
+use crate::property::{config, damaged};
 use proptest::option;
 use proptest::prelude::*;
 use proptest::sample::select;
@@ -123,7 +123,26 @@ proptest! {
     }
 
     #[test]
-    fn no_text_at_all_breaks_the_reader(file in any::<String>()) {
-        let _ = parse_json_text(&file);
+    fn no_damaged_file_breaks_the_reader(
+        cases in proptest::collection::vec(case(), 1..3), at: prop::sample::Index, take in 0..12usize,
+        put in "[{}\\[\\],:\"0a]{0,3}",
+    ) {
+        let _ = parse_json_text(&damaged(&queue_to_json_string(&cases).unwrap(), at, take, &put));
+    }
+
+    /// Whole JSON of the wrong shape: every field holding any kind of value.
+    #[test]
+    fn no_field_of_the_wrong_kind_breaks_the_reader(
+        kinds in proptest::collection::vec(0..8usize, 8), step_kinds in proptest::collection::vec(0..8usize, 4),
+    ) {
+        let any = [json!(null), json!(true), json!(-1), json!(1.5), json!("x"), json!([]), json!([1, "x", null, {}]), json!({ "a": 1 })];
+        let of = |k: &[usize], i: usize| any[k[i]].clone();
+        let step = json!({ "action": of(&step_kinds, 0), "expected": of(&step_kinds, 1), "shared": of(&step_kinds, 2), "attachments": of(&step_kinds, 3) });
+        let file = json!({ "specs": of(&kinds, 0), "test_cases": [
+            { "title": of(&kinds, 1), "id": of(&kinds, 2), "tags": of(&kinds, 3), "priority": of(&kinds, 4), "findings": of(&kinds, 5), "steps": of(&kinds, 6), "area": of(&kinds, 7) },
+            { "title": "T", "remove_attachments": of(&kinds, 0), "steps": [step, { "action": "Go" }] },
+        ] });
+        let read = parse_json_text(&file.to_string()).unwrap();
+        prop_assert_eq!(&read.cases.last().unwrap().title, "T");
     }
 }

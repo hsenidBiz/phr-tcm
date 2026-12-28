@@ -143,6 +143,8 @@ fn work_item_id(raw: &str) -> Option<i32> {
     // A JSON writer may render an integral id as "123.0" - tolerate that
     // exact shape and nothing looser. Read as digits, never as a float: a
     // float takes "1e3" for 1000 and rounds "12.0000000000000000001" to 12.
+    // (An id written without quotes is a JSON number, which serde_json has
+    // already rounded that way before it gets here.)
     let whole = match raw.split_once('.') {
         Some((whole, zeros)) if !zeros.is_empty() && zeros.bytes().all(|b| b == b'0') => whole,
         Some(_) => return None,

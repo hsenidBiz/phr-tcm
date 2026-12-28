@@ -2,7 +2,7 @@
 //! typed is lost, and a save touches only what was edited. The examples are
 //! in `steps_xml` and `case_markdown`.
 
-use crate::property::config;
+use crate::property::{config, damaged};
 use proptest::prelude::*;
 use proptest::sample::select;
 use std::collections::HashSet;
@@ -166,11 +166,17 @@ proptest! {
             }
         }
 
-        // No id twice, none above `last`, and a new one is above every old one.
+        // No id twice and none above `last`, which never goes down.
         let ids: Vec<i32> = nodes(&saved).iter().map(|n| n.split('"').nth(1).unwrap().parse().unwrap()).collect();
         prop_assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len(), "{}", saved);
         let last: i32 = saved.split("last=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap();
         prop_assert!(ids.iter().all(|&i| i <= last) && last > before.len() as i32);
+        // A step added at the end of the saved list is new, so its id is above
+        // every id that document ever had.
+        let mut longer = after.clone();
+        longer.push(local("Quite new".into(), String::new()));
+        let again = merge_steps_xml(&saved, &longer).unwrap();
+        prop_assert_eq!(parse_step_ids(&again).last().cloned(), Some((last + 1).to_string()), "{}", again);
 
         // The lists a run result is built from still line up with the steps.
         let (step_ids, types) = (parse_step_ids(&saved), parse_step_types(&saved));
@@ -182,7 +188,11 @@ proptest! {
     }
 
     #[test]
-    fn no_text_at_all_breaks_the_reader(xml in any::<String>(), steps in steps(any_text().boxed())) {
+    fn no_damaged_document_breaks_the_reader(
+        original in steps(any_text().boxed()), steps in steps(any_text().boxed()),
+        at: prop::sample::Index, take in 0..12usize, put in "[<>/&;\"a]{0,3}",
+    ) {
+        let xml = damaged(&build_steps_xml(&original), at, take, &put);
         let _ = parse_steps_xml(&xml);
         let _ = merge_steps_xml(&xml, &steps);
     }

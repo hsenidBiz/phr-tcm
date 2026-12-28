@@ -1718,7 +1718,7 @@ fn draft_write_back_carries_attachment_changes() {
     assert!(out.contains("\"step\"") && out.contains("\"result\""), "aliases kept: {out}");
 }
 
-/// Each of these once updated a work item nobody named (`property_case_files`).
+/// The first four once updated a work item nobody named (`property_case_files`).
 #[test]
 fn an_id_is_read_as_digits_never_rounded() {
     let read = |id: &str| {

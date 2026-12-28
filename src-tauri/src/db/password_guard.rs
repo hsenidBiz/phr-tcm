@@ -6,7 +6,8 @@
 //! column on purpose, so this is NOT part of `guard`, `query` or the runners.
 //!
 //! It reads the statement's text, so it stops the ordinary ways and no more: a
-//! view, a stored procedure or a synonym that hides the column is not seen.
+//! view, a stored procedure or a synonym that hides the column is not seen,
+//! nor is an `INSERT` that lists no columns.
 
 use super::guard::skip_quoted;
 use crate::autorun::account_lookup::{password_candidates, AccountLookup};
@@ -76,7 +77,8 @@ enum Token {
 }
 
 /// The form two names are compared in, the way the server's usual collation
-/// would: no case, no width (`ＰＷＤ` is `PWD`), no trailing spaces.
+/// would: no case, no width (`ＰＷＤ` is `PWD`), `ß` as `ss`, no trailing
+/// spaces.
 fn fold(name: &str) -> String {
     let seen: String = name.chars().filter(|c| !weightless(*c)).collect();
     seen.trim_end()
@@ -86,11 +88,17 @@ fn fold(name: &str) -> String {
             other => other,
         })
         .flat_map(char::to_lowercase)
-        .collect()
+        .collect::<String>()
+        .replace('ß', "ss")
+        .replace('ſ', "s")
 }
 
 fn zero_width(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
+    matches!(
+        c,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}'
+    )
 }
 
 /// A character the server's comparison gives no weight inside a name: a
