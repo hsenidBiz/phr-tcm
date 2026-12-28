@@ -51,3 +51,31 @@ test("taking on an environment sends its settings again though nothing changed",
   });
   await waitFor(() => expect(pushes).toBe(before + 1));
 });
+
+test("the first push naming a new environment names its database too", async () => {
+  localStorage.setItem("tcm-v2-db-selected", "dev-read");
+  localStorage.setItem("tcm-v2-env-db-reconciled", "1");
+  const dev = { ...DEV, db_id: "dev-read" };
+  const qa = { ...DEV, id: "env-00000002", name: "QA", db_id: "qa-read" };
+  const pushes: { env: string; db: string | null }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "set_bridge_context") {
+      const a = args as { dbId: string | null; switches: { envId: string } };
+      pushes.push({ env: a.switches.envId, db: a.dbId });
+    }
+    if (cmd === "env_list") return { ...VIEW, environments: [dev, qa] };
+    if (cmd === "db_databases") return [{ id: "dev-read" }, { id: "qa-read" }];
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Probe />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(pushes.some((p) => p.env === dev.id)).toBe(true));
+  await act(async () => {
+    await adoptEnvironment({ ...VIEW, active: qa.id, environments: [dev, qa] } as unknown as EnvListView);
+  });
+  await waitFor(() => expect(pushes.some((p) => p.env === qa.id)).toBe(true));
+  expect(pushes.find((p) => p.env === qa.id)).toEqual({ env: qa.id, db: "qa-read" });
+});

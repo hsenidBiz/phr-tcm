@@ -58,6 +58,7 @@ import TestFilesDialog, { useTestFiles } from "./TestFilesDialog";
 import { useAutoRunReadiness } from "./useAutoRunReadiness";
 import { BLOCKER_NOTE, blockingRows, fixtureBlock, shownInSimple, type SetupRowName } from "./blocksRun";
 import { useAutoRunMode } from "./useAutoRunMode";
+import { pickInSameEnvironment } from "../../hooks/useOnEnvironmentSwitch";
 
 /** Everything the Setup panel reports, and what the screen needs to know
  * about it. All of it
@@ -765,7 +766,7 @@ export default function SetupPanel({
                   onClick={async () => {
                     if (!activeEnv) return;
                     try {
-                      const picked = await pickFolder({ directory: true });
+                      const picked = await pickInSameEnvironment(() => pickFolder({ directory: true }));
                       if (typeof picked === "string" && picked) setImporting({ folder: picked, envName: activeEnv.name });
                     } catch {
                       // The folder picker could not open; nothing was chosen.

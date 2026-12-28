@@ -37,6 +37,7 @@ import VerdictPicker from "./VerdictPicker";
 import ResetNeededPanel from "./ResetNeededPanel";
 import BatchList from "./BatchList";
 import { stoppedAtPause } from "./plan";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 
 const BROWSERS = [
   { value: "edge", label: "Microsoft Edge" },
@@ -102,6 +103,9 @@ export default function RunPane({
   const queryClient = useQueryClient();
 
   // Where we are in the selection.
+  // Between browsers a switch can land, and what has run belongs to the
+  // environment it ran in: close without saving.
+  useCloseOnEnvironmentChange(onClose);
   const [idx, setIdx] = useState(0);
   const current = cases[idx] ?? cases[0];
   const caseId = current?.id ?? 0;

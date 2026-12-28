@@ -141,16 +141,45 @@ test("a list that cannot be read is said and nothing is thrown", async () => {
   await waitFor(() => expect(qc.getQueryData(["autorun-script", 5])).toBeUndefined());
 });
 
-test("two switches in a row end on the last environment", async () => {
+test("two switches in a row end on the last environment, each named by its own event", async () => {
   const state = mock();
   await mount();
   state.active = QA.id;
   const first = switched(QA.id, "Assistant 2");
   state.active = UAT.id;
-  await Promise.all([first, switched(UAT.id, "Assistant 2")]);
+  await Promise.all([first, switched(UAT.id, "Assistant 3")]);
   await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(toast.info).mock.calls).toEqual([
+    ["Assistant 2 switched the environment to QA"],
+    ["Assistant 3 switched the environment to UAT"],
+  ]);
   expect(activeEnvIdSnapshot()).toBe(UAT.id);
   expect(selectedDbSnapshot()).toBe("uat-read");
+});
+
+test("an environment no longer in the list is not given another one's name", async () => {
+  const state = mock();
+  await mount();
+  state.active = QA.id;
+  await switched("env-gone", "Assistant 2", ["Claude Code"]);
+  await waitFor(() => expect(toast.info).toHaveBeenCalledWith("Assistant 2 switched the environment"));
+  expect(toast.error).toHaveBeenCalledWith(
+    "Could not update Claude Code to match this environment - see Run changes without asking.",
+  );
+  expect(activeEnvIdSnapshot()).toBe(QA.id);
+});
+
+test("AI tools that could not be updated are still named when the list cannot be read", async () => {
+  const state = mock();
+  await mount();
+  state.fail = true;
+  await switched(QA.id, "Assistant 2", ["Claude Code"]);
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      "Could not update Claude Code to match this environment - see Run changes without asking.",
+    ),
+  );
+  expect(toast.error).toHaveBeenCalledTimes(2);
 });
 
 test("a list read by another screen mid-switch saves the database before the environment moves", async () => {

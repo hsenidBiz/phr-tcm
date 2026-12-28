@@ -47,6 +47,7 @@ import {
   type ResultBucket,
   type ResultFilter,
 } from "./verdicts";
+import { useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 /** A case's own verdict, text-only - a lighter touch than the pressed-button
  * tone in verdicts.ts, which this plain row was never meant to borrow. */
@@ -131,6 +132,8 @@ export default function PastRuns({
   /** Cases the person marked Flaky: their failures are counted apart, so a run does not read as failed for them. */
   const flakyIds = useFlakyMarks();
   const [clearOpen, setClearOpen] = useState(false);
+  // The question was about the runs of the environment before.
+  useOnEnvironmentSwitch(() => setClearOpen(false));
   // The batches whose setup lines are open, by run and the case they come before.
   const [openSetup, setOpenSetup] = useState<ReadonlySet<string>>(new Set());
   const toggleSetup = (key: string) =>

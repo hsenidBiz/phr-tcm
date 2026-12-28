@@ -29,13 +29,17 @@ export default function AssistantEnvSwitch() {
     <div className="space-y-1">
       <label className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted">Let the assistant switch environments</span>
-        <Switch
-          ariaLabel="Let the assistant switch environments"
-          className={cn(!settings.data && "invisible")}
-          checked={settings.data?.assistant_env_switch ?? true}
-          disabled={!settings.data}
-          onCheckedChange={(on) => void set(on)}
-        />
+        {settings.isError && !settings.data ? (
+          <span className="text-xs text-warning">Could not read this setting.</span>
+        ) : (
+          <Switch
+            ariaLabel="Let the assistant switch environments"
+            className={cn(!settings.data && "invisible")}
+            checked={settings.data?.assistant_env_switch ?? true}
+            disabled={!settings.data}
+            onCheckedChange={(on) => void set(on)}
+          />
+        )}
       </label>
       <p className="text-[11px] text-faint">
         Only to environments marked Test environment. The assistant can&apos;t create, edit or delete them.

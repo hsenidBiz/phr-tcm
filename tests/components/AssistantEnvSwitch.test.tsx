@@ -69,3 +69,16 @@ test("goes back and says why when saving fails", async () => {
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The setting could not be saved."));
   expect(toggle).toHaveAttribute("aria-checked", "true");
 });
+
+test("says so in the row when the settings cannot be read", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "get_app_settings") throw "settings unreadable";
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <AssistantEnvSwitch />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Could not read this setting.")).toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: NAME })).not.toBeInTheDocument();
+});

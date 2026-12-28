@@ -3,7 +3,8 @@
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "../../../src/lib/toast";
 import AccountsDialog, { fillSentence, reseedRows } from "../../../src/screens/AutoRun/AccountsDialog";
@@ -1540,4 +1541,20 @@ test("a cut-short list says Select all took the first 200", async () => {
   ).toBeInTheDocument();
   fireEvent.click(within(picker).getByRole("checkbox", { name: "Select all" }));
   expect(within(picker).queryByText(/Selected the first 200/)).not.toBeInTheDocument();
+});
+
+// An assistant can switch the environment under an open dialog: what it holds
+// is the other environment's and must not be saved into this one.
+test("a switch of environment closes the dialog and saves nothing", async () => {
+  setActiveEnvId("env-a");
+  const saves: unknown[] = [];
+  const onClose = mount([{ key: "admin", label: "Administrator", username: "kim", password: "p1" }], (a) => {
+    saves.push(a);
+    return [];
+  });
+  fireEvent.change(await screen.findByDisplayValue("kim"), { target: { value: "lee" } });
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(saves).toEqual([]);
+  localStorage.removeItem("tcm-v2-active-env");
 });

@@ -5,7 +5,8 @@
 
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "../../../src/lib/toast";
@@ -845,4 +846,21 @@ test("a suite's run offers Review on its own suite, and a PBI run is dimmed ther
 test("a run of another suite is told apart by its scope key", async () => {
   renderPastRuns([runOf({ pbi_id: 0, suite: { plan_id: 9, suite_id: 93, title: "Other" } })], null, undefined, undefined, SUITE_REF);
   expect(await screen.findByText("for suite Other")).toBeInTheDocument();
+});
+
+test("a switch of environment takes back the Clear results question", async () => {
+  setActiveEnvId("env-a");
+  const calls: string[] = [];
+  renderPastRuns([runOf()], 7, (cmd) => {
+    calls.push(cmd);
+    return null;
+  });
+  const clear = await screen.findByRole("button", { name: "Clear results" });
+  await waitFor(() => expect(clear).toBeEnabled());
+  fireEvent.click(clear);
+  await screen.findByRole("button", { name: "Clear 1 run" });
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Clear 1 run" })).not.toBeInTheDocument());
+  expect(calls).not.toContain("auto_run_clear_runs");
+  localStorage.removeItem("tcm-v2-active-env");
 });

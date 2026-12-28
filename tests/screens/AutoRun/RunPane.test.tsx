@@ -7,6 +7,7 @@
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetModulesStore, setModulesForTest } from "../../../src/lib/modules";
 import { toast } from "../../../src/lib/toast";
@@ -1557,4 +1558,15 @@ test("the run panel is capped to the space it sits in so Save stays reachable", 
   const dialog = await screen.findByRole("dialog");
   expect(dialog.className).toContain("max-h-full");
   expect(dialog.className).not.toContain("90vh");
+});
+
+test("a switch of environment closes the pane without saving its run", async () => {
+  setActiveEnvId("env-a");
+  const { saved } = mockSession();
+  const onClose = renderPane([{ id: 1, title: "Valid login" }]);
+  await screen.findByText(/Valid login/);
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(saved).toEqual([]);
+  localStorage.removeItem("tcm-v2-active-env");
 });

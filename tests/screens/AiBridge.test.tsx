@@ -1,6 +1,7 @@
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../src/lib/activeEnv";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Toaster } from "../../src/components/ui/toaster";
 import { TooltipLayer } from "../../src/components/ui/tooltip";
@@ -2593,11 +2594,38 @@ test("a write switch left on in another environment makes Forget available again
 
 test("the Environment card has the assistant's switching toggle, in Basic mode too", async () => {
   setAppSimpleModeForTest(true);
-  envMocks();
+  dbMocks((cmd) => {
+    if (cmd === "env_list") return { active: ENV_DEFAULT.id, environments: [ENV_DEFAULT] };
+    if (cmd === "get_app_settings") return { assistant_env_switch: true };
+    return undefined;
+  });
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
 
   expect(await screen.findByRole("combobox", { name: "Environment" })).toBeInTheDocument();
   expect(
     within(envCard()).getByRole("switch", { name: "Let the assistant switch environments" }),
   ).toBeInTheDocument();
+});
+
+test("the old Run changes without asking notes go when the environment changes elsewhere", async () => {
+  localStorage.setItem("tcm-v2-db-selected", "dev-read");
+  const note = "Claude Code could not be updated";
+  dbMocks((cmd) => {
+    if (cmd === "env_list") return { active: ENV_DEFAULT.id, environments: [ENV_DEFAULT, ENV_QA] };
+    if (cmd === "env_set_active") {
+      return {
+        view: { active: ENV_QA.id, environments: [ENV_DEFAULT, ENV_QA] },
+        allow: [{ tool: "Claude Code", applied: false, note }],
+      };
+    }
+    return undefined;
+  });
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+  fireEvent.click(await screen.findByRole("combobox", { name: "Environment" }));
+  fireEvent.click(await screen.findByRole("option", { name: "QA" }));
+  // The person's own switch keeps the notes it brought.
+  expect(await screen.findByText(note)).toBeInTheDocument();
+  act(() => setActiveEnvId("env-elsewhere"));
+  await waitFor(() => expect(screen.queryByText(note)).not.toBeInTheDocument());
 });

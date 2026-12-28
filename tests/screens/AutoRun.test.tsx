@@ -1,6 +1,7 @@
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../src/lib/activeEnv";
 import { Toaster } from "../../src/components/ui/toaster";
 import { afterEach, expect, test } from "vitest";
 import { useBackgroundRunHost } from "../../src/hooks/useBackgroundRunHost";
@@ -1990,4 +1991,59 @@ test("opening the screen reads all its cases' scripts in one call", async () => 
   renderAutoRun("Test cases");
   await expandCards();
   await waitFor(() => expect(batches).toEqual([[201, 202]]));
+});
+
+// A switch of environment (an assistant's can land at any time) takes back
+// what was asked about the environment before it.
+test("a switch of environment takes back Clear scripts and Clear suspected defect", async () => {
+  setActiveEnvId("env-a");
+  const calls: string[] = [];
+  mockIPC((cmd, args) => {
+    calls.push(String(cmd));
+    if (cmd === "list_test_case_fields") return [];
+    if (cmd === "pbi_test_cases_full") return cases;
+    if (cmd === "auto_run_load_script") {
+      return (args as { caseId: number }).caseId === 201 ? defectScript(MARK) : null;
+    }
+  });
+  renderAutoRun();
+  await expandCards();
+  await screen.findByText("Suspected defect");
+
+  fireEvent.click(screen.getByRole("button", { name: "Clear suspected defect for #201" }));
+  expect(screen.getByRole("button", { name: "Keep" })).toBeInTheDocument();
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Keep" })).not.toBeInTheDocument());
+
+  chooseFromMore("Clear scripts");
+  await screen.findByRole("heading", { name: "Clear scripts?" });
+  act(() => setActiveEnvId("env-c"));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Clear scripts?" })).not.toBeInTheDocument());
+
+  expect(calls).not.toContain("auto_run_clear_scripts");
+  expect(calls).not.toContain("auto_run_clear_suspected_defect");
+  localStorage.removeItem("tcm-v2-active-env");
+});
+
+test("a switch while the script file is being picked imports nothing", async () => {
+  setActiveEnvId("env-a");
+  const calls: string[] = [];
+  let choose: (path: string) => void = () => {};
+  mockIPC((cmd) => {
+    calls.push(String(cmd));
+    if (cmd === "list_test_case_fields") return [];
+    if (cmd === "pbi_test_cases_full") return cases;
+    if (cmd === "auto_run_load_script") return null;
+    if (cmd === "plugin:dialog|open") return new Promise<string>((r) => (choose = r));
+  });
+  renderAutoRun();
+  render(<Toaster />);
+  await screen.findByText("Valid login");
+  chooseFromMore("Import scripts");
+  await waitFor(() => expect(calls).toContain("plugin:dialog|open"));
+  act(() => setActiveEnvId("env-b"));
+  await act(async () => choose("C:\\scripts.json"));
+  expect(await screen.findByText(/nothing was imported/i)).toBeInTheDocument();
+  expect(calls).not.toContain("auto_run_import_scripts");
+  localStorage.removeItem("tcm-v2-active-env");
 });

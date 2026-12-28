@@ -42,6 +42,7 @@ import { runIsGoing, useBackgroundRun } from "../../lib/backgroundRun";
 import { dbReadAccessOn } from "../../lib/mcpTools";
 import { activeEnvironment, envKeys, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 
 /** The small word over each field, shown only while a row is stacked. */
 const fieldLabel = "block text-xs font-medium text-muted lg:hidden";
@@ -126,6 +127,8 @@ export default function AccountsDialog({
   initialTab?: "proposed";
 }) {
   const qc = useQueryClient();
+  // Its rows and typed passwords are one environment's accounts.
+  useCloseOnEnvironmentChange(onClose);
   const tabIds = useId();
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   // The dialog opens on Accounts, unless asked for the Proposed tab.

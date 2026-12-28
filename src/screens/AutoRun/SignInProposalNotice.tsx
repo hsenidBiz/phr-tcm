@@ -12,6 +12,7 @@ import { envKeys } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { IconClear, IconConfirm } from "../../lib/actionIcons";
+import { useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -27,6 +28,8 @@ export default function SignInProposalNotice({ org, project }: { org: string; pr
   });
   const [turnOnReset, setTurnOnReset] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Ticked for the environment before: not for this one's proposal.
+  useOnEnvironmentSwitch(() => setTurnOnReset(false));
 
   if (proposal.isError) return <p className="text-xs text-danger">The assistant's proposed sign-in could not be read</p>;
   const p = proposal.data;

@@ -50,6 +50,7 @@ import {
   resultBucket,
   type ResultFilter,
 } from "./verdicts";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 
 /** The result of a successful send - never the "refused" branch, which
  * never has anything to show beyond its own sentence. */
@@ -136,6 +137,8 @@ export default function RunReview(props: {
 }) {
   const { runId, onClose, onReplay, replayBlocked } = props;
   const queryClient = useQueryClient();
+  // The run edited here is one environment's: Save must not write it into another.
+  useCloseOnEnvironmentChange(onClose);
   // Simple leaves out Replay to step; until the mode is known it is shown.
   const { mode, loading: modeLoading } = useAutoRunMode();
   const simple = !modeLoading && mode === "simple";

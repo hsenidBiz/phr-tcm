@@ -36,6 +36,7 @@ import { effectiveSite, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { chosenBrowser } from "./AreasDialog";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 
 /** One recorded step as the recording lists it. */
 type Row = { kind: "click" | "field"; readable: string; password: boolean };
@@ -134,6 +135,12 @@ export default function RecordSignInDialog({
   useLayoutEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
+
+  // A recorded draft is for the environment it was recorded in: drop it.
+  useCloseOnEnvironmentChange(() => {
+    if (phaseRef.current.kind !== "before") void commands.autoRunRecordCancel().catch(() => {});
+    onClose();
+  });
 
   useEffect(() => {
     const un = events.recordingEvent.listen((e) => {
