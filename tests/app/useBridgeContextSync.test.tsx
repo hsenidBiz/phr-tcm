@@ -8,7 +8,7 @@ import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { useBridgeContextSync } from "../../src/app/useBridgeContextSync";
 import type { EnvListView } from "../../src/bindings";
-import { adoptEnvironment } from "../../src/lib/environments";
+import { adoptEnvironment, envKeys } from "../../src/lib/environments";
 
 const DEV = {
   id: "env-00000001", name: "Default", start_url: "", allowed_origins: [],
@@ -79,3 +79,59 @@ test("the first push naming a new environment names its database too", async () 
   await waitFor(() => expect(pushes.some((p) => p.env === qa.id)).toBe(true));
   expect(pushes.find((p) => p.env === qa.id)).toEqual({ env: qa.id, db: "qa-read" });
 });
+
+// Rust ignores a push that names a new environment with a database that is
+// not the environment's saved one, so the save landing has to push again.
+test("the active environment's saved database changing pushes once, and nothing else does", async () => {
+  const qa = { ...DEV, id: "env-00000002", name: "QA", db_id: "qa-read" };
+  const list = (active: string, devDb: string, qaDb: string) =>
+    ({ ...VIEW, active, environments: [{ ...DEV, db_id: devDb }, { ...qa, db_id: qaDb }] }) as unknown as EnvListView;
+  let pushes = 0;
+  mockIPC((cmd) => {
+    if (cmd === "set_bridge_context") pushes += 1;
+    if (cmd === "env_list") return list(DEV.id, "dev-read", "qa-read");
+    if (cmd === "db_databases") return [{ id: "dev-read" }, { id: "qa-read" }, { id: "other" }];
+    return null;
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <Probe />
+    </QueryClientProvider>,
+  );
+  // Twice: what renders when the first act ends starts its own pause.
+  const settle = async () => {
+    await act(() => new Promise<void>((r) => setTimeout(r, 500)));
+    await act(() => new Promise<void>((r) => setTimeout(r, 500)));
+  };
+  const put = async (view: EnvListView) => {
+    act(() => void qc.setQueryData(envKeys.list, view));
+    await settle();
+  };
+  await waitFor(() => expect(pushes).toBeGreaterThan(0));
+  await settle();
+
+  // The same list again, and another environment's database: nothing new.
+  let before = pushes;
+  await put(list(DEV.id, "dev-read", "qa-read"));
+  await put(list(DEV.id, "dev-read", "other"));
+  expect(pushes).toBe(before);
+
+  // The save of a choice made for the active one lands.
+  await put(list(DEV.id, "other", "qa-read"));
+  expect(pushes).toBe(before + 1);
+
+  // A switch is one push, though the list arrives after it.
+  before = pushes;
+  await act(async () => {
+    await adoptEnvironment(list(qa.id, "other", "qa-read"));
+  });
+  await settle();
+  await put(list(qa.id, "other", "qa-read"));
+  expect(pushes).toBe(before + 1);
+
+  // And QA's own save landing is one more.
+  await put(list(qa.id, "other", "other"));
+  expect(pushes).toBe(before + 2);
+// Seven one-second settles.
+}, 20_000);

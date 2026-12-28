@@ -92,8 +92,21 @@ export function useBridgeContextSync({
   // can never carry one environment's writes into the next. The list is
   // read here, not only on the AI Bridge tab, so the switches are the
   // active environment's from the start.
-  useEnvironments(signedIn);
+  const envs = useEnvironments(signedIn);
   const envId = useSyncExternalStore(subscribeActiveEnv, activeEnvIdSnapshot);
+  // Rust ignores a push naming a new environment with another database than
+  // its saved one, and keeps writes off. A database picked just after a
+  // switch is pushed before it is saved, so the save landing pushes again.
+  // Counted only for the same environment: a switch pushes by itself.
+  const savedDb = envs.data?.environments.find((e) => e.id === envId)?.db_id;
+  const seenSavedDb = useRef<{ envId: string; db: string } | null>(null);
+  const [savedDbMoves, setSavedDbMoves] = useState(0);
+  useEffect(() => {
+    if (savedDb === undefined) return;
+    const before = seenSavedDb.current;
+    seenSavedDb.current = { envId, db: savedDb };
+    if (before && before.envId === envId && before.db !== savedDb) setSavedDbMoves((n) => n + 1);
+  }, [envId, savedDb]);
   const lastPushedEnv = useRef<string | null>(null);
   const adopted = useSyncExternalStore(subscribeActiveEnv, adoptionSnapshot);
   const lastAdopted = useRef(adopted);
@@ -234,6 +247,7 @@ export function useBridgeContextSync({
     appSimpleMode,
     envId,
     adopted,
+    savedDbMoves,
     bridgePbiId,
     bridgePbiTitle,
     bridgePbiProject,
