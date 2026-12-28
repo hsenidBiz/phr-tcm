@@ -1717,3 +1717,16 @@ fn draft_write_back_carries_attachment_changes() {
     assert_eq!(back[0].steps[1].attachments.len(), 1);
     assert!(out.contains("\"step\"") && out.contains("\"result\""), "aliases kept: {out}");
 }
+
+/// The first four once updated a work item nobody named (`property_case_files`).
+#[test]
+fn an_id_is_read_as_digits_never_rounded() {
+    let read = |id: &str| {
+        let file = serde_json::json!([{ "id": id, "title": "T", "steps": [{ "action": "Go" }] }]).to_string();
+        v2_lib::import_parser::parse_json_text(&file).unwrap().cases[0].update_id
+    };
+    for id in ["1e3", "12.0000000000000000001", "2147483646.99999999", "+7", "12.", ".0", "0", "2147483648"] {
+        assert_eq!(read(id), None, "{id}");
+    }
+    assert_eq!((read("123"), read("123.0"), read("2147483647")), (Some(123), Some(123), Some(i32::MAX)));
+}

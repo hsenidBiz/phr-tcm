@@ -4,7 +4,7 @@ name = "v2"
 # test in tests/bindings.rs fails the gate when the two drift. Only
 # tauri.conf.json drives the app's real version; this one is what the
 # compiler prints and what cargo metadata reports.
-version = "2.5.3-beta.27"
+version = "2.5.3-beta.28"
 description = "Bulk-create and edit Azure DevOps Test Cases"
 authors = ["Avin Alwis"]
 edition = "2021"
@@ -129,6 +129,8 @@ windows-sys = { version = "0.61", features = [
 winreg = "=0.10.1"
 
 [dev-dependencies]
+# Property tests (tests/suite/property*.rs). No fork/timeout: they start processes.
+proptest = { version = "1", default-features = false, features = ["std"] }
 wiremock = "0.6.5"
 tempfile = "3"
 

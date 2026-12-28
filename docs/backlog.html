@@ -136,6 +136,14 @@
     <p>In Settings' sign-in recipe: the clicks that open the Preferences dialog, its close button and the Group Menu Items checkbox, and how the page shows Admin or Self Service with the control that switches to each. Nothing uses them until they are filled in.</p>
   </div>
 
+  <div class="item">
+    <div class="head"><span class="title">Two (*) in one step lose their asterisks</span><span class="status todo">Decide</span></div>
+    <ul>
+      <li>Step text is Markdown, so a step typed with two <code>COUNT(*)</code> reaches Azure DevOps as <code>COUNT()</code> twice, the text between them in italics. One is safe, and so is text read from Azure DevOps. Found by the property tests, 28 December 2026.</li>
+      <li>Suggested: keep a <code>*</code> between brackets, as in <code>(*)</code>, as typed. The other choice is only to warn before the upload.</li>
+    </ul>
+  </div>
+
   <h2>Agreed 17 November 2026, queued in this order</h2>
   <div class="item">
     <div class="head"><span class="title">Next, in order</span><span class="status todo">Queued</span></div>
@@ -174,7 +182,7 @@
     <ul>
       <li>Hand checks owed with a connected assistant: list the environments and switch to a test one (the message, the title bar, the database card and the assistant&#39;s next query all name the new one); an environment not marked Test environment is refused; the toggle off refuses; unsaved text in Accounts refuses; switch yourself while the assistant&#39;s switch waits.</li>
       <li>Hand checks owed on a real database: search logins, add two, run a sync, then sign in with an added one; the assistant&#39;s answers show no password.</li>
-      <li>Known limits of the password block: a view, stored procedure or synonym that returns the password, SQL inside a report, and a custom accounts table once the assistant has changed the lookup away from it. A separate database login that cannot read the password column would close all of these.</li>
+      <li>Known limits of the password block: a view, stored procedure or synonym that returns the password, an INSERT that lists no columns, SQL inside a report, and a custom accounts table once the assistant has changed the lookup away from it. A separate database login that cannot read the password column would close all of these.</li>
       <li>Known minor: if the environments list happens to be re-read in the instant between an assistant&#39;s switch and the window following it, a click on an old row (flaky mark, a ruling, Undo) can still name the new environment.</li>
       <li>By design: two assistants that both worked in the last two minutes refuse each other&#39;s switch; switch yourself then.</li>
     </ul>
