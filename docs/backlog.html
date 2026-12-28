@@ -137,10 +137,9 @@
   </div>
 
   <div class="item">
-    <div class="head"><span class="title">Two (*) in one step lose their asterisks</span><span class="status todo">Decide</span></div>
+    <div class="head"><span class="title">Two t.* or u.* in one step can lose their asterisks</span><span class="status todo">Decide</span></div>
     <ul>
-      <li>Step text is Markdown, so a step typed with two <code>COUNT(*)</code> reaches Azure DevOps as <code>COUNT()</code> twice, the text between them in italics. One is safe, and so is text read from Azure DevOps. Found by the property tests, 28 December 2026.</li>
-      <li>Suggested: keep a <code>*</code> between brackets, as in <code>(*)</code>, as typed. The other choice is only to warn before the upload.</li>
+      <li><code>(*)</code> is always kept as typed since 2.5.3-beta.28 (owner's decision, 28 December 2026). <code>SELECT t.*, u.* FROM</code> typed as plain text is still read as italics. Safe today in a code block or backticks.</li>
     </ul>
   </div>
 

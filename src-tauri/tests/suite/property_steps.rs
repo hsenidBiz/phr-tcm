@@ -22,16 +22,11 @@ fn word() -> impl Strategy<Value = String> {
     ]
 }
 
-/// Lines of words that Markdown reads as exactly those words. At most one
-/// `COUNT(*)` in a text: two are emphasis (`two_count_stars_from_ado_are_...`
-/// in `case_markdown`), on neighbouring lines as well.
+/// Lines of words that Markdown reads as exactly those words.
 fn plain_text() -> impl Strategy<Value = String> {
     let line = ("[A-Z][a-z]{1,5}", proptest::collection::vec(word(), 0..6));
     proptest::collection::vec(line, 1..4).prop_map(|lines| {
-        let mut starred = false;
-        let lines = lines.into_iter().map(|(first, rest)| {
-            rest.into_iter().filter(|w| !w.contains('*') || !std::mem::replace(&mut starred, true)).fold(first, |l, w| format!("{l} {w}"))
-        });
+        let lines = lines.into_iter().map(|(first, rest)| rest.into_iter().fold(first, |l, w| format!("{l} {w}")));
         lines.collect::<Vec<_>>().join("\n")
     })
 }

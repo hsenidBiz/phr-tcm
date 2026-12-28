@@ -34,6 +34,22 @@ test("a plain COUNT(*) query shows without italics", () => {
   expect(container.textContent?.trim()).toBe("SELECT COUNT(*) FROM t WHERE a * b > 1");
 });
 
+test("two COUNT(*) in one text keep their asterisks", () => {
+  for (const kind of ["step", "prereq"] as const) {
+    const text = "SELECT COUNT(*) FROM a WHERE n = (SELECT COUNT(*) FROM b)";
+    const plain = render(<CaseText kind={kind} text={text} />);
+    expect(plain.container.querySelector("em,strong"), kind).toBeNull();
+    expect(plain.container.textContent?.trim(), kind).toBe(text);
+    plain.unmount();
+
+    const styled = render(<CaseText kind={kind} text={"**COUNT(*)** and *(*)* and `COUNT(*)` (*maybe*)"} />);
+    expect(styled.container.querySelector("strong")?.textContent, kind).toBe("COUNT(*)");
+    expect([...styled.container.querySelectorAll("em")].map((e) => e.textContent), kind).toEqual(["(*)", "maybe"]);
+    expect(styled.container.querySelector("code")?.textContent, kind).toBe("COUNT(*)");
+    styled.unmount();
+  }
+});
+
 test("an empty text says so instead of showing an empty box", () => {
   render(<CaseText kind="step" text="  " empty="Nothing to preview" />);
   expect(screen.getByText("Nothing to preview")).toBeTruthy();

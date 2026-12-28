@@ -28,8 +28,8 @@
 //! `COUNT(\*)`, and never as italics. So nothing is escaped by rule.
 //! The text is first written out with no escapes at all and read back
 //! through the very parser that will read it later; if that reproduces the
-//! model, it is the answer. Only when it does not (two `(*)` on a line DO
-//! pair up as emphasis; a line that starts `# ` IS a heading) is every
+//! model, it is the answer. Only when it does not (`*x*` IS
+//! emphasis; a line that starts `# ` IS a heading) is every
 //! punctuation mark escaped, and then each escape is taken away again,
 //! last first, wherever the text still reads back the same without it.
 //! What remains is only what would otherwise be read as Markdown.
@@ -44,9 +44,10 @@
 //! placeholder somebody typed, and is kept as escaped text, for the reason
 //! `steps_xml::strip_tags` gives.
 
-use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Options, Tag, TagEnd};
 use std::ops::Range;
 
+use crate::case_events::case_events;
 use crate::html_escape::esc as escape_html;
 use crate::steps_xml::{
     collapse_ws, contains_html_markup, html_tag_end, html_to_text, strip_tags, unescape_html,
@@ -167,16 +168,22 @@ pub fn prereq_html_to_md(html: &str) -> String {
 ///
 /// The second is every copy saved before this change - a queue draft, a
 /// cache, an exported file. It holds `Save` where Azure DevOps holds
-/// `<B>Save</B>`, one line where it holds three, `COUNT(*)` where the
-/// Markdown is `COUNT(\*)`; none of that is an edit, and none of it may
+/// `<B>Save</B>`, one line where it holds three, `*x*` where the
+/// Markdown is `\*x*`; none of that is an edit, and none of it may
 /// rewrite the field. An edit that adds bold or a line break differs from
 /// both.
+///
+/// A copy read before `(*)` was always literal (`case_events`) may hold it as
+/// `(\*)`: no edit either, when it writes the same field.
 pub fn unchanged(new_md: &str, current_html: &str, field: Field) -> bool {
-    let read = match field {
-        Field::Step => step_html_to_md(current_html),
-        Field::Prereq => prereq_html_to_md(current_html),
+    let (read, write): (String, fn(&str) -> String) = match field {
+        Field::Step => (step_html_to_md(current_html), step_md_to_html),
+        Field::Prereq => (prereq_html_to_md(current_html), prereq_md_to_html),
     };
-    new_md == read || new_md == without_underline(&read) || new_md == legacy_text(current_html, field)
+    new_md == read
+        || new_md == without_underline(&read)
+        || new_md == legacy_text(current_html, field)
+        || (new_md.contains(r"(\*)") && write(new_md) == write(&read))
 }
 
 /// `md` with its bare `<u>` and `</u>` taken out: the reading of a field that
@@ -614,7 +621,7 @@ fn step_md_lines(md: &str) -> Vec<Line> {
     let (mut bold, mut italic, mut underline) = (0usize, 0usize, 0usize);
     let mut in_code = false;
     let mut lists: Vec<Option<u64>> = vec![];
-    for (ev, r) in Parser::new_ext(md, CASE_MARKDOWN_OPTIONS).into_offset_iter() {
+    for (ev, r) in case_events(md) {
         let style = Style { bold: bold > 0, italic: italic > 0, code: false, underline: underline > 0 };
         match ev {
             Event::Start(Tag::Strong) => bold += 1,
@@ -734,7 +741,7 @@ fn prereq_md_blocks(md: &str) -> Vec<Block> {
     let mut b = Builder::new();
     let (mut bold, mut italic, mut underline) = (0usize, 0usize, 0usize);
     let mut code: Option<String> = None;
-    for ev in Parser::new_ext(md, CASE_MARKDOWN_OPTIONS) {
+    for (ev, _) in case_events(md) {
         let style = Style { bold: bold > 0, italic: italic > 0, code: false, underline: underline > 0 };
         match ev {
             Event::Start(Tag::Strong) => bold += 1,

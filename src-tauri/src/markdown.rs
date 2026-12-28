@@ -23,7 +23,8 @@
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::ops::Range;
 
-use crate::case_markdown::{Field, CASE_MARKDOWN_OPTIONS};
+use crate::case_events::case_events;
+use crate::case_markdown::Field;
 use crate::html_escape::esc;
 
 /// What a Markdown list item becomes in a step, which has no lists.
@@ -256,7 +257,7 @@ fn prereq_text_to_html(src: &str) -> String {
     // A raw HTML block arrives line by line; it is one paragraph of text.
     let mut html_block: Option<String> = None;
     let mut underlined = 0usize;
-    for event in Parser::new_ext(src, CASE_MARKDOWN_OPTIONS) {
+    for (event, _) in case_events(src) {
         match event {
             Event::Start(tag) => match tag {
                 Tag::Paragraph | Tag::Heading { .. } => out.push_str("<p>"),
@@ -372,7 +373,7 @@ impl StepWalk {
 fn step_text_to_html(src: &str) -> String {
     let mut w = StepWalk::default();
     let mut underlined = 0usize;
-    for (event, range) in Parser::new_ext(src, CASE_MARKDOWN_OPTIONS).into_offset_iter() {
+    for (event, range) in case_events(src) {
         match event {
             Event::Start(tag) => match tag {
                 Tag::List(start) => {

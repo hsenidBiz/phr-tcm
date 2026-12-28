@@ -32,6 +32,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     items: [
       "Importing test cases: an id in quotes that is not a plain whole number, such as \"1e3\", creates a new test case with a warning instead of updating the wrong work item",
       "Database queries from an assistant that write the password column with look-alike or invisible characters are refused in more cases",
+      "Test case text keeps (*) exactly as typed, so a step with two COUNT(*) no longer loses its asterisks in Azure DevOps",
     ],
   },
   {

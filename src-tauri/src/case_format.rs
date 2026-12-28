@@ -26,7 +26,7 @@
 //! block is lines of text, and is found by its lines instead (see
 //! `pipe_table_at`).
 
-use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, Tag, TagEnd};
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -225,7 +225,7 @@ fn scan(text: &str) -> Scan {
     // pipes and dashes is read as the lines of text it is.
     let mut bold_depth = 0usize;
     let mut in_code_block = false;
-    for (event, range) in Parser::new_ext(text, crate::case_markdown::CASE_MARKDOWN_OPTIONS).into_offset_iter() {
+    for (event, range) in crate::case_events::case_events(text) {
         match event {
             Event::Start(Tag::Heading { .. }) => s.heading = true,
             Event::Start(Tag::Link { .. }) => s.link = true,
