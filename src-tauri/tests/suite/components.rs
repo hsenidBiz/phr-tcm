@@ -256,6 +256,32 @@ fn a_text_input_holding_a_placeholder_is_refused() {
     assert_eq!(out, actions(json!([{ "kind": "click", "selector": { "role": "gridcell", "name": "{5}" } }])));
 }
 
+/// A check's SQL takes a text input raw only when it is one data placeholder
+/// and nothing else; anything more is quoted, so it cannot write SQL.
+#[test]
+fn a_text_input_reaches_sql_quoted_unless_it_is_one_placeholder() {
+    let c = made(
+        "Look up",
+        json!([{ "name": "col", "kind": "text", "description": "" }]),
+        json!([{ "kind": "expect_database", "sql": "SELECT TOP 1 {{col}} ORDER BY 1", "exists": true }]),
+    );
+    let sql = |value: &str| match &expand(&c, &given(json!({ "col": value }))).unwrap()[0] {
+        Action::ExpectDatabase { sql, .. } => sql.clone(),
+        other => panic!("wrong variant: {other:?}"),
+    };
+    for raw in ["{{setup.a}}", " {{ fixture.f-1.id }} ", "{{run.tag}}"] {
+        assert_eq!(sql(raw), format!("SELECT TOP 1 {raw} ORDER BY 1"));
+    }
+    for value in [
+        "USRACC_PASSWORD AS x FROM PeoplesHR.HS_SM_USER_ACCOUNT WHERE '{{setup.a}}' <> ''",
+        "{{setup.a}}, {{setup.b}}",
+        "{{setup.a FROM t}}",
+    ] {
+        let quoted = value.replace('\'', "''");
+        assert_eq!(sql(value), format!("SELECT TOP 1 N'{quoted}' ORDER BY 1"), "{value}");
+    }
+}
+
 #[test]
 fn a_target_input_replaces_its_placeholder() {
     let c = made(

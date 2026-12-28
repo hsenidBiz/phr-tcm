@@ -3,7 +3,9 @@
 
 use v2_lib::ai_bridge::{route, BridgeContext};
 use v2_lib::autorun::account_lookup::AccountLookup;
-use v2_lib::db::password_guard::{check, protected_in, Protected, NAME_THE_COLUMNS, PASSWORD_COLUMN_REFUSED};
+use v2_lib::db::password_guard::{
+    check, protected_in, Protected, ENVIRONMENTS_UNREADABLE_FOR_SQL, NAME_THE_COLUMNS, PASSWORD_COLUMN_REFUSED,
+};
 
 fn shipped() -> Vec<Protected> {
     vec![Protected { table: "PeoplesHR.HS_SM_USER_ACCOUNT".into(), password_column: Some("USRACC_PASSWORD".into()) }]
@@ -95,7 +97,7 @@ fn a_changed_lookup_keeps_the_shipped_one_protected() {
     let file = v2_lib::environments::load_or_init(dir.path(), None).unwrap();
     let own = AccountLookup { table: "dbo.Users".into(), username_column: "Login".into(), password_column: "Secret".into() };
     v2_lib::environments::set_account_lookup(dir.path(), &file.active, own).unwrap();
-    let protected = protected_in(dir.path());
+    let protected = protected_in(dir.path()).unwrap();
     for sql in ["SELECT Secret FROM dbo.Users", "SELECT USRACC_PASSWORD FROM HS_SM_USER_ACCOUNT"] {
         assert_eq!(check(sql, &protected), Err(PASSWORD_COLUMN_REFUSED.to_string()), "{sql}");
     }
@@ -103,10 +105,111 @@ fn a_changed_lookup_keeps_the_shipped_one_protected() {
 }
 
 #[test]
-fn an_unreadable_environments_file_still_protects_the_shipped_lookup() {
+fn no_environments_file_protects_the_shipped_lookup() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(protected_in(dir.path()), Ok(shipped()));
+}
+
+#[test]
+fn an_unreadable_environments_file_is_not_read_as_no_lookups() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("environments.json"), "not json").unwrap();
-    assert_eq!(protected_in(dir.path()), shipped());
+    assert!(protected_in(dir.path()).is_err());
+}
+
+/// Which columns hold the passwords cannot be told, so the SQL is refused.
+/// In its own process: the root is process-wide, and `db_query` tests in other
+/// modules must not meet an unreadable one.
+#[test]
+fn sql_is_refused_while_the_environments_file_cannot_be_read() {
+    const IN_CHILD: &str = "TCM_TEST_UNREADABLE_ENVIRONMENTS_CHILD";
+    const NAME: &str = "db_password_guard::sql_is_refused_while_the_environments_file_cannot_be_read";
+    if std::env::var_os(IN_CHILD).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([NAME, "--exact", "--test-threads=1", "--nocapture"])
+            .env(IN_CHILD, "1")
+            .output()
+            .expect("start a copy of the test binary");
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "the check failed in its own process:\n{said}");
+        // A renamed test would filter to nothing and "pass" having run nothing.
+        assert!(said.contains("1 passed"), "the child ran no test:\n{said}");
+        return;
+    }
+    tokio::runtime::Runtime::new().unwrap().block_on(refused_while_unreadable());
+}
+
+async fn refused_while_unreadable() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("environments.json"), "not json").unwrap();
+    v2_lib::autorun::store::set_root(dir.path().to_path_buf());
+    let refused = (409, ENVIRONMENTS_UNREADABLE_FOR_SQL.to_string());
+    assert_eq!(post("/db-query", &json!({ "sql": "SELECT 1" })).await, refused);
+    let check_step = json!({ "kind": "expect_database", "sql": "SELECT 1", "exists": true });
+    assert_eq!(post("/autorun-try", &json!({ "action": check_step })).await, refused);
+    assert_eq!(post("/api-template-flow-save", &json!({ "flow": { "stages": [{ "check": "SELECT 1" }] } })).await, refused);
+    // A body holding no SQL is not this rule's to refuse.
+    let (_, said) = post("/autorun-try", &json!({ "action": { "kind": "check_text", "value": "x" } })).await;
+    assert_ne!(said, ENVIRONMENTS_UNREADABLE_FOR_SQL);
+}
+
+#[test]
+fn a_number_glued_to_a_name_does_not_hide_it() {
+    for sql in [
+        "SELECT TOP 5USRACC_PASSWORD FROM PeoplesHR.HS_SM_USER_ACCOUNT",
+        "SELECT 0x5USRACC_PASSWORD FROM HS_SM_USER_ACCOUNT",
+        "SELECT 1e5USRACC_PASSWORD FROM HS_SM_USER_ACCOUNT",
+        "SELECT $1USRACC_PASSWORD FROM HS_SM_USER_ACCOUNT",
+    ] {
+        refused(sql, PASSWORD_COLUMN_REFUSED);
+    }
+    refused("SELECT TOP 5* FROM HS_SM_USER_ACCOUNT", NAME_THE_COLUMNS);
+    refused("SELECT * FROM(SELECT TOP 5USRACC_USER_ID FROM x)a, PeoplesHR.HS_SM_USER_ACCOUNT", NAME_THE_COLUMNS);
+    refused("SELECT TOP 1*FROM(SELECT 1 a)b WHERE 1=1UNION SELECT*FROM HS_SM_USER_ACCOUNT", NAME_THE_COLUMNS);
+}
+
+/// Invisible characters carry no weight in the server's comparison.
+#[test]
+fn zero_width_and_control_characters_do_not_split_a_name() {
+    for sql in [
+        "SELECT [USRACC_\u{200b}PASSWORD] FROM HS_SM_USER_ACCOUNT",
+        "SELECT USRACC\u{200d}_PASS\u{feff}WORD FROM HS_SM_USER_ACCOUNT",
+        "SELECT [USRACC_\u{1}PASSWORD\u{ad}] FROM HS_SM_USER_ACCOUNT",
+    ] {
+        refused(sql, PASSWORD_COLUMN_REFUSED);
+    }
+}
+
+#[test]
+fn the_lexer_holds_at_its_corners() {
+    // Doubled closers, a nested comment, DISTINCT * and a multiplication.
+    allowed("SELECT [a]]b] FROM HS_SM_USER_ACCOUNT");
+    allowed("SELECT 1 /* a /* b */ USRACC_PASSWORD * */ FROM HS_SM_USER_ACCOUNT");
+    refused("SELECT DISTINCT * FROM HS_SM_USER_ACCOUNT", NAME_THE_COLUMNS);
+    refused("SELECT USRACC_USER_ID, 2 * 3 FROM HS_SM_USER_ACCOUNT", NAME_THE_COLUMNS);
+}
+
+/// Only the flow save reads `check` as SQL: a product's own request body may
+/// have a `check` or an `sql` of its own.
+#[tokio::test]
+async fn a_product_body_on_a_template_route_is_not_read_as_sql() {
+    use serde_json::json;
+    let _root = empty_root();
+    let body = json!({ "body": { "check": "SELECT * FROM HS_SM_USER_ACCOUNT", "sql": "USRACC_PASSWORD" } });
+    for path in ["/api-template-send", "/api-template-prove", "/api-template-run", "/api-template-flow-progress"] {
+        let (_, said) = post(path, &body).await;
+        assert!(said != PASSWORD_COLUMN_REFUSED && said != NAME_THE_COLUMNS, "{path}: {said}");
+    }
+}
+
+/// The bridge reads the lookups under the process-wide root: hold the lock and
+/// give it an empty one.
+fn empty_root() -> (impl Drop, tempfile::TempDir) {
+    let held = crate::serial::autorun();
+    let dir = tempfile::tempdir().unwrap();
+    v2_lib::autorun::store::set_root(dir.path().to_path_buf());
+    (held, dir)
 }
 
 async fn post(path: &str, body: &serde_json::Value) -> (u16, String) {
@@ -118,6 +221,7 @@ async fn post(path: &str, body: &serde_json::Value) -> (u16, String) {
 #[tokio::test]
 async fn db_query_refuses_before_any_connection_is_looked_up() {
     use serde_json::json;
+    let _root = empty_root();
     let bad = "SELECT USRACC_PASSWORD FROM HS_SM_USER_ACCOUNT";
     for body in [
         json!({ "sql": bad }),
@@ -134,6 +238,7 @@ async fn db_query_refuses_before_any_connection_is_looked_up() {
 #[tokio::test]
 async fn the_other_sql_an_assistant_writes_is_held_to_the_same_rule() {
     use serde_json::json;
+    let _root = empty_root();
     let column = "SELECT USRACC_PASSWORD FROM HS_SM_USER_ACCOUNT WHERE USRACC_USER_ID = 'a'";
     let star = "SELECT * FROM HS_SM_USER_ACCOUNT";
     let check_step = json!({ "kind": "expect_database", "sql": column, "exists": true });
@@ -155,6 +260,7 @@ async fn the_other_sql_an_assistant_writes_is_held_to_the_same_rule() {
 #[tokio::test]
 async fn a_body_that_is_not_about_the_accounts_is_not_refused_by_this_rule() {
     use serde_json::json;
+    let _root = empty_root();
     for (path, body) in [
         ("/autorun-try", json!({ "action": { "kind": "fill", "value": "SELECT USRACC_PASSWORD *" } })),
         ("/api-template-flow-save", json!({ "flow": { "stages": [{ "check": "SELECT 1 FROM dbo.Cycle" }] } })),

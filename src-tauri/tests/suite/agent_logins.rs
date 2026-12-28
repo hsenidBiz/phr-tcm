@@ -436,3 +436,54 @@ async fn the_routes_answer_through_the_bridge() {
         assert!(out.contains(NOT_TEST), "{path}: {out}");
     }
 }
+
+// ---- the username column is never a password column ----
+
+use v2_lib::autorun::account_lookup::AccountLookup;
+use v2_lib::db::password_guard::username_is_a_password;
+
+/// Set up as an earlier build would have let an assistant set it: the logins
+/// listed or added would be the passwords.
+#[tokio::test]
+async fn logins_are_not_read_from_a_password_column() {
+    for (username, password) in [("[usracc_password]", "USRACC_PASSWORD"), ("UserPwd", "Secret"), ("Secret", "secret")] {
+        let (dir, id) = root_with(true);
+        let lookup = AccountLookup {
+            table: "PeoplesHR.HS_SM_USER_ACCOUNT".into(),
+            username_column: username.into(),
+            password_column: password.into(),
+        };
+        v2_lib::environments::set_account_lookup(dir.path(), &id, lookup).unwrap();
+        let db = Fake::new(&[("u1", NEW)]);
+        let want = (409, username_is_a_password(username.trim_matches(['[', ']'])));
+        assert_eq!(accounts_db_logins_in(dir.path(), Ok(&db), r#"{"search":""}"#).await, want, "{username}");
+        assert_eq!(accounts_db_add_in(dir.path(), Ok(&db), r#"{"logins":["u1"]}"#).await, want, "{username}");
+        assert!(db.asked().is_empty(), "{:?}", db.asked());
+        assert!(load_accounts_for(dir.path(), &id).unwrap().is_empty());
+    }
+}
+
+/// Another environment's password column is one too, and so is a name the
+/// detection would pick, whatever password column is named beside it.
+#[tokio::test]
+async fn the_assistant_cannot_set_a_password_column_as_the_username_column() {
+    let _root = crate::serial::autorun();
+    let (dir, id) = root_with(true);
+    let other = second_env(dir.path());
+    let theirs = AccountLookup { table: "dbo.Users".into(), username_column: "Login".into(), password_column: "Secret".into() };
+    v2_lib::environments::set_account_lookup(dir.path(), &other, theirs).unwrap();
+    v2_lib::autorun::store::set_root(dir.path().to_path_buf());
+    let before = first_env(dir.path()).account_lookup;
+    for body in [
+        r#"{"table":"PeoplesHR.HS_SM_USER_ACCOUNT","username_column":"USRACC_PASSWORD"}"#,
+        r#"{"table":"dbo.Other","username_column":"[secret]"}"#,
+        r#"{"table":"dbo.Other","username_column":"UserPwd","password_column":"Decoy"}"#,
+        r#"{"table":"dbo.Other","username_column":"Login2","password_column":"[login2]"}"#,
+    ] {
+        let (status, out) = route(&BridgeContext::default(), None, "POST", "/accounts-lookup-set", body, "1.0.0").await;
+        assert_eq!(status, 400, "{body}: {out}");
+        assert!(out.contains("looks like a password column") && out.contains("Edit environments"), "{out}");
+    }
+    assert_eq!(first_env(dir.path()).account_lookup, before);
+    assert_eq!(first_env(dir.path()).id, id);
+}

@@ -19,6 +19,16 @@ pub const PASSWORD_COLUMN_REFUSED: &str = "TCM does not let an assistant read or
 pub const NAME_THE_COLUMNS: &str =
     "name the columns you need from the account table - selecting everything would include its passwords";
 
+/// Said while the environments cannot be read.
+pub const ENVIRONMENTS_UNREADABLE_FOR_SQL: &str = "TCM could not read the environments, so it cannot tell which columns hold the test accounts' passwords and will not run or keep this SQL - see Settings, Logs";
+
+/// Said where an environment's username column would answer passwords.
+pub fn username_is_a_password(column: &str) -> String {
+    format!(
+        "the username column {column} looks like a password column, so TCM will not read logins from it for an assistant - the person can set the account lookup in Edit environments and add accounts there"
+    )
+}
+
 /// The functions whose string argument is SQL the server runs.
 const SENDS_A_STRING: &[&str] = &["openquery", "openrowset", "opendatasource"];
 
@@ -44,15 +54,15 @@ pub fn shipped() -> Protected {
 
 /// The shipped lookup plus every environment's. A list that cannot be read
 /// leaves the shipped one.
-pub fn protected_in(root: &Path) -> Vec<Protected> {
+pub fn protected_in(root: &Path) -> Result<Vec<Protected>, String> {
     let mut out = vec![shipped()];
-    for lookup in crate::environments::read_lookups(root) {
+    for lookup in crate::environments::read_lookups(root)? {
         let one = Protected::from(lookup);
         if !out.contains(&one) {
             out.push(one);
         }
     }
-    out
+    Ok(out)
 }
 
 enum Token {
@@ -66,7 +76,8 @@ enum Token {
 /// The form two names are compared in, the way the server's usual collation
 /// would: no case, no width (`ＰＷＤ` is `PWD`), no trailing spaces.
 fn fold(name: &str) -> String {
-    name.trim_end()
+    let seen: String = name.chars().filter(|c| !weightless(*c)).collect();
+    seen.trim_end()
         .chars()
         .map(|c| match c {
             '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
@@ -76,8 +87,47 @@ fn fold(name: &str) -> String {
         .collect()
 }
 
+/// A character the server's comparison gives no weight: a control or a
+/// zero-width one.
+fn weightless(c: char) -> bool {
+    (c.is_control() && !c.is_whitespace())
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}' | '\u{feff}')
+}
+
 fn name_char(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '$')
+    c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '$') || weightless(c)
+}
+
+/// Whether the word `name` is `target`, or `target` with a number glued in
+/// front: T-SQL ends a number at the first letter, so `TOP 5USRACC_PASSWORD`
+/// names the column.
+fn is(name: &str, target: &str) -> bool {
+    name == target
+        || (!target.is_empty() && name.starts_with(|c: char| c.is_ascii_digit() || c == '$') && name.ends_with(target))
+}
+
+/// A name as written in a lookup, ready to compare.
+fn bare(name: &str) -> String {
+    fold(name.trim().trim_matches(['[', ']', '"']))
+}
+
+fn detected(name: &str) -> bool {
+    !password_candidates(&[(name.to_string(), "varchar".to_string())]).is_empty()
+}
+
+/// Whether `name` is a password column: any protected one, whatever its
+/// table, or a name the detection would pick.
+pub fn is_password_column(name: &str, protected: &[Protected]) -> bool {
+    let name = bare(name);
+    detected(&name) || protected.iter().filter_map(|p| p.password_column.as_deref()).any(|c| bare(c) == name)
+}
+
+/// Why an assistant may not use `lookup`: its username column would answer
+/// passwords as logins.
+pub fn username_refusal(lookup: &AccountLookup, protected: &[Protected]) -> Option<String> {
+    let user = &lookup.username_column;
+    (is_password_column(user, protected) || bare(user) == bare(&lookup.password_column))
+        .then(|| username_is_a_password(user.trim().trim_matches(['[', ']'])))
 }
 
 /// The statement as names, literals and punctuation. Comments are dropped;
@@ -139,7 +189,7 @@ fn tokens(sql: &str) -> Vec<Token> {
 /// Whether the `*` at `at` is the whole argument of `COUNT` or `COUNT_BIG`.
 fn counts(tokens: &[Token], at: usize) -> bool {
     at >= 2
-        && matches!(&tokens[at - 2], Token::Name(n) if n == "count" || n == "count_big")
+        && matches!(&tokens[at - 2], Token::Name(n) if is(n, "count") || is(n, "count_big"))
         && matches!(tokens[at - 1], Token::Punct('('))
         && matches!(tokens.get(at + 1), Some(Token::Punct(')')))
 }
@@ -155,14 +205,14 @@ pub fn check(sql: &str, protected: &[Protected]) -> Result<(), String> {
         .any(|(at, t)| matches!(t, Token::Punct('*')) && !counts(&tokens, at));
     for one in protected {
         let table = one.table.rsplit('.').next().unwrap_or_default();
-        let table = fold(table.trim().trim_matches(['[', ']', '"']));
-        let on_table = names().any(|n| n == table);
+        let table = bare(table);
+        let on_table = names().any(|n| is(n, &table));
         let column_named = match &one.password_column {
             Some(column) => {
-                let column = fold(column.trim().trim_matches(['[', ']', '"']));
-                names().any(|n| n == column)
+                let column = bare(column);
+                names().any(|n| is(n, &column))
             }
-            None => on_table && names().any(|n| !password_candidates(&[(n.to_string(), "varchar".to_string())]).is_empty()),
+            None => on_table && names().any(detected),
         };
         if column_named {
             return Err(PASSWORD_COLUMN_REFUSED.to_string());
@@ -171,7 +221,7 @@ pub fn check(sql: &str, protected: &[Protected]) -> Result<(), String> {
             return Err(NAME_THE_COLUMNS.to_string());
         }
     }
-    if names().any(|n| SENDS_A_STRING.contains(&n)) {
+    if names().any(|n| SENDS_A_STRING.iter().any(|f| is(n, f))) {
         for token in &tokens {
             if let Token::Literal(inner) = token {
                 check(inner, protected)?;

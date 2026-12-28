@@ -487,13 +487,11 @@ pub fn read_active(root: &Path) -> Result<Option<Environment>, String> {
 }
 
 /// Every environment's account lookup, for the guard on assistant SQL. Empty
-/// while there is no file, or none that can be read.
-pub fn read_lookups(root: &Path) -> Vec<crate::autorun::account_lookup::AccountLookup> {
+/// while there is no file; an `Err` for one that cannot be read, which is not
+/// the same thing.
+pub fn read_lookups(root: &Path) -> Result<Vec<crate::autorun::account_lookup::AccountLookup>, String> {
     let _held = lock();
-    match read(root) {
-        Ok(Some(file)) => file.environments.into_iter().map(|e| e.account_lookup).collect(),
-        _ => Vec::new(),
-    }
+    Ok(read(root)?.map_or_else(Vec::new, |file| file.environments.into_iter().map(|e| e.account_lookup).collect()))
 }
 
 /// Switch "Run database changes without asking" on or off for one

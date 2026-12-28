@@ -352,6 +352,13 @@ async fn lookup_set_for<S: crate::autorun::setup_find::RowSource>(
     if let Err(why) = crate::commands::environments::require_test(env) {
         return (400, why);
     }
+    let protected = match super::sql_bodies::protected_at(root) {
+        Ok(p) => p,
+        Err(refused) => return refused,
+    };
+    if let Some(why) = crate::db::password_guard::username_refusal(&lookup, &protected) {
+        return (400, why);
+    }
     if let Err(why) = crate::environments::set_account_lookup(root, &env.id, lookup.clone()) {
         return (400, why);
     }

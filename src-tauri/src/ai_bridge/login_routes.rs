@@ -77,6 +77,16 @@ fn test_only(env: &Environment) -> Result<(), (u16, String)> {
     require_test(env).map_err(|why| (400, why))
 }
 
+/// An assistant never reads logins out of a password column, however the
+/// lookup came to name one.
+fn logins_column(root: &Path, env: &Environment) -> Result<(), (u16, String)> {
+    let protected = super::sql_bodies::protected_at(root)?;
+    match crate::db::password_guard::username_refusal(&env.account_lookup, &protected) {
+        Some(why) => Err((409, why)),
+        None => Ok(()),
+    }
+}
+
 fn active_env(root: &Path) -> Result<Environment, (u16, String)> {
     crate::environments::active(root).map_err(|e| (500, e))
 }
@@ -183,7 +193,7 @@ async fn logins_for<S: RowSource>(root: &Path, env: &Environment, rows: Result<&
     if asked.search.chars().count() > SEARCH_LIMIT {
         return (400, SEARCH_TOO_LONG.to_string());
     }
-    if let Err(refused) = test_only(env) {
+    if let Err(refused) = test_only(env).and_then(|_| logins_column(root, env)) {
         return refused;
     }
     match list_logins_for(root, env, rows, &asked.search).await {
@@ -217,7 +227,7 @@ async fn add_for<S: RowSource>(root: &Path, env: &Environment, rows: Result<&S, 
     if asked.logins.len() > LIST_LIMIT as usize {
         return (400, TOO_MANY_LOGINS.to_string());
     }
-    if let Err(refused) = test_only(env) {
+    if let Err(refused) = test_only(env).and_then(|_| logins_column(root, env)) {
         return refused;
     }
     let (counts, appended) = match add_logins_for(root, env, rows, &asked.logins).await {
