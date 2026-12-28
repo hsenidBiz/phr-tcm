@@ -65,6 +65,7 @@ export default function SignInProposalNotice({ org, project }: { org: string; pr
       } else {
         // Nothing was saved: it may be another proposal by now.
         await qc.invalidateQueries({ queryKey: proposalKey });
+        setTurnOnReset(false);
       }
     } finally {
       setBusy(false);
@@ -80,6 +81,7 @@ export default function SignInProposalNotice({ org, project }: { org: string; pr
     } catch (e) {
       toast.error(message(e));
       await qc.invalidateQueries({ queryKey: proposalKey });
+      setTurnOnReset(false);
     } finally {
       setBusy(false);
     }

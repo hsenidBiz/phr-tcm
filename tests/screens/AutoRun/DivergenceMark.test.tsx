@@ -254,3 +254,19 @@ test("a ruling names the environment active when it is made, after a switch too"
   );
   localStorage.removeItem("tcm-v2-active-env");
 });
+
+// Opening the case takes a moment, and an assistant's switch can land in it:
+// the ruling was for the environment on screen at the click.
+test("a rewrite ruling names the environment at the click, not after the browser opened", async () => {
+  setActiveEnvId("env-a");
+  const calls = show(base);
+  opener.openUrl.mockImplementationOnce(async () => {
+    act(() => setActiveEnvId("env-b"));
+  });
+  fireEvent.click(screen.getByRole("button", { name: /The app is right, update case #147556/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "auto_run_rule_divergence")?.args).toMatchObject({ environment: "env-a" }),
+  );
+  localStorage.removeItem("tcm-v2-active-env");
+});

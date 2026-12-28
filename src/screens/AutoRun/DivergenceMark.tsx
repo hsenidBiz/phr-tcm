@@ -100,6 +100,8 @@ export function DivergenceRow({
   const step = divergence.step;
 
   const rule = async (ruling: Ruling) => {
+    // Read at the click: a switch can land while the browser is opening.
+    const shownIn = activeEnvIdSnapshot();
     setBusy(true);
     setProblem(null);
     try {
@@ -112,7 +114,7 @@ export function DivergenceRow({
           toast.error("Could not open the browser.");
         }
       }
-      const res = await commands.autoRunRuleDivergence(org, project, divergence.id, ruling, activeEnvIdSnapshot());
+      const res = await commands.autoRunRuleDivergence(org, project, divergence.id, ruling, shownIn);
       if (res.status === "error") {
         setProblem(res.error);
         return;
