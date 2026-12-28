@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { commands, type PbiHit } from "../bindings";
 import { useEnvironments } from "../lib/environments";
-import { activeEnvIdSnapshot, subscribeActiveEnv } from "../lib/activeEnv";
+import { activeEnvIdSnapshot, adoptionSnapshot, subscribeActiveEnv } from "../lib/activeEnv";
 import { disabledToolsSnapshot, subscribeDisabledTools } from "../lib/mcpTools";
 import { dropRetiredAiSwitches } from "../lib/aiScope";
 import {
@@ -95,6 +95,8 @@ export function useBridgeContextSync({
   useEnvironments(signedIn);
   const envId = useSyncExternalStore(subscribeActiveEnv, activeEnvIdSnapshot);
   const lastPushedEnv = useRef<string | null>(null);
+  const adopted = useSyncExternalStore(subscribeActiveEnv, adoptionSnapshot);
+  const lastAdopted = useRef(adopted);
   // The write switch alone is only half the permission - the Rust side
   // also requires the server to have said the database's login may create,
   // update and delete (`db_check_write`), and refuses a write when either
@@ -205,8 +207,11 @@ export function useBridgeContextSync({
     if (bridgeContextTimerRef.current) clearTimeout(bridgeContextTimerRef.current);
     // A new environment is pushed at once rather than after the pause:
     // Rust holds every write off from the switch until its switches arrive.
-    const envMoved = lastPushedEnv.current !== null && lastPushedEnv.current !== envId;
+    // So is one just taken on that reads the same as the last push.
+    const envMoved =
+      (lastPushedEnv.current !== null && lastPushedEnv.current !== envId) || lastAdopted.current !== adopted;
     lastPushedEnv.current = envId;
+    lastAdopted.current = adopted;
     bridgeContextTimerRef.current = setTimeout(push, envMoved ? 0 : 400);
     return () => {
       if (bridgeContextTimerRef.current) clearTimeout(bridgeContextTimerRef.current);
@@ -228,6 +233,7 @@ export function useBridgeContextSync({
     autorunMode,
     appSimpleMode,
     envId,
+    adopted,
     bridgePbiId,
     bridgePbiTitle,
     bridgePbiProject,

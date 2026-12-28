@@ -2590,3 +2590,14 @@ test("a write switch left on in another environment makes Forget available again
   const btn = await screen.findByRole("button", { name: "Forget login settings" });
   await waitFor(() => expect(btn).not.toBeDisabled());
 });
+
+test("the Environment card has the assistant's switching toggle, in Basic mode too", async () => {
+  setAppSimpleModeForTest(true);
+  envMocks();
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+  expect(await screen.findByRole("combobox", { name: "Environment" })).toBeInTheDocument();
+  expect(
+    within(envCard()).getByRole("switch", { name: "Let the assistant switch environments" }),
+  ).toBeInTheDocument();
+});

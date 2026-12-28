@@ -7,6 +7,7 @@ import { toast } from "../lib/toast";
 import { commands, type AutoApproveOutcome, type EnvListView } from "../bindings";
 import { copyText } from "../lib/clipboard";
 import { ManageDatabasesDialog } from "../components/ManageDatabasesDialog";
+import AssistantEnvSwitch from "../components/AssistantEnvSwitch";
 import EnvironmentsDialog, { RECIPE_ADDRESS } from "../components/EnvironmentsDialog";
 import { Button } from "../components/ui/button";
 import { Modal } from "../components/ui/modal";
@@ -29,6 +30,7 @@ import { networkToolsSnapshot, saveNetworkTools, subscribeNetworkTools } from ".
 import { isCaptureMode } from "../dev/capture";
 import {
   activeDbMissing,
+  allowNotUpdated,
   envKeys,
   forgetEnvironmentData,
   switchEnvironment,
@@ -249,9 +251,7 @@ export default function AiBridge() {
       setNoAskNotes(allow.filter((o) => o.note && (!o.applied || now?.db_auto_approve)));
       const failed = allow.filter((o) => !o.applied && o.note).map((o) => o.tool);
       if (failed.length > 0) {
-        toast.error(
-          `Could not update ${failed.join(", ")} to match ${now?.name ?? "this environment"} - see Run changes without asking.`,
-        );
+        toast.error(allowNotUpdated(failed, now?.name));
       }
       // Nothing read for the environment before may be shown - or saved
       // back by the Accounts dialog - in this one.
@@ -1113,6 +1113,7 @@ export default function AiBridge() {
               the database this environment uses is not set up any more - pick one
             </p>
           )}
+          <AssistantEnvSwitch />
           {managingEnvs && <EnvironmentsDialog onClose={() => setManagingEnvs(false)} />}
         </div>
       </section>
