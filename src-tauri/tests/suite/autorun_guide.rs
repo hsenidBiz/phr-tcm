@@ -10,6 +10,13 @@ use v2_lib::autorun::recipe::SignInRecipe;
 use v2_lib::autorun::store::{configured_root, set_root};
 use v2_lib::browser::actions::{Action, DialogAnswer};
 
+/// The Quick rules carry one more line while another test holds the extras
+/// lock (`serial::crystal_on`), so a test that counts their lines, or reads
+/// them twice and compares, holds that lock too.
+fn steady_quick_rules() -> std::sync::MutexGuard<'static, ()> {
+    crate::serial::extras()
+}
+
 /// The guide is built from Markdown files with include_str!, so a file saved
 /// with CRLF in a working tree would change what the assistant reads without
 /// git showing a diff. The compiled guide must hold no carriage return.
@@ -1596,6 +1603,7 @@ fn the_guide_says_a_case_id_keeps_the_guard_on_and_lists_every_action_with_its_f
 /// phrase, no hidden feature.
 #[test]
 fn the_guide_opens_with_the_quick_rules() {
+    let _steady = steady_quick_rules();
     use v2_lib::autorun::guide::quick_rules;
     let g = autorun_guide();
     let quick = quick_rules();
@@ -1702,6 +1710,7 @@ fn the_guide_teaches_the_network_cookie_and_element_tools() {
 /// `dry_run` argument already says word for word.
 #[test]
 fn discovery_makes_an_api_template_from_the_request_it_saw() {
+    let _steady = steady_quick_rules();
     use v2_lib::autorun::guide::quick_rules;
     let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let g = autorun_guide();
@@ -1857,6 +1866,7 @@ fn the_quick_rules_prompt_marks_and_the_run_order() {
 /// unknown title lists every title.
 #[test]
 fn one_section_comes_with_the_quick_rules() {
+    let _steady = steady_quick_rules();
     use v2_lib::autorun::guide::{guide_section, quick_rules, section_titles};
     let g = autorun_guide();
     let quick = quick_rules();
@@ -1907,6 +1917,7 @@ fn a_page_reads_limit_and_within_are_read_from_the_query() {
 /// one. The whole guide is far too long for one answer.
 #[test]
 fn the_overview_lists_every_section_and_how_to_ask() {
+    let _steady = steady_quick_rules();
     use v2_lib::autorun::guide::{autorun_guide, guide_overview, quick_rules, section_titles};
     let full = autorun_guide();
     let overview = guide_overview(&quick_rules(), &full);
@@ -2189,6 +2200,7 @@ fn the_guide_teaches_thorough_checks() {
 /// The quick rules stay a short list; the new section does not grow them.
 #[test]
 fn the_quick_rules_do_not_grow_for_thorough_checks() {
+    let _steady = steady_quick_rules();
     assert!(v2_lib::autorun::guide::quick_rules().lines().count() <= 45);
     assert!(!v2_lib::autorun::guide::quick_rules().contains("Checking thoroughly"));
 }
@@ -2288,6 +2300,7 @@ fn flat_guide(text: &str) -> String {
 /// value stays, the divergence is reported, a person rules.
 #[test]
 fn the_guide_says_never_fit_a_check_to_the_page() {
+    let _steady = steady_quick_rules();
     use v2_lib::autorun::guide::{guide_section, quick_rules, section_titles};
     let g = autorun_guide();
     let titles = section_titles(&g);
@@ -2450,6 +2463,7 @@ fn the_guide_says_a_script_is_checked_only_while_proven() {
 /// count.
 #[test]
 fn the_guide_says_check_what_the_case_names_in_its_place() {
+    let _steady = steady_quick_rules();
     use v2_lib::autorun::guide::{guide_section, quick_rules};
     let g = autorun_guide();
     let flat = flat_guide(&guide_section(&g, "Checking thoroughly").unwrap());
@@ -2716,6 +2730,7 @@ fn the_guide_teaches_expect_no_change_for_a_click_on_a_disabled_control() {
 /// subagent passes as `agent`.
 #[test]
 fn the_guide_says_each_assistant_has_its_own_browser() {
+    let _steady = steady_quick_rules();
     use v2_lib::autorun::guide::{guide_section, quick_rules, section_titles};
     let g = autorun_guide();
     let quick = flat_guide(&quick_rules());
@@ -2971,6 +2986,7 @@ fn the_quick_rules_say_expect_text_reads_an_inputs_value() {
 
 #[test]
 fn quick_rules_name_position_and_style() {
+    let _steady = steady_quick_rules();
     let quick = flat_guide(&v2_lib::autorun::guide::quick_rules());
     assert!(quick.contains("`expect_position`"), "{quick}");
     assert!(quick.contains("centred or aligned"), "{quick}");
