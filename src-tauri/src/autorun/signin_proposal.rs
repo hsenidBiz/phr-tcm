@@ -151,6 +151,10 @@ pub struct SignInProposalView {
     pub account: String,
     pub changes: Vec<String>,
     pub offer_reset_switch: bool,
+    /// The environment this proposal was read for, and when it was made:
+    /// both go back with Approve and Reject. Neither is shown.
+    pub environment: String,
+    pub proposed_ms: f64,
 }
 
 fn action_in_words(a: &Action) -> String {
@@ -216,5 +220,7 @@ pub fn view_with(p: &StoredSignInProposal, env: &Environment, app_simple: bool) 
         account: p.account.clone(),
         changes: p.changes.clone(),
         offer_reset_switch: !app_simple && p.recipe.password_reset.is_some() && env.test_environment && !env.reset_expired_passwords,
+        environment: env.id.clone(),
+        proposed_ms: p.proposed_ms,
     }
 }

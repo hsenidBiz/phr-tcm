@@ -51,6 +51,7 @@ import {
   type ResultFilter,
 } from "./verdicts";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The result of a successful send - never the "refused" branch, which
@@ -140,6 +141,7 @@ export default function RunReview(props: {
   const queryClient = useQueryClient();
   // The run edited here is one environment's: Save must not write it into another.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   // Simple leaves out Replay to step; until the mode is known it is shown.
   const { mode, loading: modeLoading } = useAutoRunMode();
   const simple = !modeLoading && mode === "simple";
@@ -354,7 +356,7 @@ export default function RunReview(props: {
     if (!run) return;
     setSaving(true);
     try {
-      const r = await commands.autoRunSaveRun(run);
+      const r = await commands.autoRunSaveRun(run, setUpIn());
       if (r.status === "error") {
         toast.error(`Could not save the review: ${r.error}`);
         return;

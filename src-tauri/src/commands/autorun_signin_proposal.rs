@@ -7,6 +7,7 @@
 
 use super::autorun_check_signin::{claim_check_browser, refusal};
 use super::autorun_record_signin::for_saving;
+use super::run_environment::{hold_for_change, ENVIRONMENT_CHANGED_NOTHING};
 use crate::autorun::accounts::{find_account, Account};
 use crate::autorun::lease::Held;
 use crate::autorun::recipe::{builtin_recipe, effective_recipe, PasswordResetPage, load_effective_recipe_if_any, load_recipe, save_recipe, SignInRecipe, NO_SITE_ADDRESS};
@@ -46,8 +47,69 @@ pub fn approve_turning_on(
     turn_on_reset: bool,
     turn_on: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<(), String> {
+    approve_in(root, org, project, turn_on_reset, None, turn_on)
+}
+
+pub const PROPOSAL_REPLACED: &str = "The assistant sent a newer proposal, so nothing was changed. Look at it again first.";
+
+/// The proposal the person was looking at: the environment its view was read
+/// for and when it was proposed.
+struct Shown<'a> {
+    environment: &'a str,
+    proposed_ms: f64,
+}
+
+/// Refused when the active environment, or the proposal it holds now, is not
+/// the one on screen.
+fn refuse_unshown(env: &str, stored: Option<f64>, shown: &Shown) -> Result<(), String> {
+    if env != shown.environment {
+        return Err(ENVIRONMENT_CHANGED_NOTHING.to_string());
+    }
+    if stored.is_some_and(|at| at != shown.proposed_ms) {
+        return Err(PROPOSAL_REPLACED.to_string());
+    }
+    Ok(())
+}
+
+/// `approve_with` for what the person saw, with no switch able to land while
+/// it is checked and saved.
+pub fn approve_shown(
+    root: &Path,
+    org: &str,
+    project: &str,
+    turn_on_reset: bool,
+    environment: &str,
+    proposed_ms: f64,
+) -> Result<(), String> {
+    let _no_switch = hold_for_change()?;
+    approve_in(root, org, project, turn_on_reset, Some(Shown { environment, proposed_ms }), |id| {
+        crate::environments::set_reset_expired_passwords(root, id, true).map(|_| ())
+    })
+}
+
+/// `reject_with` for what the person saw.
+pub fn reject_shown(root: &Path, org: &str, project: &str, environment: &str, proposed_ms: f64) -> Result<(), String> {
+    let _no_switch = hold_for_change()?;
     let env = crate::environments::active(root)?;
-    let p = sp::load(root, &env.id, org, project)?.ok_or_else(|| NOTHING_PROPOSED.to_string())?;
+    let stored = sp::load(root, &env.id, org, project)?.map(|p| p.proposed_ms);
+    refuse_unshown(&env.id, stored, &Shown { environment, proposed_ms })?;
+    sp::clear(root, &env.id, org, project)
+}
+
+fn approve_in(
+    root: &Path,
+    org: &str,
+    project: &str,
+    turn_on_reset: bool,
+    shown: Option<Shown>,
+    turn_on: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let env = crate::environments::active(root)?;
+    let proposed = sp::load(root, &env.id, org, project)?;
+    if let Some(shown) = &shown {
+        refuse_unshown(&env.id, proposed.as_ref().map(|p| p.proposed_ms), shown)?;
+    }
+    let p = proposed.ok_or_else(|| NOTHING_PROPOSED.to_string())?;
     if sp::saved_hash(root, org, project)? != p.saved_hash {
         return Err(sp::PROPOSAL_STALE.to_string());
     }
@@ -108,8 +170,10 @@ pub fn auto_run_approve_sign_in_proposal(
     organization: String,
     project: String,
     turn_on_reset: bool,
+    environment: String,
+    proposed_ms: f64,
 ) -> Result<(), String> {
-    approve_with(&super::autorun::root(&app)?, &organization, &project, turn_on_reset)
+    approve_shown(&super::autorun::root(&app)?, &organization, &project, turn_on_reset, &environment, proposed_ms)
 }
 
 #[tauri::command]
@@ -118,8 +182,10 @@ pub fn auto_run_reject_sign_in_proposal(
     app: tauri::AppHandle,
     organization: String,
     project: String,
+    environment: String,
+    proposed_ms: f64,
 ) -> Result<(), String> {
-    reject_with(&super::autorun::root(&app)?, &organization, &project)
+    reject_shown(&super::autorun::root(&app)?, &organization, &project, &environment, proposed_ms)
 }
 
 // ---- The assistant's tools ------------------------------------------------------

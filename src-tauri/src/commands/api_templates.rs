@@ -75,10 +75,14 @@ pub fn api_templates_remove(
     organization: String,
     project: String,
     id: String,
+    environment: String,
 ) -> Result<(), String> {
     refuse_unless_offered()?;
     let root = crate::commands::autorun::root(&app)?;
-    remove_template_at(&root, &organization, &project, &id)
+    // It takes this environment's run history with it.
+    crate::commands::run_environment::change_shown(&root, &environment, || {
+        remove_template_at(&root, &organization, &project, &id)
+    })
 }
 
 /// `api_templates_remove` for a given data root.
@@ -115,7 +119,7 @@ pub async fn api_fixture_run(
     let mut browsers =
         crate::commands::autorun_replay::RealBrowsers::new(crate::browser::launch::Browser::Edge, false);
     let timing = crate::commands::autorun_replay::replay_timing(false);
-    // The person's own run: nothing to look at again.
+    // The person's own run of the saved fixture: it counts as a plain try.
     let source = crate::api_templates::here::TrySource::Plain;
     fixture_run::run_saved(&mut browsers, &root, &organization, &project, &id, &timing, || crate::commands::run_environment::refuse_if_moved(&root, &environment), source)
         .await
@@ -126,9 +130,11 @@ pub async fn api_fixture_run(
 /// template is. What it made stays in the record of test-made drafts.
 #[tauri::command]
 #[specta::specta]
-pub fn api_fixture_remove(app: tauri::AppHandle, organization: String, project: String, id: String) -> Result<(), String> {
+pub fn api_fixture_remove(app: tauri::AppHandle, organization: String, project: String, id: String, environment: String) -> Result<(), String> {
     let root = crate::commands::autorun::root(&app)?;
-    remove_fixture_at(offered(), &root, &organization, &project, &id)
+    crate::commands::run_environment::change_shown(&root, &environment, || {
+        remove_fixture_at(offered(), &root, &organization, &project, &id)
+    })
 }
 
 /// `api_fixture_remove` for a given data root, with "is API Templates on"

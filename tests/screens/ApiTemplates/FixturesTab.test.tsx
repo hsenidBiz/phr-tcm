@@ -245,7 +245,7 @@ test("Remove asks first, then removes the fixture and its row goes", async () =>
   expect(calls.find((c) => c.cmd === "api_fixture_remove")!.args).toEqual({
     organization: "acme",
     project: "proj",
-    id: "a",
+    id: "a", environment: "",
   });
   expect(toast.success).toHaveBeenCalledWith("Removed Alpha.");
   expect(screen.getByRole("listitem", { name: "Beta" })).toBeInTheDocument();

@@ -48,7 +48,7 @@ test("the saved recipe loads as JSON and saves back for this project", async () 
   const box = (await screen.findByLabelText("Sign-in recipe JSON")) as HTMLTextAreaElement;
   await waitFor(() => expect(JSON.parse(box.value)).toEqual(RECIPE));
   fireEvent.click(screen.getByRole("button", { name: "Save recipe" }));
-  await waitFor(() => expect(calls).toEqual([{ organization: "acme", project: "Web", recipe: RECIPE }]));
+  await waitFor(() => expect(calls).toEqual([{ organization: "acme", project: "Web", recipe: RECIPE, environment: "" }]));
   expect(onClose).toHaveBeenCalled();
 });
 

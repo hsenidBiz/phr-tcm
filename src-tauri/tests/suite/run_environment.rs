@@ -12,7 +12,7 @@ use v2_lib::environments::set_active;
 fn the_sentence_is_the_agreed_one() {
     assert_eq!(
         ENVIRONMENT_CHANGED,
-        "The environment changed after this run was set up, so nothing was started. Set the run up again."
+        "The environment changed, so nothing was started. Check the environment and start again."
     );
 }
 

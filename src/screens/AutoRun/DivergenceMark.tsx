@@ -18,6 +18,7 @@ import {
   IconShowDetails,
   IconUndo,
 } from "../../lib/actionIcons";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
 import { Term } from "../../components/Term";
 import { toast } from "../../lib/toast";
 
@@ -111,7 +112,7 @@ export function DivergenceRow({
           toast.error("Could not open the browser.");
         }
       }
-      const res = await commands.autoRunRuleDivergence(org, project, divergence.id, ruling);
+      const res = await commands.autoRunRuleDivergence(org, project, divergence.id, ruling, activeEnvIdSnapshot());
       if (res.status === "error") {
         setProblem(res.error);
         return;
@@ -130,7 +131,7 @@ export function DivergenceRow({
     setBusy(true);
     setProblem(null);
     try {
-      const res = await commands.autoRunUndoDivergenceRuling(org, project, divergence.id);
+      const res = await commands.autoRunUndoDivergenceRuling(org, project, divergence.id, activeEnvIdSnapshot());
       if (res.status === "error") {
         setProblem(res.error);
         return;

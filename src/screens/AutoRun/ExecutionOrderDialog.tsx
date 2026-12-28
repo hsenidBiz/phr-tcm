@@ -6,6 +6,7 @@
 // has its own order and this does not touch it.
 
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { commands, type AutoRunSuiteRef, type PlanView } from "../../bindings";
 import { Button } from "../../components/ui/button";
@@ -40,6 +41,7 @@ export default function ExecutionOrderDialog({
 }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const titleId = useId();
   const scope = runScopeOf(pbiId, suite);
   const scopeLabel = suite ? `suite ${suite.plan_id}/${suite.suite_id}` : `PBI ${pbiId}`;
@@ -112,8 +114,8 @@ export default function ExecutionOrderDialog({
       setBusy(false);
     }
   };
-  const save = () => run(() => unwrapStr(commands.autoRunSaveOrder(scope, order.map((c) => c.id))));
-  const useSuggested = () => run(() => unwrapStr(commands.autoRunClearOrder(scope)));
+  const save = () => run(() => unwrapStr(commands.autoRunSaveOrder(scope, order.map((c) => c.id), setUpIn())));
+  const useSuggested = () => run(() => unwrapStr(commands.autoRunClearOrder(scope, setUpIn())));
 
   return (
     <Modal

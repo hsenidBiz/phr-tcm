@@ -14,6 +14,7 @@ import { SearchInput } from "../../components/ui/search-input";
 import { IconAdd, IconCancel } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
 import { dbReadAccessOn } from "../../lib/mcpTools";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The longest search the app takes, in characters. */
@@ -43,6 +44,7 @@ export default function AddFromDatabaseDialog({
   onAdded: () => Promise<void> | void;
 }) {
   const qc = useQueryClient();
+  const setUpIn = useSetUpEnvironment();
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -103,7 +105,7 @@ export default function AddFromDatabaseDialog({
     setSaid("");
     setReopenNote(false);
     try {
-      const done = await unwrapStr(commands.envAddDbLogins([...picked], dbReadAccessOn()));
+      const done = await unwrapStr(commands.envAddDbLogins([...picked], dbReadAccessOn(), setUpIn()));
       setSaid(addedSentence(done));
       setPicked(new Set());
       setCutNote(false);

@@ -52,10 +52,24 @@ pub fn auto_run_save_accounts(
     app: tauri::AppHandle,
     accounts: Vec<crate::autorun::accounts::Account>,
     loaded_version: Option<String>,
+    environment: String,
 ) -> Result<SavedAccounts, String> {
     let root = root(&app)?;
-    let env_id = crate::environments::active_id(&root)?;
-    save_accounts_in(&root, &env_id, accounts, loaded_version.as_deref())
+    save_accounts_shown(&root, &environment, accounts, loaded_version.as_deref())
+}
+
+/// `auto_run_save_accounts` for the list the person opened in `environment`.
+/// The version alone cannot say: two environments with no accounts file have
+/// the same one.
+pub fn save_accounts_shown(
+    root: &std::path::Path,
+    environment: &str,
+    accounts: Vec<crate::autorun::accounts::Account>,
+    loaded_version: Option<&str>,
+) -> Result<SavedAccounts, String> {
+    let _no_switch = crate::commands::run_environment::hold_for_change()?;
+    let env = crate::commands::run_environment::environment_shown(root, environment)?;
+    save_accounts_in(root, &env.id, accounts, loaded_version)
 }
 
 /// `auto_run_save_accounts` for one environment of one root.

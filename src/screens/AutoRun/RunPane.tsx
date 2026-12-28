@@ -320,7 +320,11 @@ export default function RunPane({
     setBusy(true);
     setSignIn({ state: "working", account, out: null });
     try {
-      if (afresh) await commands.autoRunForgetSession(account, setUpIn()).catch(() => {});
+      if (afresh) {
+        // Still saved, the sign-in below would use it: stop and say why.
+        const forgot = await commands.autoRunForgetSession(account, setUpIn());
+        if (forgot.status === "error") throw new Error(forgot.error);
+      }
       const r = await commands.autoRunSignIn(org, project, account, setUpIn());
       const out: SignInOutcome =
         r.status === "error" ? { ok: false, detail: r.error, used_saved_session: false, steps: [] } : r.data;
@@ -782,7 +786,7 @@ export default function RunPane({
         cases: all,
         // Written only when the run paused at a reset point.
         ...(resetsToKeep.length > 0 ? { resets: resetsToKeep } : {}),
-      });
+      }, setUpIn());
       if (r.status === "error") {
         toast.error(`Could not save the result: ${r.error}`);
         return false;

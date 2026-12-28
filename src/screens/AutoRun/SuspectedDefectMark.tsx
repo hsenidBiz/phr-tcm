@@ -11,6 +11,7 @@ import { useId, useState } from "react";
 import { commands, type ClearedDefect, type SuspectedDefect } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { IconCancel, IconClearDefect, IconClear } from "../../lib/actionIcons";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
 
 /** The badge, and its Clear button. The caller renders `ClearConfirm` on a
  * row of its own when `confirming` is set, so the confirm gets the row's
@@ -77,7 +78,7 @@ export function ClearConfirm({ caseId, onDone }: { caseId: number; onDone: () =>
     setBusy(true);
     setProblem(null);
     try {
-      const res = await commands.autoRunClearSuspectedDefect(caseId);
+      const res = await commands.autoRunClearSuspectedDefect(caseId, activeEnvIdSnapshot());
       if (res.status === "error") {
         setProblem(res.error);
         return;

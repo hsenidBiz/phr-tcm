@@ -523,7 +523,7 @@ export const commands = {
 	 *  `replace` also replaces a case's different script, the old one kept as a
 	 *  deleted script.
 	 */
-	autoRunImportFolder: (folder: string, replace: boolean) => typedError<ImportScriptsPlan, string>(__TAURI_INVOKE("auto_run_import_folder", { folder, replace })),
+	autoRunImportFolder: (folder: string, replace: boolean, environment: string) => typedError<ImportScriptsPlan, string>(__TAURI_INVOKE("auto_run_import_folder", { folder, replace, environment })),
 	envSetDefaultPassword: (id: string, password: string) => typedError<null, string>(__TAURI_INVOKE("env_set_default_password", { id, password })),
 	envClearDefaultPassword: (id: string) => typedError<null, string>(__TAURI_INVOKE("env_clear_default_password", { id })),
 	envSetSeederKey: (id: string, key: string) => typedError<null, string>(__TAURI_INVOKE("env_set_seeder_key", { id, key })),
@@ -549,26 +549,26 @@ export const commands = {
 	/**  The assistant's proposed accounts for the active environment. */
 	envProposals: () => typedError<ProposedAccount[], string>(__TAURI_INVOKE("env_proposals")),
 	/**  Dismiss the active environment's whole proposal. */
-	envDismissProposals: () => typedError<null, string>(__TAURI_INVOKE("env_dismiss_proposals")),
+	envDismissProposals: (environment: string) => typedError<null, string>(__TAURI_INVOKE("env_dismiss_proposals", { environment })),
 	/**
 	 *  Add the picked proposals; returns the keys that are already accounts and
 	 *  need the person's confirmation (resend them in `replace`).
 	 */
-	envAddProposals: (picks: AccountInput[], replace: string[]) => typedError<string[], string>(__TAURI_INVOKE("env_add_proposals", { picks, replace })),
+	envAddProposals: (picks: AccountInput[], replace: string[], environment: string) => typedError<string[], string>(__TAURI_INVOKE("env_add_proposals", { picks, replace, environment })),
 	/**  "Sync Database" on the Proposed tab. */
-	envFillProposalPasswords: (dbRead: boolean) => typedError<FillCounts, string>(__TAURI_INVOKE("env_fill_proposal_passwords", { dbRead })),
+	envFillProposalPasswords: (dbRead: boolean, environment: string) => typedError<FillCounts, string>(__TAURI_INVOKE("env_fill_proposal_passwords", { dbRead, environment })),
 	/**
 	 *  "Sync Database" on the Accounts tab: the named accounts, or
 	 *  every saved one when `keys` is empty.
 	 */
-	envFillAccountPasswords: (keys: string[], dbRead: boolean) => typedError<FillCounts, string>(__TAURI_INVOKE("env_fill_account_passwords", { keys, dbRead })),
+	envFillAccountPasswords: (keys: string[], dbRead: boolean, environment: string) => typedError<FillCounts, string>(__TAURI_INVOKE("env_fill_account_passwords", { keys, dbRead, environment })),
 	/**  "Add accounts from the database": the logins in the account table. */
 	envListDbLogins: (search: string, dbRead: boolean) => typedError<DbLoginList, string>(__TAURI_INVOKE("env_list_db_logins", { search, dbRead })),
 	/**
 	 *  Adds the ticked logins as accounts; each password is read here and never
 	 *  leaves Rust.
 	 */
-	envAddDbLogins: (logins: string[], dbRead: boolean) => typedError<AddedCounts, string>(__TAURI_INVOKE("env_add_db_logins", { logins, dbRead })),
+	envAddDbLogins: (logins: string[], dbRead: boolean, environment: string) => typedError<AddedCounts, string>(__TAURI_INVOKE("env_add_db_logins", { logins, dbRead, environment })),
 	/**
 	 *  Whether the Fill should first ask: the environment's database is not the
 	 *  one its last Fill read.
@@ -615,13 +615,13 @@ export const commands = {
 	 *  Forget what discovery mapped of `area`. Saved scripts keep running;
 	 *  new saves there need the area explored again.
 	 */
-	autoRunForgetMapArea: (organization: string, project: string, area: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_forget_map_area", { organization, project, area })),
+	autoRunForgetMapArea: (organization: string, project: string, area: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_forget_map_area", { organization, project, area, environment })),
 	/**
 	 *  Reset map in the Discovery window, offered when the map cannot be read:
 	 *  the damaged file is moved aside (never deleted) and discovery starts an
 	 *  empty map. Hands back where it was moved, project-relative.
 	 */
-	autoRunResetMap: (organization: string, project: string) => typedError<string | null, string>(__TAURI_INVOKE("auto_run_reset_map", { organization, project })),
+	autoRunResetMap: (organization: string, project: string, environment: string) => typedError<string | null, string>(__TAURI_INVOKE("auto_run_reset_map", { organization, project, environment })),
 	/**  The project's components, for the Components dialog and its Setup row. */
 	autoRunLoadComponents: (organization: string, project: string) => typedError<ComponentsView, string>(__TAURI_INVOKE("auto_run_load_components", { organization, project })),
 	/**
@@ -629,13 +629,13 @@ export const commands = {
 	 *  as the assistant's retire): one in use stays, and the refusal names the
 	 *  cases that use it. Hands back its saved name.
 	 */
-	autoRunRemoveComponent: (organization: string, project: string, name: string) => typedError<string, string>(__TAURI_INVOKE("auto_run_remove_component", { organization, project, name })),
+	autoRunRemoveComponent: (organization: string, project: string, name: string, environment: string) => typedError<string, string>(__TAURI_INVOKE("auto_run_remove_component", { organization, project, name, environment })),
 	/**
 	 *  Reset in the Components dialog, offered when the file cannot be read:
 	 *  the damaged file is moved aside (never deleted). Hands back where it was
 	 *  moved, project-relative.
 	 */
-	autoRunResetComponents: (organization: string, project: string) => typedError<string, string>(__TAURI_INVOKE("auto_run_reset_components", { organization, project })),
+	autoRunResetComponents: (organization: string, project: string, environment: string) => typedError<string, string>(__TAURI_INVOKE("auto_run_reset_components", { organization, project, environment })),
 	/**
 	 *  End Discovery on Auto Test's Setup card: the person closes the
 	 *  assistant's discovery browser so Auto Test can run again
@@ -916,13 +916,13 @@ export const commands = {
 	 *  window stays responsive while hundreds of files are read.
 	 */
 	autoRunLoadScripts: (caseIds: number[]) => typedError<ScriptLookup_Serialize[], string>(__TAURI_INVOKE("auto_run_load_scripts", { caseIds })),
-	autoRunSaveScript: (organization: string, project: string, script: CaseScript_Deserialize) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_script", { organization, project, script })),
+	autoRunSaveScript: (organization: string, project: string, script: CaseScript_Deserialize, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_script", { organization, project, script, environment })),
 	/**
 	 *  A person's Clear on a case's suspected-defect mark: they have looked and
 	 *  decided it is not, or no longer, the application's fault. Removes the
 	 *  mark and nothing else - the script's actions and repair count stay.
 	 */
-	autoRunClearSuspectedDefect: (caseId: number) => typedError<null, string>(__TAURI_INVOKE("auto_run_clear_suspected_defect", { caseId })),
+	autoRunClearSuspectedDefect: (caseId: number, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_clear_suspected_defect", { caseId, environment })),
 	/**
 	 *  The cases that passed and failed within their recent runs on one environment (`autorun::flaky`), read
 	 *  from the run files on this machine, each with whether the person has marked it flaky.
@@ -937,7 +937,7 @@ export const commands = {
 	 *  A person's Flaky toggle on a case: marks or clears it on the case's script. Changes nothing that is
 	 *  published to Azure DevOps.
 	 */
-	autoRunSetFlaky: (caseId: number, flaky: boolean) => typedError<null, string>(__TAURI_INVOKE("auto_run_set_flaky", { caseId, flaky })),
+	autoRunSetFlaky: (caseId: number, flaky: boolean, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_set_flaky", { caseId, flaky, environment })),
 	/**
 	 *  A bug just filed from a run's review for one of its cases, kept on the case's record
 	 *  (`CaseRecord::bugs`) so the review and Past runs still show it once the review is closed.
@@ -946,12 +946,12 @@ export const commands = {
 	 */
 	autoRunRecordBug: (runId: string, caseId: number, bugId: number, org: string, project: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_record_bug", { runId, caseId, bugId, org, project })),
 	autoRunLoadDivergences: (organization: string, project: string) => typedError<Divergence_Serialize[], string>(__TAURI_INVOKE("auto_run_load_divergences", { organization, project })),
-	autoRunRuleDivergence: (organization: string, project: string, id: string, ruling: Ruling) => typedError<Divergence_Serialize[], string>(__TAURI_INVOKE("auto_run_rule_divergence", { organization, project, id, ruling })),
+	autoRunRuleDivergence: (organization: string, project: string, id: string, ruling: Ruling, environment: string) => typedError<Divergence_Serialize[], string>(__TAURI_INVOKE("auto_run_rule_divergence", { organization, project, id, ruling, environment })),
 	/**
 	 *  A person takes back a "Rewrite the case" ruling: the divergence needs a
 	 *  ruling again.
 	 */
-	autoRunUndoDivergenceRuling: (organization: string, project: string, id: string) => typedError<Divergence_Serialize[], string>(__TAURI_INVOKE("auto_run_undo_divergence_ruling", { organization, project, id })),
+	autoRunUndoDivergenceRuling: (organization: string, project: string, id: string, environment: string) => typedError<Divergence_Serialize[], string>(__TAURI_INVOKE("auto_run_undo_divergence_ruling", { organization, project, id, environment })),
 	autoRunNeedsRuling: (organization: string, project: string, caseId: number) => typedError<string | null, string>(__TAURI_INVOKE("auto_run_needs_ruling", { organization, project, caseId })),
 	/**
 	 *  The plan for the cases selected on the Auto Test tab, in list order.
@@ -969,12 +969,12 @@ export const commands = {
 	 *  places (`store::merge_order`). Run Tests' order is separate and is not
 	 *  changed.
 	 */
-	autoRunSaveOrder: (scope: RunScope, caseIds: number[]) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_order", { scope, caseIds })),
+	autoRunSaveOrder: (scope: RunScope, caseIds: number[], environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_order", { scope, caseIds, environment })),
 	/**
 	 *  "Use suggested order": forget the PBI's own order, so the suggested
 	 *  order is used again.
 	 */
-	autoRunClearOrder: (scope: RunScope) => typedError<null, string>(__TAURI_INVOKE("auto_run_clear_order", { scope })),
+	autoRunClearOrder: (scope: RunScope, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_clear_order", { scope, environment })),
 	/**
 	 *  Import a BUNDLE of scripts from one file - the shape an assistant
 	 *  writes for a whole PBI, and the shape the Auto Test screen's Import
@@ -1001,8 +1001,8 @@ export const commands = {
 	 *  check looks for. With no way to read them the import is refused, never
 	 *  let through unchecked.
 	 */
-	autoRunImportScripts: (organization: string, project: string, path: string) => typedError<number[], string>(__TAURI_INVOKE("auto_run_import_scripts", { organization, project, path })),
-	autoRunSaveRun: (run: LocalRun_Deserialize) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_run", { run })),
+	autoRunImportScripts: (organization: string, project: string, path: string, environment: string) => typedError<number[], string>(__TAURI_INVOKE("auto_run_import_scripts", { organization, project, path, environment })),
+	autoRunSaveRun: (run: LocalRun_Deserialize, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_run", { run, environment })),
 	autoRunListRuns: () => __TAURI_INVOKE<LocalRun_Serialize[]>("auto_run_list_runs"),
 	/**
 	 *  `Ok(None)` for a run id nobody has saved - the review screen uses this
@@ -1115,7 +1115,7 @@ export const commands = {
 	 *  so the screen can say so, and the keys made. With `loaded_version`
 	 *  (from `auto_run_accounts_version`) a list that changed since is refused.
 	 */
-	autoRunSaveAccounts: (accounts: Account_Deserialize[], loadedVersion: string | null) => typedError<SavedAccounts, string>(__TAURI_INVOKE("auto_run_save_accounts", { accounts, loadedVersion })),
+	autoRunSaveAccounts: (accounts: Account_Deserialize[], loadedVersion: string | null, environment: string) => typedError<SavedAccounts, string>(__TAURI_INVOKE("auto_run_save_accounts", { accounts, loadedVersion, environment })),
 	autoRunLoadRecipe: (organization: string, project: string) => typedError<{
 	/**  Where a fresh browser goes first. Absolute, http or https. */
 	start_url: string,
@@ -1184,7 +1184,7 @@ export const commands = {
 	/**  How long a saved session is trusted. */
 	session_minutes: number,
 } | null, string>(__TAURI_INVOKE("auto_run_load_recipe", { organization, project })),
-	autoRunSaveRecipe: (organization: string, project: string, recipe: SignInRecipe_Deserialize) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_recipe", { organization, project, recipe })),
+	autoRunSaveRecipe: (organization: string, project: string, recipe: SignInRecipe_Deserialize, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_recipe", { organization, project, recipe, environment })),
 	autoRunLoadQuirks: (organization: string, project: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_load_quirks", { organization, project })),
 	/**
 	 *  What a supervised run just saved says about the project's quirks: the
@@ -1195,25 +1195,25 @@ export const commands = {
 	 *  A note the person types in, added as theirs. Past the active cap it is
 	 *  refused with the notes worth retiring.
 	 */
-	autoRunAddQuirk: (organization: string, project: string, text: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_add_quirk", { organization, project, text })),
+	autoRunAddQuirk: (organization: string, project: string, text: string, environment: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_add_quirk", { organization, project, text, environment })),
 	/**  A note's text, changed - whoever wrote it. */
-	autoRunEditQuirk: (organization: string, project: string, id: string, text: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_edit_quirk", { organization, project, id, text })),
+	autoRunEditQuirk: (organization: string, project: string, id: string, text: string, environment: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_edit_quirk", { organization, project, id, text, environment })),
 	/**
 	 *  Retired by the person - any note, theirs or an assistant's, with an
 	 *  optional reason. It stays in the file and can be restored.
 	 */
-	autoRunRetireQuirk: (organization: string, project: string, id: string, reason: string | null) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_retire_quirk", { organization, project, id, reason })),
+	autoRunRetireQuirk: (organization: string, project: string, id: string, reason: string | null, environment: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_retire_quirk", { organization, project, id, reason, environment })),
 	/**  A retired note, back on the active list - refused while that is full. */
-	autoRunRestoreQuirk: (organization: string, project: string, id: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_restore_quirk", { organization, project, id })),
+	autoRunRestoreQuirk: (organization: string, project: string, id: string, environment: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_restore_quirk", { organization, project, id, environment })),
 	/**  A note removed from the file altogether. */
-	autoRunDeleteQuirk: (organization: string, project: string, id: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_delete_quirk", { organization, project, id })),
+	autoRunDeleteQuirk: (organization: string, project: string, id: string, environment: string) => typedError<Quirk_Serialize[], string>(__TAURI_INVOKE("auto_run_delete_quirk", { organization, project, id, environment })),
 	/**
 	 *  The project's areas and its address switch, as the Areas dialog shows
 	 *  them. A project with no file reads as no areas, switch on.
 	 */
 	autoRunLoadNav: (organization: string, project: string) => typedError<NavView, string>(__TAURI_INVOKE("auto_run_load_nav", { organization, project })),
 	/**  "Scripts may open pages by address", saved the moment it is flipped. */
-	autoRunSetDirectUrls: (organization: string, project: string, allowed: boolean) => typedError<NavView, string>(__TAURI_INVOKE("auto_run_set_direct_urls", { organization, project, allowed })),
+	autoRunSetDirectUrls: (organization: string, project: string, allowed: boolean, environment: string) => typedError<NavView, string>(__TAURI_INVOKE("auto_run_set_direct_urls", { organization, project, allowed, environment })),
 	/**
 	 *  The project's own save words (Setup, Save words), replaced as a whole
 	 *  list. The built-in words are not in it and cannot be removed.
@@ -1228,12 +1228,12 @@ export const commands = {
 	 *  Forget one area, by name. The module's other areas stay. The dialog
 	 *  asks first.
 	 */
-	autoRunRemoveModulePath: (organization: string, project: string, area: string) => typedError<NavView, string>(__TAURI_INVOKE("auto_run_remove_module_path", { organization, project, area })),
+	autoRunRemoveModulePath: (organization: string, project: string, area: string, environment: string) => typedError<NavView, string>(__TAURI_INVOKE("auto_run_remove_module_path", { organization, project, area, environment })),
 	/**
 	 *  Put back the path an assistant's repair replaced, and clear its note
 	 *  (`area_repair::put_old_path_back`). Nothing is replayed: Try checks it.
 	 */
-	autoRunPutOldAreaPathBack: (organization: string, project: string, area: string) => typedError<NavView, string>(__TAURI_INVOKE("auto_run_put_old_area_path_back", { organization, project, area })),
+	autoRunPutOldAreaPathBack: (organization: string, project: string, area: string, environment: string) => typedError<NavView, string>(__TAURI_INVOKE("auto_run_put_old_area_path_back", { organization, project, area, environment })),
 	/**
 	 *  Sign the named account in, in the open browser. Used before a case's
 	 *  first step, and by the `sign_in` action in the middle of one. An account
@@ -1253,7 +1253,7 @@ export const commands = {
 	 *  types... to avoid precision loss"), and a count of files removed from a
 	 *  handful of cases never comes close to needing 64 bits.
 	 */
-	autoRunClearScripts: (caseIds: number[]) => typedError<number, string>(__TAURI_INVOKE("auto_run_clear_scripts", { caseIds })),
+	autoRunClearScripts: (caseIds: number[], environment: string) => typedError<number, string>(__TAURI_INVOKE("auto_run_clear_scripts", { caseIds, environment })),
 	/**
 	 *  Remove every saved run and screenshot from this machine, for the
 	 *  "Clear results" button on the (development-only) Auto Test toolbar.
@@ -1262,7 +1262,7 @@ export const commands = {
 	 * 
 	 *  Returns `u32` for the same reason `auto_run_clear_scripts` does.
 	 */
-	autoRunClearRuns: () => typedError<number, string>(__TAURI_INVOKE("auto_run_clear_runs")),
+	autoRunClearRuns: (environment: string) => typedError<number, string>(__TAURI_INVOKE("auto_run_clear_runs", { environment })),
 	/**
 	 *  Run the selection unattended and return the finished run. Progress
 	 *  arrives as `ReplayProgress` events while this is pending. `account`
@@ -1405,9 +1405,15 @@ export const commands = {
 	account: string,
 	changes: string[],
 	offer_reset_switch: boolean,
+	/**
+	 *  The environment this proposal was read for, and when it was made:
+	 *  both go back with Approve and Reject. Neither is shown.
+	 */
+	environment: string,
+	proposed_ms: number | null,
 } | null, string>(__TAURI_INVOKE("auto_run_sign_in_proposal", { organization, project })),
-	autoRunApproveSignInProposal: (organization: string, project: string, turnOnReset: boolean) => typedError<null, string>(__TAURI_INVOKE("auto_run_approve_sign_in_proposal", { organization, project, turnOnReset })),
-	autoRunRejectSignInProposal: (organization: string, project: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_reject_sign_in_proposal", { organization, project })),
+	autoRunApproveSignInProposal: (organization: string, project: string, turnOnReset: boolean, environment: string, proposedMs: number | null) => typedError<null, string>(__TAURI_INVOKE("auto_run_approve_sign_in_proposal", { organization, project, turnOnReset, environment, proposedMs })),
+	autoRunRejectSignInProposal: (organization: string, project: string, environment: string, proposedMs: number | null) => typedError<null, string>(__TAURI_INVOKE("auto_run_reject_sign_in_proposal", { organization, project, environment, proposedMs })),
 	autoRunWaitingItems: (organization: string, project: string) => typedError<WaitingItems, string>(__TAURI_INVOKE("auto_run_waiting_items", { organization, project })),
 	autoRunPublish: (organization: string, project: string, pbiId: number, runId: string, runName: string, cases: PublishCase[]) => typedError<PublishResult, AdoError>(__TAURI_INVOKE("auto_run_publish", { organization, project, pbiId, runId, runName, cases })),
 	/**
@@ -2103,7 +2109,7 @@ export const commands = {
 	 */
 	writingStyleReadFile: (path: string) => typedError<string, string>(__TAURI_INVOKE("writing_style_read_file", { path })),
 	apiTemplatesOverview: (organization: string, project: string) => typedError<TemplatesOverview_Serialize, string>(__TAURI_INVOKE("api_templates_overview", { organization, project })),
-	apiTemplatesRemove: (organization: string, project: string, id: string) => typedError<null, string>(__TAURI_INVOKE("api_templates_remove", { organization, project, id })),
+	apiTemplatesRemove: (organization: string, project: string, id: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("api_templates_remove", { organization, project, id, environment })),
 	apiTemplatesRemoveFlow: (organization: string, project: string, id: string) => typedError<null, string>(__TAURI_INVOKE("api_templates_remove_flow", { organization, project, id })),
 	apiTemplatesOpenFlow: (organization: string, project: string, id: string, palette: PagePalette) => typedError<null, string>(__TAURI_INVOKE("api_templates_open_flow", { organization, project, id, palette })),
 	apiTemplatesExport: (organization: string, project: string, path: string) => typedError<TemplatesExportResult, string>(__TAURI_INVOKE("api_templates_export", { organization, project, path })),
@@ -2123,7 +2129,7 @@ export const commands = {
 	 *  Removes a fixture and its run history - the person's, as removing a
 	 *  template is. What it made stays in the record of test-made drafts.
 	 */
-	apiFixtureRemove: (organization: string, project: string, id: string) => typedError<null, string>(__TAURI_INVOKE("api_fixture_remove", { organization, project, id })),
+	apiFixtureRemove: (organization: string, project: string, id: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("api_fixture_remove", { organization, project, id, environment })),
 	/**
 	 *  The record entries Clean up test-made drafts would offer: those of
 	 *  `environment` named with `prefix` and at least `older_than_days` old,
@@ -9101,6 +9107,12 @@ export type SignInProposalView = {
 	account: string,
 	changes: string[],
 	offer_reset_switch: boolean,
+	/**
+	 *  The environment this proposal was read for, and when it was made:
+	 *  both go back with Approve and Reject. Neither is shown.
+	 */
+	environment: string,
+	proposed_ms: number | null,
 };
 
 export type SignInRecipe = SignInRecipe_Serialize | SignInRecipe_Deserialize;

@@ -403,7 +403,7 @@ test("Remove asks first, names the template and its effect, then removes it", as
   expect(calls.find((c) => c.cmd === "api_templates_remove")?.args).toEqual({
     organization: "acme",
     project: "proj",
-    id: "pms-create-draft-cycle",
+    id: "pms-create-draft-cycle", environment: "",
   });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   // The list is read again after a removal.

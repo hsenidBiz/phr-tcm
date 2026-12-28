@@ -299,7 +299,7 @@ export default function AreasDialog({
   };
 
   const remove = useMutation({
-    mutationFn: (area: string) => unwrapStr(commands.autoRunRemoveModulePath(org, project, area)),
+    mutationFn: (area: string) => unwrapStr(commands.autoRunRemoveModulePath(org, project, area, setUpIn())),
     onSuccess: (view) => {
       qc.setQueryData(navKey, view);
       setConfirming(null);
@@ -309,7 +309,7 @@ export default function AreasDialog({
 
   /** Put back the path an assistant's repair replaced; the note goes with it. */
   const putBack = useMutation({
-    mutationFn: (area: string) => unwrapStr(commands.autoRunPutOldAreaPathBack(org, project, area)),
+    mutationFn: (area: string) => unwrapStr(commands.autoRunPutOldAreaPathBack(org, project, area, setUpIn())),
     onSuccess: (view, area) => {
       qc.setQueryData(navKey, view);
       setTried((t) => {
@@ -323,7 +323,7 @@ export default function AreasDialog({
   });
 
   const setDirect = useMutation({
-    mutationFn: (allowed: boolean) => unwrapStr(commands.autoRunSetDirectUrls(org, project, allowed)),
+    mutationFn: (allowed: boolean) => unwrapStr(commands.autoRunSetDirectUrls(org, project, allowed, setUpIn())),
     onSuccess: (view) => qc.setQueryData(navKey, view),
     onError: (e) => setProblem(message(e)),
   });

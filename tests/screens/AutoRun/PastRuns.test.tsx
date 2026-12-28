@@ -864,3 +864,21 @@ test("a switch of environment takes back the Clear results question", async () =
   expect(calls).not.toContain("auto_run_clear_runs");
   localStorage.removeItem("tcm-v2-active-env");
 });
+
+test("Clear results names the environment the runs were read for", async () => {
+  setActiveEnvId("env-a");
+  let sent: unknown = null;
+  renderPastRuns([runOf()], 7, (cmd, args) => {
+    if (cmd === "auto_run_clear_runs") {
+      sent = args;
+      return 1;
+    }
+    return null;
+  });
+  const clear = await screen.findByRole("button", { name: "Clear results" });
+  await waitFor(() => expect(clear).toBeEnabled());
+  fireEvent.click(clear);
+  fireEvent.click(await screen.findByRole("button", { name: "Clear 1 run" }));
+  await waitFor(() => expect(sent).toEqual({ environment: "env-a" }));
+  localStorage.removeItem("tcm-v2-active-env");
+});

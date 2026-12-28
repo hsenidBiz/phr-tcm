@@ -10,6 +10,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/modal";
 import { cn } from "../../lib/cn";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { pagePalette } from "../../lib/reportTheme";
@@ -162,7 +163,7 @@ export default function PastRuns({
    * so before this ever runs. Shown wherever Auto Test is (dev, or
    * unlocked); the tab is gated in one place, so no gating here. */
   const clearRuns = useMutation({
-    mutationFn: () => unwrapStr(commands.autoRunClearRuns()),
+    mutationFn: () => unwrapStr(commands.autoRunClearRuns(activeEnvIdSnapshot())),
     onSuccess: async (removed) => {
       setClearOpen(false);
       await invalidateRuns(queryClient);

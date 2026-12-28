@@ -331,6 +331,7 @@ export default function AutoRun({
    * the test-case JSON importer does. */
   const importScripts = useMutation({
     mutationFn: async () => {
+      const askedIn = activeEnvIdSnapshot();
       const path = await pickInSameEnvironment(() =>
         open({
           multiple: false,
@@ -338,7 +339,7 @@ export default function AutoRun({
         }),
       );
       if (typeof path !== "string") return null;
-      const r = await commands.autoRunImportScripts(org, project, path);
+      const r = await commands.autoRunImportScripts(org, project, path, askedIn);
       if (r.status === "error") throw new Error(r.error);
       return r.data;
     },
@@ -656,7 +657,7 @@ export default function AutoRun({
    * an error - `store::clear_scripts` skips it - so this always hands over
    * the full list rather than just the ones the rows show as scripted. */
   const clearScripts = useMutation({
-    mutationFn: () => unwrapStr(commands.autoRunClearScripts(rows.map((c) => c.id))),
+    mutationFn: () => unwrapStr(commands.autoRunClearScripts(rows.map((c) => c.id), activeEnvIdSnapshot())),
     onSuccess: async (removed) => {
       setClearScriptsOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["autorun-script"] });

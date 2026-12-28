@@ -11,6 +11,7 @@ import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Modal } from "../../components/ui/modal";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { IconCancel, IconImport } from "../../lib/actionIcons";
 import { copyRefusalText } from "../../lib/copyRefusal";
 import { isEnvironmentScopedKey } from "../../lib/environments";
@@ -34,6 +35,7 @@ export default function ImportScriptsDialog({
 }) {
   // The question names the environment as it was: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const qc = useQueryClient();
   const titleId = useId();
   const [replace, setReplace] = useState(false);
@@ -56,7 +58,7 @@ export default function ImportScriptsDialog({
     setProblem("");
     setBusy(true);
     try {
-      const r = await commands.autoRunImportFolder(folder, replace);
+      const r = await commands.autoRunImportFolder(folder, replace, setUpIn());
       if (r.status === "error") {
         setProblem(copyRefusalText(r.error));
         return;

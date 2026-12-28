@@ -130,7 +130,7 @@ test("forget_map_asks_then_calls_the_command_and_refreshes", async () => {
   expect(calls.find((c) => c.cmd === "auto_run_forget_map_area")?.args).toEqual({
     organization: "acme",
     project: "Web",
-    area: "Leave Apply",
+    area: "Leave Apply", environment: "",
   });
   expect(screen.getByRole("listitem", { name: "Payroll" })).toBeInTheDocument();
 });

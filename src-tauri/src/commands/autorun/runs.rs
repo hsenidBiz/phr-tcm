@@ -2,14 +2,15 @@
 
 use crate::autorun::store;
 use crate::autorun::{CaseScript, LocalRun};
+use crate::commands::run_environment::change_shown;
 use super::*;
 
 #[tauri::command]
 #[specta::specta]
-pub fn auto_run_save_run(app: tauri::AppHandle, run: LocalRun) -> Result<(), String> {
+pub fn auto_run_save_run(app: tauri::AppHandle, run: LocalRun, environment: String) -> Result<(), String> {
     let root = root(&app)?;
     let ids: Vec<i32> = run.cases.iter().map(|c| c.case_id).collect();
-    save_run_at(&root, run)?;
+    change_shown(&root, &environment, || save_run_at(&root, run))?;
     release_stepped_run(&ids);
     Ok(())
 }
@@ -298,10 +299,15 @@ pub async fn refuse_while_a_run_is_going() -> Result<(), String> {
 /// handful of cases never comes close to needing 64 bits.
 #[tauri::command]
 #[specta::specta]
-pub async fn auto_run_clear_scripts(app: tauri::AppHandle, case_ids: Vec<i32>) -> Result<u32, String> {
+pub async fn auto_run_clear_scripts(app: tauri::AppHandle, case_ids: Vec<i32>, environment: String) -> Result<u32, String> {
     refuse_while_a_run_is_going().await?;
-    let removed = store::clear_scripts(&root(&app)?, &case_ids)?;
-    Ok(removed as u32)
+    clear_scripts_shown(&root(&app)?, &case_ids, &environment)
+}
+
+/// The removal of `auto_run_clear_scripts`: the scripts the person was
+/// looking at, or nothing.
+pub fn clear_scripts_shown(root: &std::path::Path, case_ids: &[i32], environment: &str) -> Result<u32, String> {
+    change_shown(root, environment, || Ok(store::clear_scripts(root, case_ids)? as u32))
 }
 
 /// Remove every saved run and screenshot from this machine, for the
@@ -312,8 +318,13 @@ pub async fn auto_run_clear_scripts(app: tauri::AppHandle, case_ids: Vec<i32>) -
 /// Returns `u32` for the same reason `auto_run_clear_scripts` does.
 #[tauri::command]
 #[specta::specta]
-pub async fn auto_run_clear_runs(app: tauri::AppHandle) -> Result<u32, String> {
+pub async fn auto_run_clear_runs(app: tauri::AppHandle, environment: String) -> Result<u32, String> {
     refuse_while_a_run_is_going().await?;
-    let removed = store::clear_runs(&root(&app)?)?;
-    Ok(removed as u32)
+    clear_runs_shown(&root(&app)?, &environment)
+}
+
+/// The removal of `auto_run_clear_runs`: the runs the person was looking at,
+/// or nothing.
+pub fn clear_runs_shown(root: &std::path::Path, environment: &str) -> Result<u32, String> {
+    change_shown(root, environment, || Ok(store::clear_runs(root)? as u32))
 }

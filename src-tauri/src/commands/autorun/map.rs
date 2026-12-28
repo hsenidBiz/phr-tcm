@@ -1,6 +1,7 @@
 //! The area map and the saved components, as the screens read them.
 
 use super::*;
+use crate::commands::run_environment::change_shown;
 
 /// One area of the discovery map, as the Discovery card shows it.
 #[derive(serde::Serialize, specta::Type, Clone, Debug, PartialEq)]
@@ -74,8 +75,12 @@ pub fn auto_run_forget_map_area(
     organization: String,
     project: String,
     area: String,
+    environment: String,
 ) -> Result<(), String> {
-    crate::autorun::discovery_map::forget_area(&root(&app)?, &organization, &project, &area)
+    let root = root(&app)?;
+    change_shown(&root, &environment, || {
+        crate::autorun::discovery_map::forget_area(&root, &organization, &project, &area)
+    })
 }
 
 /// Reset map in the Discovery window, offered when the map cannot be read:
@@ -83,8 +88,11 @@ pub fn auto_run_forget_map_area(
 /// empty map. Hands back where it was moved, project-relative.
 #[tauri::command]
 #[specta::specta]
-pub fn auto_run_reset_map(app: tauri::AppHandle, organization: String, project: String) -> Result<Option<String>, String> {
-    crate::autorun::discovery_map::reset_map(&root(&app)?, &organization, &project, crate::autorun::sessions::now_ms())
+pub fn auto_run_reset_map(app: tauri::AppHandle, organization: String, project: String, environment: String) -> Result<Option<String>, String> {
+    let root = root(&app)?;
+    change_shown(&root, &environment, || {
+        crate::autorun::discovery_map::reset_map(&root, &organization, &project, crate::autorun::sessions::now_ms())
+    })
 }
 
 /// The project's last mapping run's summary, for the Discovery dialog:
@@ -164,8 +172,12 @@ pub fn auto_run_remove_component(
     organization: String,
     project: String,
     name: String,
+    environment: String,
 ) -> Result<String, String> {
-    let removed = crate::autorun::components::remove_unused(&root(&app)?, &organization, &project, &name)?;
+    let root = root(&app)?;
+    let removed = change_shown(&root, &environment, || {
+        crate::autorun::components::remove_unused(&root, &organization, &project, &name)
+    })?;
     crate::applog::info(format!("Auto Test component {removed} removed"));
     Ok(removed)
 }
@@ -175,6 +187,7 @@ pub fn auto_run_remove_component(
 /// moved, project-relative.
 #[tauri::command]
 #[specta::specta]
-pub fn auto_run_reset_components(app: tauri::AppHandle, organization: String, project: String) -> Result<String, String> {
-    crate::autorun::components::reset_components(&root(&app)?, &organization, &project)
+pub fn auto_run_reset_components(app: tauri::AppHandle, organization: String, project: String, environment: String) -> Result<String, String> {
+    let root = root(&app)?;
+    change_shown(&root, &environment, || crate::autorun::components::reset_components(&root, &organization, &project))
 }

@@ -312,7 +312,7 @@ export default function AccountsDialog({
       // Answers the keys that are already accounts and need a Replace
       // answer; the rest are written. A pick with no password and no
       // default refuses the WHOLE call, in a sentence naming the key.
-      const confirm = await unwrapStr(commands.envAddProposals(picks, []));
+      const confirm = await unwrapStr(commands.envAddProposals(picks, [], setUpIn()));
       const added = picks.map((p) => p.key).filter((k) => !confirm.includes(k));
       await takeAdded(added);
       // What went in is no longer a pick; a key waiting on its answer stays
@@ -356,6 +356,7 @@ export default function AccountsDialog({
         commands.envAddProposals(
           asking.picks.filter((p) => yes.includes(p.key)),
           yes,
+          setUpIn(),
         ),
       );
       await takeAdded(yes);
@@ -412,7 +413,7 @@ export default function AccountsDialog({
   const fillProposals = () =>
     askThenFill(async () => {
       await fill(
-        () => unwrapStr(commands.envFillProposalPasswords(dbReadAccessOn())),
+        () => unwrapStr(commands.envFillProposalPasswords(dbReadAccessOn(), setUpIn())),
         () => qc.invalidateQueries({ queryKey: PROPOSALS_KEY }),
         setProposalProblem,
       );
@@ -441,7 +442,7 @@ export default function AccountsDialog({
         return;
       }
       const ran = await fill(
-        () => unwrapStr(commands.envFillAccountPasswords([], dbReadAccessOn())),
+        () => unwrapStr(commands.envFillAccountPasswords([], dbReadAccessOn(), setUpIn())),
         () => qc.invalidateQueries({ queryKey: ["autorun-accounts"] }),
         setProblem,
       );
@@ -452,7 +453,7 @@ export default function AccountsDialog({
     setProposalProblem("");
     setBusy(true);
     try {
-      await unwrapStr(commands.envDismissProposals());
+      await unwrapStr(commands.envDismissProposals(setUpIn()));
       setPicked(new Set());
       setTyped({});
       setOpened(new Set());
@@ -517,7 +518,7 @@ export default function AccountsDialog({
   const save = useMutation({
     mutationFn: async () => {
       const sent = rows ?? [];
-      const done = await unwrapStr(commands.autoRunSaveAccounts(sent, loadedVersion.current));
+      const done = await unwrapStr(commands.autoRunSaveAccounts(sent, loadedVersion.current, setUpIn()));
       return { ...done, sent };
     },
     onSuccess: async ({ dropped, made, sent }) => {

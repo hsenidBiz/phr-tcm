@@ -177,7 +177,7 @@ test("importing scripts sends the picked file's path, and the badge updates", as
   chooseFromMore("Import scripts");
 
   await waitFor(() => expect(receivedArgs).not.toBeNull());
-  expect(receivedArgs).toEqual({ organization: "acme", project: "Web", path: "C:\\scripts.json" });
+  expect(receivedArgs).toEqual({ organization: "acme", project: "Web", path: "C:\\scripts.json", environment: "" });
   expect(await screen.findByText(/imported 1 script/i)).toBeInTheDocument();
 });
 

@@ -8,6 +8,7 @@
 // components themselves are Rust's (`autorun/components.rs`).
 
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
 import { commands, type ComponentsView, type ComponentView } from "../../bindings";
@@ -214,6 +215,7 @@ export default function ComponentsDialog({
 }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const headingId = useId();
   const qc = useQueryClient();
   const view = useComponents(org, project);
@@ -228,7 +230,7 @@ export default function ComponentsDialog({
     setProblem(null);
     setBusy(true);
     try {
-      await unwrapStr(commands.autoRunRemoveComponent(org, project, name));
+      await unwrapStr(commands.autoRunRemoveComponent(org, project, name, setUpIn()));
     } catch (e) {
       setProblem(message(e));
     }
@@ -243,7 +245,7 @@ export default function ComponentsDialog({
     setProblem(null);
     setBusy(true);
     try {
-      setMovedTo(await unwrapStr(commands.autoRunResetComponents(org, project)));
+      setMovedTo(await unwrapStr(commands.autoRunResetComponents(org, project, setUpIn())));
     } catch (e) {
       setProblem(message(e));
     }

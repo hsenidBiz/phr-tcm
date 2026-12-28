@@ -7,6 +7,7 @@
 
 import { useModule } from "../../lib/modules";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "../../lib/toast";
@@ -103,6 +104,7 @@ function ScriptEditorBody({
 }: ScriptEditorProps & { onPulled: () => void }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const queryClient = useQueryClient();
   // Copying to or from another environment needs one to copy with.
   const environments = useEnvironments();
@@ -322,7 +324,7 @@ function ScriptEditorBody({
       ...(existing.data?.ignore_page_errors?.length ? { ignore_page_errors: existing.data.ignore_page_errors } : {}),
       // Kept records the case needs are the assistant's to declare; the editor carries them through.
       ...(keptNeeds.length ? { needs_records: keptNeeds } : {}),
-    });
+    }, setUpIn());
     if (r.status === "error") {
       toast.error(`Could not save the script: ${r.error}`);
       return;

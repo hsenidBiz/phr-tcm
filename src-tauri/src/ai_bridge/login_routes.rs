@@ -6,6 +6,7 @@
 use super::*;
 use crate::autorun::account_lookup::{NoRows, LIST_LIMIT};
 use crate::autorun::setup_find::RowSource;
+use crate::autorun::account_lookup::FIX_BY_TOOL;
 use crate::commands::environments::{
     add_logins_for, fill_accounts_for, fill_db_change_for, list_logins_for, require_test, SEARCH_LIMIT,
     SEARCH_TOO_LONG, TOO_MANY_LOGINS,
@@ -159,7 +160,7 @@ async fn sync_for<S: RowSource>(
             ),
         );
     }
-    match fill_accounts_for(root, env, rows, &keys).await {
+    match fill_accounts_for(root, env, rows, &keys, FIX_BY_TOOL).await {
         Ok(counts) => {
             if counts.updated > 0 {
                 crate::autorun::data_changed::notify(root, AutorunDataKind::Accounts);
@@ -196,7 +197,7 @@ async fn logins_for<S: RowSource>(root: &Path, env: &Environment, rows: Result<&
     if let Err(refused) = test_only(env).and_then(|_| logins_column(root, env)) {
         return refused;
     }
-    match list_logins_for(root, env, rows, &asked.search).await {
+    match list_logins_for(root, env, rows, &asked.search, FIX_BY_TOOL).await {
         Ok(list) => (200, serde_json::json!(list).to_string()),
         Err(why) => (409, why),
     }
@@ -230,7 +231,7 @@ async fn add_for<S: RowSource>(root: &Path, env: &Environment, rows: Result<&S, 
     if let Err(refused) = test_only(env).and_then(|_| logins_column(root, env)) {
         return refused;
     }
-    let (counts, appended) = match add_logins_for(root, env, rows, &asked.logins).await {
+    let (counts, appended) = match add_logins_for(root, env, rows, &asked.logins, FIX_BY_TOOL).await {
         Ok(done) => done,
         Err(why) => return (409, why),
     };

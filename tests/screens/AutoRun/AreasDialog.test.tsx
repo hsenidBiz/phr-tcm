@@ -113,7 +113,7 @@ test("Remove asks first, and only the confirm removes", async () => {
   expect(screen.getByText("Remove the area Leave?")).toBeInTheDocument();
   expect(removed).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-  await waitFor(() => expect(removed).toEqual([{ organization: "acme", project: "Web", area: "Leave" }]));
+  await waitFor(() => expect(removed).toEqual([{ organization: "acme", project: "Web", area: "Leave", environment: "" }]));
   expect(await screen.findByText(/No areas yet/)).toBeInTheDocument();
 });
 
@@ -148,7 +148,7 @@ test("the address switch saves the moment it is flipped", async () => {
   await waitFor(() => expect(sw).toBeEnabled());
   expect(sw).toHaveAttribute("aria-checked", "true");
   fireEvent.click(sw);
-  await waitFor(() => expect(sets).toEqual([{ organization: "acme", project: "Web", allowed: false }]));
+  await waitFor(() => expect(sets).toEqual([{ organization: "acme", project: "Web", allowed: false, environment: "" }]));
   await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
 });
 
@@ -695,7 +695,7 @@ test("Re-record, Try and Remove act on that area, not on its module", async () =
   await screen.findByRole("button", { name: "Stop" });
   expect(calls).toEqual([
     { cmd: "auto_run_try_module_path", organization: "acme", project: "Web", area: "Manage Cycle", account: "hr.admin", browserName: "edge", environment: "" },
-    { cmd: "auto_run_remove_module_path", organization: "acme", project: "Web", area: "Manage Cycle" },
+    { cmd: "auto_run_remove_module_path", organization: "acme", project: "Web", area: "Manage Cycle", environment: "" },
     { cmd: "auto_run_record_start", organization: "acme", project: "Web", module: "PMS", area: "Cycle Setup", account: "hr.admin", browserName: "edge", environment: "" },
   ]);
 });
@@ -735,7 +735,7 @@ test("an area an assistant repaired says why, and Put old path back restores it"
   // Only the repaired area offers it.
   expect(screen.queryByRole("button", { name: "Put old path back for Manage Cycle" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Put old path back for Leave" }));
-  await waitFor(() => expect(calls).toEqual([{ organization: "acme", project: "Web", area: "Leave" }]));
+  await waitFor(() => expect(calls).toEqual([{ organization: "acme", project: "Web", area: "Leave", environment: "" }]));
   expect(await screen.findByText('link "Leave" › link "Apply Leave"')).toBeInTheDocument();
   expect(screen.queryByText(/Path repaired by an assistant/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Put old path back/ })).not.toBeInTheDocument();

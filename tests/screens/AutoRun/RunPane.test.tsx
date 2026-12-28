@@ -1621,3 +1621,26 @@ test("every start names the environment the pane was opened in", async () => {
   await waitFor(() => expect(sent.map((s) => s[0])).toContain("auto_run_step"));
   expect(sent).toEqual(names.map((n) => [n, "env-a"]));
 });
+
+// "Sign in again" means afresh. With the saved session not dropped, signing
+// in would quietly use it: the refusal is shown and nothing is signed in.
+test("a saved session that could not be dropped is said, and nothing signs in", async () => {
+  const said = "The environment changed, so nothing was started. Check the environment and start again.";
+  let signIns = 0;
+  mockIPC((cmd) => {
+    if (cmd === "auto_run_load_script") return { case_id: 1, title: "s", steps: STEPS, account: "hr.admin" };
+    if (cmd === "auto_run_sign_in") {
+      signIns += 1;
+      return { ok: false, detail: "the password was refused", used_saved_session: false, steps: [] };
+    }
+    if (cmd === "auto_run_forget_session") throw said;
+    if (cmd === "auto_run_new_id") return "run-1";
+    return null;
+  });
+  renderPane([{ id: 1, title: "Leave request" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  expect(await screen.findByText("the password was refused")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+  expect(await screen.findByText(said)).toBeInTheDocument();
+  expect(signIns).toBe(1);
+});
