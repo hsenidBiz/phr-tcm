@@ -231,6 +231,16 @@ export const aiBridge: Screen = {
         "The working repositories, their AI tools switches and the list of databases are the same in every environment.",
     },
     {
+      id: "assistant-env-switch",
+      shot: TAB,
+      group: "environment",
+      locate: { role: "switch", name: "Let the assistant switch environments" },
+      name: "Let the assistant switch environments",
+      does:
+        "On to begin with. A connected assistant can then change the active environment, only to one marked **Test environment**, and a message says which assistant switched and where to. It can never create, edit or delete an environment. " +
+        "The switch is refused while something is running, while another assistant is working, or while you have unsaved work open. Turn this off to keep switching to yourself.",
+    },
+    {
       id: "edit-environments",
       shot: TAB,
       group: "environment",
