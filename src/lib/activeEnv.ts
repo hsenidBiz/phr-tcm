@@ -85,6 +85,21 @@ export function setActiveEnvId(id: string): void {
   notify();
 }
 
+let adoptions = 0;
+
+/** How many times this window has taken on an environment from Rust. */
+export function adoptionSnapshot(): number {
+  return adoptions;
+}
+
+/** The window has taken on an environment: its settings are to be sent
+ * again even when nothing they say has changed, because Rust waits for them
+ * after a switch. */
+export function noteAdoption(): void {
+  adoptions += 1;
+  notify();
+}
+
 /** Where a per-environment switch is stored for the active environment
  * (`base:<id>`), or `base` itself while none is known. */
 export function envScopedKey(base: string): string {
@@ -127,3 +142,7 @@ export function noteEnvironments(view: EnvListView): void {
   migrateBridgeSwitches(view);
   if (view.active && view.environments.some((e) => e.id === view.active)) setActiveEnvId(view.active);
 }
+
+/** What is said when something open is closed because the environment
+ * changed under it. */
+export const CLOSED_BY_SWITCH = "The environment changed, so this was closed without saving.";

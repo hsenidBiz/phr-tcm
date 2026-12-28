@@ -95,6 +95,9 @@ pub struct AppSettings {
     /// The folders the test case generation skill is set up for
     /// (`skill_folders`). A bad stored list reads as empty.
     pub skill_folders: Vec<crate::skill_folders::SkillFolder>,
+    /// "Let the assistant switch environments" (to test environments only).
+    /// On unless the person turns it off; no tool changes it.
+    pub assistant_env_switch: bool,
 }
 
 /// The fewest Auto Test browsers that can be allowed at once.
@@ -136,6 +139,7 @@ impl Default for AppSettings {
             page_size: DEFAULT_PAGE,
             autorun_browsers: DEFAULT_AUTORUN_BROWSERS,
             skill_folders: Vec::new(),
+            assistant_env_switch: true,
         }
     }
 }

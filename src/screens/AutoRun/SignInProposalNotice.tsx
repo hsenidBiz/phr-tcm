@@ -12,6 +12,7 @@ import { envKeys } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { IconClear, IconConfirm } from "../../lib/actionIcons";
+import { useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -27,6 +28,8 @@ export default function SignInProposalNotice({ org, project }: { org: string; pr
   });
   const [turnOnReset, setTurnOnReset] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Ticked for the environment before: not for this one's proposal.
+  useOnEnvironmentSwitch(() => setTurnOnReset(false));
 
   if (proposal.isError) return <p className="text-xs text-danger">The assistant's proposed sign-in could not be read</p>;
   const p = proposal.data;
@@ -48,7 +51,7 @@ export default function SignInProposalNotice({ org, project }: { org: string; pr
   const approve = async () => {
     setBusy(true);
     try {
-      await unwrapStr(commands.autoRunApproveSignInProposal(org, project, turnOnReset));
+      await unwrapStr(commands.autoRunApproveSignInProposal(org, project, turnOnReset, p.environment, p.proposed_ms));
       toast.success("Sign-in recipe saved.");
       await settle(turnOnReset);
       setTurnOnReset(false);
@@ -59,6 +62,10 @@ export default function SignInProposalNotice({ org, project }: { org: string; pr
       if (said.startsWith(SAVED_BUT_SWITCH_STAYED_OFF)) {
         await settle(true);
         setTurnOnReset(false);
+      } else {
+        // Nothing was saved: it may be another proposal by now.
+        await qc.invalidateQueries({ queryKey: proposalKey });
+        setTurnOnReset(false);
       }
     } finally {
       setBusy(false);
@@ -68,11 +75,13 @@ export default function SignInProposalNotice({ org, project }: { org: string; pr
   const reject = async () => {
     setBusy(true);
     try {
-      await unwrapStr(commands.autoRunRejectSignInProposal(org, project));
+      await unwrapStr(commands.autoRunRejectSignInProposal(org, project, p.environment, p.proposed_ms));
       await settle(false);
       setTurnOnReset(false);
     } catch (e) {
       toast.error(message(e));
+      await qc.invalidateQueries({ queryKey: proposalKey });
+      setTurnOnReset(false);
     } finally {
       setBusy(false);
     }

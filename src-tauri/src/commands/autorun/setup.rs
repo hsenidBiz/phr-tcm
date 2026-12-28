@@ -25,12 +25,17 @@ pub async fn auto_run_check_preconditions(
     project: String,
     case_id: i32,
     db_read_access: bool,
+    environment: String,
 ) -> Result<crate::autorun::preconditions::PreconditionCheck, String> {
     let db_read_access = crate::autorun::preconditions::read_access(db_read_access);
     let root = root(&app)?;
     // A watched case starts here: the last case's tabs are closed, even
     // when it is the same case started again.
-    if let Some(session) = SESSION.lock().await.as_mut() {
+    // Looked at under the slot lock, which a switch takes: the pane starts a
+    // case only with its browser open, and a switch is refused while it is.
+    let mut slot = SESSION.lock().await;
+    crate::commands::run_environment::refuse_if_moved(&root, &environment)?;
+    if let Some(session) = slot.as_mut() {
         session.cdp.close_other_tabs().await;
         session.tabs_case = Some(case_id);
         // The person starting a case in this browser makes it theirs.
@@ -38,6 +43,8 @@ pub async fn auto_run_check_preconditions(
         session.used_otherwise();
         note_session_use();
     }
+    // Not held over the setup, which needs it (`make_way_for_setup`).
+    drop(slot);
     let secrets = std::sync::Arc::clone(&app.state::<crate::db::DbSecrets>().0);
     let mut checked = crate::autorun::preconditions::check_script(&root, &organization, &project, case_id, || {
         crate::autorun::preconditions::for_run(&root, Some(secrets.as_ref()), db_read_access)

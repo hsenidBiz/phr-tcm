@@ -86,7 +86,7 @@ pub async fn env_copy_autorun(
     let (done, active) = copy_with(&shared()?, &target_id, &source_key, replace).await?;
     if active {
         use tauri_specta::Event as _;
-        let _ = crate::events::AutorunEnvironmentChanged { env_id: target_id }.emit(&app);
+        let _ = crate::events::AutorunEnvironmentChanged { env_id: target_id, by_assistant: None, allow_failed: Vec::new() }.emit(&app);
     }
     Ok(done)
 }
@@ -277,11 +277,13 @@ pub async fn auto_run_import_folder(
     _app: tauri::AppHandle,
     folder: String,
     replace: bool,
+    environment: String,
 ) -> Result<env_copy::ImportScriptsPlan, String> {
     // Held for reading so a switch cannot change the active environment
     // while the scripts are being written.
     let _no_switch = super::autorun_slots::opening().read().await;
     let target = import_target()?;
+    crate::commands::run_environment::refuse_change_if_moved(&target, &environment)?;
     tauri::async_runtime::spawn_blocking(move || env_copy::import_scripts(Path::new(&folder), &target, replace))
         .await
         .map_err(|_| env_copy::IMPORT_FAILED.to_string())?

@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "../../../src/lib/toast";
 import AreasDialog from "../../../src/screens/AutoRun/AreasDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => {
@@ -112,7 +113,7 @@ test("Remove asks first, and only the confirm removes", async () => {
   expect(screen.getByText("Remove the area Leave?")).toBeInTheDocument();
   expect(removed).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-  await waitFor(() => expect(removed).toEqual([{ organization: "acme", project: "Web", area: "Leave" }]));
+  await waitFor(() => expect(removed).toEqual([{ organization: "acme", project: "Web", area: "Leave", environment: "" }]));
   expect(await screen.findByText(/No areas yet/)).toBeInTheDocument();
 });
 
@@ -147,7 +148,7 @@ test("the address switch saves the moment it is flipped", async () => {
   await waitFor(() => expect(sw).toBeEnabled());
   expect(sw).toHaveAttribute("aria-checked", "true");
   fireEvent.click(sw);
-  await waitFor(() => expect(sets).toEqual([{ organization: "acme", project: "Web", allowed: false }]));
+  await waitFor(() => expect(sets).toEqual([{ organization: "acme", project: "Web", allowed: false, environment: "" }]));
   await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
 });
 
@@ -163,7 +164,7 @@ test("a recording lists each click as it arrives and saves on Stop", async () =>
   });
   await startRecording();
   expect(started).toEqual([
-    { organization: "acme", project: "Web", module: "Leave", area: "Leave", account: "hr.admin", browserName: "edge" },
+    { organization: "acme", project: "Web", module: "Leave", area: "Leave", account: "hr.admin", browserName: "edge", environment: "" },
   ]);
   expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
   await send({ kind: "click", index: 1, readable: 'link "Leave"', detail: "" });
@@ -393,9 +394,11 @@ test("the check after Stop can be cancelled", async () => {
 test("a Try can be cancelled, and a cancelled Try is not shown as the path failing", async () => {
   let resolveTry: ((v: unknown) => void) | null = null;
   let cancels = 0;
-  mount((cmd) => {
+  const tried: unknown[] = [];
+  mount((cmd, args) => {
     if (cmd === "auto_run_load_nav") return { direct_urls: true, modules: [LEAVE] };
     if (cmd === "auto_run_try_module_path") {
+      tried.push(args);
       return new Promise((resolve) => {
         resolveTry = resolve;
       });
@@ -408,6 +411,7 @@ test("a Try can be cancelled, and a cancelled Try is not shown as the path faili
   const tryIt = await screen.findByRole("button", { name: "Try Leave" });
   await waitFor(() => expect(tryIt).toBeEnabled());
   fireEvent.click(tryIt);
+  await waitFor(() => expect(tried).toEqual([expect.objectContaining({ area: "Leave", environment: "" })]));
   fireEvent.click(await screen.findByRole("button", { name: "Cancel trying Leave" }));
   await waitFor(() => expect(cancels).toBe(1));
   await act(async () => {
@@ -582,7 +586,7 @@ test("Record an area asks for the module and the area, and offers the module's n
   fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
   await screen.findByRole("button", { name: "Stop" });
   expect(started).toEqual([
-    { organization: "acme", project: "Web", module: "PMS", area: "Manage Cycle", account: "hr.admin", browserName: "edge" },
+    { organization: "acme", project: "Web", module: "PMS", area: "Manage Cycle", account: "hr.admin", browserName: "edge", environment: "" },
   ]);
 });
 
@@ -619,7 +623,7 @@ test("an area name that is already recorded asks Replace before recording over i
   fireEvent.click(await screen.findByRole("button", { name: "Replace" }));
   await screen.findByRole("button", { name: "Stop" });
   expect(started).toEqual([
-    { organization: "acme", project: "Web", module: "PMS", area: "manage cycle", account: "hr.admin", browserName: "edge" },
+    { organization: "acme", project: "Web", module: "PMS", area: "manage cycle", account: "hr.admin", browserName: "edge", environment: "" },
   ]);
 });
 
@@ -690,9 +694,9 @@ test("Re-record, Try and Remove act on that area, not on its module", async () =
   fireEvent.click(screen.getByRole("button", { name: "Re-record Cycle Setup" }));
   await screen.findByRole("button", { name: "Stop" });
   expect(calls).toEqual([
-    { cmd: "auto_run_try_module_path", organization: "acme", project: "Web", area: "Manage Cycle", account: "hr.admin", browserName: "edge" },
-    { cmd: "auto_run_remove_module_path", organization: "acme", project: "Web", area: "Manage Cycle" },
-    { cmd: "auto_run_record_start", organization: "acme", project: "Web", module: "PMS", area: "Cycle Setup", account: "hr.admin", browserName: "edge" },
+    { cmd: "auto_run_try_module_path", organization: "acme", project: "Web", area: "Manage Cycle", account: "hr.admin", browserName: "edge", environment: "" },
+    { cmd: "auto_run_remove_module_path", organization: "acme", project: "Web", area: "Manage Cycle", environment: "" },
+    { cmd: "auto_run_record_start", organization: "acme", project: "Web", module: "PMS", area: "Cycle Setup", account: "hr.admin", browserName: "edge", environment: "" },
   ]);
 });
 
@@ -731,7 +735,7 @@ test("an area an assistant repaired says why, and Put old path back restores it"
   // Only the repaired area offers it.
   expect(screen.queryByRole("button", { name: "Put old path back for Manage Cycle" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Put old path back for Leave" }));
-  await waitFor(() => expect(calls).toEqual([{ organization: "acme", project: "Web", area: "Leave" }]));
+  await waitFor(() => expect(calls).toEqual([{ organization: "acme", project: "Web", area: "Leave", environment: "" }]));
   expect(await screen.findByText('link "Leave" › link "Apply Leave"')).toBeInTheDocument();
   expect(screen.queryByText(/Path repaired by an assistant/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Put old path back/ })).not.toBeInTheDocument();
@@ -770,4 +774,14 @@ test("searching the Record and try as list narrows it to the matching accounts, 
   fireEvent.click(screen.getByRole("option", { name: "Evelyn Perez (001739) (evelyn1)" }));
   await startRecording();
   expect(calls[0]).toEqual(expect.objectContaining({ account: "evelyn1" }));
+});
+
+test("holds unsaved work once something is typed in the record form", async () => {
+  mount((cmd) => (cmd === "auto_run_load_nav" ? { direct_urls: true, modules: [] } : undefined));
+  await openRecordForm();
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(screen.getByRole("textbox", { name: "Area name" }), { target: { value: "Manage Cycle" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(unsavedWorkHeld()).toBe(false);
 });

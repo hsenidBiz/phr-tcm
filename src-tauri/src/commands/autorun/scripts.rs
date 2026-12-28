@@ -3,6 +3,7 @@
 use crate::autorun::store;
 use crate::autorun::CaseScript;
 use super::*;
+use crate::commands::run_environment::change_shown;
 
 #[tauri::command(async)]
 #[specta::specta]
@@ -29,8 +30,10 @@ pub fn auto_run_save_script(
     organization: String,
     project: String,
     script: CaseScript,
+    environment: String,
 ) -> Result<(), String> {
-    save_script_from_editor(&root(&app)?, &organization, &project, script)
+    let root = root(&app)?;
+    change_shown(&root, &environment, || save_script_from_editor(&root, &organization, &project, script))
 }
 
 /// Said by a save or an import that names no organization or project.
@@ -204,8 +207,9 @@ pub fn save_script_from_editor(
 /// mark and nothing else - the script's actions and repair count stay.
 #[tauri::command]
 #[specta::specta]
-pub fn auto_run_clear_suspected_defect(app: tauri::AppHandle, case_id: i32) -> Result<(), String> {
-    clear_suspected_defect(&root(&app)?, case_id)
+pub fn auto_run_clear_suspected_defect(app: tauri::AppHandle, case_id: i32, environment: String) -> Result<(), String> {
+    let root = root(&app)?;
+    change_shown(&root, &environment, || clear_suspected_defect(&root, case_id))
 }
 
 /// The pure half of [`auto_run_clear_suspected_defect`], so a test can
@@ -252,8 +256,9 @@ pub fn auto_run_flaky_marks(app: tauri::AppHandle) -> Vec<i32> {
 /// published to Azure DevOps.
 #[tauri::command(async)]
 #[specta::specta]
-pub fn auto_run_set_flaky(app: tauri::AppHandle, case_id: i32, flaky: bool) -> Result<(), String> {
-    set_flaky(&root(&app)?, case_id, flaky)
+pub fn auto_run_set_flaky(app: tauri::AppHandle, case_id: i32, flaky: bool, environment: String) -> Result<(), String> {
+    let root = root(&app)?;
+    change_shown(&root, &environment, || set_flaky(&root, case_id, flaky))
 }
 
 /// The pure half of [`auto_run_set_flaky`].
@@ -384,16 +389,23 @@ pub fn plan_at(root: &std::path::Path, scope: impl Into<crate::autorun::RunScope
 /// changed.
 #[tauri::command]
 #[specta::specta]
-pub fn auto_run_save_order(app: tauri::AppHandle, scope: crate::autorun::RunScope, case_ids: Vec<i32>) -> Result<(), String> {
+pub fn auto_run_save_order(
+    app: tauri::AppHandle,
+    scope: crate::autorun::RunScope,
+    case_ids: Vec<i32>,
+    environment: String,
+) -> Result<(), String> {
     // The dialog may order only the cases ticked now: the rest of the saved
     // order is kept.
-    store::save_order_merged(&root(&app)?, scope, &case_ids)
+    let root = root(&app)?;
+    change_shown(&root, &environment, || store::save_order_merged(&root, scope, &case_ids))
 }
 
 /// "Use suggested order": forget the PBI's own order, so the suggested
 /// order is used again.
 #[tauri::command]
 #[specta::specta]
-pub fn auto_run_clear_order(app: tauri::AppHandle, scope: crate::autorun::RunScope) -> Result<(), String> {
-    store::clear_order(&root(&app)?, scope)
+pub fn auto_run_clear_order(app: tauri::AppHandle, scope: crate::autorun::RunScope, environment: String) -> Result<(), String> {
+    let root = root(&app)?;
+    change_shown(&root, &environment, || store::clear_order(&root, scope))
 }

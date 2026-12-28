@@ -11,6 +11,7 @@
 // (`autorun/discovery_map.rs`, `autorun/mapping_summary.rs`).
 
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { commands, type MappingSummary, type MapView } from "../../bindings";
@@ -119,6 +120,7 @@ export default function DiscoveryDialog({
 }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const headingId = useId();
   const qc = useQueryClient();
   const map = useDiscoveryMap(org, project);
@@ -132,7 +134,7 @@ export default function DiscoveryDialog({
     setProblem(null);
     setBusy(true);
     try {
-      await unwrapStr(commands.autoRunForgetMapArea(org, project, area));
+      await unwrapStr(commands.autoRunForgetMapArea(org, project, area, setUpIn()));
     } catch (e) {
       setProblem(message(e));
     }
@@ -147,7 +149,7 @@ export default function DiscoveryDialog({
     setProblem(null);
     setBusy(true);
     try {
-      setMovedTo(await unwrapStr(commands.autoRunResetMap(org, project)));
+      setMovedTo(await unwrapStr(commands.autoRunResetMap(org, project, setUpIn())));
     } catch (e) {
       setProblem(message(e));
     }

@@ -6,6 +6,7 @@
 // has its own order and this does not touch it.
 
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { commands, type AutoRunSuiteRef, type PlanView } from "../../bindings";
 import { Button } from "../../components/ui/button";
@@ -18,6 +19,7 @@ import type { SuiteCase } from "../../lib/suiteOrder";
 import CaseOrderList from "../ManageCases/CaseOrderList";
 import { runScopeOf } from "../../lib/scope";
 import { batchLabel, fetchPlan, pauseLines, planBatches } from "./plan";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 export default function ExecutionOrderDialog({
   org,
@@ -39,6 +41,7 @@ export default function ExecutionOrderDialog({
 }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const titleId = useId();
   const scope = runScopeOf(pbiId, suite);
   const scopeLabel = suite ? `suite ${suite.plan_id}/${suite.suite_id}` : `PBI ${pbiId}`;
@@ -54,6 +57,7 @@ export default function ExecutionOrderDialog({
   /** Counts the questions asked, so an old answer cannot overwrite a newer one. */
   const asked = useRef(0);
   const [order, setOrder] = useState<SuiteCase[]>(cases);
+  const [touched, setTouched] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -80,11 +84,14 @@ export default function ExecutionOrderDialog({
   }, []);
 
   const unchanged = baseline != null && order.every((c, i) => c.id === baseline[i]);
+  // With no first plan to compare with, anything moved counts.
+  useHoldsUnsavedWork(baseline != null ? !unchanged : loaded && touched);
 
   /** The list was moved: work out its reset points again. The old lines
    * stay on screen until the answer arrives. */
   const moved = (next: SuiteCase[]) => {
     setOrder(next);
+    setTouched(true);
     const mine = ++asked.current;
     void fetchPlan(org, project, scope, cases.map((c) => c.id), next.map((c) => c.id)).catch(() => null).then((p) => {
       if (mine !== asked.current) return;
@@ -107,8 +114,8 @@ export default function ExecutionOrderDialog({
       setBusy(false);
     }
   };
-  const save = () => run(() => unwrapStr(commands.autoRunSaveOrder(scope, order.map((c) => c.id))));
-  const useSuggested = () => run(() => unwrapStr(commands.autoRunClearOrder(scope)));
+  const save = () => run(() => unwrapStr(commands.autoRunSaveOrder(scope, order.map((c) => c.id), setUpIn())));
+  const useSuggested = () => run(() => unwrapStr(commands.autoRunClearOrder(scope, setUpIn())));
 
   return (
     <Modal

@@ -6,6 +6,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import ExecutionOrderDialog from "../../../src/screens/AutoRun/ExecutionOrderDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 afterEach(() => {
   clearMocks();
@@ -91,7 +92,7 @@ test("up and down reorder, Save order sends the new order and closes", async () 
   fireEvent.click(screen.getByRole("button", { name: "Save order" }));
 
   await waitFor(() => expect(onClose).toHaveBeenCalled());
-  expect(calls.find((c) => c.cmd === "auto_run_save_order")?.args).toEqual({ scope: { kind: "pbi", pbi_id: 42 }, caseIds: [1, 3, 2] });
+  expect(calls.find((c) => c.cmd === "auto_run_save_order")?.args).toEqual({ scope: { kind: "pbi", pbi_id: 42 }, caseIds: [1, 3, 2], environment: "" });
 });
 
 test("Use suggested order is offered only when an order is saved", async () => {
@@ -105,7 +106,7 @@ test("a saved order that needs more pauses says so, and Use suggested order call
   expect(await screen.findByText("this order needs 3 pauses; the suggested order needs 1")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Use suggested order" }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
-  expect(calls.find((c) => c.cmd === "auto_run_clear_order")?.args).toEqual({ scope: { kind: "pbi", pbi_id: 42 } });
+  expect(calls.find((c) => c.cmd === "auto_run_clear_order")?.args).toEqual({ scope: { kind: "pbi", pbi_id: 42 }, environment: "" });
 });
 
 test("moving a case asks again and shows the new reset lines and count", async () => {
@@ -222,4 +223,22 @@ test("a suite's order is planned, saved and cleared under the suite's scope", as
   fireEvent.click(screen.getByRole("button", { name: "Save order" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "auto_run_save_order")).toBe(true));
   expect(calls.find((c) => c.cmd === "auto_run_save_order")?.args).toMatchObject({ scope });
+});
+
+test("holds unsaved work once the order is moved, and not before", async () => {
+  mount();
+  await screen.findByText(/Reset: revert/);
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Move #3 up" }));
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Move #3 down" }));
+  expect(unsavedWorkHeld()).toBe(false);
+});
+
+test("with the first plan unread, a moved order is still unsaved work", async () => {
+  mount(null);
+  await screen.findByText("Could not work out the order.");
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Move #3 up" }));
+  expect(unsavedWorkHeld()).toBe(true);
 });

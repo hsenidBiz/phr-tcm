@@ -84,6 +84,8 @@ import {
 } from "./verdicts";
 import { useFlakyMarks } from "./flaky";
 import type { AutoRunTab } from "./useAutoRunReadiness";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
+import { pickInSameEnvironment, useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 /** The screen's tabs, in order. The arrow keys walk this list. Setup is
  * not one: it is a panel beside the Test cases list. */
@@ -206,6 +208,11 @@ export default function AutoRun({
   // The case whose suspected-defect Clear is waiting on Keep / Clear.
   const [confirmingClear, setConfirmingClear] = useState<number | null>(null);
   const [clearScriptsOpen, setClearScriptsOpen] = useState(false);
+  // Both questions are about the scripts of the environment before.
+  useOnEnvironmentSwitch(() => {
+    setConfirmingClear(null);
+    setClearScriptsOpen(false);
+  });
   const queryClient = useQueryClient();
   /** Whether the assistant's discovery holds the Auto Test browser. */
   const discovering = useDiscoveryActive();
@@ -324,12 +331,15 @@ export default function AutoRun({
    * the test-case JSON importer does. */
   const importScripts = useMutation({
     mutationFn: async () => {
-      const path = await open({
-        multiple: false,
-        filters: [{ name: "Action scripts", extensions: ["json"] }],
-      });
+      const askedIn = activeEnvIdSnapshot();
+      const path = await pickInSameEnvironment(() =>
+        open({
+          multiple: false,
+          filters: [{ name: "Action scripts", extensions: ["json"] }],
+        }),
+      );
       if (typeof path !== "string") return null;
-      const r = await commands.autoRunImportScripts(org, project, path);
+      const r = await commands.autoRunImportScripts(org, project, path, askedIn);
       if (r.status === "error") throw new Error(r.error);
       return r.data;
     },
@@ -647,7 +657,7 @@ export default function AutoRun({
    * an error - `store::clear_scripts` skips it - so this always hands over
    * the full list rather than just the ones the rows show as scripted. */
   const clearScripts = useMutation({
-    mutationFn: () => unwrapStr(commands.autoRunClearScripts(rows.map((c) => c.id))),
+    mutationFn: () => unwrapStr(commands.autoRunClearScripts(rows.map((c) => c.id), activeEnvIdSnapshot())),
     onSuccess: async (removed) => {
       setClearScriptsOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["autorun-script"] });
@@ -738,10 +748,16 @@ export default function AutoRun({
     planningRef.current = true;
     setPlanning(true);
     const asked = sKey;
+    const askedEnv = activeEnvIdSnapshot();
     try {
       const plan = await fetchPlan(org, project, runScope, ids);
       // The person moved to another PBI while the plan was on its way.
       if (scopeKeyNow.current !== asked) return;
+      // The environment changed meanwhile: the run was not asked for there.
+      if (askedEnv && activeEnvIdSnapshot() !== askedEnv) {
+        toast.info("The environment changed, so the run was not started.");
+        return;
+      }
       const order = plan?.order ?? ids;
       if (kind === "supervised") {
         setRunPlan(plan);

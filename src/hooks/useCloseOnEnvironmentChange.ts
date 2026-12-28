@@ -3,7 +3,7 @@
 // environment's, and saving it would put it into this one.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { activeEnvIdSnapshot, subscribeActiveEnv } from "../lib/activeEnv";
+import { activeEnvIdSnapshot, CLOSED_BY_SWITCH, subscribeActiveEnv } from "../lib/activeEnv";
 import { toast } from "../lib/toast";
 
 /** Calls `onClose` once when the active environment changes from the one at
@@ -22,7 +22,7 @@ export function useCloseOnEnvironmentChange(onClose: () => void): void {
       return;
     }
     closed.current = true;
-    toast.info("The environment changed, so this was closed without saving.");
+    toast.info(CLOSED_BY_SWITCH);
     latest.current();
   }, [id]);
 }

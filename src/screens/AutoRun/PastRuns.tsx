@@ -10,6 +10,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/modal";
 import { cn } from "../../lib/cn";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { pagePalette } from "../../lib/reportTheme";
@@ -47,6 +48,7 @@ import {
   type ResultBucket,
   type ResultFilter,
 } from "./verdicts";
+import { useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 /** A case's own verdict, text-only - a lighter touch than the pressed-button
  * tone in verdicts.ts, which this plain row was never meant to borrow. */
@@ -131,6 +133,8 @@ export default function PastRuns({
   /** Cases the person marked Flaky: their failures are counted apart, so a run does not read as failed for them. */
   const flakyIds = useFlakyMarks();
   const [clearOpen, setClearOpen] = useState(false);
+  // The question was about the runs of the environment before.
+  useOnEnvironmentSwitch(() => setClearOpen(false));
   // The batches whose setup lines are open, by run and the case they come before.
   const [openSetup, setOpenSetup] = useState<ReadonlySet<string>>(new Set());
   const toggleSetup = (key: string) =>
@@ -159,7 +163,7 @@ export default function PastRuns({
    * so before this ever runs. Shown wherever Auto Test is (dev, or
    * unlocked); the tab is gated in one place, so no gating here. */
   const clearRuns = useMutation({
-    mutationFn: () => unwrapStr(commands.autoRunClearRuns()),
+    mutationFn: () => unwrapStr(commands.autoRunClearRuns(activeEnvIdSnapshot())),
     onSuccess: async (removed) => {
       setClearOpen(false);
       await invalidateRuns(queryClient);

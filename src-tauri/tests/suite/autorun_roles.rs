@@ -94,6 +94,7 @@ fn the_writer_carries_the_owners_rules() {
     holds(
         Role::Writer,
         &[
+            "fit several accounts or none, ask the person (`propose_accounts`)",
             "source of truth",
             "never write, reword or extend",
             "settled before you explore",

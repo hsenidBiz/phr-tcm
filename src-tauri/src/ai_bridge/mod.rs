@@ -51,6 +51,7 @@ mod autorun_save;
 mod autorun_scripts;
 mod autorun_try;
 mod bug_reads;
+mod call_env;
 mod case_reads;
 mod db_tools;
 mod discovery;
@@ -58,8 +59,10 @@ mod discovery_areas;
 mod discovery_browser;
 mod discovery_end;
 mod discovery_recording;
+mod environment_routes;
 mod explore;
 mod guide_routes;
+mod login_routes;
 mod replay;
 mod report_tools;
 mod run_results;
@@ -68,11 +71,14 @@ mod server;
 mod skill_folder_gate;
 mod skill_page_routes;
 mod skill_routes;
+mod sql_bodies;
 mod template_routes;
 mod test_file_routes;
 mod writing_routes;
 
 pub use self::account_routes::*;
+pub use self::call_env::*;
+pub use self::login_routes::*;
 pub use self::autorun_common::*;
 pub use self::autorun_network::*;
 pub use self::autorun_page::*;
@@ -88,6 +94,7 @@ pub use self::discovery_areas::*;
 pub use self::discovery_browser::*;
 pub use self::discovery_end::*;
 pub use self::discovery_recording::*;
+pub use self::environment_routes::*;
 pub use self::explore::*;
 pub use self::guide_routes::*;
 pub use self::replay::*;
@@ -216,6 +223,12 @@ pub struct SwitchGate {
     /// The write switches a push for this environment asked for while a
     /// hold was on, put in place when the last hold ends.
     pub wanted: Option<(bool, bool)>,
+    /// Whether the webview has sent this environment's settings: false from a
+    /// switch (`move_bridge_to`) until a push for the active environment.
+    pub pushed: bool,
+    /// How many switches have moved this context. A call that arrived before
+    /// the last one reads an older count than the live context's.
+    pub moves: u64,
 }
 
 /// Said when an API template call was allowed for one environment, or
@@ -551,15 +564,17 @@ pub async fn route_timed_simple(
     if let Some(line) = call_log_line(method, target, answer.0, &answer.1, started.elapsed().as_millis()) {
         crate::applog::debug(line);
     }
-    crate::assistant_activity::record_call(
-        caller,
-        &ctx.org,
-        ctx.gate.env_id.as_deref().unwrap_or(""),
-        method,
-        target,
-        body,
-        answer.0,
-    );
+    if let Some(status) = crate::assistant_activity::recorded_status(path, &answer) {
+        crate::assistant_activity::record_call(
+            caller,
+            &ctx.org,
+            ctx.gate.env_id.as_deref().unwrap_or(""),
+            method,
+            target,
+            body,
+            status,
+        );
+    }
     answer
 }
 
@@ -682,6 +697,10 @@ pub async fn route_as(
         return refused;
     }
     if let Some(refused) = network_guard(path, ctx.network_tools) {
+        return refused;
+    }
+    // SQL sent to be kept or run later (`db_query` asks for its own).
+    if let Some(refused) = sql_bodies::refuse_body(method, path, body) {
         return refused;
     }
     // A case another assistant works on is refused first, before a browser is
@@ -1086,6 +1105,11 @@ pub async fn route_as(
         // Auto Test's own order for a PBI. Reads the PBI's cases from Azure
         // DevOps (a read) to refuse an id the PBI is not tested by.
         ("POST", "/autorun-order") => autorun_order(ctx, client, body).await,
+        // The environments, by name and flag, and a switch to one marked
+        // Test environment (`environment_routes`). Both read the active
+        // environment from disk, so they answer through a switch.
+        ("GET", "/autorun-environments") => environments_list(),
+        ("POST", "/autorun-environment-switch") => environment_switch(ctx, caller, body).await,
         // The active environment's accounts: the assistant proposes logins
         // for a person to add, and reads the ones there - key, label,
         // username and whether a password is set, never the password.
@@ -1093,6 +1117,11 @@ pub async fn route_as(
         // The account lookup the app reads passwords with on a test
         // environment: the assistant may change the table and columns.
         ("POST", "/accounts-lookup-set") => accounts_lookup_set(ctx, body).await,
+        // The account table: the saved accounts' passwords read again, the
+        // table's logins listed, and ticked ones added. No password answered.
+        ("POST", "/accounts-sync") => accounts_sync(ctx, body).await,
+        ("POST", "/accounts-db-logins") => accounts_db_logins(ctx, body).await,
+        ("POST", "/accounts-db-add") => accounts_db_add(ctx, body).await,
         // Check sign-in: each account signed in once, in a browser of its own,
         // and walked as far as an area. Uses no slot: the person's Auto Test
         // browser and the assistant's own are left alone.

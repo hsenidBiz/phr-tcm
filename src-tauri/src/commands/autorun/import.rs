@@ -35,9 +35,13 @@ pub async fn auto_run_import_scripts(
     organization: String,
     project: String,
     path: String,
+    environment: String,
 ) -> Result<Vec<i32>, String> {
     let root = root(&app)?;
     require_project(&organization, &project)?;
+    // A switch after this is refused by the write itself: `root` is then not
+    // the active environment's.
+    crate::commands::run_environment::environment_shown(&root, &environment)?;
     let scripts = read_import_file(&path)?;
     let cases = import_case_texts(&app, &organization, &scripts).await?;
     import_scripts(&root, &organization, &project, scripts, cases.as_ref())

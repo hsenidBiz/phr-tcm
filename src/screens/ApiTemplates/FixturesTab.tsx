@@ -10,6 +10,8 @@ import { logUi } from "../../lib/uiLog";
 import HereBadge from "./HereBadge";
 import RemoveFixture from "./RemoveFixture";
 import { stampDate } from "./TemplateRow";
+import { useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
 
 /** The fixtures query's key prefix, invalidated with the templates'. */
 export const FIXTURES_KEY = "api-fixtures";
@@ -103,13 +105,15 @@ export default function FixturesTab({
   });
   const [runningId, setRunningId] = useState<string | null>(null);
   const [said, setSaid] = useState<Record<string, Said>>({});
+  // It was said about a run in the environment before.
+  useOnEnvironmentSwitch(() => setSaid({}));
   const [removing, setRemoving] = useState<SavedFixture["fixture"] | null>(null);
 
   const run = async (id: string) => {
     setRunningId(id);
     let result: Said;
     try {
-      const r = await commands.apiFixtureRun(org, project, id);
+      const r = await commands.apiFixtureRun(org, project, id, activeEnvIdSnapshot());
       if (r.status === "error") {
         // The command's own sentence.
         result = { failed: r.error, warnings: [] };

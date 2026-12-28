@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { commands } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
 
 export const FLAKY_MARKS_KEY = ["autorun-flaky-marks"] as const;
 export const FLAKY_CASES_KEY = ["autorun-flaky-cases"] as const;
@@ -39,7 +40,7 @@ export function useSetFlaky() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ caseId, flaky }: { caseId: number; flaky: boolean }) =>
-      unwrapStr(commands.autoRunSetFlaky(caseId, flaky)),
+      unwrapStr(commands.autoRunSetFlaky(caseId, flaky, activeEnvIdSnapshot())),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: FLAKY_MARKS_KEY }),

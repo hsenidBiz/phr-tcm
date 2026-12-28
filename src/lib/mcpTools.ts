@@ -236,6 +236,31 @@ export const MCP_TOOLS: McpToolInfo[] = [
     summary: "Change the table and columns the app reads test-account passwords from, in a test environment. You can see it in Edit environments.",
   },
   {
+    name: "list_environments",
+    label: "List environments",
+    summary: "The names of your environments, which one is active and which are marked Test environment.",
+  },
+  {
+    name: "switch_environment",
+    label: "Switch environment",
+    summary: "Switch the app to another environment marked Test environment. It moves your whole app, and it can't create, edit or delete one.",
+  },
+  {
+    name: "sync_account_passwords",
+    label: "Sync account passwords",
+    summary: "Read the saved accounts' passwords again from the database, in a test environment. The assistant never sees one.",
+  },
+  {
+    name: "search_database_logins",
+    label: "Search database logins",
+    summary: "List the usernames in the account table, in a test environment, marking the ones already saved.",
+  },
+  {
+    name: "add_database_logins",
+    label: "Add database logins",
+    summary: "Add logins from the account table as accounts, in a test environment, saved at once. The app reads each password; the assistant never sees it.",
+  },
+  {
     name: "get_accounts",
     label: "Read the accounts",
     summary: "The active environment's account keys, labels and usernames, and whether each has a password (never the password) - and this project's Test files a case can upload.",
@@ -498,6 +523,11 @@ export const AUTORUN_TOOLS = [
   "set_autorun_order",
   "propose_accounts",
   "set_account_lookup",
+  "list_environments",
+  "switch_environment",
+  "sync_account_passwords",
+  "search_database_logins",
+  "add_database_logins",
   "get_accounts",
   "check_autorun_sign_in",
   "inspect_sign_in_page",

@@ -5,10 +5,12 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import type { DraftStepView, FieldChoice, RecordingEvent, SignInDraftView } from "../../../src/bindings";
 import { toast } from "../../../src/lib/toast";
 import RecordSignInDialog, { defaultFieldRoles, stepWords } from "../../../src/screens/AutoRun/RecordSignInDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => {
@@ -104,6 +106,7 @@ function recorder(save: Handler = () => ({ saved: true, failure: "" }), extra: H
 }
 
 test("Start needs an address and an account, and records with them in the chosen browser", async () => {
+  setActiveEnvId("env-a");
   const started: unknown[] = [];
   mount((cmd, args) => {
     if (cmd === "auto_run_record_sign_in_start") {
@@ -126,7 +129,7 @@ test("Start needs an address and an account, and records with them in the chosen
   fireEvent.click(start);
   await screen.findByRole("button", { name: "Finish" });
   expect(started).toEqual([
-    { organization: "acme", project: "Web", startUrl: "https://hr.example.internal/", browserName: "chrome" },
+    { organization: "acme", project: "Web", startUrl: "https://hr.example.internal/", browserName: "chrome", environment: "env-a" },
   ]);
 });
 
@@ -293,6 +296,7 @@ test("a failed check shows why and keeps the review; a second try saves, closes 
       { role: "password", text: "" },
       { role: "text", text: "CORP" },
     ],
+    environment: "",
   });
   expect(onClose).not.toHaveBeenCalled();
 
@@ -523,7 +527,7 @@ test("a check picked in plain view carries no menu note", async () => {
 });
 
 test("searching the Check with account list narrows it to the matching accounts, and picking one is saved by key", async () => {
-  const saves: { account: string }[] = [];
+  const saves: { account: string; environment: string }[] = [];
   mount(
     recorder((_cmd, args) => {
       saves.push(args as never);
@@ -547,4 +551,54 @@ test("searching the Check with account list narrows it to the matching accounts,
   fireEvent.click(screen.getByRole("button", { name: "Check and save" }));
   await waitFor(() => expect(saves).toHaveLength(1));
   expect(saves[0].account).toBe("evelyn1");
+  expect(saves[0].environment).toBe("");
+});
+
+test("a switch of environment closes the review and drops the draft unsaved", async () => {
+  setActiveEnvId("env-a");
+  const calls: string[] = [];
+  const onClose = mount(
+    (cmd, args) => {
+      calls.push(cmd);
+      return recorder()(cmd, args);
+    },
+    { recipe: RECIPE },
+  );
+  await toReview();
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(calls).toContain("auto_run_record_cancel");
+  expect(calls).not.toContain("auto_run_record_sign_in_save");
+});
+
+test("a switch of environment before recording closes without cancelling anything", async () => {
+  setActiveEnvId("env-a");
+  const calls: string[] = [];
+  const onClose = mount((cmd) => {
+    calls.push(cmd);
+    return undefined;
+  });
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(calls).not.toContain("auto_run_record_cancel");
+});
+
+test("a finished recording waiting to be checked is unsaved work", async () => {
+  mount(recorder(), { recipe: RECIPE });
+  const start = await screen.findByRole("button", { name: "Start" });
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(unsavedWorkHeld()).toBe(false);
+  await toReview();
+  expect(unsavedWorkHeld()).toBe(true);
+});
+
+test("a recording being closed is unsaved work", async () => {
+  mount(recorder(undefined, (cmd) => (cmd === "auto_run_record_sign_in_stop" ? new Promise(() => {}) : undefined)), {
+    recipe: RECIPE,
+  });
+  await startRecording();
+  await send(step("marker", 0, 'link "Kim"'));
+  fireEvent.click(await screen.findByRole("button", { name: "Finish" }));
+  await screen.findByText("Closing the recording browser…");
+  expect(unsavedWorkHeld()).toBe(true);
 });

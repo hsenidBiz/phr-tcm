@@ -4,7 +4,8 @@
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "../../../src/lib/toast";
 import { logUi } from "../../../src/lib/uiLog";
@@ -103,6 +104,7 @@ test("a fixture that was never built offers Run, and Run calls the command then 
     organization: "acme",
     project: "proj",
     id: "draft-cycle",
+    environment: "",
   });
   expect(screen.getByRole("listitem", { name: "Draft cycle" })).toHaveTextContent("cycle_id = 272");
 });
@@ -243,7 +245,7 @@ test("Remove asks first, then removes the fixture and its row goes", async () =>
   expect(calls.find((c) => c.cmd === "api_fixture_remove")!.args).toEqual({
     organization: "acme",
     project: "proj",
-    id: "a",
+    id: "a", environment: "",
   });
   expect(toast.success).toHaveBeenCalledWith("Removed Alpha.");
   expect(screen.getByRole("listitem", { name: "Beta" })).toBeInTheDocument();
@@ -281,4 +283,29 @@ test("two identical warnings both show", async () => {
   const row = await screen.findByRole("listitem", { name: "Draft cycle" });
   fireEvent.click(within(row).getByRole("button", { name: "Rebuild Draft cycle" }));
   await waitFor(() => expect(within(row).getAllByText("same warning")).toHaveLength(2));
+});
+
+test("a switch of environment takes back the Remove fixture question", async () => {
+  setActiveEnvId("env-a");
+  const calls = mount([{ fixture: fixture("draft-cycle", "Draft cycle"), runs: [OK_RUN] }]);
+  await openTab();
+  const row = await screen.findByRole("listitem", { name: "Draft cycle" });
+  fireEvent.click(within(row).getByRole("button", { name: /^Remove/ }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.filter((c) => c.cmd === "api_fixture_remove")).toHaveLength(0);
+});
+
+test("what the last run said goes with its environment", async () => {
+  setActiveEnvId("env-a");
+  mount([{ fixture: fixture("draft-cycle", "Draft cycle"), runs: [] }], () =>
+    report({ ok: false, failed: "The cycle could not be opened." }),
+  );
+  await openTab();
+  const row = await screen.findByRole("listitem", { name: "Draft cycle" });
+  fireEvent.click(within(row).getByRole("button", { name: /^Run/ }));
+  expect(await screen.findByText(/The cycle could not be opened/)).toBeInTheDocument();
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(screen.queryByText(/The cycle could not be opened/)).not.toBeInTheDocument());
 });

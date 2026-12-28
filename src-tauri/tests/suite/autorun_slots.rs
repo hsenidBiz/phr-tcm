@@ -1074,7 +1074,7 @@ mod card {
         assert!(body(&bridge, "async fn autorun_discover_start(").contains(", n, holder)"));
         assert!(body(&bridge, "pub trait ReplayHost").contains("holder: Option<AgentKey>"));
         let host = include_str!("../../src/commands/ai_bridge.rs").replace("\r\n", "\n");
-        assert!(host.contains("ReplayBy::Assistant, holder.as_ref())"), "the host does not pass the holder on");
+        assert!(host.contains("ReplayBy::Assistant, holder.as_ref(), None)"), "the host does not pass the holder on");
         for head in ["pub(crate) async fn open_for_discovery(", "pub(crate) async fn replay_supervised("] {
             let b = body(&commands, head);
             assert!(b.contains("holder: Option<&crate::autorun::agents::AgentKey>"), "{head} takes no holder");
@@ -2148,7 +2148,13 @@ mod global_checks {
         );
 
         let envs = norm(include_str!("../../src/commands/environments.rs"));
-        for f in ["pub async fn save_with(", "pub async fn switch_with<"] {
+        // Both switches, the person's and an assistant's, are the one body.
+        for f in ["pub async fn switch_with<", "pub async fn switch_checked_with<"] {
+            let b = body(&envs, f);
+            assert!(b.contains("switch_slots("), "{f}: {b}");
+        }
+        assert!(body(&envs, "pub async fn switch_with<").contains("bridge, true,"), "the person waits for main");
+        for f in ["pub async fn save_with(", "async fn switch_slots<"] {
             let b = body(&envs, f);
             assert!(b.contains("opening().write()"), "{f}: {b}");
             assert!(b.contains("lock_every_slot()"), "{f}: {b}");
@@ -2161,7 +2167,9 @@ mod global_checks {
         // The one place the slots are locked together, in slot order: main's
         // lock is waited for, an assistant's only tried briefly.
         let autorun = norm(&crate::mcp_source::folder_text("commands/autorun", &["rs"]));
-        let every = body(&autorun, "pub(crate) async fn lock_every_slot(");
+        assert!(body(&autorun, "pub(crate) async fn lock_every_slot(").contains("lock_slots(true)"));
+        assert!(body(&autorun, "pub(crate) async fn lock_every_slot_briefly(").contains("lock_slots(false)"));
+        let every = body(&autorun, "async fn lock_slots(");
         assert!(every.contains("for n in SlotNo::all() {") && every.contains("session_slot(n).lock().await"), "{every}");
         assert!(every.contains("try_lock_briefly(session_slot(n))") && every.contains("every.busy = true"), "{every}");
         assert_eq!(every.matches(".lock().await").count(), 1, "only main's lock is waited for: {every}");

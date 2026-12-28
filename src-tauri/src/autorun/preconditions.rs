@@ -431,6 +431,14 @@ pub fn environment_db(
         crate::applog::warn(format!("Auto Test preconditions: the active environment could not be read: {e}"));
         format!("{COULD_NOT}: the environments could not be read - see Settings, Logs")
     })?;
+    database_of(&env, store)
+}
+
+/// `environment_db` for an environment the caller has already read.
+pub fn database_of(
+    env: &crate::environments::Environment,
+    store: Option<&dyn crate::db::SecretStore>,
+) -> Result<SqlcmdStageDb<crate::db::RealRunner>, String> {
     let (conn, exe) = crate::db::query::ready(store, Some(&env.db_id)).map_err(|why| {
         if why == crate::db::query::NO_CONNECTION {
             NEED_DB.to_string()

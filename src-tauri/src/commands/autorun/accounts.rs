@@ -52,10 +52,24 @@ pub fn auto_run_save_accounts(
     app: tauri::AppHandle,
     accounts: Vec<crate::autorun::accounts::Account>,
     loaded_version: Option<String>,
+    environment: String,
 ) -> Result<SavedAccounts, String> {
     let root = root(&app)?;
-    let env_id = crate::environments::active_id(&root)?;
-    save_accounts_in(&root, &env_id, accounts, loaded_version.as_deref())
+    save_accounts_shown(&root, &environment, accounts, loaded_version.as_deref())
+}
+
+/// `auto_run_save_accounts` for the list the person opened in `environment`.
+/// The version alone cannot say: two environments with no accounts file have
+/// the same one.
+pub fn save_accounts_shown(
+    root: &std::path::Path,
+    environment: &str,
+    accounts: Vec<crate::autorun::accounts::Account>,
+    loaded_version: Option<&str>,
+) -> Result<SavedAccounts, String> {
+    let _no_switch = crate::commands::run_environment::hold_for_change()?;
+    let env = crate::commands::run_environment::environment_shown(root, environment)?;
+    save_accounts_in(root, &env.id, accounts, loaded_version)
 }
 
 /// `auto_run_save_accounts` for one environment of one root.
@@ -93,11 +107,13 @@ pub async fn auto_run_sign_in(
     organization: String,
     project: String,
     account_key: String,
+    environment: String,
 ) -> Result<crate::autorun::signin::SignInOutcome, String> {
     let root = root(&app)?;
     // Refused before the browser is waited for: no account, no recipe.
     crate::autorun::signin::prepare(&root, &organization, &project, &account_key)?;
     let mut slot = SESSION.lock().await;
+    crate::commands::run_environment::refuse_if_moved(&root, &environment)?;
     let session = slot.as_mut().ok_or_else(describe_session_error)?;
     // The person signing in here makes the browser theirs.
     session.make_persons().await?;
@@ -119,7 +135,13 @@ pub async fn auto_run_sign_in(
 /// Throw a saved session away, so the next sign-in goes through the form.
 #[tauri::command]
 #[specta::specta]
-pub fn auto_run_forget_session(app: tauri::AppHandle, account_key: String) -> Result<(), String> {
-    crate::autorun::sessions::forget_session(&root(&app)?, &account_key);
+pub async fn auto_run_forget_session(app: tauri::AppHandle, account_key: String, environment: String) -> Result<(), String> {
+    let root = root(&app)?;
+    // Held over the delete: it takes a moment, and no switch lands in it.
+    let Ok(_no_switch) = crate::commands::autorun_slots::opening().try_read() else {
+        return Err(crate::commands::autorun_slots::OPEN_WHILE_SWITCHING.to_string());
+    };
+    crate::commands::run_environment::refuse_if_moved(&root, &environment)?;
+    crate::autorun::sessions::forget_session(&root, &account_key);
     Ok(())
 }

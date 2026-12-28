@@ -1143,7 +1143,7 @@ fn strip_comments_keep_names(sql: &str) -> String {
 /// where the closing character doubled (`]]`, `""`) is that character
 /// escaped and the name goes on. Every character consumed, the closing one
 /// and both of an escaped pair included, is handed to `keep`.
-fn skip_quoted(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, close: char, mut keep: impl FnMut(char)) {
+pub(super) fn skip_quoted(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, close: char, mut keep: impl FnMut(char)) {
     while let Some(c) = chars.next() {
         keep(c);
         if c == close {

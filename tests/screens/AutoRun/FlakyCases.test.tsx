@@ -82,12 +82,12 @@ test("marking a case calls the set command and refreshes the list", async () => 
   // The section starts folded, so it is opened first.
   await openList();
   fireEvent.click(await screen.findByRole("button", { name: "Mark case 201 as flaky" }));
-  await waitFor(() => expect(calls).toEqual([{ caseId: 201, flaky: true }]));
+  await waitFor(() => expect(calls).toEqual([{ caseId: 201, flaky: true, environment: "" }]));
   const unmark = await screen.findByRole("button", { name: "Unmark case 201 as flaky" });
   expect(unmark).toHaveTextContent("Flaky");
 
   fireEvent.click(unmark);
-  await waitFor(() => expect(calls).toEqual([{ caseId: 201, flaky: true }, { caseId: 201, flaky: false }]));
+  await waitFor(() => expect(calls).toEqual([{ caseId: 201, flaky: true, environment: "" }, { caseId: 201, flaky: false, environment: "" }]));
   expect(await screen.findByRole("button", { name: "Mark case 201 as flaky" })).toBeInTheDocument();
 });
 
@@ -101,7 +101,7 @@ test("a marked case that no longer alternates is listed and can be unmarked", as
   await openList();
   const unmark = await screen.findByRole("button", { name: "Unmark case 201 as flaky" });
   fireEvent.click(unmark);
-  await waitFor(() => expect(calls).toEqual([{ caseId: 201, flaky: false }]));
+  await waitFor(() => expect(calls).toEqual([{ caseId: 201, flaky: false, environment: "" }]));
 });
 
 test("the section starts folded and still says what is in it", async () => {

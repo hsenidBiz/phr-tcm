@@ -201,7 +201,7 @@ test("remove_is_disabled_while_in_use_and_confirms_otherwise", async () => {
   expect(calls.find((c) => c.cmd === "auto_run_remove_component")?.args).toEqual({
     organization: "acme",
     project: "Web",
-    name: "unused",
+    name: "unused", environment: "",
   });
   expect(screen.getByRole("listitem", { name: "pick-date" })).toBeInTheDocument();
 });

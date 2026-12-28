@@ -321,11 +321,43 @@ fn fill_text(s: &str, text: &BTreeMap<&str, String>) -> String {
     out
 }
 
+/// Is `value` one data placeholder and nothing else?
+fn one_data_placeholder(value: &str) -> bool {
+    let v = value.trim();
+    v.strip_prefix("{{").and_then(|v| v.strip_suffix("}}")).is_some_and(|inner| {
+        let name = inner.trim();
+        super::seen_check::is_data_placeholder(name)
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    })
+}
+
+/// `text` as a check's SQL takes it: a quoted literal, never raw text, so a
+/// value cannot write or rewrite the query. A value that is one data
+/// placeholder stays as it is: the run's own binding quotes it.
+fn as_sql<'a>(text: &BTreeMap<&'a str, String>) -> BTreeMap<&'a str, String> {
+    text.iter()
+        .map(|(k, v)| {
+            let quoted = if one_data_placeholder(v) { v.clone() } else { super::setup_find::quoted_literal(v) };
+            (*k, quoted)
+        })
+        .collect()
+}
+
+/// The inputs put into every string of `v`, a check's `sql` (a guarded one
+/// too) quoted.
 fn fill_text_in(v: &mut Value, text: &BTreeMap<&str, String>) {
     match v {
         Value::String(s) => *s = fill_text(s, text),
         Value::Array(items) => items.iter_mut().for_each(|x| fill_text_in(x, text)),
-        Value::Object(map) => map.values_mut().for_each(|x| fill_text_in(x, text)),
+        Value::Object(map) => {
+            let check = map.get("kind").and_then(Value::as_str) == Some("expect_database");
+            for (key, x) in map.iter_mut() {
+                match x {
+                    Value::String(sql) if check && key == "sql" => *sql = fill_text(sql, &as_sql(text)),
+                    _ => fill_text_in(x, text),
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -391,26 +423,7 @@ pub fn expand(c: &Component, inputs: &serde_json::Map<String, Value>) -> Result<
             // The run-time marks go through the round trip.
             a = crate::browser::actions::with_run_marks(|| {
                 let mut v = serde_json::to_value(&a).map_err(unreadable)?;
-                if matches!(a, Action::ExpectDatabase { .. }) {
-                    // A check's SQL takes a text input as a quoted literal,
-                    // never as raw text: a value holding a quote must not
-                    // rewrite the query. A data placeholder stays one: the
-                    // run's own binding quotes it.
-                    let sql = v.get_mut("sql").map(Value::take);
-                    fill_text_in(&mut v, &text);
-                    if let (Some(Value::String(sql)), Some(slot)) = (sql, v.get_mut("sql")) {
-                        let quoted: BTreeMap<&str, String> = text
-                            .iter()
-                            .map(|(k, val)| {
-                                let q = if val.contains("{{") { val.clone() } else { super::setup_find::quoted_literal(val) };
-                                (*k, q)
-                            })
-                            .collect();
-                        *slot = Value::String(fill_text(&sql, &quoted));
-                    }
-                } else {
-                    fill_text_in(&mut v, &text);
-                }
+                fill_text_in(&mut v, &text);
                 serde_json::from_value(v).map_err(unreadable)
             })?;
         }

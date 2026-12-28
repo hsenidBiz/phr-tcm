@@ -10,6 +10,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import { saveApiWrites } from "../../../src/lib/apiTemplates";
 import { toast } from "../../../src/lib/toast";
@@ -402,7 +403,7 @@ test("Remove asks first, names the template and its effect, then removes it", as
   expect(calls.find((c) => c.cmd === "api_templates_remove")?.args).toEqual({
     organization: "acme",
     project: "proj",
-    id: "pms-create-draft-cycle",
+    id: "pms-create-draft-cycle", environment: "",
   });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   // The list is read again after a removal.
@@ -1360,4 +1361,19 @@ test("a postback step shows its argument and says when it loads the page fresh",
   const text = step.textContent ?? "";
   expect(text).toContain("Postback to /Perf/CompanyEvaluation.aspx - gvItems (Edit$2)");
   expect(text).toContain("loads fresh");
+});
+
+// Removing also takes the active environment's run history: the question was
+// asked about the environment it was opened in.
+test("a switch of environment takes back the Remove template question", async () => {
+  setActiveEnvId("env-a");
+  const calls = mockOverview(OVERVIEW);
+  renderScreen();
+  const row = await screen.findByRole("listitem", { name: "Create a draft performance cycle" });
+  fireEvent.click(within(row).getByRole("button", { name: "Remove Create a draft performance cycle" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.filter((c) => c.cmd === "api_templates_remove")).toHaveLength(0);
+  localStorage.removeItem("tcm-v2-active-env");
 });

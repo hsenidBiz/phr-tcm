@@ -10,7 +10,7 @@
 
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { commands, type AutoApproveOutcome, type EnvInput, type EnvListView, type EnvView } from "../bindings";
-import { noteEnvironments } from "./activeEnv";
+import { activeEnvIdSnapshot, noteAdoption, noteEnvironments } from "./activeEnv";
 import { globalAllowedSnapshot, scopeSnapshot } from "./aiScope";
 import { appSimpleModeSnapshot } from "./appSimpleMode";
 import { saveSelectedDb, selectedDbSnapshot } from "./dbServer";
@@ -105,6 +105,28 @@ export function toInput(env: EnvView): EnvInput {
 
 const EMPTY: EnvListView = { active: "", playwright_export: "", environments: [] };
 
+/** Moves the Database Access card to the active environment's database, and
+ * says whether that database is no longer in `known` (the card is then set
+ * to none). Always before `noteEnvironments`, so the first push for a new
+ * environment already names its database. */
+function moveDbCard(view: EnvListView, known: string[] | null): boolean {
+  const env = view.environments.find((e) => e.id === view.active);
+  if (!env) return false;
+  // Unsure (the list could not be read) keeps the environment's choice:
+  // naming a database that turns out to be gone is recoverable.
+  const dbMissing = known !== null && !known.includes(env.db_id);
+  saveSelectedDb(dbMissing ? "" : env.db_id);
+  return dbMissing;
+}
+
+/** Rust's list of environments, as it is now. It changes nothing in the
+ * webview - `loadEnvironments` and `adoptEnvironment` do that. */
+export async function readEnvList(currentDb: string | null = null): Promise<EnvListView> {
+  const res = await commands.envList(currentDb, aiToolsRepository());
+  if (res.status === "error") throw new Error(res.error);
+  return res.data ?? EMPTY;
+}
+
 /** The repository whose AI tools' settings Rust brings in line with the
  * active environment - the same rule the Run changes without asking switch
  * uses: none while AI tools are registered for the whole machine. */
@@ -129,11 +151,14 @@ export async function loadEnvironments(): Promise<EnvListView> {
   const known = await knownDatabaseIds();
   const card = selectedDbSnapshot();
   const cardChoice = card && known?.includes(card) ? card : null;
-  const res = await commands.envList(cardChoice, aiToolsRepository());
-  if (res.status === "error") throw new Error(res.error);
-  let view = res.data ?? EMPTY;
+  let view = await readEnvList(cardChoice);
+  // The active environment moved without this window making the switch (an
+  // assistant's, read here before its event has been handled): the card
+  // follows it, and its old choice is not written into the new one.
+  const before = activeEnvIdSnapshot();
+  const moved = before !== "" && view.active !== before;
 
-  if (!reconciled() && view.environments.length > 0) {
+  if (!moved && !reconciled() && view.environments.length > 0) {
     const active = view.environments.find((e) => e.id === view.active);
     if (cardChoice && active && active.name.toLowerCase() === "default" && active.db_id !== cardChoice) {
       try {
@@ -158,6 +183,7 @@ export async function loadEnvironments(): Promise<EnvListView> {
   // The AI Bridge switches are the active environment's: from here on they
   // are read for this one (moved over from older versions' single values
   // the first time).
+  if (moved) moveDbCard(view, known);
   noteEnvironments(view);
   return view;
 }
@@ -200,19 +226,24 @@ export async function switchEnvironment(
   if (res.status === "error") throw new Error(res.error);
   const view = res.data?.view ?? EMPTY;
   const allow = res.data?.allow ?? [];
-  const env = view.environments.find((e) => e.id === view.active);
-  let dbMissing = false;
-  if (env) {
-    const known = await knownDatabaseIds();
-    // Unsure (the list could not be read) keeps the environment's choice:
-    // naming a database that turns out to be gone is recoverable.
-    dbMissing = known !== null && !known.includes(env.db_id);
-    saveSelectedDb(dbMissing ? "" : env.db_id);
-  }
-  // Last, so the first push for the new environment already names its
-  // database.
-  noteEnvironments(view);
+  const { dbMissing } = await adoptEnvironment(view);
   return { dbMissing, view, allow };
+}
+
+/** What the webview does once Rust has switched, for the person's switch and
+ * an assistant's: the database card, then the active environment. `view` is
+ * the list as Rust now has it. */
+export async function adoptEnvironment(view: EnvListView): Promise<{ dbMissing: boolean }> {
+  const dbMissing = moveDbCard(view, await knownDatabaseIds());
+  noteEnvironments(view);
+  noteAdoption();
+  return { dbMissing };
+}
+
+/** Said when an AI tool's own "always allow" could not be made to match the
+ * environment just switched to. */
+export function allowNotUpdated(tools: string[], envName: string | undefined): string {
+  return `Could not update ${tools.join(", ")} to match ${envName ?? "this environment"} - see Run changes without asking.`;
 }
 
 /** Whether the active environment names a database that is not set up any

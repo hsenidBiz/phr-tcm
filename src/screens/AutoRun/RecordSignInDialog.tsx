@@ -36,6 +36,9 @@ import { effectiveSite, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { chosenBrowser } from "./AreasDialog";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** One recorded step as the recording lists it. */
 type Row = { kind: "click" | "field"; readable: string; password: boolean };
@@ -135,6 +138,22 @@ export default function RecordSignInDialog({
     phaseRef.current = phase;
   }, [phase]);
 
+  // While recording Rust refuses a switch itself. Afterwards the draft is
+  // only here until its check saves it, and so is an address typed before.
+  useHoldsUnsavedWork(
+    phase.kind === "finishing" ||
+      phase.kind === "review" ||
+      phase.kind === "checking" ||
+      (phase.kind === "before" && start !== null && start.trim() !== effectiveSite(envs.data, recipe.data).start_url),
+  );
+
+  // A recorded draft is for the environment it was recorded in: drop it.
+  const setUpIn = useSetUpEnvironment();
+  useCloseOnEnvironmentChange(() => {
+    if (phaseRef.current.kind !== "before") void commands.autoRunRecordCancel().catch(() => {});
+    onClose();
+  });
+
   useEffect(() => {
     const un = events.recordingEvent.listen((e) => {
       const p = e.payload;
@@ -201,7 +220,7 @@ export default function RecordSignInDialog({
     cancelAsked.current = false;
     setPhase({ kind: "starting" });
     try {
-      const r = await commands.autoRunRecordSignInStart(org, project, startValue.trim(), chosenBrowser());
+      const r = await commands.autoRunRecordSignInStart(org, project, startValue.trim(), chosenBrowser(), setUpIn());
       if (cancelAsked.current) {
         // The Cancel crossed Start's success: end the recording after all.
         if (r.status === "ok") await commands.autoRunRecordCancel().catch(() => {});
@@ -258,7 +277,7 @@ export default function RecordSignInDialog({
     setPhase({ kind: "checking", draft, roles });
     const back = (failure: string) => setPhase({ kind: "review", draft, roles, failure });
     try {
-      const r = await commands.autoRunRecordSignInSave(org, project, who, chosenBrowser(), roles);
+      const r = await commands.autoRunRecordSignInSave(org, project, who, chosenBrowser(), roles, setUpIn());
       if (cancelAsked.current && (r.status === "error" || !r.data.saved)) {
         toast.info("The check was cancelled. The recipe was not saved.");
         back("");

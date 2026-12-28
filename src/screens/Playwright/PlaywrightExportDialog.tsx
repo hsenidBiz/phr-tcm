@@ -57,6 +57,7 @@ import { suggestFolder, suggestMember } from "./folderSuggest";
 import { trimSlashes } from "../../lib/trimRuns";
 import NewFolder from "./NewFolder";
 import { Card, Hint, STRUCTURE_KEY, Stat, StatusBadge } from "./parts";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 const byName = (a: string, b: string) => a.localeCompare(b);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -76,6 +77,18 @@ export function repoStatus(c: Pick<PreviewCase, "in_repo" | "repo_note" | "from_
   if (!c.in_repo) return "New";
   const where = c.repo_note ? `: ${c.repo_note}` : "";
   return `In the repo${where}${c.from_app ? " (exported by this app)" : ""}`;
+}
+
+/** Blank, or holding only blanks. */
+function isBlank(v: unknown): boolean {
+  if (v === "" || v === null || v === undefined) return true;
+  return typeof v === "object" && Object.values(v).every(isBlank);
+}
+
+/** The rows as text without their blank entries, so a row filled in and then
+ * cleared compares as never touched. */
+function filledOnly(rows: unknown): string {
+  return JSON.stringify(rows, (_key, v: unknown) => (isBlank(v) ? undefined : v));
 }
 
 export default function PlaywrightExportDialog({
@@ -117,6 +130,10 @@ export default function PlaywrightExportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ExportResult | null>(null);
+  /** The rows as they were last seeded from a preview. What they suggest is
+   * not the person's work; only what differs from this is. */
+  const [seeded, setSeeded] = useState("");
+  useHoldsUnsavedWork(seeded !== "" && filledOnly([areas, users, comps, own]) !== filledOnly(JSON.parse(seeded)));
   /** A preview that failed after a successful write: secondary to the summary. */
   const [refreshError, setRefreshError] = useState("");
 
@@ -135,10 +152,17 @@ export default function PlaywrightExportDialog({
     const p = await unwrapStr(commands.pwExportPreview(org, project, caseIds, modules));
     setPreview(p);
     if (reseed) {
-      setAreas({ ...(p.suggested ?? {}), ...(p.map.areas ?? {}) });
-      setUsers({ ...(p.map.accounts?.[p.environment] ?? {}) });
-      setComps({ ...(p.map.components ?? {}) });
-      setOwn(Object.fromEntries(Object.entries(p.map.cases ?? {}).map(([id, pl]) => [Number(id), pl?.path ?? ""])));
+      const rows = [
+        { ...(p.suggested ?? {}), ...(p.map.areas ?? {}) },
+        { ...(p.map.accounts?.[p.environment] ?? {}) },
+        { ...(p.map.components ?? {}) },
+        Object.fromEntries(Object.entries(p.map.cases ?? {}).map(([id, pl]) => [Number(id), pl?.path ?? ""])),
+      ] as const;
+      setAreas(rows[0]);
+      setUsers(rows[1]);
+      setComps(rows[2]);
+      setOwn(rows[3]);
+      setSeeded(JSON.stringify(rows));
     }
   }, [org, project, caseIds, modules]);
 

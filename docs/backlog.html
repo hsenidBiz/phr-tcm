@@ -170,6 +170,16 @@
     </ul>
   </div>
   <div class="item">
+    <div class="head"><span class="title">Assistants switch environments and add logins (2.5.3-beta.27)</span><span class="status todo">Follow-ups</span></div>
+    <ul>
+      <li>Hand checks owed with a connected assistant: list the environments and switch to a test one (the message, the title bar, the database card and the assistant&#39;s next query all name the new one); an environment not marked Test environment is refused; the toggle off refuses; unsaved text in Accounts refuses; switch yourself while the assistant&#39;s switch waits.</li>
+      <li>Hand checks owed on a real database: search logins, add two, run a sync, then sign in with an added one; the assistant&#39;s answers show no password.</li>
+      <li>Known limits of the password block: a view, stored procedure or synonym that returns the password, SQL inside a report, and a custom accounts table once the assistant has changed the lookup away from it. A separate database login that cannot read the password column would close all of these.</li>
+      <li>Known minor: if the environments list happens to be re-read in the instant between an assistant&#39;s switch and the window following it, a click on an old row (flaky mark, a ruling, Undo) can still name the new environment.</li>
+      <li>By design: two assistants that both worked in the last two minutes refuse each other&#39;s switch; switch yourself then.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Work board: every task of a person in an Area (2.5.3-beta.26)</span><span class="status todo">Follow-ups</span></div>
     <ul>
       <li>Hand checks owed on a live organization: pick a person in the large Area and compare the count with the same query in Azure DevOps; someone who has left; Unassigned; how long the list of names takes to appear the first time.</li>

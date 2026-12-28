@@ -31,6 +31,8 @@ import {
 import { announce } from "./assignedAlerts";
 import { toRunScope, type Scope } from "./scope";
 import { DISCOVERY_BUSY, discoveryIsActive } from "./discoveryActive";
+import { activeEnvIdSnapshot, CLOSED_BY_SWITCH, subscribeActiveEnv } from "./activeEnv";
+import { toast } from "./toast";
 
 /** A case's written step, as the script editor shows it. */
 export type WrittenStep = { action: string; expected: string; shared?: number | null };
@@ -51,6 +53,8 @@ export type BackgroundRun = {
   project: string;
   /** What the run is over: a PBI's cases or a test suite's. */
   scope: Scope;
+  /** The environment it was set up in. */
+  envId: string;
   /** The selection, in run order. */
   cases: RunCase[];
   /** The plan the setup shows: phases and reset points. */
@@ -225,6 +229,7 @@ export function openRunSetup(s: {
     ...state,
     run: {
       ...s,
+      envId: activeEnvIdSnapshot(),
       phase: "setup",
       open: true,
       runId: null,
@@ -242,6 +247,29 @@ export function openRunSetup(s: {
     },
   });
   return true;
+}
+
+// A setup, or a run that failed to start, holds one environment's plan,
+// order and accounts: Start after a switch would run them in another one.
+// Here rather than in the window, which may be shut or still loading.
+subscribeActiveEnv(() => {
+  const r = state.run;
+  if (!r || (r.phase !== "setup" && r.phase !== "failed")) return;
+  const now = activeEnvIdSnapshot();
+  if (now === r.envId) return;
+  // None was known at setup: this is the list loading, not a switch.
+  if (r.envId === "") {
+    patchRun({ envId: now });
+    return;
+  }
+  dropForSwitch(r);
+});
+
+/** A run of an environment no longer on goes. Said only while its window is
+ * open: a failed run with its window shut keeps its results in Past runs. */
+function dropForSwitch(r: BackgroundRun) {
+  setState({ ...state, run: null });
+  if (r.open) toast.info(CLOSED_BY_SWITCH);
 }
 
 /** A setup nobody started goes with the screen that opened it. */
@@ -315,6 +343,11 @@ export async function startRun(opts: RunOptions): Promise<void> {
   if (!r || (r.phase !== "setup" && r.phase !== "failed")) return;
   // A discovery that began after the setup opened holds the browser.
   if (discoveryIsActive()) return;
+  // A run that failed just after a switch is still of the environment before.
+  if (r.envId !== "" && r.envId !== activeEnvIdSnapshot()) {
+    dropForSwitch(r);
+    return;
+  }
   stopListening();
   generation += 1;
   const gen = generation;
@@ -353,7 +386,7 @@ export async function startRun(opts: RunOptions): Promise<void> {
     const res = await commands.autoRunReplay(
       r.org,
       r.project,
-      toRunScope(r.scope),
+      { scope: toRunScope(r.scope), environment: r.envId },
       r.cases.map((c) => ({ case_id: c.id, title: c.title, module: c.module?.trim() || null })),
       opts.account,
       opts.browserName,

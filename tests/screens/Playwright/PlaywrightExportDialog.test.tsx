@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import PlaywrightExportDialog, { SKIP_NOTE } from "../../../src/screens/Playwright/PlaywrightExportDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 const pick = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: pick, save: vi.fn() }));
@@ -959,4 +960,21 @@ test("a case in the repo that is filed in another folder is not kept: it gets a 
   fireEvent.click(screen.getByRole("checkbox", { name: "DW-goal-groups in Wizard" }));
   expect(screen.queryByText(/^Keeps /)).not.toBeInTheDocument();
   expect(await screen.findByRole("button", { name: "Use the suggested folder for #50" })).toBeInTheDocument();
+});
+
+test("suggestions it opens with are not unsaved work, a typed folder is", async () => {
+  mount();
+  await screen.findByRole("checkbox", { name: /Create a cycle/ });
+  expect(unsavedWorkHeld()).toBe(false);
+  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
+  expect(unsavedWorkHeld()).toBe(true);
+});
+
+test("a folder typed and then cleared is not unsaved work", async () => {
+  mount();
+  await screen.findByRole("checkbox", { name: /Create a cycle/ });
+  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
+  expect(unsavedWorkHeld()).toBe(true);
+  clearFolder("Folder for Definition Wizard");
+  expect(unsavedWorkHeld()).toBe(false);
 });

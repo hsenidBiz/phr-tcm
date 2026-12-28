@@ -11,6 +11,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, expect, test, vi } from "vitest";
 import type { Quirk_Serialize } from "../../../src/bindings";
 import QuirksDialog from "../../../src/screens/AutoRun/QuirksDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 afterEach(() => { clearMocks(); vi.clearAllMocks(); });
 
@@ -124,7 +125,7 @@ test("a note typed in is added as the person's, and the input clears", async () 
   const row = await screen.findByRole("listitem", { name: "the grid paginates at 50 rows" });
   expect(row).toHaveTextContent("Person");
   expect(calls).toEqual([
-    { cmd: "auto_run_add_quirk", args: { organization: "acme", project: "Web", text: "the grid paginates at 50 rows" } },
+    { cmd: "auto_run_add_quirk", args: { organization: "acme", project: "Web", text: "the grid paginates at 50 rows", environment: "" } },
   ]);
   expect(input.value).toBe("");
 });
@@ -145,11 +146,11 @@ test("Edit changes a note's text in place", async () => {
   const row = await screen.findByRole("listitem", { name: "dates render as dd/mm" });
   fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
   const box = within(row).getByLabelText("Note text");
-  fireEvent.change(box, { target: { value: "dates render as dd/mm/yyyy" } });
+  fireEvent.change(box, { target: { value: "dates render as dd/mm/yyyy", environment: "" } });
   fireEvent.click(within(row).getByRole("button", { name: "Save note" }));
   expect(await screen.findByRole("listitem", { name: "dates render as dd/mm/yyyy" })).toBeInTheDocument();
   expect(calls).toEqual([
-    { cmd: "auto_run_edit_quirk", args: { organization: "acme", project: "Web", id: "q1", text: "dates render as dd/mm/yyyy" } },
+    { cmd: "auto_run_edit_quirk", args: { organization: "acme", project: "Web", id: "q1", text: "dates render as dd/mm/yyyy", environment: "" } },
   ]);
 });
 
@@ -157,13 +158,13 @@ test("Retire takes an optional reason, and Restore brings the note back", async 
   const { calls } = mount([quirk("q1", "dates render as dd/mm"), quirk("q2", "the grid paginates")]);
   const row = await screen.findByRole("listitem", { name: "dates render as dd/mm" });
   fireEvent.click(within(row).getByRole("button", { name: "Retire" }));
-  fireEvent.change(within(row).getByLabelText("Why retire it (optional)"), { target: { value: "the format changed" } });
+  fireEvent.change(within(row).getByLabelText("Why retire it (optional)"), { target: { value: "the format changed", environment: "" } });
   fireEvent.click(within(row).getByRole("button", { name: "Retire note" }));
   await screen.findByRole("button", { name: "Retired (1)" });
   expect(within(screen.getByRole("list", { name: "Active quirks" })).queryByText("dates render as dd/mm")).not.toBeInTheDocument();
   expect(calls[0]).toEqual({
     cmd: "auto_run_retire_quirk",
-    args: { organization: "acme", project: "Web", id: "q1", reason: "the format changed" },
+    args: { organization: "acme", project: "Web", id: "q1", reason: "the format changed", environment: "" },
   });
 
   // With no reason given, none is sent.
@@ -181,7 +182,7 @@ test("Retire takes an optional reason, and Restore brings the note back", async 
   await waitFor(() =>
     expect(within(screen.getByRole("list", { name: "Active quirks" })).getByText("dates render as dd/mm")).toBeInTheDocument(),
   );
-  expect(calls[2]).toEqual({ cmd: "auto_run_restore_quirk", args: { organization: "acme", project: "Web", id: "q1" } });
+  expect(calls[2]).toEqual({ cmd: "auto_run_restore_quirk", args: { organization: "acme", project: "Web", id: "q1", environment: "" } });
 });
 
 test("Delete asks first, and Cancel leaves the note alone", async () => {
@@ -196,7 +197,7 @@ test("Delete asks first, and Cancel leaves the note alone", async () => {
   fireEvent.click(within(row).getByRole("button", { name: "Delete" }));
   fireEvent.click(within(row).getByRole("button", { name: "Delete note" }));
   await waitFor(() => expect(screen.queryByRole("listitem", { name: "dates render as dd/mm" })).not.toBeInTheDocument());
-  expect(calls).toEqual([{ cmd: "auto_run_delete_quirk", args: { organization: "acme", project: "Web", id: "q1" } }]);
+  expect(calls).toEqual([{ cmd: "auto_run_delete_quirk", args: { organization: "acme", project: "Web", id: "q1", environment: "" } }]);
 });
 
 test("while one note is open, the other notes wait, and Enter adds a note once", async () => {
@@ -275,4 +276,14 @@ test("an edit left open counts as unsaved, and once saved it does not", async ()
   await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("holds unsaved work while a note is being typed in the list", async () => {
+  mount([quirk("q1", "the grid paginates at 50 rows")]);
+  const box = await screen.findByLabelText("Add a note");
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(box, { target: { value: "half a note" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.change(box, { target: { value: "" } });
+  expect(unsavedWorkHeld()).toBe(false);
 });

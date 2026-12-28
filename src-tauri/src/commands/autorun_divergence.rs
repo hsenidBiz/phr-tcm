@@ -1,6 +1,7 @@
 //! A person's side of a reported divergence: the list the case card shows,
 //! the ruling, and the question a step-by-step run asks before it signs in.
 
+use super::run_environment::change_shown;
 use crate::autorun::case_text::CaseText;
 use crate::autorun::divergences::{self, Divergence, DivergenceStatus, Ruling};
 use std::path::Path;
@@ -39,6 +40,32 @@ pub fn rule_at(
     let case = divergences::update(root, org, project, |list| divergences::rule_in(list, id, ruling, now_ms))?;
     crate::applog::info(format!("Auto Test: divergence {id} on case {case} ruled {ruling:?} in the app"));
     load_at(root, org, project, now_ms)
+}
+
+/// [`rule_at`] on the card the person ruled on: `environment` is the one it
+/// was read for, as each environment numbers its own divergences.
+pub fn rule_shown(
+    root: &Path,
+    org: &str,
+    project: &str,
+    id: &str,
+    ruling: Ruling,
+    environment: &str,
+    now_ms: u64,
+) -> Result<Vec<Divergence>, String> {
+    change_shown(root, environment, || rule_at(root, org, project, id, ruling, now_ms))
+}
+
+/// [`undo_at`] on the card the person clicked.
+pub fn undo_shown(
+    root: &Path,
+    org: &str,
+    project: &str,
+    id: &str,
+    environment: &str,
+    now_ms: u64,
+) -> Result<Vec<Divergence>, String> {
+    change_shown(root, environment, || undo_at(root, org, project, id, now_ms))
 }
 
 /// Why [`rule_by_assistant_at`] ruled nothing: a rule's refusal is the assistant's to read (a 400), a file that
@@ -211,9 +238,11 @@ pub async fn auto_run_rule_divergence(
     project: String,
     id: String,
     ruling: Ruling,
+    environment: String,
 ) -> Result<Vec<Divergence>, String> {
     let root = super::autorun::root(&app)?;
-    let ruled = rule_at(&root, &organization, &project, &id, ruling, crate::autorun::sessions::now_ms())?;
+    // The hold ends with the ruling: what follows reads Azure DevOps.
+    let ruled = rule_shown(&root, &organization, &project, &id, ruling, &environment, crate::autorun::sessions::now_ms())?;
     if ruling != Ruling::Rewrite {
         return Ok(ruled);
     }
@@ -232,8 +261,9 @@ pub fn auto_run_undo_divergence_ruling(
     organization: String,
     project: String,
     id: String,
+    environment: String,
 ) -> Result<Vec<Divergence>, String> {
-    undo_at(&super::autorun::root(&app)?, &organization, &project, &id, crate::autorun::sessions::now_ms())
+    undo_shown(&super::autorun::root(&app)?, &organization, &project, &id, &environment, crate::autorun::sessions::now_ms())
 }
 
 #[tauri::command]

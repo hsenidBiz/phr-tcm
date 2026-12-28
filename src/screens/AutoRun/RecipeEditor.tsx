@@ -3,6 +3,7 @@
 // friendlier is built on it.
 
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "../../lib/toast";
@@ -14,6 +15,7 @@ import { MODAL_LARGE } from "./modalWidths";
 import { IconCancel, IconConfirm } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
 import { Term } from "../../components/Term";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 const PLACEHOLDER = `{
   "start_url": "https://hr.example.internal/",
@@ -42,6 +44,7 @@ const PLACEHOLDER = `{
 export default function RecipeEditor({ org, project, onClose }: { org: string; project: string; onClose: () => void }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const qc = useQueryClient();
   const existing = useQuery({
     queryKey: ["autorun-recipe", org, project],
@@ -52,6 +55,7 @@ export default function RecipeEditor({ org, project, onClose }: { org: string; p
   const [recipeProblem, setRecipeProblem] = useState("");
   const loadedRecipe = existing.data ? JSON.stringify(existing.data, null, 2) : "";
   const value = text ?? loadedRecipe;
+  useHoldsUnsavedWork(text !== null && text !== loadedRecipe);
   const recipeBlocked = existing.isLoading || existing.isError;
   const recipeEmpty = value.trim() === "";
 
@@ -59,7 +63,7 @@ export default function RecipeEditor({ org, project, onClose }: { org: string; p
   // closes the dialog.
   const saveRecipe = useMutation({
     mutationFn: async (recipe: SignInRecipe_Deserialize) => {
-      await unwrapStr(commands.autoRunSaveRecipe(org, project, recipe));
+      await unwrapStr(commands.autoRunSaveRecipe(org, project, recipe, setUpIn()));
     },
     onSuccess: () => {
       toast.success("Sign-in recipe saved.");

@@ -37,6 +37,9 @@ import VerdictPicker from "./VerdictPicker";
 import ResetNeededPanel from "./ResetNeededPanel";
 import BatchList from "./BatchList";
 import { stoppedAtPause } from "./plan";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 const BROWSERS = [
   { value: "edge", label: "Microsoft Edge" },
@@ -101,6 +104,10 @@ export default function RunPane({
 }) {
   const queryClient = useQueryClient();
 
+  // Between browsers a switch can land, and what has run belongs to the
+  // environment it ran in: close without saving.
+  useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   // Where we are in the selection.
   const [idx, setIdx] = useState(0);
   const current = cases[idx] ?? cases[0];
@@ -230,7 +237,7 @@ export default function RunPane({
   const openBrowser = async () => {
     setBusy(true);
     try {
-      const r = await commands.autoRunOpenBrowser(browserName);
+      const r = await commands.autoRunOpenBrowser(browserName, setUpIn());
       if (r.status === "error") {
         toast.error(`Could not open the browser: ${r.error}`);
         return;
@@ -260,7 +267,7 @@ export default function RunPane({
     }
     setBusy(true);
     try {
-      const r = await commands.autoRunStep(org, project, caseId, step, dbReadAccessOn());
+      const r = await commands.autoRunStep(org, project, caseId, step, dbReadAccessOn(), setUpIn());
       if (r.status === "error") {
         // A no-save case whose guard could not be set up never runs
         // unguarded: Blocked, with the sentence, as an unattended run
@@ -313,8 +320,12 @@ export default function RunPane({
     setBusy(true);
     setSignIn({ state: "working", account, out: null });
     try {
-      if (afresh) await commands.autoRunForgetSession(account).catch(() => {});
-      const r = await commands.autoRunSignIn(org, project, account);
+      if (afresh) {
+        // Still saved, the sign-in below would use it: stop and say why.
+        const forgot = await commands.autoRunForgetSession(account, setUpIn());
+        if (forgot.status === "error") throw new Error(forgot.error);
+      }
+      const r = await commands.autoRunSignIn(org, project, account, setUpIn());
       const out: SignInOutcome =
         r.status === "error" ? { ok: false, detail: r.error, used_saved_session: false, steps: [] } : r.data;
       if (launchRef.current !== forLaunch) return false;
@@ -400,7 +411,7 @@ export default function RunPane({
     let blocked: string | null;
     let notice = "";
     try {
-      const r = await commands.autoRunCheckPreconditions(org, project, caseId, dbReadAccessOn());
+      const r = await commands.autoRunCheckPreconditions(org, project, caseId, dbReadAccessOn(), setUpIn());
       if (r.status === "error") {
         blocked = `precondition could not be checked: ${r.error}`;
       } else {
@@ -458,7 +469,7 @@ export default function RunPane({
       })
       .catch(() => null);
     try {
-      const r = await commands.autoRunReplayToStep(org, project, caseId, step, dbReadAccessOn());
+      const r = await commands.autoRunReplayToStep(org, project, caseId, step, dbReadAccessOn(), setUpIn());
       if (r.status === "error") {
         setReplay(null);
         toast.error(`Could not open the browser: ${r.error}`);
@@ -593,6 +604,12 @@ export default function RunPane({
     };
   }, []);
 
+  // Nothing is on disk until the run ends: what has run or been marked so
+  // far, a pause between batches included, is lost if this pane closes.
+  useHoldsUnsavedWork(
+    records.length > 0 || Object.keys(results).length > 0 || replayedTo > 0 || verdict !== "" || note.trim() !== "",
+  );
+
   /** The verdict in front of the person right now, as a record. */
   const pageErrorsSeen = Object.values(stepPageErrors).reduce((sum, n) => sum + n, 0);
   /** A step as the record keeps it: what it did, or that the replay ran it. */
@@ -642,7 +659,7 @@ export default function RunPane({
   const freshBrowser = async () => {
     await commands.autoRunCloseBrowser().catch(() => {});
     try {
-      const r = await commands.autoRunOpenBrowser(browserName);
+      const r = await commands.autoRunOpenBrowser(browserName, setUpIn());
       if (r.status === "error") throw new Error(r.error);
       setLaunches((n) => n + 1);
     } catch (e) {
@@ -769,7 +786,7 @@ export default function RunPane({
         cases: all,
         // Written only when the run paused at a reset point.
         ...(resetsToKeep.length > 0 ? { resets: resetsToKeep } : {}),
-      });
+      }, setUpIn());
       if (r.status === "error") {
         toast.error(`Could not save the result: ${r.error}`);
         return false;

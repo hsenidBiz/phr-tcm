@@ -6,7 +6,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { toast } from "../../../src/lib/toast";
+
+const pickFolder = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: pickFolder, save: vi.fn() }));
+vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetModulesStore, setModulesForTest } from "../../../src/lib/modules";
 import AutoRun from "../../../src/screens/AutoRun/index";
 
@@ -336,4 +342,23 @@ test("Basic mode shows the Known quirks row only like Components: never on its o
   expect(row("Components")).not.toBeInTheDocument();
   expect(row("Known quirks")).not.toBeInTheDocument();
   expect(within(panel()).queryByRole("button", { name: "View known quirks" })).not.toBeInTheDocument();
+});
+
+test("a switch while the scripts folder is being picked opens no import", async () => {
+  let choose: (path: string) => void = () => {};
+  let asked = false;
+  mount({ mode: "advanced" });
+  await expand();
+  const button = within(panel()).getByRole("button", { name: "Import scripts into this environment" });
+  await waitFor(() => expect(button).toBeEnabled());
+  pickFolder.mockImplementation(() => {
+    asked = true;
+    return new Promise<string>((r) => (choose = r));
+  });
+  fireEvent.click(button);
+  await waitFor(() => expect(asked).toBe(true));
+  act(() => setActiveEnvId("env-other"));
+  await act(async () => choose("C:\\scripts"));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/nothing was imported/i));
 });

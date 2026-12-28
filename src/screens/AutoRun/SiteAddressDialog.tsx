@@ -20,6 +20,8 @@ import { IconCancel, IconConfirm } from "../../lib/actionIcons";
 import { activeEnvironment, envKeys, loadEnvironments, toInput, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** "hr.example.internal" from "https://hr.example.internal/login"; the text
  * itself when it is not an address at all. */
@@ -49,6 +51,8 @@ export default function SiteAddressDialog({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  // The address typed here is for the environment the dialog opened on.
+  useCloseOnEnvironmentChange(onClose);
   // The recipe is read only for the address an empty box falls back to.
   const recipe = useQuery({
     queryKey: ["autorun-recipe", org, project],
@@ -65,6 +69,12 @@ export default function SiteAddressDialog({
   // No address of its own: the recipe's address AND allowed sites are
   // used, so this environment's own allowed sites would never be read.
   const noAddress = startValue.trim() === "";
+  useHoldsUnsavedWork(
+    env !== undefined &&
+      env !== null &&
+      (startValue.trim() !== (env.start_url ?? "").trim() ||
+        lines(alsoValue).join("\n") !== (env.allowed_origins ?? []).join("\n")),
+  );
 
   const save = useMutation({
     mutationFn: async () => {

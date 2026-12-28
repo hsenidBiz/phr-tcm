@@ -17,6 +17,7 @@ import { unwrapStr } from "../../lib/ipc";
 import { plural } from "../../lib/plural";
 import { MODAL_LARGE } from "./modalWidths";
 import QuirksList from "./QuirksList";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The query key the Setup row, this dialog and the list share. */
 export const quirksKey = (org: string, project: string) => ["autorun-quirks", org, project];
@@ -61,6 +62,8 @@ export default function QuirksDialog({
   const onPendingChange = useCallback((p: boolean) => setPending(p), []);
 
   // Every way out (Close, Escape, a click outside) comes here.
+  // The note being typed lives in the list, which says so through `pending`.
+  useHoldsUnsavedWork(pending);
   const requestClose = () => (pending ? setAsking(true) : onClose());
 
   return (

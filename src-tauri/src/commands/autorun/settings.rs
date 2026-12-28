@@ -2,6 +2,7 @@
 
 use crate::autorun::{roots, store};
 use super::*;
+use crate::commands::run_environment::change_shown;
 
 #[tauri::command(async)]
 #[specta::specta]
@@ -20,8 +21,10 @@ pub fn auto_run_save_recipe(
     organization: String,
     project: String,
     recipe: crate::autorun::recipe::SignInRecipe,
+    environment: String,
 ) -> Result<(), String> {
-    crate::autorun::recipe::save_recipe(&root(&app)?, &organization, &project, &recipe)?;
+    let root = root(&app)?;
+    change_shown(&root, &environment, || crate::autorun::recipe::save_recipe(&root, &organization, &project, &recipe))?;
     crate::applog::info("Auto-run sign-in recipe saved");
     Ok(())
 }
@@ -68,11 +71,13 @@ pub fn auto_run_add_quirk(
     organization: String,
     project: String,
     text: String,
+    environment: String,
 ) -> Result<Vec<crate::autorun::quirks::Quirk>, String> {
     use crate::autorun::quirks::{record_in, update_quirks, FROM_AUTORUN};
     let now = crate::autorun::sessions::now_ms();
-    let (_, list) = update_quirks(&root(&app)?, &organization, &project, |l| {
-        record_in(l, &text, "person", FROM_AUTORUN, Vec::new(), now)
+    let root = root(&app)?;
+    let (_, list) = change_shown(&root, &environment, || {
+        update_quirks(&root, &organization, &project, |l| record_in(l, &text, "person", FROM_AUTORUN, Vec::new(), now))
     })?;
     crate::applog::info("Auto Test: a project quirk was added");
     Ok(list)
@@ -87,9 +92,11 @@ pub fn auto_run_edit_quirk(
     project: String,
     id: String,
     text: String,
+    environment: String,
 ) -> Result<Vec<crate::autorun::quirks::Quirk>, String> {
-    let (_, list) = crate::autorun::quirks::update_quirks(&root(&app)?, &organization, &project, |l| {
-        crate::autorun::quirks::edit_in(l, &id, &text)
+    let root = root(&app)?;
+    let (_, list) = change_shown(&root, &environment, || {
+        crate::autorun::quirks::update_quirks(&root, &organization, &project, |l| crate::autorun::quirks::edit_in(l, &id, &text))
     })?;
     crate::applog::info("Auto Test: a project quirk was edited");
     Ok(list)
@@ -105,10 +112,12 @@ pub fn auto_run_retire_quirk(
     project: String,
     id: String,
     reason: Option<String>,
+    environment: String,
 ) -> Result<Vec<crate::autorun::quirks::Quirk>, String> {
     let now = crate::autorun::sessions::now_ms();
-    let (_, list) = crate::autorun::quirks::update_quirks(&root(&app)?, &organization, &project, |l| {
-        crate::autorun::quirks::retire_in(l, &id, reason.as_deref(), None, false, now)
+    let root = root(&app)?;
+    let (_, list) = change_shown(&root, &environment, || {
+        crate::autorun::quirks::update_quirks(&root, &organization, &project, |l| crate::autorun::quirks::retire_in(l, &id, reason.as_deref(), None, false, now))
     })?;
     crate::applog::info("Auto Test: a project quirk was retired");
     Ok(list)
@@ -122,9 +131,11 @@ pub fn auto_run_restore_quirk(
     organization: String,
     project: String,
     id: String,
+    environment: String,
 ) -> Result<Vec<crate::autorun::quirks::Quirk>, String> {
-    let (_, list) = crate::autorun::quirks::update_quirks(&root(&app)?, &organization, &project, |l| {
-        crate::autorun::quirks::restore_in(l, &id)
+    let root = root(&app)?;
+    let (_, list) = change_shown(&root, &environment, || {
+        crate::autorun::quirks::update_quirks(&root, &organization, &project, |l| crate::autorun::quirks::restore_in(l, &id))
     })?;
     crate::applog::info("Auto Test: a project quirk was restored");
     Ok(list)
@@ -138,9 +149,11 @@ pub fn auto_run_delete_quirk(
     organization: String,
     project: String,
     id: String,
+    environment: String,
 ) -> Result<Vec<crate::autorun::quirks::Quirk>, String> {
-    let (_, list) = crate::autorun::quirks::update_quirks(&root(&app)?, &organization, &project, |l| {
-        crate::autorun::quirks::delete_in(l, &id)
+    let root = root(&app)?;
+    let (_, list) = change_shown(&root, &environment, || {
+        crate::autorun::quirks::update_quirks(&root, &organization, &project, |l| crate::autorun::quirks::delete_in(l, &id))
     })?;
     crate::applog::info("Auto Test: a project quirk was deleted");
     Ok(list)
@@ -210,12 +223,16 @@ pub fn auto_run_set_direct_urls(
     organization: String,
     project: String,
     allowed: bool,
+    environment: String,
 ) -> Result<crate::autorun::nav::NavView, String> {
     refuse_address_change(
         crate::autorun::nav::simple_now(),
         crate::app_settings::current().app_simple_mode == Some(true),
     )?;
-    let nav = crate::autorun::nav::set_direct_urls(&root(&app)?, &organization, &project, allowed)?;
+    let root = root(&app)?;
+    let nav = change_shown(&root, &environment, || {
+        crate::autorun::nav::set_direct_urls(&root, &organization, &project, allowed)
+    })?;
     crate::applog::info(format!(
         "Auto-run: scripts may open pages by address: {}",
         if allowed { "on" } else { "off" }
@@ -232,8 +249,10 @@ pub fn auto_run_remove_module_path(
     organization: String,
     project: String,
     area: String,
+    environment: String,
 ) -> Result<crate::autorun::nav::NavView, String> {
-    let nav = crate::autorun::nav::remove_path(&root(&app)?, &organization, &project, &area)?;
+    let root = root(&app)?;
+    let nav = change_shown(&root, &environment, || crate::autorun::nav::remove_path(&root, &organization, &project, &area))?;
     crate::applog::info("Auto-run area removed");
     Ok(crate::autorun::nav::view(&nav))
 }
@@ -247,8 +266,12 @@ pub fn auto_run_put_old_area_path_back(
     organization: String,
     project: String,
     area: String,
+    environment: String,
 ) -> Result<crate::autorun::nav::NavView, String> {
-    let nav = crate::autorun::area_repair::put_old_path_back(&root(&app)?, &organization, &project, &area)?;
+    let root = root(&app)?;
+    let nav = change_shown(&root, &environment, || {
+        crate::autorun::area_repair::put_old_path_back(&root, &organization, &project, &area)
+    })?;
     crate::applog::info("Auto-run: an area's path from before an assistant's repair was put back");
     Ok(crate::autorun::nav::view(&nav))
 }

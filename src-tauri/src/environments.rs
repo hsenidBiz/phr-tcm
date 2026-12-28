@@ -486,6 +486,14 @@ pub fn read_active(root: &Path) -> Result<Option<Environment>, String> {
     Ok(read(root)?.and_then(|file| file.environments.into_iter().find(|e| e.id == file.active)))
 }
 
+/// Every environment's account lookup, for the guard on assistant SQL. Empty
+/// while there is no file; an `Err` for one that cannot be read, which is not
+/// the same thing.
+pub fn read_lookups(root: &Path) -> Result<Vec<crate::autorun::account_lookup::AccountLookup>, String> {
+    let _held = lock();
+    Ok(read(root)?.map_or_else(Vec::new, |file| file.environments.into_iter().map(|e| e.account_lookup).collect()))
+}
+
 /// Switch "Run database changes without asking" on or off for one
 /// environment. Nothing else in the file changes.
 pub fn set_db_auto_approve(root: &Path, id: &str, on: bool) -> Result<EnvFile, String> {

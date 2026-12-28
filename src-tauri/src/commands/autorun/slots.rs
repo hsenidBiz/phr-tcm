@@ -107,9 +107,19 @@ impl EverySlot {
 /// holds it can be a whole replay: a slot that stays taken sets `busy`
 /// (the caller refuses with `SWITCH_BUSY`) and the tries stop there.
 pub(crate) async fn lock_every_slot() -> EverySlot {
+    lock_slots(true).await
+}
+
+/// `lock_every_slot` for an assistant's switch: main's lock is only tried
+/// briefly too, so a call never waits on a browser in use.
+pub(crate) async fn lock_every_slot_briefly() -> EverySlot {
+    lock_slots(false).await
+}
+
+async fn lock_slots(wait_for_main: bool) -> EverySlot {
     let mut every = EverySlot { held: Vec::with_capacity(SLOT_COUNT), busy: false };
     for n in SlotNo::all() {
-        if n.is_main() {
+        if n.is_main() && wait_for_main {
             every.held.push(session_slot(n).lock().await);
         } else if let Some(slot) = try_lock_briefly(session_slot(n)) {
             every.held.push(slot);

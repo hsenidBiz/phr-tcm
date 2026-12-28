@@ -3,10 +3,12 @@
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "../../../src/lib/toast";
 import AccountsDialog, { fillSentence, reseedRows } from "../../../src/screens/AutoRun/AccountsDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 // Whether a run or a discovery has the Auto Test browser, as the tests say.
@@ -21,13 +23,13 @@ async function openTab(name: string) {
   fireEvent.click(await screen.findByRole("tab", { name: new RegExp(`^${name}`) }));
 }
 
-function mount(existing: unknown[], onSave: (accounts: unknown[]) => unknown = () => []) {
+function mount(existing: unknown[], onSave: (accounts: unknown[], args: unknown) => unknown = () => []) {
   let current = existing;
   mockIPC((cmd, args) => {
     if (cmd === "auto_run_list_accounts") return current;
     if (cmd === "auto_run_save_accounts") {
       const accounts = (args as { accounts: Record<string, unknown>[] }).accounts;
-      const answered = onSave(accounts);
+      const answered = onSave(accounts, args);
       // A test that answers a bare list means the keys of dropped sessions.
       const done = Array.isArray(answered) ? { dropped: answered, made: [] } : answered;
       // The dialog reads the list again, as the app saved it.
@@ -270,7 +272,7 @@ test("Add selected sends the picks with typed passwords (empty means the default
       { key: "hr.admin", label: "HR Admin", username: "kim", password: "" },
       { key: "hr.sup", label: "Supervisor", username: "lee", password: "typed-1" },
     ],
-    replace: [],
+    replace: [], environment: "qa",
   });
   // They are accounts in the list now, and the proposal section is gone.
   expect(await screen.findByLabelText("Key for account 1")).toHaveValue("hr.admin");
@@ -305,7 +307,7 @@ test("a key that is already an account asks Replace per key, and only a confirme
   await waitFor(() => expect(m.adds).toHaveLength(2));
   expect(m.adds[1]).toEqual({
     picks: [{ key: "hr.sup", label: "Supervisor", username: "lee", password: "" }],
-    replace: ["hr.sup"],
+    replace: ["hr.sup"], environment: "qa",
   });
 });
 
@@ -405,7 +407,7 @@ test("Add selected with the field blank sends no password, and the account comes
   await waitFor(() => expect(m.adds).toHaveLength(1));
   expect(m.adds[0]).toEqual({
     picks: [{ key: "hr.admin", label: "HR Admin", username: "kim", password: "" }],
-    replace: [],
+    replace: [], environment: "qa",
   });
   expect(await screen.findByLabelText("Key for account 1")).toHaveValue("hr.admin");
   await waitFor(() => expect(screen.queryByText("From database")).not.toBeInTheDocument());
@@ -668,6 +670,7 @@ test("the area picker sends the area, and none sends the sign-in alone", async (
     project: "Web",
     accountKey: "admin",
     area: null,
+    environment: "qa",
   });
 
   fireEvent.click(screen.getByRole("combobox", { name: "Walk to" }));
@@ -1121,7 +1124,7 @@ test("filling the proposed logins runs the lookup, says what it did and reads th
   const reads = log.filter((c) => c === "env_proposals").length;
   fireEvent.click(screen.getByRole("button", { name: "Sync Database" }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("3 passwords updated, 1 unchanged, 1 with no row"));
-  expect(calls).toEqual([["env_fill_proposal_passwords", { dbRead: false }]]);
+  expect(calls).toEqual([["env_fill_proposal_passwords", { dbRead: false, environment: "qa" }]]);
   await waitFor(() => expect(log.filter((c) => c === "env_proposals").length).toBeGreaterThan(reads));
 });
 
@@ -1155,7 +1158,7 @@ test("filling the saved accounts asks for every account and reads the list again
   const reads = log.filter((c) => c === "auto_run_list_accounts").length;
   fireEvent.click(screen.getByRole("button", { name: "Sync Database" }));
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 password updated, 0 unchanged, 0 with no row"));
-  expect(calls).toEqual([["env_fill_account_passwords", { keys: [], dbRead: false }]]);
+  expect(calls).toEqual([["env_fill_account_passwords", { keys: [], dbRead: false, environment: "qa" }]]);
   await waitFor(() => expect(log.filter((c) => c === "auto_run_list_accounts").length).toBeGreaterThan(reads));
 });
 
@@ -1230,7 +1233,7 @@ test("Add selected adds the ticked logins, says what happened and reads the acco
   const reads = log.filter((c) => c === "auto_run_list_accounts").length;
   fireEvent.click(within(picker).getByRole("button", { name: "Add selected (2)" }));
   expect(await within(picker).findByText("1 account added. Not added: a.b (the database holds only a hash)")).toBeInTheDocument();
-  expect(adds).toEqual([{ logins: ["lee.two", "a.b"], dbRead: false }]);
+  expect(adds).toEqual([{ logins: ["lee.two", "a.b"], dbRead: false, environment: "qa" }]);
   await waitFor(() => expect(log.filter((c) => c === "auto_run_list_accounts").length).toBeGreaterThan(reads));
   fireEvent.click(within(picker).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add accounts from the database" })).not.toBeInTheDocument());
@@ -1378,7 +1381,7 @@ test("a tick on a row a search hides is kept, and Add selected counts and adds e
   await within(picker).findByText("zed.one");
   expect(within(picker).getByRole("checkbox", { name: "Add zed.one" })).toHaveAttribute("aria-checked", "true");
   fireEvent.click(within(picker).getByRole("button", { name: "Add selected (2)" }));
-  await waitFor(() => expect(adds).toEqual([{ logins: ["lee.two", "zed.one"], dbRead: false }]));
+  await waitFor(() => expect(adds).toEqual([{ logins: ["lee.two", "zed.one"], dbRead: false, environment: "qa" }]));
 });
 
 // ---- Remove all ----------------------------------------------------------
@@ -1540,4 +1543,101 @@ test("a cut-short list says Select all took the first 200", async () => {
   ).toBeInTheDocument();
   fireEvent.click(within(picker).getByRole("checkbox", { name: "Select all" }));
   expect(within(picker).queryByText(/Selected the first 200/)).not.toBeInTheDocument();
+});
+
+// An assistant can switch the environment under an open dialog: what it holds
+// is the other environment's and must not be saved into this one.
+test("a switch of environment closes the dialog and saves nothing", async () => {
+  setActiveEnvId("env-a");
+  const saves: unknown[] = [];
+  const onClose = mount([{ key: "admin", label: "Administrator", username: "kim", password: "p1" }], (a) => {
+    saves.push(a);
+    return [];
+  });
+  fireEvent.change(await screen.findByDisplayValue("kim"), { target: { value: "lee" } });
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(saves).toEqual([]);
+  localStorage.removeItem("tcm-v2-active-env");
+});
+
+test("holds unsaved work while a saved row is edited or a row is added", async () => {
+  mount([{ key: "admin", label: "A", username: "kim", password: "p" }]);
+  await screen.findByDisplayValue("kim");
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(screen.getByLabelText("Name for account 1"), { target: { value: "B" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.change(screen.getByLabelText("Name for account 1"), { target: { value: "A" } });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+  expect(unsavedWorkHeld()).toBe(true);
+});
+
+test("holds unsaved work for a tick or a typed password on the Proposed tab", async () => {
+  mountWithProposals({});
+  await openTab("Proposed");
+  const tick = await screen.findByRole("checkbox", { name: "Add hr.admin" });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Set password for hr.sup" }));
+  fireEvent.change(screen.getByLabelText("Password for proposed hr.sup"), { target: { value: "s3cret" } });
+  expect(unsavedWorkHeld()).toBe(true);
+});
+
+test("holds unsaved work while logins are ticked in the database picker", async () => {
+  const picker = await openPicker(SOME_SAVED);
+  const tick = await within(picker).findByRole("checkbox", { name: "Add lee.two" });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(false);
+});
+
+test("a tick or typed password for a login no longer proposed holds nothing", async () => {
+  const m = mountWithProposals({});
+  await openTab("Proposed");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Add hr.admin" }));
+  fireEvent.click(screen.getByRole("button", { name: "Set password for hr.sup" }));
+  fireEvent.change(screen.getByLabelText("Password for proposed hr.sup"), { target: { value: "s3cret" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  m.state.proposals = [];
+  await act(() => m.qc.invalidateQueries());
+  await waitFor(() => expect(unsavedWorkHeld()).toBe(false));
+});
+
+test("answering Keep forgets the password typed for that login", async () => {
+  mountWithProposals({ addProposals: () => ["hr.admin"] });
+  await openTab("Proposed");
+  fireEvent.click(await screen.findByRole("button", { name: "Set password for hr.admin" }));
+  fireEvent.change(screen.getByLabelText("Password for proposed hr.admin"), { target: { value: "s3cret" } });
+  const tick = screen.getByRole("checkbox", { name: "Add hr.admin" });
+  if (tick.getAttribute("aria-checked") !== "true") fireEvent.click(tick);
+  fireEvent.click(screen.getByRole("button", { name: "Add selected (1)" }));
+  await screen.findByText("Replace hr.admin?");
+  fireEvent.click(screen.getByRole("button", { name: "Keep hr.admin" }));
+  await waitFor(() => expect(unsavedWorkHeld()).toBe(false));
+});
+
+// Saved for the environment the dialog was opened in, whatever the window has
+// moved to by then: Rust refuses it if that is no longer the active one.
+test("a save names the environment the dialog was opened in", async () => {
+  setActiveEnvId("env-a");
+  let sent: unknown = null;
+  mount([{ key: "admin", label: "A", username: "kim", password: "p" }], (_a, args) => {
+    sent = args;
+    return [];
+  });
+  fireEvent.change(await screen.findByDisplayValue("kim"), { target: { value: "lee" } });
+  const save = screen.getByRole("button", { name: "Save accounts" });
+  // Both in one task: the click lands before the dialog has heard of the switch.
+  act(() => {
+    setActiveEnvId("env-b");
+    fireEvent.click(save);
+  });
+  await waitFor(() => expect(sent).toMatchObject({ environment: "env-a" }));
+  localStorage.removeItem("tcm-v2-active-env");
 });

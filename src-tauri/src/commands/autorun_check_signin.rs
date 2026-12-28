@@ -70,8 +70,28 @@ pub async fn check_with<B: Browsers, S: RowSource>(
     keys: &[String],
     area: Option<&str>,
 ) -> Result<Vec<SignInCheck>, String> {
+    check_in(None, browsers, rows, queries, root, org, project, keys, area).await
+}
+
+/// `check_with` for the window, which names the environment its accounts
+/// were ticked in: refused once another is active.
+#[allow(clippy::too_many_arguments)]
+pub async fn check_in<B: Browsers, S: RowSource>(
+    set_up_in: Option<&str>,
+    browsers: &mut B,
+    rows: Option<&S>,
+    queries: (&str, &str),
+    root: &Path,
+    org: &str,
+    project: &str,
+    keys: &[String],
+    area: Option<&str>,
+) -> Result<Vec<SignInCheck>, String> {
     // Held until the last browser is closed.
     let _claim = claim_check_browser()?;
+    if let Some(env) = set_up_in {
+        crate::commands::run_environment::refuse_if_moved_since(root, env).await?;
+    }
     let Some(first) = keys.first() else { return Ok(vec![]) };
     let _going = crate::autorun::sign_in_check::begin(first);
     let env_id = crate::environments::active_id(root)?;
@@ -117,6 +137,7 @@ pub async fn auto_run_check_sign_in(
     account_key: String,
     area: Option<String>,
     db_read_access: bool,
+    environment: String,
 ) -> Result<CheckedAccount, String> {
     use tauri::Manager;
     let root = super::autorun::root(&app)?;
@@ -135,7 +156,8 @@ pub async fn auto_run_check_sign_in(
         false,
     );
     let queries = (env.password_expiry_query.as_str(), env.active_session_query.as_str());
-    let mut done = check_with(
+    let mut done = check_in(
+        Some(&environment),
         &mut browsers,
         rows.as_ref(),
         queries,

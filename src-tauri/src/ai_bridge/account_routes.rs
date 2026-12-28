@@ -17,9 +17,17 @@ pub const PROPOSAL_SHAPE_REFUSED: &str = "each account needs a key, a label and 
 /// the app.
 pub(crate) async fn accounts_propose(ctx: &BridgeContext, body: &str) -> (u16, String) {
     use crate::autorun::account_lookup::NoRows;
-    match stage_db(ctx) {
-        Ok(db) => accounts_propose_in(ctx, Ok(&crate::autorun::active_login::StageRows(&db)), body).await,
-        Err(refused) => accounts_propose_in::<NoRows>(ctx, Err(lookup_refusal(refused)), body).await,
+    let root = match autorun_root() {
+        Ok(r) => r,
+        Err(refused) => return refused,
+    };
+    let (env, ctx) = match call_environment(ctx, &root) {
+        Ok(c) => c,
+        Err(refused) => return refused,
+    };
+    match stage_db(&ctx) {
+        Ok(db) => propose_for(&ctx, &root, &env, Ok(&crate::autorun::active_login::StageRows(&db)), body).await,
+        Err(refused) => propose_for::<NoRows>(&ctx, &root, &env, Err(lookup_refusal(refused)), body).await,
     }
 }
 
@@ -30,8 +38,25 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     body: &str,
 ) -> (u16, String) {
+    let root = match autorun_root() {
+        Ok(r) => r,
+        Err(refused) => return refused,
+    };
+    match crate::environments::active(&root) {
+        Ok(env) => propose_for(ctx, &root, &env, rows, body).await,
+        Err(e) => (500, e),
+    }
+}
+
+async fn propose_for<S: crate::autorun::setup_find::RowSource>(
+    ctx: &BridgeContext,
+    root: &std::path::Path,
+    env: &crate::environments::Environment,
+    rows: Result<&S, String>,
+    body: &str,
+) -> (u16, String) {
     use crate::autorun::account_lookup::{failure_sentence, look_up, settle_proposal, Tally, FIX_BY_TOOL};
-    use crate::environments::{active, save_proposals, StoredProposal, PROPOSED_PASSWORD_NOT_TEST};
+    use crate::environments::{save_proposals, StoredProposal, PROPOSED_PASSWORD_NOT_TEST};
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Proposal {
@@ -100,14 +125,6 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
             }
         })
         .collect();
-    let root = match autorun_root() {
-        Ok(r) => r,
-        Err(refused) => return refused,
-    };
-    let env = match active(&root) {
-        Ok(e) => e,
-        Err(e) => return (500, e),
-    };
     // What the lookup said, in words, for the answer.
     let mut lookup_said: Option<String> = None;
     if env.test_environment {
@@ -124,7 +141,7 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
                 // Saved accounts whose password came from another database
                 // than the one read now: a proposal for the same login is a
                 // different password's worth of trouble, so it is counted.
-                let saved = crate::autorun::accounts::load_accounts_for(&root, &env.id).unwrap_or_default();
+                let saved = crate::autorun::accounts::load_accounts_for(root, &env.id).unwrap_or_default();
                 let mut elsewhere = 0;
                 for p in &mut proposals {
                     let seen = found.of(&p.username);
@@ -148,7 +165,7 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
                     ));
                 }
                 // No person is here to ask, so the change is said instead.
-                if let Some(was) = crate::environments::last_fill_db(&root, &env.id).filter(|w| *w != env.db_id) {
+                if let Some(was) = crate::environments::last_fill_db(root, &env.id).filter(|w| *w != env.db_id) {
                     let label = |id: &str| {
                         ctx.db_secrets
                             .as_deref()
@@ -182,7 +199,7 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
     // Which logins can sign in at all: expired ones and ones someone is
     // signed in as are marked, and the usable ones come first. A mark never
     // carries a password.
-    let marks = propose_marks(ctx, &root, &env, &proposals).await;
+    let marks = propose_marks(ctx, root, env, &proposals).await;
     if let Some(m) = &marks {
         // Kept with the proposal, for the person ticking logins in the app.
         for p in &mut proposals {
@@ -193,7 +210,7 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
     }
     // Within the same marks, the logins an earlier Check sign-in found
     // reaching their area come first, the never-checked next.
-    let checked = crate::autorun::sign_in_check::load_marks(&root, &env.id);
+    let checked = crate::autorun::sign_in_check::load_marks(root, &env.id);
     let wanted_area = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|v| v.get("area").and_then(|a| a.as_str().map(str::to_string)))
@@ -205,7 +222,7 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
             crate::autorun::sign_in_check::proposal_rank(&p.marks, &checked, &p.key, wanted_area.as_deref(), now)
         });
     }
-    if let Err(why) = save_proposals(&root, &env.id, &proposals) {
+    if let Err(why) = save_proposals(root, &env.id, &proposals) {
         return (400, why);
     }
     crate::applog::info(format!(
@@ -258,9 +275,17 @@ pub async fn accounts_propose_in<S: crate::autorun::setup_find::RowSource>(
 /// list alone (never a value), whether the lookup can work.
 pub(crate) async fn accounts_lookup_set(ctx: &BridgeContext, body: &str) -> (u16, String) {
     use crate::autorun::account_lookup::NoRows;
-    match stage_db(ctx) {
-        Ok(db) => accounts_lookup_set_in(Ok(&crate::autorun::active_login::StageRows(&db)), body).await,
-        Err(refused) => accounts_lookup_set_in::<NoRows>(Err(lookup_refusal(refused)), body).await,
+    let root = match autorun_root() {
+        Ok(r) => r,
+        Err(refused) => return refused,
+    };
+    let (env, ctx) = match call_environment(ctx, &root) {
+        Ok(c) => c,
+        Err(refused) => return refused,
+    };
+    match stage_db(&ctx) {
+        Ok(db) => lookup_set_for(&root, &env, Ok(&crate::autorun::active_login::StageRows(&db)), body).await,
+        Err(refused) => lookup_set_for::<NoRows>(&root, &env, Err(lookup_refusal(refused)), body).await,
     }
 }
 
@@ -269,7 +294,7 @@ pub(crate) async fn accounts_lookup_set(ctx: &BridgeContext, body: &str) -> (u16
 /// assistant's `db_query` tool is switched off, so which it was is told here.
 /// (The app's own Sync Database does not go through the
 /// assistant's tool switch.)
-fn lookup_refusal(refused: (u16, String)) -> String {
+pub(crate) fn lookup_refusal(refused: (u16, String)) -> String {
     use crate::autorun::account_lookup::{db_refusal, DB_TOOL_OFF};
     if refused.1 == FLOW_NEEDS_READING && crate::modules::on(crate::modules::Module::DbAccess) {
         return DB_TOOL_OFF.to_string();
@@ -286,7 +311,23 @@ pub async fn accounts_lookup_set_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     body: &str,
 ) -> (u16, String) {
-    use crate::autorun::account_lookup::{resolve_password_column, AccountLookup, NOT_TEST};
+    let root = match autorun_root() {
+        Ok(r) => r,
+        Err(refused) => return refused,
+    };
+    match crate::environments::active(&root) {
+        Ok(env) => lookup_set_for(&root, &env, rows, body).await,
+        Err(e) => (500, e),
+    }
+}
+
+async fn lookup_set_for<S: crate::autorun::setup_find::RowSource>(
+    root: &std::path::Path,
+    env: &crate::environments::Environment,
+    rows: Result<&S, String>,
+    body: &str,
+) -> (u16, String) {
+    use crate::autorun::account_lookup::{resolve_password_column, AccountLookup};
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Asked {
@@ -308,24 +349,23 @@ pub async fn accounts_lookup_set_in<S: crate::autorun::setup_find::RowSource>(
     if let Err(why) = lookup.check() {
         return (400, why);
     }
-    let root = match autorun_root() {
-        Ok(r) => r,
+    if let Err(why) = crate::commands::environments::require_test(env) {
+        return (400, why);
+    }
+    let protected = match super::sql_bodies::protected_at(root) {
+        Ok(p) => p,
         Err(refused) => return refused,
     };
-    let env = match crate::environments::active(&root) {
-        Ok(e) => e,
-        Err(e) => return (500, e),
-    };
-    if !env.test_environment {
-        return (400, format!("{NOT_TEST} - mark it in Edit environments first"));
+    if let Some(why) = crate::db::password_guard::username_refusal(&lookup, &protected) {
+        return (400, why);
     }
-    if let Err(why) = crate::environments::set_account_lookup(&root, &env.id, lookup.clone()) {
+    if let Err(why) = crate::environments::set_account_lookup(root, &env.id, lookup.clone()) {
         return (400, why);
     }
     let pwd_words =
         if lookup.password_column.is_empty() { "detected from the table".to_string() } else { lookup.password_column.clone() };
     // An open Edit environments reads the list again.
-    crate::autorun::data_changed::notify(&root, crate::events::AutorunDataKind::Environments);
+    crate::autorun::data_changed::notify(root, crate::events::AutorunDataKind::Environments);
     // Names only: no value is read here, and none is logged.
     crate::applog::info(format!(
         "Environments: the assistant changed the account lookup of {}: table {}, username column {}, password column {}",
@@ -480,7 +520,12 @@ pub(crate) async fn autorun_check_sign_in(ctx: &BridgeContext, body: &str) -> (u
     if let Some(busy) = crate::commands::autorun_check_signin::refusal() {
         return (409, busy);
     }
-    let db = stage_db(ctx).ok();
+    // The database is the one of the environment the accounts are read from.
+    let ctx = match call_environment(ctx, &root) {
+        Ok((_, db)) => db,
+        Err(refused) => return refused,
+    };
+    let db = stage_db(&ctx).ok();
     let rows = db.as_ref().map(crate::autorun::active_login::StageRows);
     let mut browsers = crate::commands::autorun_replay::RealBrowsers::new(
         crate::browser::launch::Browser::from_name(&crate::autorun::store::last_browser(&root)),

@@ -42,6 +42,9 @@ import { runIsGoing, useBackgroundRun } from "../../lib/backgroundRun";
 import { dbReadAccessOn } from "../../lib/mcpTools";
 import { activeEnvironment, envKeys, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The small word over each field, shown only while a row is stacked. */
 const fieldLabel = "block text-xs font-medium text-muted lg:hidden";
@@ -126,6 +129,9 @@ export default function AccountsDialog({
   initialTab?: "proposed";
 }) {
   const qc = useQueryClient();
+  // Its rows and typed passwords are one environment's accounts.
+  useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const tabIds = useId();
   const tabRefs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   // The dialog opens on Accounts, unless asked for the Proposed tab.
@@ -227,6 +233,13 @@ export default function AccountsDialog({
     answers: Record<string, boolean>;
   } | null>(null);
 
+  // A switch of environment would lose these: rows edited, added or removed,
+  // and on the Proposed tab the ticks and typed passwords.
+  const rowsChanged =
+    rows !== null &&
+    baseline !== null &&
+    (rows.length !== baseline.length || rows.some((r) => !baseline.some((b) => sameAccount(b, r))));
+
   // What the search box holds, and the logins whose password field the
   // person opened with Set password.
   const [query, setQuery] = useState("");
@@ -243,6 +256,9 @@ export default function AccountsDialog({
   }, [focusKey]);
 
   const proposals: ProposedAccount[] = proposed.data ?? [];
+  // Only a tick or a password for a login still proposed can be lost: the
+  // list is read again while the dialog is open.
+  useHoldsUnsavedWork(rowsChanged || proposals.some((p) => picked.has(p.key) || (typed[p.key] ?? "") !== ""));
   const shown = query.trim()
     ? proposals.filter((p) => matchesQuery([p.key, p.label, p.role, p.username], query))
     : proposals;
@@ -296,7 +312,7 @@ export default function AccountsDialog({
       // Answers the keys that are already accounts and need a Replace
       // answer; the rest are written. A pick with no password and no
       // default refuses the WHOLE call, in a sentence naming the key.
-      const confirm = await unwrapStr(commands.envAddProposals(picks, []));
+      const confirm = await unwrapStr(commands.envAddProposals(picks, [], setUpIn()));
       const added = picks.map((p) => p.key).filter((k) => !confirm.includes(k));
       await takeAdded(added);
       // What went in is no longer a pick; a key waiting on its answer stays
@@ -331,6 +347,7 @@ export default function AccountsDialog({
     const kept = asking.keys.filter((k) => !answers[k]);
     setAsking(null);
     setPicked((cur) => new Set([...cur].filter((k) => !kept.includes(k))));
+    setTyped((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !kept.includes(k))));
     if (yes.length === 0) return;
     setProposalProblem("");
     setBusy(true);
@@ -339,10 +356,12 @@ export default function AccountsDialog({
         commands.envAddProposals(
           asking.picks.filter((p) => yes.includes(p.key)),
           yes,
+          setUpIn(),
         ),
       );
       await takeAdded(yes);
       setPicked((cur) => new Set([...cur].filter((k) => !yes.includes(k))));
+      setTyped((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !yes.includes(k))));
       setTab("accounts");
     } catch (e) {
       setProposalProblem(e instanceof Error ? e.message : String(e));
@@ -394,7 +413,7 @@ export default function AccountsDialog({
   const fillProposals = () =>
     askThenFill(async () => {
       await fill(
-        () => unwrapStr(commands.envFillProposalPasswords(dbReadAccessOn())),
+        () => unwrapStr(commands.envFillProposalPasswords(dbReadAccessOn(), setUpIn())),
         () => qc.invalidateQueries({ queryKey: PROPOSALS_KEY }),
         setProposalProblem,
       );
@@ -423,7 +442,7 @@ export default function AccountsDialog({
         return;
       }
       const ran = await fill(
-        () => unwrapStr(commands.envFillAccountPasswords([], dbReadAccessOn())),
+        () => unwrapStr(commands.envFillAccountPasswords([], dbReadAccessOn(), setUpIn())),
         () => qc.invalidateQueries({ queryKey: ["autorun-accounts"] }),
         setProblem,
       );
@@ -434,7 +453,7 @@ export default function AccountsDialog({
     setProposalProblem("");
     setBusy(true);
     try {
-      await unwrapStr(commands.envDismissProposals());
+      await unwrapStr(commands.envDismissProposals(setUpIn()));
       setPicked(new Set());
       setTyped({});
       setOpened(new Set());
@@ -473,7 +492,7 @@ export default function AccountsDialog({
       let refused = false;
       try {
         const done = await unwrapStr(
-          commands.autoRunCheckSignIn(org, project, key, checkArea || null, dbReadAccessOn()),
+          commands.autoRunCheckSignIn(org, project, key, checkArea || null, dbReadAccessOn(), setUpIn()),
         );
         line = {
           text: done.summary,
@@ -499,7 +518,7 @@ export default function AccountsDialog({
   const save = useMutation({
     mutationFn: async () => {
       const sent = rows ?? [];
-      const done = await unwrapStr(commands.autoRunSaveAccounts(sent, loadedVersion.current));
+      const done = await unwrapStr(commands.autoRunSaveAccounts(sent, loadedVersion.current, setUpIn()));
       return { ...done, sent };
     },
     onSuccess: async ({ dropped, made, sent }) => {

@@ -10,6 +10,7 @@
 // machine, beside the project's sign-in recipe.
 
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, events } from "../../bindings";
@@ -26,6 +27,7 @@ import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { areaKey, sameAreaName } from "../../lib/areaName";
 import { useAutoRunMode } from "./useAutoRunMode";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 type Phase =
   | { kind: "list" }
@@ -68,6 +70,7 @@ export default function AreasDialog({
 }) {
   // What it holds is this environment's: it never outlives a switch.
   useCloseOnEnvironmentChange(onClose);
+  const setUpIn = useSetUpEnvironment();
   const qc = useQueryClient();
   const { mode, loading: modeLoading } = useAutoRunMode();
   /** Simple never lets a script open a page by address, so the switch is
@@ -104,6 +107,13 @@ export default function AreasDialog({
   const who = keys.includes(picked) ? picked : (keys[0] ?? "");
   const busy =
     phase.kind === "starting" || phase.kind === "recording" || phase.kind === "checking" || trying !== null;
+
+  // A name typed in the form and not recorded yet. While recording or
+  // checking, Rust refuses a switch itself.
+  useHoldsUnsavedWork(
+    (phase.kind === "choose" && (phase.module.trim() !== "" || (phase.area ?? "").trim() !== "")) ||
+      phase.kind === "replace",
+  );
 
   // Read inside the event listener below, whose own effect only runs once -
   // a plain closure over `phase` there would see whatever phase was current
@@ -177,7 +187,7 @@ export default function AreasDialog({
     cancelAsked.current = false;
     setPhase({ kind: "starting", module, area });
     try {
-      const r = await commands.autoRunRecordStart(org, project, module, area, who, chosenBrowser());
+      const r = await commands.autoRunRecordStart(org, project, module, area, who, chosenBrowser(), setUpIn());
       if (r.status === "error") {
         if (cancelAsked.current) {
           cancelled();
@@ -279,7 +289,7 @@ export default function AreasDialog({
       setTried((t) => ({ ...t, [area]: { ok: result.ok, detail: result.detail } }));
     };
     try {
-      const r = await commands.autoRunTryModulePath(org, project, area, who, chosenBrowser());
+      const r = await commands.autoRunTryModulePath(org, project, area, who, chosenBrowser(), setUpIn());
       show(r.status === "ok" ? r.data : { ok: false, detail: r.error });
     } catch (e) {
       show({ ok: false, detail: message(e) });
@@ -289,7 +299,7 @@ export default function AreasDialog({
   };
 
   const remove = useMutation({
-    mutationFn: (area: string) => unwrapStr(commands.autoRunRemoveModulePath(org, project, area)),
+    mutationFn: (area: string) => unwrapStr(commands.autoRunRemoveModulePath(org, project, area, setUpIn())),
     onSuccess: (view) => {
       qc.setQueryData(navKey, view);
       setConfirming(null);
@@ -299,7 +309,7 @@ export default function AreasDialog({
 
   /** Put back the path an assistant's repair replaced; the note goes with it. */
   const putBack = useMutation({
-    mutationFn: (area: string) => unwrapStr(commands.autoRunPutOldAreaPathBack(org, project, area)),
+    mutationFn: (area: string) => unwrapStr(commands.autoRunPutOldAreaPathBack(org, project, area, setUpIn())),
     onSuccess: (view, area) => {
       qc.setQueryData(navKey, view);
       setTried((t) => {
@@ -313,7 +323,7 @@ export default function AreasDialog({
   });
 
   const setDirect = useMutation({
-    mutationFn: (allowed: boolean) => unwrapStr(commands.autoRunSetDirectUrls(org, project, allowed)),
+    mutationFn: (allowed: boolean) => unwrapStr(commands.autoRunSetDirectUrls(org, project, allowed, setUpIn())),
     onSuccess: (view) => qc.setQueryData(navKey, view),
     onError: (e) => setProblem(message(e)),
   });

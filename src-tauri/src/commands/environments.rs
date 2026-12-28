@@ -458,6 +458,9 @@ pub fn move_bridge_to(
         // push for it: none is wanted until then.
         ctx.gate.wanted = None;
         ctx.gate.env_id = Some(env.id.clone());
+        // Not settled until the webview pushes for it (`switch_settled`).
+        ctx.gate.pushed = false;
+        ctx.gate.moves += 1;
         ctx.db_no_ask = env.db_auto_approve;
         // As the webview's switch does: a database that is not set up any
         // more is no database.
@@ -489,6 +492,32 @@ pub async fn switch_with<T: Send + 'static>(
     bridge: Option<&Mutex<BridgeContext>>,
     after: impl FnOnce() -> T + Send + 'static,
 ) -> Result<(EnvListView, Option<T>), String> {
+    switch_slots(root, store, id, bridge, true, || Ok(()), after).await
+}
+
+/// `switch_with` for an assistant. It does not wait on a browser in use
+/// (main's lock is only tried briefly, as the others are), and its `check`
+/// runs with every lock of the switch held, right before anything moves.
+pub async fn switch_checked_with<T: Send + 'static>(
+    root: &Path,
+    store: &dyn SecretStore,
+    id: &str,
+    bridge: Option<&Mutex<BridgeContext>>,
+    check: impl FnOnce() -> Result<(), String>,
+    after: impl FnOnce() -> T + Send + 'static,
+) -> Result<(EnvListView, Option<T>), String> {
+    switch_slots(root, store, id, bridge, false, check, after).await
+}
+
+async fn switch_slots<T: Send + 'static>(
+    root: &Path,
+    store: &dyn SecretStore,
+    id: &str,
+    bridge: Option<&Mutex<BridgeContext>>,
+    wait_for_main: bool,
+    check: impl FnOnce() -> Result<(), String>,
+    after: impl FnOnce() -> T + Send + 'static,
+) -> Result<(EnvListView, Option<T>), String> {
     // Held across the switch, so no supervised browser, the main one or an
     // assistant's, can open halfway through it: the opening lock for writing
     // first (an open in progress finishes, a new one is refused), then every
@@ -496,7 +525,11 @@ pub async fn switch_with<T: Send + 'static>(
     // briefly: one that stays taken is a replay, a batch or an open under
     // way, and the switch is refused at once rather than after it.
     let _opening = crate::commands::autorun_slots::opening().write().await;
-    let slots = crate::commands::autorun::lock_every_slot().await;
+    let slots = if wait_for_main {
+        crate::commands::autorun::lock_every_slot().await
+    } else {
+        crate::commands::autorun::lock_every_slot_briefly().await
+    };
     if slots.busy {
         return Err(SWITCH_BUSY.to_string());
     }
@@ -509,6 +542,7 @@ pub async fn switch_with<T: Send + 'static>(
     // environment. No store write happens inside this lock (see `switch_lock`).
     let file = {
         let _switching = crate::autorun::roots::switch_lock().write().unwrap_or_else(|e| e.into_inner());
+        check()?;
         move_bridge_to(root, store, id, bridge)?
     };
     // The hold `move_bridge_to` took ends when this does, however it ends.
@@ -633,6 +667,22 @@ fn usable_proposals(root: &Path, env: &Environment) -> Result<Vec<environments::
 /// Drop the active environment's whole proposal, with any password it held.
 pub fn dismiss_proposals_with(root: &Path) -> Result<(), String> {
     environments::save_proposals(root, &environments::active_id(root)?, &[])
+}
+
+/// `dismiss_proposals_with` for the proposals the dialog showed.
+pub fn dismiss_proposals_shown(root: &Path, environment: &str) -> Result<(), String> {
+    super::run_environment::change_shown(root, environment, || dismiss_proposals_with(root))
+}
+
+/// `add_proposals_with` for the proposals the dialog showed.
+pub fn add_proposals_shown(
+    root: &Path,
+    store: &dyn SecretStore,
+    picks: Vec<AccountInput>,
+    replace: Vec<String>,
+    environment: &str,
+) -> Result<Vec<String>, String> {
+    super::run_environment::change_shown(root, environment, || add_proposals_with(root, store, picks, replace))
 }
 
 /// Add the picked proposals to the active environment's accounts.
@@ -765,13 +815,17 @@ fn db_label(store: &dyn SecretStore, id: &str) -> String {
 /// Whether the active environment's database differs from the one its last
 /// Fill read. `None` with no earlier Fill, or the same database.
 pub fn fill_db_change_in(root: &Path, store: &dyn SecretStore) -> Result<Option<FillDbChange>, String> {
-    let env = environments::active(root)?;
-    Ok(match environments::last_fill_db(root, &env.id) {
+    Ok(fill_db_change_for(root, store, &environments::active(root)?))
+}
+
+/// `fill_db_change_in` for an environment the caller has already read.
+pub(crate) fn fill_db_change_for(root: &Path, store: &dyn SecretStore, env: &Environment) -> Option<FillDbChange> {
+    match environments::last_fill_db(root, &env.id) {
         Some(was) if was != env.db_id => {
             Some(FillDbChange { from: db_label(store, &was), to: db_label(store, &env.db_id) })
         }
         _ => None,
-    })
+    }
 }
 
 /// Whether the Fill should first ask: the environment's database is not the
@@ -783,7 +837,7 @@ pub fn env_fill_db_change(app: tauri::AppHandle, secrets: State<'_, DbSecrets>) 
 }
 
 /// A fill works only on a test environment.
-fn require_test(env: &Environment) -> Result<(), String> {
+pub(crate) fn require_test(env: &Environment) -> Result<(), String> {
     if env.test_environment {
         Ok(())
     } else {
@@ -791,18 +845,19 @@ fn require_test(env: &Environment) -> Result<(), String> {
     }
 }
 
-/// The environment the fill works on and what the lookup found for `users`,
+/// What the lookup found for `users` in `env`'s database,
 /// or the sentence for why not: not a test environment, or the lookup did not
 /// run (database off, no connection, a table or column missing, an ambiguous
 /// password column). Never carries a value.
 async fn fill_lookup<S: crate::autorun::setup_find::RowSource>(
     root: &Path,
+    env: &Environment,
     rows: Result<&S, String>,
     users: &[String],
-) -> Result<(Environment, crate::autorun::account_lookup::LookedUp), String> {
-    use crate::autorun::account_lookup::{failure_sentence, look_up, FIX_IN_APP};
-    let env = environments::active(root)?;
-    require_test(&env)?;
+    fix: &str,
+) -> Result<crate::autorun::account_lookup::LookedUp, String> {
+    use crate::autorun::account_lookup::{failure_sentence, look_up};
+    require_test(env)?;
     let looked = match rows {
         Ok(rows) => look_up(rows, &env.account_lookup, users).await,
         Err(why) => Err(why),
@@ -812,11 +867,11 @@ async fn fill_lookup<S: crate::autorun::setup_find::RowSource>(
             // The Fill read this database: the next one asks only if the
             // environment's database is not this one.
             environments::set_last_fill_db(root, &env.id, &env.db_id);
-            Ok((env, found))
+            Ok(found)
         }
         Err(why) => {
             crate::applog::info(format!("Environments: the account lookup for {} did not run", env.name));
-            Err(failure_sentence(&why, FIX_IN_APP))
+            Err(failure_sentence(&why, fix))
         }
     }
 }
@@ -829,16 +884,25 @@ pub async fn fill_proposals_in<S: crate::autorun::setup_find::RowSource>(
     root: &Path,
     rows: Result<&S, String>,
 ) -> Result<FillCounts, String> {
-    use crate::autorun::account_lookup::{settle_proposal, Found};
     let env = environments::active(root)?;
+    fill_proposals_for(root, &env, rows).await
+}
+
+/// `fill_proposals_in` for an environment the caller has already read.
+async fn fill_proposals_for<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    env: &Environment,
+    rows: Result<&S, String>,
+) -> Result<FillCounts, String> {
+    use crate::autorun::account_lookup::{settle_proposal, Found};
     // Said before anything is read.
-    require_test(&env)?;
+    require_test(env)?;
     let mut list = environments::load_proposals(root, &env.id)?;
     if list.is_empty() {
         return Err("there are no proposed logins to fill".to_string());
     }
     let users: Vec<String> = list.iter().map(|p| p.username.clone()).collect();
-    let (env, found) = fill_lookup(root, rows, &users).await?;
+    let found = fill_lookup(root, env, rows, &users, crate::autorun::account_lookup::FIX_IN_APP).await?;
     let mut counts = FillCounts::default();
     let before = list.clone();
     for p in &mut list {
@@ -889,9 +953,21 @@ pub async fn fill_accounts_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     keys: &[String],
 ) -> Result<FillCounts, String> {
-    use crate::autorun::account_lookup::Found;
     let env = environments::active(root)?;
-    require_test(&env)?;
+    fill_accounts_for(root, &env, rows, keys, crate::autorun::account_lookup::FIX_IN_APP).await
+}
+
+/// `fill_accounts_in` for an environment the caller has already read, so the
+/// database `rows` reads and the accounts written are one environment's.
+pub(crate) async fn fill_accounts_for<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    env: &Environment,
+    rows: Result<&S, String>,
+    keys: &[String],
+    fix: &str,
+) -> Result<FillCounts, String> {
+    use crate::autorun::account_lookup::Found;
+    require_test(env)?;
     let all = crate::autorun::accounts::load_accounts_for(root, &env.id)?;
     let targets: Vec<&crate::autorun::accounts::Account> =
         all.iter().filter(|a| keys.is_empty() || keys.iter().any(|k| k.trim() == a.key)).collect();
@@ -899,7 +975,7 @@ pub async fn fill_accounts_in<S: crate::autorun::setup_find::RowSource>(
         return Err("there are no saved accounts to fill".to_string());
     }
     let users: Vec<String> = targets.iter().map(|a| a.username.clone()).collect();
-    let (env, found) = fill_lookup(root, rows, &users).await?;
+    let found = fill_lookup(root, env, rows, &users, fix).await?;
     let mut counts = FillCounts::default();
     let mut changes = vec![];
     // The accounts whose password came from another database than this one.
@@ -945,18 +1021,54 @@ pub async fn fill_accounts_in<S: crate::autorun::setup_find::RowSource>(
     Ok(counts)
 }
 
-/// The active environment's database as the place the fill reads, or the
-/// sentence for why there is none. `db_read` is the Database Access module as
-/// the webview holds it.
-fn fill_db(
-    root: &Path,
-    store: &dyn SecretStore,
-    db_read: bool,
-) -> Result<crate::api_templates::gate::SqlcmdStageDb<crate::db::RealRunner>, String> {
+/// A database the fill reads, owned: what a `_shown` caller opens for the
+/// environment it has checked.
+pub struct FillRows(crate::api_templates::gate::SqlcmdStageDb<crate::db::RealRunner>);
+
+impl crate::autorun::setup_find::RowSource for FillRows {
+    async fn select(&self, sql: &str) -> Result<String, String> {
+        crate::autorun::active_login::StageRows(&self.0).select(sql).await
+    }
+}
+
+/// `env`'s database as the place the fill reads, or the sentence for why
+/// there is none. `db_read` is the Database Access module as the webview
+/// holds it.
+fn fill_db(env: &Environment, store: &dyn SecretStore, db_read: bool) -> Result<FillRows, String> {
     if !crate::autorun::preconditions::read_access(db_read) {
         return Err(crate::autorun::account_lookup::DB_OFF.to_string());
     }
-    crate::autorun::preconditions::environment_db(root, Some(store))
+    crate::autorun::preconditions::database_of(env, Some(store)).map(FillRows)
+}
+
+/// The Proposed tab's Sync Database, for the environment the dialog was
+/// opened in. `rows_for` opens that environment's database; it is read once,
+/// so the database and the proposals are one environment's.
+pub async fn fill_proposals_shown<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    environment: &str,
+    rows_for: impl FnOnce(&Environment) -> Result<S, String>,
+) -> Result<FillCounts, String> {
+    let env = super::run_environment::environment_shown(root, environment)?;
+    match rows_for(&env) {
+        Ok(rows) => fill_proposals_for(root, &env, Ok(&rows)).await,
+        Err(why) => fill_proposals_for::<S>(root, &env, Err(why)).await,
+    }
+}
+
+/// `fill_proposals_shown` for the saved accounts.
+pub async fn fill_accounts_shown<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    environment: &str,
+    keys: &[String],
+    rows_for: impl FnOnce(&Environment) -> Result<S, String>,
+) -> Result<FillCounts, String> {
+    use crate::autorun::account_lookup::FIX_IN_APP;
+    let env = super::run_environment::environment_shown(root, environment)?;
+    match rows_for(&env) {
+        Ok(rows) => fill_accounts_for(root, &env, Ok(&rows), keys, FIX_IN_APP).await,
+        Err(why) => fill_accounts_for::<S>(root, &env, Err(why), keys, FIX_IN_APP).await,
+    }
 }
 
 /// "Sync Database" on the Proposed tab.
@@ -966,12 +1078,10 @@ pub async fn env_fill_proposal_passwords(
     app: tauri::AppHandle,
     secrets: State<'_, DbSecrets>,
     db_read: bool,
+    environment: String,
 ) -> Result<FillCounts, String> {
     let root = super::autorun::root(&app)?;
-    match fill_db(&root, &*secrets.0, db_read) {
-        Ok(db) => fill_proposals_in(&root, Ok(&crate::autorun::active_login::StageRows(&db))).await,
-        Err(why) => fill_proposals_in::<crate::autorun::account_lookup::NoRows>(&root, Err(why)).await,
-    }
+    fill_proposals_shown(&root, &environment, |env| fill_db(env, &*secrets.0, db_read)).await
 }
 
 /// "Sync Database" on the Accounts tab: the named accounts, or
@@ -983,12 +1093,10 @@ pub async fn env_fill_account_passwords(
     secrets: State<'_, DbSecrets>,
     keys: Vec<String>,
     db_read: bool,
+    environment: String,
 ) -> Result<FillCounts, String> {
     let root = super::autorun::root(&app)?;
-    match fill_db(&root, &*secrets.0, db_read) {
-        Ok(db) => fill_accounts_in(&root, Ok(&crate::autorun::active_login::StageRows(&db)), &keys).await,
-        Err(why) => fill_accounts_in::<crate::autorun::account_lookup::NoRows>(&root, Err(why), &keys).await,
-    }
+    fill_accounts_shown(&root, &environment, &keys, |env| fill_db(env, &*secrets.0, db_read)).await
 }
 
 /// One login in the environment's account table, for the picker. No password.
@@ -1026,10 +1134,10 @@ pub const SEARCH_LIMIT: usize = 128;
 pub const SEARCH_TOO_LONG: &str = "the search is too long - use fewer characters";
 pub const TOO_MANY_LOGINS: &str = "too many logins at once - tick fewer and add them again";
 
-fn lookup_failed(env: &Environment, why: String) -> String {
-    use crate::autorun::account_lookup::{failure_sentence, FIX_IN_APP};
+fn lookup_failed(env: &Environment, why: String, fix: &str) -> String {
+    use crate::autorun::account_lookup::failure_sentence;
     crate::applog::info(format!("Environments: the account lookup for {} did not run", env.name));
-    failure_sentence(&why, FIX_IN_APP)
+    failure_sentence(&why, fix)
 }
 
 /// Lists the logins in the active test environment's account table that hold
@@ -1039,16 +1147,33 @@ pub async fn list_logins_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     search: &str,
 ) -> Result<DbLoginList, String> {
+    check_search(search)?;
+    let env = environments::active(root)?;
+    list_logins_for(root, &env, rows, search, crate::autorun::account_lookup::FIX_IN_APP).await
+}
+
+fn check_search(search: &str) -> Result<(), String> {
     if search.chars().count() > SEARCH_LIMIT {
         return Err(SEARCH_TOO_LONG.to_string());
     }
-    let env = environments::active(root)?;
-    require_test(&env)?;
+    Ok(())
+}
+
+/// `list_logins_in` for an environment the caller has already read.
+pub(crate) async fn list_logins_for<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    env: &Environment,
+    rows: Result<&S, String>,
+    search: &str,
+    fix: &str,
+) -> Result<DbLoginList, String> {
+    check_search(search)?;
+    require_test(env)?;
     let listed = match rows {
         Ok(rows) => crate::autorun::account_lookup::list_logins(rows, &env.account_lookup, search).await,
         Err(why) => Err(why),
     };
-    let (logins, cut_short) = listed.map_err(|why| lookup_failed(&env, why))?;
+    let (logins, cut_short) = listed.map_err(|why| lookup_failed(env, why, fix))?;
     let saved = crate::autorun::accounts::load_accounts_for(root, &env.id)?;
     let logins: Vec<DbLogin> = logins
         .into_iter()
@@ -1070,14 +1195,51 @@ pub async fn add_logins_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     logins: &[String],
 ) -> Result<AddedCounts, String> {
-    use crate::autorun::account_lookup::{
-        key_for_login, no_row_reason, Found, EMPTY_PASSWORD, HASH_ONLY, SAME_AS_DB_LOGIN,
+    check_login_count(logins)?;
+    let env = environments::active(root)?;
+    add_logins_for(root, &env, rows, logins, crate::autorun::account_lookup::FIX_IN_APP).await.map(|(counts, _)| counts)
+}
+
+/// The dialog's add, for the environment it listed the logins of: read once,
+/// so the database and the accounts written are one environment's, with
+/// nothing held over the query.
+pub async fn add_db_logins_shown<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    environment: &str,
+    logins: &[String],
+    rows_for: impl FnOnce(&Environment) -> Result<S, String>,
+) -> Result<AddedCounts, String> {
+    use crate::autorun::account_lookup::FIX_IN_APP;
+    check_login_count(logins)?;
+    let env = super::run_environment::environment_shown(root, environment)?;
+    let added = match rows_for(&env) {
+        Ok(rows) => add_logins_for(root, &env, Ok(&rows), logins, FIX_IN_APP).await,
+        Err(why) => add_logins_for::<S>(root, &env, Err(why), logins, FIX_IN_APP).await,
     };
+    added.map(|(counts, _)| counts)
+}
+
+fn check_login_count(logins: &[String]) -> Result<(), String> {
     if logins.len() > crate::autorun::account_lookup::LIST_LIMIT as usize {
         return Err(TOO_MANY_LOGINS.to_string());
     }
-    let env = environments::active(root)?;
-    require_test(&env)?;
+    Ok(())
+}
+
+/// `add_logins_in` for an environment the caller has already read. Beside the
+/// counts, the accounts it appended, each as (key, username).
+pub(crate) async fn add_logins_for<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    env: &Environment,
+    rows: Result<&S, String>,
+    logins: &[String],
+    fix: &str,
+) -> Result<(AddedCounts, Vec<(String, String)>), String> {
+    use crate::autorun::account_lookup::{
+        key_for_login, no_row_reason, Found, EMPTY_PASSWORD, HASH_ONLY, SAME_AS_DB_LOGIN,
+    };
+    check_login_count(logins)?;
+    require_test(env)?;
     let saved = crate::autorun::accounts::load_accounts_for(root, &env.id)?;
     let mut counts = AddedCounts::default();
     let mut asked: Vec<String> = vec![];
@@ -1093,13 +1255,13 @@ pub async fn add_logins_in<S: crate::autorun::setup_find::RowSource>(
         }
     }
     if asked.is_empty() {
-        return Ok(counts);
+        return Ok((counts, vec![]));
     }
     let looked = match rows {
         Ok(rows) => crate::autorun::account_lookup::look_up(rows, &env.account_lookup, &asked).await,
         Err(why) => Err(why),
     };
-    let found = looked.map_err(|why| lookup_failed(&env, why))?;
+    let found = looked.map_err(|why| lookup_failed(env, why, fix))?;
     let mut taken: std::collections::HashSet<String> = saved.iter().map(|a| a.key.clone()).collect();
     let mut ready = vec![];
     for login in asked {
@@ -1132,7 +1294,7 @@ pub async fn add_logins_in<S: crate::autorun::setup_find::RowSource>(
         counts.added,
         counts.not_added.len()
     ));
-    Ok(counts)
+    Ok((counts, appended))
 }
 
 /// "Add accounts from the database": the logins in the account table.
@@ -1145,9 +1307,11 @@ pub async fn env_list_db_logins(
     db_read: bool,
 ) -> Result<DbLoginList, String> {
     let root = super::autorun::root(&app)?;
-    match fill_db(&root, &*secrets.0, db_read) {
-        Ok(db) => list_logins_in(&root, Ok(&crate::autorun::active_login::StageRows(&db)), &search).await,
-        Err(why) => list_logins_in::<crate::autorun::account_lookup::NoRows>(&root, Err(why), &search).await,
+    let env = environments::active(&root)?;
+    let fix = crate::autorun::account_lookup::FIX_IN_APP;
+    match fill_db(&env, &*secrets.0, db_read) {
+        Ok(db) => list_logins_for(&root, &env, Ok(&db), &search, fix).await,
+        Err(why) => list_logins_for::<FillRows>(&root, &env, Err(why), &search, fix).await,
     }
 }
 
@@ -1160,12 +1324,10 @@ pub async fn env_add_db_logins(
     secrets: State<'_, DbSecrets>,
     logins: Vec<String>,
     db_read: bool,
+    environment: String,
 ) -> Result<AddedCounts, String> {
     let root = super::autorun::root(&app)?;
-    match fill_db(&root, &*secrets.0, db_read) {
-        Ok(db) => add_logins_in(&root, Ok(&crate::autorun::active_login::StageRows(&db)), &logins).await,
-        Err(why) => add_logins_in::<crate::autorun::account_lookup::NoRows>(&root, Err(why), &logins).await,
-    }
+    add_db_logins_shown(&root, &environment, &logins, |env| fill_db(env, &*secrets.0, db_read)).await
 }
 
 /// The environments and which is active. `current_db` is the database the
@@ -1240,22 +1402,43 @@ pub fn env_remove(app: tauri::AppHandle, secrets: State<'_, DbSecrets>, id: Stri
 #[specta::specta]
 pub async fn env_set_active(
     app: tauri::AppHandle,
-    secrets: State<'_, DbSecrets>,
     id: String,
     working_dir: Option<String>,
 ) -> Result<EnvSwitched, String> {
-    let root = super::autorun::root(&app)?;
-    let bridge = super::ai_bridge::running_bridge(&app);
+    switch_app(&app, &id, None, working_dir).await
+}
+
+/// The switch in the app, for the person's Environment card (`assistant` is
+/// `None`) and for an assistant's `switch_environment`. An assistant's does
+/// not wait on a browser in use, and is refused at the moment of the switch
+/// when anyone has switched meanwhile, another assistant is working, the
+/// person's toggle is off or the environment is not marked as a test one.
+pub async fn switch_app(
+    app: &tauri::AppHandle,
+    id: &str,
+    assistant: Option<crate::ai_bridge::SwitchAsked>,
+    working_dir: Option<String>,
+) -> Result<EnvSwitched, String> {
+    use tauri::Manager;
+    let store = std::sync::Arc::clone(&app.state::<DbSecrets>().0);
+    let root = super::autorun::root(app)?;
+    let bridge = super::ai_bridge::running_bridge(app);
     // Each AI tool's own "always allow" for db_query follows the active
     // environment: written when the new one runs changes without asking,
     // taken out when it does not. What was done comes back with the list.
     let after = switch_reconciler(root.clone(), working_dir, super::ai_tools::ToolHome::real());
-    let (view, allow) = switch_with(&root, &*secrets.0, &id, bridge.as_deref().map(|b| &b.ctx), after).await?;
-    // Every open screen reads the new environment's data again.
-    {
-        use tauri_specta::Event as _;
-        let _ = crate::events::AutorunEnvironmentChanged { env_id: view.active.clone() }.emit(&app);
-    }
+    let live = bridge.as_deref().map(|b| &b.ctx);
+    let (view, allow) = match &assistant {
+        None => switch_with(&root, &*store, id, live, after).await?,
+        Some(asked) => {
+            let check = || {
+                let allowed = crate::app_settings::current().assistant_env_switch;
+                let unsaved = app.state::<super::unsaved_work::UnsavedWork>().get();
+                crate::ai_bridge::assistant_switch_check(&root, id, allowed, asked, live, unsaved)
+            };
+            switch_checked_with(&root, &*store, id, live, check, after).await?
+        }
+    };
     let allow = allow.unwrap_or_else(|| {
         vec![crate::commands::ai_tools::AutoApproveOutcome {
             tool: "Your AI tools".to_string(),
@@ -1263,6 +1446,20 @@ pub async fn env_set_active(
             note: "their settings could not be brought in line with this environment - see Settings > Logs".to_string(),
         }]
     });
+    // Every open screen reads the new environment's data again. After an
+    // assistant's switch the window also says who did it, and which AI tools'
+    // settings it could not bring in line (the person's own switch says so
+    // from the answer).
+    {
+        use tauri_specta::Event as _;
+        let by_assistant = assistant.map(|a| a.by);
+        let allow_failed = match by_assistant {
+            None => Vec::new(),
+            Some(_) => allow.iter().filter(|o| !o.applied && !o.note.is_empty()).map(|o| o.tool.clone()).collect(),
+        };
+        let _ = crate::events::AutorunEnvironmentChanged { env_id: view.active.clone(), by_assistant, allow_failed }
+            .emit(app);
+    }
     Ok(EnvSwitched { view, allow })
 }
 
@@ -1325,8 +1522,8 @@ pub fn env_proposals(app: tauri::AppHandle) -> Result<Vec<environments::Proposed
 /// Dismiss the active environment's whole proposal.
 #[tauri::command]
 #[specta::specta]
-pub fn env_dismiss_proposals(app: tauri::AppHandle) -> Result<(), String> {
-    dismiss_proposals_with(&super::autorun::root(&app)?)
+pub fn env_dismiss_proposals(app: tauri::AppHandle, environment: String) -> Result<(), String> {
+    dismiss_proposals_shown(&super::autorun::root(&app)?, &environment)
 }
 
 /// Add the picked proposals; returns the keys that are already accounts and
@@ -1338,6 +1535,7 @@ pub fn env_add_proposals(
     secrets: State<'_, DbSecrets>,
     picks: Vec<AccountInput>,
     replace: Vec<String>,
+    environment: String,
 ) -> Result<Vec<String>, String> {
-    add_proposals_with(&super::autorun::root(&app)?, &*secrets.0, picks, replace)
+    add_proposals_shown(&super::autorun::root(&app)?, &*secrets.0, picks, replace, &environment)
 }

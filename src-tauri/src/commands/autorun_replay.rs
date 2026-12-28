@@ -72,6 +72,14 @@ pub struct ReplayCase {
     pub module: Option<String>,
 }
 
+/// What the run window set up: its cases' scope, and the environment it was
+/// set up in (`run_environment`).
+#[derive(Debug, Clone, serde::Deserialize, specta::Type)]
+pub struct ReplaySetUp {
+    pub scope: crate::autorun::RunScope,
+    pub environment: String,
+}
+
 /// What a person reads when a browser started and never answered.
 pub(crate) const NEVER_ANSWERED: &str =
     "it started but never answered - try again, and see Settings, Logs if it keeps happening";
@@ -291,7 +299,7 @@ pub async fn auto_run_replay(
     app: tauri::AppHandle,
     organization: String,
     project: String,
-    scope: crate::autorun::RunScope,
+    set_up: ReplaySetUp,
     cases: Vec<ReplayCase>,
     account: Option<String>,
     browser_name: String,
@@ -299,17 +307,21 @@ pub async fn auto_run_replay(
     retry_transient: bool,
     db_read_access: bool,
 ) -> Result<LocalRun, String> {
+    let ReplaySetUp { scope, environment } = set_up;
     let db_read_access = crate::autorun::preconditions::read_access(db_read_access);
     let _claim = OneAtATime::claim().ok_or_else(|| {
         crate::autorun::sign_in_check::going_sentence("an unattended run is already going - wait for it, or stop it first")
     })?;
+    // After the claim, which refuses every later switch; before anything
+    // opens or is written.
+    let root = super::autorun::root(&app)?;
+    crate::commands::run_environment::refuse_if_moved_since(&root, &environment).await?;
     if let Some(busy) = super::autorun::open_session_refusal_any().await {
         return Err(busy);
     }
     super::autorun_record::refuse_while_recording()?;
     CANCEL.store(false, Ordering::SeqCst);
 
-    let root = super::autorun::root(&app)?;
     // A case whose divergence waits for a rewrite that has since been saved
     // in Azure DevOps runs again.
     let selected: Vec<i32> = cases.iter().map(|c| c.case_id).collect();

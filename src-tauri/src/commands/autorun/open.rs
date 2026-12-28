@@ -81,7 +81,7 @@ pub fn try_lock_with_retries<'a, T>(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn auto_run_open_browser(app: tauri::AppHandle, browser_name: String) -> Result<(), String> {
+pub async fn auto_run_open_browser(app: tauri::AppHandle, browser_name: String, environment: String) -> Result<(), String> {
     if crate::commands::autorun_replay::replay_is_running() {
         return Err(crate::autorun::sign_in_check::going_sentence(UNATTENDED_GOING));
     }
@@ -103,6 +103,9 @@ pub async fn auto_run_open_browser(app: tauri::AppHandle, browser_name: String) 
     let mut slot = SESSION.lock().await;
     let_go_if_gone(&mut slot).await;
     crate::ai_bridge::refuse_while_discovering(&mut slot)?;
+    // Under the slot lock: no switch lands until it is let go, and one that
+    // comes after finds the browser open.
+    crate::commands::run_environment::refuse_if_moved(&root(&app)?, &environment)?;
     let opened = open_into(root(&app), &mut slot, SlotNo::MAIN, Browser::from_name(&browser_name), OpenedBy::Person).await;
     // A discovery this replaced is over, whether or not the new one opened.
     publish_discovery(&slot);

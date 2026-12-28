@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { commands, type PbiHit } from "../bindings";
 import { useEnvironments } from "../lib/environments";
-import { activeEnvIdSnapshot, subscribeActiveEnv } from "../lib/activeEnv";
+import { activeEnvIdSnapshot, adoptionSnapshot, subscribeActiveEnv } from "../lib/activeEnv";
 import { disabledToolsSnapshot, subscribeDisabledTools } from "../lib/mcpTools";
 import { dropRetiredAiSwitches } from "../lib/aiScope";
 import {
@@ -92,9 +92,24 @@ export function useBridgeContextSync({
   // can never carry one environment's writes into the next. The list is
   // read here, not only on the AI Bridge tab, so the switches are the
   // active environment's from the start.
-  useEnvironments(signedIn);
+  const envs = useEnvironments(signedIn);
   const envId = useSyncExternalStore(subscribeActiveEnv, activeEnvIdSnapshot);
+  // Rust ignores a push naming a new environment with another database than
+  // its saved one, and keeps writes off. A database picked just after a
+  // switch is pushed before it is saved, so the save landing pushes again.
+  // Counted only for the same environment: a switch pushes by itself.
+  const savedDb = envs.data?.environments.find((e) => e.id === envId)?.db_id;
+  const seenSavedDb = useRef<{ envId: string; db: string } | null>(null);
+  const [savedDbMoves, setSavedDbMoves] = useState(0);
+  useEffect(() => {
+    if (savedDb === undefined) return;
+    const before = seenSavedDb.current;
+    seenSavedDb.current = { envId, db: savedDb };
+    if (before && before.envId === envId && before.db !== savedDb) setSavedDbMoves((n) => n + 1);
+  }, [envId, savedDb]);
   const lastPushedEnv = useRef<string | null>(null);
+  const adopted = useSyncExternalStore(subscribeActiveEnv, adoptionSnapshot);
+  const lastAdopted = useRef(adopted);
   // The write switch alone is only half the permission - the Rust side
   // also requires the server to have said the database's login may create,
   // update and delete (`db_check_write`), and refuses a write when either
@@ -205,8 +220,11 @@ export function useBridgeContextSync({
     if (bridgeContextTimerRef.current) clearTimeout(bridgeContextTimerRef.current);
     // A new environment is pushed at once rather than after the pause:
     // Rust holds every write off from the switch until its switches arrive.
-    const envMoved = lastPushedEnv.current !== null && lastPushedEnv.current !== envId;
+    // So is one just taken on that reads the same as the last push.
+    const envMoved =
+      (lastPushedEnv.current !== null && lastPushedEnv.current !== envId) || lastAdopted.current !== adopted;
     lastPushedEnv.current = envId;
+    lastAdopted.current = adopted;
     bridgeContextTimerRef.current = setTimeout(push, envMoved ? 0 : 400);
     return () => {
       if (bridgeContextTimerRef.current) clearTimeout(bridgeContextTimerRef.current);
@@ -228,6 +246,8 @@ export function useBridgeContextSync({
     autorunMode,
     appSimpleMode,
     envId,
+    adopted,
+    savedDbMoves,
     bridgePbiId,
     bridgePbiTitle,
     bridgePbiProject,

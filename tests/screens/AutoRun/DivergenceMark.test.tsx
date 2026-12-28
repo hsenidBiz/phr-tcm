@@ -2,9 +2,10 @@
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Divergence } from "../../../src/bindings";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { DivergenceRow } from "../../../src/screens/AutoRun/DivergenceMark";
 
 const opener = vi.hoisted(() => ({ openUrl: vi.fn(async (_u: string) => {}) }));
@@ -83,6 +84,7 @@ test("confirming the app is wrong calls the command with case_stands", async () 
       project: "Web",
       id: "d1",
       ruling: "case_stands",
+      environment: "",
     }),
   );
 });
@@ -135,7 +137,7 @@ test("undoing the rewrite ruling calls the command and asks for nothing else", a
     expect(calls.find((c) => c.cmd === "auto_run_undo_divergence_ruling")?.args).toEqual({
       organization: "acme",
       project: "Web",
-      id: "d1",
+      id: "d1", environment: "",
     }),
   );
   expect(calls.some((c) => c.cmd === "auto_run_rule_divergence")).toBe(false);
@@ -186,7 +188,7 @@ test("undoing an assistant's ruling calls the undo command", async () => {
     expect(calls.find((c) => c.cmd === "auto_run_undo_divergence_ruling")?.args).toEqual({
       organization: "acme",
       project: "Web",
-      id: "d1",
+      id: "d1", environment: "",
     }),
   );
 });
@@ -237,4 +239,34 @@ test("a compact row says Step N by default and a given tag instead", () => {
   rerender(row("Ruling"));
   expect(screen.getByText("Ruling")).toBeInTheDocument();
   expect(screen.queryByText("Step 2")).not.toBeInTheDocument();
+});
+
+// The card stays on screen across a switch: it names the environment its
+// divergences are read for now, not the one it was first drawn in.
+test("a ruling names the environment active when it is made, after a switch too", async () => {
+  setActiveEnvId("env-a");
+  const calls = show(base);
+  act(() => setActiveEnvId("env-b"));
+  fireEvent.click(screen.getByRole("button", { name: /The app is wrong/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "auto_run_rule_divergence")?.args).toMatchObject({ environment: "env-b" }),
+  );
+  localStorage.removeItem("tcm-v2-active-env");
+});
+
+// Opening the case takes a moment, and an assistant's switch can land in it:
+// the ruling was for the environment on screen at the click.
+test("a rewrite ruling names the environment at the click, not after the browser opened", async () => {
+  setActiveEnvId("env-a");
+  const calls = show(base);
+  opener.openUrl.mockImplementationOnce(async () => {
+    act(() => setActiveEnvId("env-b"));
+  });
+  fireEvent.click(screen.getByRole("button", { name: /The app is right, update case #147556/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "auto_run_rule_divergence")?.args).toMatchObject({ environment: "env-a" }),
+  );
+  localStorage.removeItem("tcm-v2-active-env");
 });

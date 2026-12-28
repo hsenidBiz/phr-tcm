@@ -212,6 +212,9 @@ pub(crate) async fn db_query(ctx: &BridgeContext, body: &str) -> (u16, String) {
             Ok(s) => s,
             Err(refused) => return refused,
         };
+        if let Err(refused) = super::sql_bodies::refuse(statements.iter().map(|s| s.sql.as_str())) {
+            return refused;
+        }
         let (connection, exe) = match db_ready(ctx) {
             Ok(ready) => ready,
             Err(refused) => return refused,
@@ -234,6 +237,9 @@ pub(crate) async fn db_query(ctx: &BridgeContext, body: &str) -> (u16, String) {
         Ok(s) => s,
         Err(refused) => return refused,
     };
+    if let Err(refused) = super::sql_bodies::refuse([sql.as_str()]) {
+        return refused;
+    }
     let (connection, exe) = match db_ready(ctx) {
         Ok(ready) => ready,
         Err(refused) => return refused,

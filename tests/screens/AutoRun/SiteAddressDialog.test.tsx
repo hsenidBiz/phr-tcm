@@ -6,9 +6,11 @@
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import SiteAddressDialog, { siteHost } from "../../../src/screens/AutoRun/SiteAddressDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => {
@@ -226,4 +228,27 @@ test("siteHost names the host, and leaves text that is not an address alone", ()
   expect(siteHost("https://hr.example.internal/login?x=1")).toBe("hr.example.internal");
   expect(siteHost("https://hr.example.internal:8443/")).toBe("hr.example.internal:8443");
   expect(siteHost("not an address")).toBe("not an address");
+});
+
+test("a switch of environment closes the dialog, so the typed address is not saved into the new one", async () => {
+  const { onClose, commandsSeen } = mount(RECIPE);
+  const box = await screen.findByRole("textbox", { name: "Start address" });
+  await waitFor(() => expect(box).toHaveValue(QA.start_url));
+  fireEvent.change(box, { target: { value: "https://typed.example.internal/" } });
+  act(() => setActiveEnvId("env-other"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(commandsSeen).not.toContain("env_save");
+});
+
+test("holds unsaved work only while the address differs from the saved one", async () => {
+  mount(RECIPE);
+  const start = (await screen.findByRole("textbox", { name: "Start address" })) as HTMLInputElement;
+  await waitFor(() => expect(start.value).toBe("https://qa.example.internal/"));
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(start, { target: { value: "https://people.example.org/" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.change(start, { target: { value: "https://qa.example.internal/" } });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(screen.getByRole("textbox", { name: "Also allowed" }), { target: { value: "https://login.example.com" } });
+  expect(unsavedWorkHeld()).toBe(true);
 });

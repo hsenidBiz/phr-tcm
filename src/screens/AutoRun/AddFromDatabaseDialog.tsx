@@ -14,6 +14,8 @@ import { SearchInput } from "../../components/ui/search-input";
 import { IconAdd, IconCancel } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
 import { dbReadAccessOn } from "../../lib/mcpTools";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The longest search the app takes, in characters. */
 const SEARCH_MAX = 128;
@@ -42,6 +44,7 @@ export default function AddFromDatabaseDialog({
   onAdded: () => Promise<void> | void;
 }) {
   const qc = useQueryClient();
+  const setUpIn = useSetUpEnvironment();
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -75,6 +78,8 @@ export default function AddFromDatabaseDialog({
   });
   // Every ticked login counts and is added, shown by the search or not.
   const count = picked.size;
+  // Ticks not added yet are lost if the dialog closes.
+  useHoldsUnsavedWork(count > 0);
   const selectable = (full.data?.logins ?? []).filter((l) => !l.saved).map((l) => l.login);
   const selectableTicked = selectable.filter((l) => picked.has(l)).length;
   /** Select all met the 200 cap, so only the first 200 were ticked. */
@@ -100,7 +105,7 @@ export default function AddFromDatabaseDialog({
     setSaid("");
     setReopenNote(false);
     try {
-      const done = await unwrapStr(commands.envAddDbLogins([...picked], dbReadAccessOn()));
+      const done = await unwrapStr(commands.envAddDbLogins([...picked], dbReadAccessOn(), setUpIn()));
       setSaid(addedSentence(done));
       setPicked(new Set());
       setCutNote(false);

@@ -10,6 +10,7 @@ import { commands, type Quirk_Serialize } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { IconAdd, IconCancel, IconConfirm, IconEdit, IconRemove, IconRestore, IconRetire } from "../../lib/actionIcons";
+import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { unwrapStr } from "../../lib/ipc";
 
 type Quirk = Quirk_Serialize;
@@ -58,6 +59,7 @@ export default function QuirksList({
   onPendingChange: (pending: boolean) => void;
 }) {
   const qc = useQueryClient();
+  const setUpIn = useSetUpEnvironment();
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState<Mode>(null);
   const [problem, setProblem] = useState("");
@@ -87,18 +89,18 @@ export default function QuirksList({
 
   const add = () => {
     if (busy || draft.trim() === "") return;
-    void change(() => commands.autoRunAddQuirk(org, project, draft), () => setDraft(""));
+    void change(() => commands.autoRunAddQuirk(org, project, draft, setUpIn()), () => setDraft(""));
   };
 
   const confirm = () => {
     if (!mode) return;
     const done = () => setMode(null);
-    if (mode.kind === "edit") void change(() => commands.autoRunEditQuirk(org, project, mode.id, mode.text), done);
+    if (mode.kind === "edit") void change(() => commands.autoRunEditQuirk(org, project, mode.id, mode.text, setUpIn()), done);
     if (mode.kind === "retire") {
       const reason = mode.text.trim() === "" ? null : mode.text;
-      void change(() => commands.autoRunRetireQuirk(org, project, mode.id, reason), done);
+      void change(() => commands.autoRunRetireQuirk(org, project, mode.id, reason, setUpIn()), done);
     }
-    if (mode.kind === "delete") void change(() => commands.autoRunDeleteQuirk(org, project, mode.id), done);
+    if (mode.kind === "delete") void change(() => commands.autoRunDeleteQuirk(org, project, mode.id, setUpIn()), done);
   };
 
   const row = (q: Quirk) => {
@@ -179,7 +181,7 @@ export default function QuirksList({
                   size="sm"
                   variant="ghost"
                   disabled={locked}
-                  onClick={() => void change(() => commands.autoRunRestoreQuirk(org, project, q.id), () => {})}
+                  onClick={() => void change(() => commands.autoRunRestoreQuirk(org, project, q.id, setUpIn()), () => {})}
                 >
                   <IconRestore aria-hidden />
                   Restore
