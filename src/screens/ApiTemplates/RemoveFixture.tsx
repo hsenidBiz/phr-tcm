@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useId } from "react";
 import { commands } from "../../bindings";
 import { Button } from "../../components/ui/button";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 import { Modal } from "../../components/ui/modal";
 import { IconCancel, IconRemove } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
@@ -28,6 +29,8 @@ export default function RemoveFixture({
   onRemoved: () => void;
 }) {
   const headingId = useId();
+  // It also removes the run history of the environment it was asked in.
+  useCloseOnEnvironmentChange(onClose);
   const remove = useMutation({
     mutationFn: () => unwrapStr(commands.apiFixtureRemove(org, project, fixture.id)),
     onSuccess: () => {

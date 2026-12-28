@@ -10,6 +10,7 @@ import { logUi } from "../../lib/uiLog";
 import HereBadge from "./HereBadge";
 import RemoveFixture from "./RemoveFixture";
 import { stampDate } from "./TemplateRow";
+import { useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 /** The fixtures query's key prefix, invalidated with the templates'. */
 export const FIXTURES_KEY = "api-fixtures";
@@ -103,6 +104,8 @@ export default function FixturesTab({
   });
   const [runningId, setRunningId] = useState<string | null>(null);
   const [said, setSaid] = useState<Record<string, Said>>({});
+  // It was said about a run in the environment before.
+  useOnEnvironmentSwitch(() => setSaid({}));
   const [removing, setRemoving] = useState<SavedFixture["fixture"] | null>(null);
 
   const run = async (id: string) => {

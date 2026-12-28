@@ -8,7 +8,11 @@
 
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
+import { toast } from "../../../src/lib/toast";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { resetModulesStore, setModulesForTest } from "../../../src/lib/modules";
 import { backgroundRunSnapshot, openRunSetup, resetBackgroundRun } from "../../../src/lib/backgroundRun";
 import ReplayPane, { statusOf } from "../../../src/screens/AutoRun/ReplayPane";
@@ -1042,4 +1046,55 @@ test("searching the Sign in as list narrows it to the matching accounts, and pic
   expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Evelyn Perez (001739) (evelyn1)"]);
   fireEvent.click(screen.getByRole("option", { name: "Evelyn Perez (001739) (evelyn1)" }));
   expect(localStorage.getItem("tcm-v2-autorun-run-account:acme/Web")).toBe("evelyn1");
+});
+
+// The window holds one environment's plan, order and accounts: Start after a
+// switch would run them against an environment nobody chose.
+describe("a switch of environment and the run window", () => {
+  beforeEach(() => setActiveEnvId("env-a"));
+
+  function mockRun(replay: () => unknown) {
+    const calls: string[] = [];
+    mockIPC(
+      (cmd) => {
+        calls.push(cmd);
+        if (cmd === "auto_run_replay") return replay();
+        return null;
+      },
+      { shouldMockEvents: true },
+    );
+    return calls;
+  }
+
+  test("closes a setup without running anything", async () => {
+    const calls = mockRun(() => null);
+    renderPane([{ id: 1, title: "A" }]);
+    await screen.findByRole("button", { name: "Start" });
+    act(() => setActiveEnvId("env-b"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(backgroundRunSnapshot().run).toBeNull();
+    expect(calls).not.toContain("auto_run_replay");
+    expect(toast.info).toHaveBeenCalledWith("The environment changed, so this was closed without saving.");
+  });
+
+  test("closes a run that failed to start", async () => {
+    const calls = mockRun(() => Promise.reject(new Error("no browser")));
+    renderPane([{ id: 1, title: "A" }]);
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(backgroundRunSnapshot().run?.phase).toBe("failed"));
+    act(() => setActiveEnvId("env-b"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(backgroundRunSnapshot().run).toBeNull();
+    expect(calls.filter((c) => c === "auto_run_replay")).toHaveLength(1);
+  });
+
+  test("leaves a run that is going", async () => {
+    mockRun(() => new Promise(() => {}));
+    renderPane([{ id: 1, title: "A" }]);
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(backgroundRunSnapshot().run?.phase).toBe("running"));
+    act(() => setActiveEnvId("env-b"));
+    expect(backgroundRunSnapshot().run?.phase).toBe("running");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
 });

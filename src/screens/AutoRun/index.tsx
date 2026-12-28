@@ -84,6 +84,7 @@ import {
 } from "./verdicts";
 import { useFlakyMarks } from "./flaky";
 import type { AutoRunTab } from "./useAutoRunReadiness";
+import { activeEnvIdSnapshot } from "../../lib/activeEnv";
 import { pickInSameEnvironment, useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 /** The screen's tabs, in order. The arrow keys walk this list. Setup is
@@ -746,10 +747,16 @@ export default function AutoRun({
     planningRef.current = true;
     setPlanning(true);
     const asked = sKey;
+    const askedEnv = activeEnvIdSnapshot();
     try {
       const plan = await fetchPlan(org, project, runScope, ids);
       // The person moved to another PBI while the plan was on its way.
       if (scopeKeyNow.current !== asked) return;
+      // The environment changed meanwhile: the run was not asked for there.
+      if (askedEnv && activeEnvIdSnapshot() !== askedEnv) {
+        toast.info("The environment changed, so the run was not started.");
+        return;
+      }
       const order = plan?.order ?? ids;
       if (kind === "supervised") {
         setRunPlan(plan);

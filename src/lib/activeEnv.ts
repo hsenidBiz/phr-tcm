@@ -142,3 +142,7 @@ export function noteEnvironments(view: EnvListView): void {
   migrateBridgeSwitches(view);
   if (view.active && view.environments.some((e) => e.id === view.active)) setActiveEnvId(view.active);
 }
+
+/** What is said when something open is closed because the environment
+ * changed under it. */
+export const CLOSED_BY_SWITCH = "The environment changed, so this was closed without saving.";
