@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use super::{
-    wiql_str, BoardData, BoardItem, BoardParent, Member, StateInfo, TeamRef, BOARD_FIELDS,
-    BOARD_FIELDS_ALL, EXCLUDED_TYPES, MAX_ITEMS, TITLE_FIELDS,
+    BoardData, BoardItem, BoardParent, Member, StateInfo, TeamRef, AREA_CARDS, BOARD_FIELDS,
+    BOARD_FIELDS_ALL, QUERY_TOP, TITLE_FIELDS,
 };
 use crate::ado::endpoints::percent_encode_segment;
 use crate::ado::{AdoClient, AdoError};
@@ -443,58 +443,15 @@ impl AdoClient {
         area: Option<&str>,
         pbi_id: Option<i32>,
         current_sprint: bool,
+        assignees: Vec<String>,
     ) -> Result<BoardData, AdoError> {
-        let excluded = EXCLUDED_TYPES
-            .iter()
-            .map(|t| format!("'{t}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mut where_clauses = vec![format!("[System.WorkItemType] NOT IN ({excluded})")];
-        match (pbi_id, area) {
-            (Some(id), _) => {
-                where_clauses.push(format!("([System.Parent] = {id} OR [System.Id] = {id})"));
-            }
-            (None, Some(area)) => {
-                where_clauses.push(format!("[System.AreaPath] UNDER {}", wiql_str(area)));
-            }
-            (None, None) => where_clauses.push("[System.AssignedTo] = @Me".to_string()),
+        let mut ids = self
+            .board_scope_ids(org, None, area, pbi_id, current_sprint, &assignees)
+            .await?;
+        let total = ids.len() as u32;
+        if area.is_some() && pbi_id.is_none() && assignees.is_empty() {
+            ids.truncate(AREA_CARDS);
         }
-        // (project, team) the @CurrentIteration macro must run in; None when
-        // the sprint clause is an explicit path (or there is no sprint).
-        let mut macro_ctx: Option<(String, String)> = None;
-        if let (true, None, Some(area)) = (current_sprint, pbi_id, area) {
-            // The area is "<project>\...\<team>": the first segment is the
-            // project it lives in, the last one the team (this org's
-            // convention). Anything that cannot resolve falls back to the
-            // project's default-team @CurrentIteration clause.
-            let root = area.split('\\').next().unwrap_or_default();
-            let team = area.rsplit('\\').next().unwrap_or_default();
-            if !root.is_empty() && !team.is_empty() {
-                match self.team_sprint_path(org, root, team).await? {
-                    Some(path) => where_clauses
-                        .push(format!("[System.IterationPath] UNDER {}", wiql_str(&path))),
-                    None => {
-                        where_clauses
-                            .push("[System.IterationPath] = @CurrentIteration".to_string());
-                        macro_ctx = Some((
-                            root.to_string(),
-                            self.default_team(org, root).await?,
-                        ));
-                    }
-                }
-            }
-        }
-        let wiql = format!(
-            "SELECT [System.Id] FROM workitems WHERE {} ORDER BY [System.ChangedDate] DESC",
-            where_clauses.join(" AND ")
-        );
-        let ids = match &macro_ctx {
-            Some((project, team)) => {
-                self.query_work_items_ctx(org, project, Some(team), &wiql, MAX_ITEMS)
-                    .await?
-            }
-            None => self.query_work_items_org(org, &wiql, MAX_ITEMS).await?,
-        };
 
         let mut raw_items: Vec<serde_json::Value> = vec![];
         let urls: Vec<String> = ids.chunks(200)
@@ -619,6 +576,8 @@ impl AdoClient {
             states_by_type: HashMap::new(),
             states_by_project,
             parent_projects,
+            total,
+            total_capped: total == QUERY_TOP,
         })
     }
 
@@ -638,66 +597,15 @@ impl AdoClient {
         area: Option<&str>,
         pbi_id: Option<i32>,
         current_sprint: bool,
+        assignees: Vec<String>,
     ) -> Result<BoardData, AdoError> {
-        let excluded = EXCLUDED_TYPES
-            .iter()
-            .map(|t| format!("'{t}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mut where_clauses = vec![
-            "[System.TeamProject] = @project".to_string(),
-            format!("[System.WorkItemType] NOT IN ({excluded})"),
-        ];
-        match (pbi_id, area) {
-            (Some(id), _) => {
-                // Parent links only catch properly-parented items - the UI
-                // shows the resulting count so a sparse board is visibly
-                // "few children", not silently broken.
-                where_clauses.push(format!("([System.Parent] = {id} OR [System.Id] = {id})"));
-            }
-            (None, Some(area)) => {
-                // UNDER includes the area's whole subtree; the path comes
-                // from the project's own classification list, quoted via
-                // wiql_str like every interpolated string.
-                where_clauses.push(format!("[System.AreaPath] UNDER {}", wiql_str(area)));
-            }
-            (None, None) => where_clauses.push("[System.AssignedTo] = @Me".to_string()),
-        }
-        let team_ctx = if current_sprint {
-            // Area boards resolve the sprint from THAT team's iterations
-            // (teams here have their own sprints; the default team's
-            // @CurrentIteration matches none of them). The team is the
-            // area's last segment - this org's convention. Anything that
-            // can't resolve falls back to the old default-team clause.
-            let area_team = if pbi_id.is_none() {
-                area.and_then(|a| a.rsplit('\\').next()).filter(|s| !s.is_empty())
-            } else {
-                None
-            };
-            let team_sprint = match area_team {
-                Some(team) => self.team_sprint_path(org, project, team).await?,
-                None => None,
-            };
-            match team_sprint {
-                Some(path) => {
-                    where_clauses.push(format!("[System.IterationPath] UNDER {}", wiql_str(&path)));
-                    None
-                }
-                None => {
-                    where_clauses.push("[System.IterationPath] = @CurrentIteration".to_string());
-                    Some(self.default_team(org, project).await?)
-                }
-            }
-        } else {
-            None
-        };
-        let wiql = format!(
-            "SELECT [System.Id] FROM workitems WHERE {} ORDER BY [System.ChangedDate] DESC",
-            where_clauses.join(" AND ")
-        );
-        let ids = self
-            .query_work_items_ctx(org, project, team_ctx.as_deref(), &wiql, MAX_ITEMS)
+        let mut ids = self
+            .board_scope_ids(org, Some(project), area, pbi_id, current_sprint, &assignees)
             .await?;
+        let total = ids.len() as u32;
+        if area.is_some() && pbi_id.is_none() && assignees.is_empty() {
+            ids.truncate(AREA_CARDS);
+        }
 
         let mut raw_items: Vec<serde_json::Value> = vec![];
         let urls: Vec<String> = ids.chunks(200)
@@ -809,6 +717,8 @@ impl AdoClient {
             states_by_type,
             states_by_project: HashMap::new(),
             parent_projects: HashMap::new(),
+            total,
+            total_capped: total == QUERY_TOP,
         })
     }
 }

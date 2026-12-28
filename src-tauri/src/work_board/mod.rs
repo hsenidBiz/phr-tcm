@@ -14,6 +14,8 @@ pub mod detail;
 pub mod history;
 mod layout;
 pub mod mentions;
+mod people;
+mod scope;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -29,7 +31,12 @@ pub const EXCLUDED_TYPES: [&str; 5] = [
     "Shared Parameter",
 ];
 
-const MAX_ITEMS: u32 = 500;
+/// The WIQL `$top` of every board query: Azure DevOps refuses a query that
+/// matches 20,000 items, so this is all it will name.
+const QUERY_TOP: u32 = 19_999;
+
+/// How many cards an area board with no assignee chosen reads.
+const AREA_CARDS: usize = 500;
 
 /// Fields the board fetch asks for (rich-text fields deliberately excluded -
 /// they are heavy and only the detail editor needs them). System.Parent is
@@ -99,6 +106,19 @@ pub struct BoardData {
     /// a lane whose parent lives in another project still opens in the
     /// right one.
     pub parent_projects: HashMap<i32, String>,
+    /// How many items the scope matched. More than `items` holds only on an
+    /// area board with no assignee chosen.
+    pub total: u32,
+    /// The query hit its limit, so `total` is a floor.
+    pub total_capped: bool,
+}
+
+/// Someone with work items in an area. Both names are empty for the entry
+/// that stands for unassigned items.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct BoardAssignee {
+    pub display_name: String,
+    pub unique_name: String,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]

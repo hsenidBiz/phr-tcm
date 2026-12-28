@@ -400,7 +400,7 @@ async fn the_all_projects_board_asks_once_at_organization_scope_with_no_project_
     let server = MockServer::start().await;
     mount_org_wiql(&server, &[]).await;
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let board = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     assert!(board.items.is_empty());
 
     let asked = server.received_requests().await.unwrap();
@@ -436,7 +436,7 @@ async fn board_items_carry_the_project_azure_devops_names() {
         .await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let board = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     let got: Vec<_> = board.items.iter().map(|i| (i.id, i.project.as_str())).collect();
     // WIQL order is kept, and each card names its own project.
     assert_eq!(got, [(1, "HRM"), (2, "Payroll")]);
@@ -466,7 +466,7 @@ async fn states_are_read_once_per_project_and_type() {
     mount_states(&server, "A", "Bug", &[("Active", "Completed")], 1).await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let board = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     let column = |id: i32| board.items.iter().find(|i| i.id == id).unwrap().column.clone();
     assert_eq!(column(1).as_deref(), Some("In Progress"));
     assert_eq!(column(2).as_deref(), Some("In Progress"));
@@ -484,7 +484,7 @@ async fn a_pbi_board_finds_children_in_any_project() {
     let server = MockServer::start().await;
     mount_org_wiql(&server, &[]).await;
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    client.fetch_board_all("org", None, Some(9), false).await.unwrap();
+    client.fetch_board_all("org", None, Some(9), false, vec![]).await.unwrap();
     let queries = wiql_queries(&server).await;
     assert_eq!(queries.len(), 1);
     assert!(queries[0].contains("[System.Parent] = 9"), "{}", queries[0]);
@@ -499,10 +499,10 @@ async fn a_pbi_wins_over_an_area_and_neither_takes_a_sprint_clause() {
     mount_org_wiql(&server, &[]).await;
     let client = AdoClient::with_base_url("t".into(), server.uri());
     client
-        .fetch_board_all("org", Some("Payroll\\Team X"), Some(9), true)
+        .fetch_board_all("org", Some("Payroll\\Team X"), Some(9), true, vec![])
         .await
         .unwrap();
-    client.fetch_board_all("org", None, None, true).await.unwrap();
+    client.fetch_board_all("org", None, None, true, vec![]).await.unwrap();
     let queries = wiql_queries(&server).await;
     assert!(queries[0].contains("[System.Parent] = 9") && !queries[0].contains("AreaPath"));
     assert!(!queries[0].contains("Iteration") && !queries[1].contains("Iteration"));
@@ -516,7 +516,7 @@ async fn an_area_board_asks_under_the_area_with_the_name_quoted() {
     mount_org_wiql(&server, &[]).await;
     let client = AdoClient::with_base_url("t".into(), server.uri());
     client
-        .fetch_board_all("org", Some("Payroll\\Gamma's Team"), None, false)
+        .fetch_board_all("org", Some("Payroll\\Gamma's Team"), None, false, vec![])
         .await
         .unwrap();
     let queries = wiql_queries(&server).await;
@@ -544,7 +544,7 @@ async fn an_area_boards_sprint_comes_from_the_areas_own_project_and_team() {
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
     client
-        .fetch_board_all("org", Some("Payroll\\Team X"), None, true)
+        .fetch_board_all("org", Some("Payroll\\Team X"), None, true, vec![])
         .await
         .unwrap();
     let queries = wiql_queries(&server).await;
@@ -583,7 +583,7 @@ async fn an_area_that_is_not_a_team_falls_back_to_the_projects_default_team_spri
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
     client
-        .fetch_board_all("org", Some("Payroll\\Team X"), None, true)
+        .fetch_board_all("org", Some("Payroll\\Team X"), None, true, vec![])
         .await
         .unwrap();
     let queries = wiql_queries(&server).await;
@@ -620,7 +620,7 @@ async fn a_parent_in_another_project_still_names_its_lane_and_its_project() {
     mount_states(&server, "HRM", "Task", &[("Active", "InProgress")], 1).await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let board = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     let parent = board.items[0].parent.clone().unwrap();
     assert_eq!(
         (parent.id, parent.title.as_str(), parent.work_item_type.as_str()),
@@ -663,7 +663,7 @@ async fn a_parent_that_cannot_be_read_keeps_its_id_and_does_not_fail_the_board()
     mount_states(&server, "HRM", "Task", &[("Active", "InProgress")], 1).await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let board = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     let parent = board.items[0].parent.clone().unwrap();
     assert_eq!((parent.id, parent.title.as_str()), (99, ""));
     assert!(!board.parent_projects.contains_key(&99));
@@ -702,7 +702,7 @@ async fn per_project_board_items_carry_the_argument_project() {
         .await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board("org", "proj", None, None, false).await.unwrap();
+    let board = client.fetch_board("org", "proj", None, None, false, vec![]).await.unwrap();
     assert_eq!(board.items[0].project, "proj");
     assert!(board.states_by_project.is_empty());
     assert!(board.parent_projects.is_empty());
@@ -721,7 +721,7 @@ async fn a_card_with_no_project_named_reads_no_states_and_keeps_the_heuristic_co
     )
     .await;
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let board = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     assert_eq!(board.items[0].project, "");
     assert_eq!(board.items[0].column.as_deref(), Some("To Do"));
     // The WIQL post and the item read; no states request for a blank project.
@@ -749,7 +749,7 @@ async fn a_project_named_with_a_percent_sign_gets_its_states_read_through_an_enc
         .await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let board = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let board = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     let asked = server.received_requests().await.unwrap();
     let states = asked
         .iter()
@@ -781,8 +781,8 @@ async fn a_second_board_load_reads_no_states_again() {
     mount_states(&server, "B", "Bug", &[("Active", "Completed")], 1).await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let first = client.fetch_board_all("org", None, None, false).await.unwrap();
-    let second = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let first = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
+    let second = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     // The remembered answer paints the same cards the first load did.
     assert_eq!(first.items[0].column, second.items[0].column);
     assert_eq!(second.items[1].column.as_deref(), Some("Done"));
@@ -806,8 +806,8 @@ async fn a_failed_state_read_is_not_remembered() {
     mount_states(&server, "A", "Task", &[("Active", "InProgress")], 1).await;
 
     let client = AdoClient::with_base_url("t".into(), server.uri());
-    let first = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let first = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     assert!(first.states_by_project["A"]["Task"].is_empty());
-    let second = client.fetch_board_all("org", None, None, false).await.unwrap();
+    let second = client.fetch_board_all("org", None, None, false, vec![]).await.unwrap();
     assert_eq!(second.states_by_project["A"]["Task"].len(), 1);
 }

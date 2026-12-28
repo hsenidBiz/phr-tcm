@@ -127,12 +127,17 @@ export const commands = {
 	 *  runner tracks that and never calls this before the first record.
 	 */
 	finishTestRun: (organization: string, project: string, runId: number) => typedError<null, AdoError>(__TAURI_INVOKE("finish_test_run", { organization, project, runId })),
-	fetchBoard: (organization: string, project: string, area: string | null, pbiId: number | null, currentSprint: boolean) => typedError<BoardData, AdoError>(__TAURI_INVOKE("fetch_board", { organization, project, area, pbiId, currentSprint })),
+	fetchBoard: (organization: string, project: string, area: string | null, pbiId: number | null, currentSprint: boolean, assignees: string[]) => typedError<BoardData, AdoError>(__TAURI_INVOKE("fetch_board", { organization, project, area, pbiId, currentSprint, assignees })),
 	/**
 	 *  The board of every project of the organization at once ("treat all
 	 *  projects as one"). Each card names its own project.
 	 */
-	fetchBoardAll: (organization: string, area: string | null, pbiId: number | null, currentSprint: boolean) => typedError<BoardData, AdoError>(__TAURI_INVOKE("fetch_board_all", { organization, area, pbiId, currentSprint })),
+	fetchBoardAll: (organization: string, area: string | null, pbiId: number | null, currentSprint: boolean, assignees: string[]) => typedError<BoardData, AdoError>(__TAURI_INVOKE("fetch_board_all", { organization, area, pbiId, currentSprint, assignees })),
+	/**
+	 *  Everyone with work items in an area, for the assignee filter of a board
+	 *  that does not hold them all. `project` None means every project.
+	 */
+	boardAssignees: (organization: string, project: string | null, area: string, currentSprint: boolean) => typedError<BoardAssignee[], AdoError>(__TAURI_INVOKE("board_assignees", { organization, project, area, currentSprint })),
 	/**
 	 *  Move a board item into a column: resolves the target state exactly like
 	 *  v1 (_state_for_column) and PATCHes System.State. Returns the state set.
@@ -3819,6 +3824,15 @@ export type BlockData = { block: "document_viewer"; text: string } | { block: "f
 
 export type BlockKind = "document_viewer" | "file_picker" | "diagram_area" | "case_list" | "question_list" | "stage_table" | "review_panel" | "confirm_dialog" | "markdown";
 
+/**
+ *  Someone with work items in an area. Both names are empty for the entry
+ *  that stands for unassigned items.
+ */
+export type BoardAssignee = {
+	display_name: string,
+	unique_name: string,
+};
+
 export type BoardData = {
 	items: BoardItem[],
 	/**
@@ -3835,6 +3849,13 @@ export type BoardData = {
 	 *  right one.
 	 */
 	parent_projects: { [key in number]: string },
+	/**
+	 *  How many items the scope matched. More than `items` holds only on an
+	 *  area board with no assignee chosen.
+	 */
+	total: number,
+	/**  The query hit its limit, so `total` is a floor. */
+	total_capped: boolean,
 };
 
 export type BoardItem = {

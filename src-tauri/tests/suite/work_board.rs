@@ -274,7 +274,7 @@ async fn fetch_board_pipeline() {
         .await;
 
     let client = AdoClient::with_base_urls("tok".into(), server.uri(), server.uri());
-    let board = client.fetch_board("org", "proj", None, None, false).await.unwrap();
+    let board = client.fetch_board("org", "proj", None, None, false, vec![]).await.unwrap();
     assert_eq!(board.items.len(), 2);
     // WIQL order preserved: 11 first.
     assert_eq!(board.items[0].id, 11);
@@ -303,12 +303,12 @@ async fn fetch_board_pbi_scope_queries_parent_or_self() {
     let client = AdoClient::with_base_urls("tok".into(), server.uri(), server.uri());
     // Area AND pbi supplied: pbi wins (the mock only matches the pbi WIQL).
     let board = client
-        .fetch_board("org", "proj", Some("HRM\\Gamma Guardians"), Some(4242), false)
+        .fetch_board("org", "proj", Some("HRM\\Gamma Guardians"), Some(4242), false, vec![])
         .await
         .unwrap();
     assert!(board.items.is_empty());
 
-    let me_only = client.fetch_board("org", "proj", None, None, false).await;
+    let me_only = client.fetch_board("org", "proj", None, None, false, vec![]).await;
     // Default scope generates @Me WIQL, which this mock does not match ->
     // 404 from wiremock, proving the pbi clause is really scope-dependent.
     assert!(me_only.is_err());
@@ -335,7 +335,7 @@ async fn fetch_board_area_scope_queries_under_with_escaping() {
 
     let client = AdoClient::with_base_urls("tok".into(), server.uri(), server.uri());
     let board = client
-        .fetch_board("org", "proj", Some("HRM\\Gamma's Guardians"), None, false)
+        .fetch_board("org", "proj", Some("HRM\\Gamma's Guardians"), None, false, vec![])
         .await
         .unwrap();
     assert!(board.items.is_empty());
@@ -542,7 +542,7 @@ async fn fetch_board_current_sprint_runs_in_default_team_context() {
 
     let client = AdoClient::with_base_urls("tok".into(), server.uri(), server.uri());
     let board = client
-        .fetch_board("org", "proj", None, None, true)
+        .fetch_board("org", "proj", None, None, true, vec![])
         .await
         .unwrap();
     assert!(board.items.is_empty());
@@ -608,7 +608,7 @@ async fn area_sprint_uses_that_teams_current_iteration() {
 
     let client = AdoClient::with_base_urls("tok".into(), server.uri(), server.uri());
     let board = client
-        .fetch_board("org", "proj", Some("HRM\\Gamma Guardians"), None, true)
+        .fetch_board("org", "proj", Some("HRM\\Gamma Guardians"), None, true, vec![])
         .await
         .unwrap();
     assert!(board.items.is_empty());
@@ -640,7 +640,7 @@ async fn area_sprint_without_a_current_falls_back_to_latest_past() {
 
     let client = AdoClient::with_base_urls("tok".into(), server.uri(), server.uri());
     let board = client
-        .fetch_board("org", "proj", Some("HRM\\Gamma Guardians"), None, true)
+        .fetch_board("org", "proj", Some("HRM\\Gamma Guardians"), None, true, vec![])
         .await
         .unwrap();
     assert!(board.items.is_empty());
@@ -669,7 +669,7 @@ async fn area_sprint_with_unknown_team_falls_back_to_default_team_macro() {
 
     let client = AdoClient::with_base_urls("tok".into(), server.uri(), server.uri());
     let board = client
-        .fetch_board("org", "proj", Some("HRM\\Not A Team"), None, true)
+        .fetch_board("org", "proj", Some("HRM\\Not A Team"), None, true, vec![])
         .await
         .unwrap();
     assert!(board.items.is_empty());
@@ -1040,7 +1040,7 @@ async fn board_cards_carry_their_direct_parent_read_once_per_id() {
     )
     .await;
 
-    let board = board_client(&server).fetch_board("org", "proj", None, None, false).await.unwrap();
+    let board = board_client(&server).fetch_board("org", "proj", None, None, false, vec![]).await.unwrap();
 
     let leave = BoardParent {
         id: 500,
@@ -1074,7 +1074,7 @@ async fn an_unreadable_parent_keeps_its_id_with_an_empty_title() {
     )
     .await;
 
-    let board = board_client(&server).fetch_board("org", "proj", None, None, false).await.unwrap();
+    let board = board_client(&server).fetch_board("org", "proj", None, None, false, vec![]).await.unwrap();
 
     assert_eq!(
         board.items[0].parent,
@@ -1090,7 +1090,7 @@ async fn a_failed_parent_read_never_fails_the_board() {
     mount_board(&server, vec![card(11, "Draft the form", Some(500))]).await;
     mount_parents(&server, ResponseTemplate::new(500).set_body_string("boom")).await;
 
-    let board = board_client(&server).fetch_board("org", "proj", None, None, false).await.unwrap();
+    let board = board_client(&server).fetch_board("org", "proj", None, None, false, vec![]).await.unwrap();
 
     assert_eq!(board.items.len(), 1);
     assert_eq!(
@@ -1118,7 +1118,7 @@ async fn a_parent_that_is_on_the_board_is_not_read_again() {
     )
     .await;
 
-    let board = board_client(&server).fetch_board("org", "proj", None, None, false).await.unwrap();
+    let board = board_client(&server).fetch_board("org", "proj", None, None, false, vec![]).await.unwrap();
 
     assert_eq!(parent_reads(&server).await, vec!["50".to_string()]);
     assert_eq!(
@@ -1145,7 +1145,7 @@ async fn more_than_two_hundred_parents_are_read_in_batches_of_two_hundred() {
     )
     .await;
 
-    let board = board_client(&server).fetch_board("org", "proj", None, None, false).await.unwrap();
+    let board = board_client(&server).fetch_board("org", "proj", None, None, false, vec![]).await.unwrap();
 
     let reads = parent_reads(&server).await;
     let sizes: Vec<usize> = reads.iter().map(|ids| ids.split(',').count()).collect();
