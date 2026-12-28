@@ -1,5 +1,5 @@
-// December snow in every theme but the two that have their own (Halloween
-// has none; the Christmas theme draws its own in ChristmasDecor). On by
+// December snow in every theme but those that have their own (Halloween
+// has none; the Christmas themes draw theirs with their scenery). On by
 // default, off with the Settings switch (a per-machine display pref, kept
 // like the theme in localStorage). A machine with the hidden Extras switch
 // on sees it at any time of year. Never in a docs capture, never under
@@ -53,7 +53,7 @@ export function snowShows(o: {
   capture: boolean;
   reducedMotion: boolean;
 }): boolean {
-  return snowCanFall(o) && !o.reducedMotion && !o.snowOff && o.theme !== "halloween" && o.theme !== "christmas";
+  return snowCanFall(o) && !o.reducedMotion && !o.snowOff && o.theme !== "halloween" && o.theme !== "christmas" && o.theme !== "christmas-2027";
 }
 
 const MINUTE = 60_000;

@@ -7,11 +7,15 @@
 
 import { isCaptureMode } from "../dev/capture";
 import { extrasKnown, extrasUnlockedSnapshot, hydrateExtras, subscribeExtras } from "./extras";
-import { christmasOffered, runSeason, seasonAccentPicked, seasonThemePicked } from "./season";
+import { christmasOffered, christmasTheme, runSeason, seasonAccentPicked, seasonThemePicked } from "./season";
 
-export type ThemeId = "light" | "slate" | "midnight" | "graphite" | "ocean" | "oled" | "halloween" | "christmas";
+export type ThemeId = "light" | "slate" | "midnight" | "graphite" | "ocean" | "oled" | "halloween" | "christmas" | "christmas-2027";
 /** What the user picked - "system" follows the OS light/dark preference. */
 export type ThemeChoice = ThemeId | "system";
+
+/** Each Christmas theme is offered to everyone only in its own year's window. */
+const christmasOpen = (id: ThemeId) => (now: number) =>
+  christmasOffered(now) && christmasTheme(new Date(now).getFullYear()) === id;
 
 export const THEMES: {
   id: ThemeId;
@@ -32,7 +36,8 @@ export const THEMES: {
   { id: "ocean", label: "Ocean", dark: true, preview: { bg: "#071a1f", surface: "#0d262e", accent: "#22d3ee" } },
   { id: "oled", label: "Onyx", dark: true, preview: { bg: "#000000", surface: "#0b0b0d", accent: "#22c55e" } },
   { id: "halloween", label: "Halloween", dark: true, gated: true, preview: { bg: "#0b0709", surface: "#17100f", accent: "#f97316" } },
-  { id: "christmas", label: "Christmas", dark: true, gated: true, openWhile: christmasOffered, preview: { bg: "#08120d", surface: "#16261d", accent: "#e23d4b" } },
+  { id: "christmas", label: "Christmas", dark: true, gated: true, openWhile: christmasOpen("christmas"), preview: { bg: "#08120d", surface: "#16261d", accent: "#e23d4b" } },
+  { id: "christmas-2027", label: "Christmas 2027", dark: true, gated: true, openWhile: christmasOpen("christmas-2027"), preview: { bg: "#0c1019", surface: "#141a27", accent: "#f0b957" } },
 ];
 
 type ThemeDef = (typeof THEMES)[number];
