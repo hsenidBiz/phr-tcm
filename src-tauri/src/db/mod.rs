@@ -13,6 +13,7 @@ pub mod batch;
 pub mod catalog;
 pub mod credentials;
 pub mod guard;
+pub mod password_guard;
 pub mod permissions;
 pub mod query;
 pub mod schema;

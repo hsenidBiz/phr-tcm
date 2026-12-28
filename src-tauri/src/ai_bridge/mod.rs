@@ -70,6 +70,7 @@ mod server;
 mod skill_folder_gate;
 mod skill_page_routes;
 mod skill_routes;
+mod sql_bodies;
 mod template_routes;
 mod test_file_routes;
 mod writing_routes;
@@ -686,6 +687,10 @@ pub async fn route_as(
         return refused;
     }
     if let Some(refused) = network_guard(path, ctx.network_tools) {
+        return refused;
+    }
+    // SQL sent to be kept or run later (`db_query` asks for its own).
+    if let Some(refused) = sql_bodies::refuse_body(method, path, body) {
         return refused;
     }
     // A case another assistant works on is refused first, before a browser is

@@ -470,7 +470,8 @@ fn write_pending(root: &Path, env_id: &str, all: &std::collections::BTreeMap<Str
 /// Appends `ready` to the environment's accounts under the accounts lock, read
 /// as it is NOW: an account whose username (any case) is already saved is
 /// skipped, and a key taken meanwhile is made again from the username, so
-/// nothing saved is replaced. Answers the keys appended.
+/// nothing saved is replaced. Answers each appended account as
+/// `(key, username)`.
 pub fn append_new_accounts_for(root: &Path, env_id: &str, ready: Vec<Account>) -> Result<Vec<(String, String)>, String> {
     let _held = files();
     let mut all = load_accounts_for(root, env_id)?;
