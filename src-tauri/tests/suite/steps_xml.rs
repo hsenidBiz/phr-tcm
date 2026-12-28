@@ -1,6 +1,6 @@
 //! Golden vectors ported 1:1 from v1 tests/test_xml_builder.py.
 
-use v2_lib::steps_xml::{build_steps_xml, html_to_text, parse_steps_xml, Step};
+use v2_lib::steps_xml::{build_steps_xml, html_to_text, merge_steps_xml, parse_steps_xml, steps_unchanged, Step};
 
 fn step(action: &str, expected: &str) -> Step {
     Step {
@@ -818,4 +818,17 @@ fn a_draft_with_bold_but_no_underline_does_not_rewrite_the_step() {
     // A real edit of the underlined step is an edit.
     let changed = vec![step("**Open** the Save menus", "Shown"), step("Wait", "")];
     assert!(!steps_unchanged(&xml, &changed));
+}
+
+#[test]
+fn a_copy_with_the_star_escaped_saves_nothing() {
+    // Azure DevOps' own markup round the query stays, byte for byte.
+    let xml = "<steps id=\"0\" last=\"2\"><step id=\"2\" type=\"ActionStep\">\
+        <parameterizedString isformatted=\"true\">&lt;DIV&gt;&lt;P&gt;Run COUNT(*) and COUNT(*)&lt;/P&gt;&lt;/DIV&gt;</parameterizedString>\
+        <parameterizedString isformatted=\"true\"></parameterizedString><description/></step></steps>";
+    let old = [step(r"Run COUNT(\*) and COUNT(*)", "")];
+    assert!(steps_unchanged(xml, &old));
+    let saved = merge_steps_xml(xml, &old).unwrap();
+    assert!(saved.contains("&lt;DIV&gt;&lt;P&gt;Run COUNT(*) and COUNT(*)&lt;/P&gt;&lt;/DIV&gt;"), "{saved}");
+    assert!(!steps_unchanged(xml, &[step(r"Run COUNT(\*) or COUNT(*)", "")]), "a real edit");
 }

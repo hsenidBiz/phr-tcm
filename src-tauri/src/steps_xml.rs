@@ -674,7 +674,8 @@ impl OldField {
 
     /// `case_markdown::unchanged` for this field, with its readings at hand.
     fn unchanged(&self, new: &str) -> bool {
-        new == self.md || new == self.no_underline || new == self.legacy
+        use crate::case_markdown::{escaped_star_copy, Field};
+        new == self.md || new == self.no_underline || new == self.legacy || escaped_star_copy(new, &self.md, Field::Step)
     }
 }
 

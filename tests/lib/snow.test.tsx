@@ -44,6 +44,7 @@ describe("the decision", () => {
   test("1 December in a light theme: snow", () => expect(snowShows(base)).toBe(true));
   test("Halloween: none", () => expect(snowShows({ ...base, theme: "halloween" })).toBe(false));
   test("the Christmas theme: none here, it has its own", () => expect(snowShows({ ...base, theme: "christmas" })).toBe(false));
+  test("the Christmas 2027 theme: none here either", () => expect(snowShows({ ...base, theme: "christmas-2027" })).toBe(false));
   test("switched off: none", () => expect(snowShows({ ...base, snowOff: true })).toBe(false));
   test("a docs capture: none", () => expect(snowShows({ ...base, capture: true })).toBe(false));
   test("reduced motion: none", () => expect(snowShows({ ...base, reducedMotion: true })).toBe(false));
@@ -129,6 +130,15 @@ describe("the Christmas theme's own snow", () => {
     expect(container.querySelectorAll(".christmas-tree")).toHaveLength(1);
     await act(async () => setSnowOff(false));
     expect(container.querySelectorAll(".christmas-flake")).toHaveLength(20);
+  });
+});
+
+describe("the Christmas 2027 theme", () => {
+  test("never shows the plain layer", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(DEC1);
+    root.setAttribute("data-theme", "christmas-2027");
+    expect(render(<SnowLayer />).container.innerHTML).toBe("");
   });
 });
 

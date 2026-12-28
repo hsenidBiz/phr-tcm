@@ -147,18 +147,55 @@ fn count_star_is_never_italic() {
 }
 
 #[test]
-fn two_count_stars_from_ado_are_escaped_not_italicised() {
-    // Two `(*)` on one line WOULD pair up as emphasis, so reading this plain
-    // text from Azure DevOps has to protect it - and the HTML it then writes
-    // is the same plain text, never italics.
-    let t = "SELECT COUNT(*) FROM a WHERE n = (SELECT COUNT(*) FROM b)";
+fn a_bracketed_star_is_always_the_character_typed() {
+    // Two `(*)` would pair up as emphasis in plain CommonMark and lose both
+    // asterisks. Owner's decision, 28 December 2026: `(*)` is what was typed.
+    let texts = [
+        "SELECT COUNT(*) FROM a WHERE n = (SELECT COUNT(*) FROM b)",
+        "COUNT(*), COUNT(*) and COUNT(*)",
+        "(*)(*)",
+        "(*)",
+        "A footnote (*) here, and one (*) there",
+    ];
     for f in FIELDS {
-        let md = to_md(f, &plain_html(f, t));
-        assert_ne!(md, t, "{f:?}: unescaped it would read as italics");
-        assert!(md.contains("\\*"), "{f:?}: {md}");
-        assert_eq!(to_html(f, &md), plain_html(f, t), "{f:?}: written back as the same plain text");
-        // And not more than needed: the parentheses stay as they are.
-        assert!(!md.contains("\\("), "{f:?}: {md}");
+        for t in texts {
+            assert_eq!(to_html(f, t), plain_html(f, t), "{f:?}: {t:?} is plain text");
+            assert_eq!(to_md(f, &plain_html(f, t)), t, "{f:?}: ADO plain text reads back exactly");
+        }
+        // Across a line break too.
+        let html = to_html(f, "Run COUNT(*)\nthen COUNT(*)");
+        assert_eq!(html.matches("COUNT(*)").count(), 2, "{f:?}: {html}");
+        // Real emphasis round it still works, and holds the asterisk. (Italics
+        // on punctuation alone are dropped, as everywhere: `drop_bare`.)
+        let html = to_html(f, "**COUNT(*)** and *COUNT(*)* and *(*)*");
+        assert_eq!(html.matches("(*)").count(), 3, "{f:?}: {html}");
+        let want = if f == Field::Step { ["<B>", "<I>"] } else { ["<strong>", "<em>"] };
+        assert_eq!(want.map(|t| html.matches(t).count()), [1, 1], "{f:?}: {html}");
+        // Brackets with words in them are ordinary emphasis.
+        let html = to_html(f, "(*optional*)");
+        assert!(html.contains("optional</"), "{f:?}: {html}");
+        // Escaped, in code, and beside a character TCM uses inside.
+        for t in [r"COUNT(\*) and COUNT(\*)", "`COUNT(*)` and `COUNT(*)`", "```\nCOUNT(*)\nCOUNT(*)\n```"] {
+            assert_eq!(to_html(f, t).matches("COUNT(*)").count(), 2, "{f:?}: {t:?}");
+        }
+        assert!(to_html(f, "a \u{1a} COUNT(*)").contains("a \u{1a} COUNT(*)"), "{f:?}");
+    }
+}
+
+#[test]
+fn a_copy_read_while_two_stars_were_escaped_is_unchanged() {
+    // Betas before this one read the first `(*)` back as `(\*)`.
+    for f in FIELDS {
+        for (t, old) in [
+            ("SELECT COUNT(*) FROM a WHERE n = (SELECT COUNT(*) FROM b)", r"SELECT COUNT(\*) FROM a WHERE n = (SELECT COUNT(*) FROM b)"),
+            ("SELECT *, COUNT(*) FROM b", r"SELECT \*, COUNT(*) FROM b"),
+        ] {
+            let current = plain_html(f, t);
+            assert!(unchanged(old, &current, f), "{f:?}: the same text as {t:?}");
+            assert!(!unchanged(&old.replace("FROM b", "FROM c"), &current, f), "{f:?}: a real edit of {t:?}");
+        }
+        // In code the backslash is a character of its own.
+        assert!(!unchanged(r"`(\*)`", &to_html(f, "`(*)`"), f), "{f:?}: code");
     }
 }
 
@@ -822,10 +859,9 @@ fn an_old_copy_without_the_formatting_is_unchanged() {
     assert!(!unchanged("Click Save now!", "Click <B>Save</B> now", s), "a real edit");
     assert!(!unchanged("Click **Save** *now*", "Click <B>Save</B> now", s), "added italic");
     assert!(!unchanged("Click **Save** now", "Click Save now", s), "added bold");
-    // The plain query that reads back escaped: its old, unescaped copy is
-    // not an edit - writing it back would italicise.
+    // A plain query with two `(*)` reads back as itself.
     let q = "SELECT COUNT(*) FROM a WHERE n = (SELECT COUNT(*) FROM b)";
-    assert_ne!(step_html_to_md(q), q);
+    assert_eq!(step_html_to_md(q), q);
     assert!(unchanged(q, q, s));
     assert!(unchanged(&step_html_to_md(q), q, s));
     // A typed placeholder, either way.

@@ -414,6 +414,11 @@ function renderStep(md: string): string {
   return html;
 }
 
+/** Stands in for the asterisk of `(*)` while marked runs: `(*)` is always
+ * what was typed, so two `COUNT(*)` never pair up as emphasis. The converter
+ * does the same (`case_events.rs`). */
+const STAR = "\u001a";
+
 /** Render test case text (a step's action or expected result, or the List
  * of Prerequisites) for a `.md-preview` container, in the converter's
  * dialect (see `caseDialect`) and through the same sanitiser as
@@ -422,8 +427,10 @@ export function renderCaseMarkdown(md: string, kind: CaseTextKind): string {
   // Leading blank lines and trailing whitespace show as nothing in Azure
   // DevOps; only blank lines BETWEEN content count.
   const text = (md || "").replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
-  const html = kind === "step" ? renderStep(text) : (CASE_MARKED.prereq.parse(text) as string);
-  return sanitize(html);
+  const hidden = !text.includes(STAR);
+  const source = hidden ? text.split("(*)").join(`(${STAR})`) : text;
+  const html = kind === "step" ? renderStep(source) : (CASE_MARKED.prereq.parse(source) as string);
+  return sanitize(hidden ? html.split(STAR).join("*") : html);
 }
 
 /** Test case text as one line of plain words, for the places that show a

@@ -137,10 +137,9 @@
   </div>
 
   <div class="item">
-    <div class="head"><span class="title">Two (*) in one step lose their asterisks</span><span class="status todo">Decide</span></div>
+    <div class="head"><span class="title">Two t.* or u.* in one step can lose their asterisks</span><span class="status todo">Decide</span></div>
     <ul>
-      <li>Step text is Markdown, so a step typed with two <code>COUNT(*)</code> reaches Azure DevOps as <code>COUNT()</code> twice, the text between them in italics. One is safe, and so is text read from Azure DevOps. Found by the property tests, 28 December 2026.</li>
-      <li>Suggested: keep a <code>*</code> between brackets, as in <code>(*)</code>, as typed. The other choice is only to warn before the upload.</li>
+      <li><code>(*)</code> is always kept as typed since 2.5.3-beta.28 (owner's decision, 28 December 2026). <code>SELECT t.*, u.* FROM</code> typed as plain text is still read as italics. Safe today in a code block or backticks.</li>
     </ul>
   </div>
 
@@ -322,6 +321,7 @@
     <li>Hand checks still owed: afterwards Import Test Cases for that PBI shows none of its rows; a question waiting for the feature still blocks Clear with discard; an unreadable queue file shows its own sentence.</li>
     <li>Deferred minors: the count shown can be out of date if more cases are queued between opening the confirm and pressing it (they move to History too); an upload already running when Clear is pressed is not stopped; no test pins the queue path spelled by the upload to the one Clear sends (they share one builder today).</li>
   </ul>
+  <p class="done">Built 23 December 2026 for 2.5.3-beta.28 (left out of the changelog on the owner's word): the Christmas 2027 theme (dot-drawn snow that drifts and scatters under the pointer, tree, cabin and parked sleigh). Hand checks owed in a real window: the look and frame cost, the lights along the top over the title bar, dialogs staying above the snow, the sleigh and tree with the rail open and closed.</p>
   <p class="done">Built 18 December 2026 for 2.5.3-beta.25: SonarQube fix round (owner, 18 Dec): Suites and PR rows get real action buttons beside the row, board cards open from a title button with a card-wide overlay, four swallowed promise failures logged, 27 super-linear regexes rewritten linear, async file work moved to tokio::fs/spawn_blocking, Sonar analysis narrowed (scripts and src/dev out). Open: combobox/multiselect Clear spans (move beside the trigger); queue.rs parse_file still blocking; DB preset passwords (owner, later); Sonar analysis stopped after 30 Nov (owner to check the project page). Hand checks owed: board drag-and-drop and clicks through the overlay, Suites tree elbows and row clicks, PR row spacing.</p>
   <p class="done">Built 15 December 2026 for 2.5.3-beta.24: the skill runtime follows the 12 December skills (no Area; titles carry the functional layer; tags module + feature; key from page id or path hash; attachments read under any key; key moves at setup and publish while nothing uses the old one, notes in the dry run, result and review; &quot;already exists&quot; on any status is a taken name; feature page waits when no page is a requirement; queued cases re-stamped once; older skill copies flagged). Hand checks owed: setup and publish against a real wiki feature with and without a page ID, and a queue from beta.23.</p>
   <p class="done">Built 15 December 2026 for 2.5.3-beta.23: the Generator&#39;s wiki page search shows a stored dash as a space and %2D as a hyphen, the way the wiki shows names (display only; the set-up line keeps the path). Hand check owed on a real wiki search.</p>

@@ -41,6 +41,7 @@ pub mod auth;
 pub mod backup;
 pub mod cache;
 pub mod case_format;
+mod case_events;
 pub mod case_markdown;
 pub mod commands;
 pub mod crystal;

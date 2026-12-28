@@ -294,6 +294,35 @@
   --christmas-wood-dark: #5c3a20;
   --christmas-skin: #f1c6a3;
 }
+:root[data-theme="christmas-2027"] {
+  --color-bg: #0c1019;
+  --color-surface: #141a27;
+  --color-surface-2: #1b2333;
+  --color-border: #283246;
+  --color-border-strong: #3b4863;
+  --color-text: #e9edf6;
+  --color-muted: #97a3ba;
+  --color-faint: #66728a;
+  --color-accent: #f0b957;
+  --color-accent-hover: #f6cb7c;
+  --color-accent-soft: rgb(240 185 87 / 0.16);
+  --color-on-accent: #1d1503;
+  --color-danger: #f87171;
+  --color-success: #4ade80;
+  /* Lemon rather than the usual amber, which is too close to the gold. */
+  --color-warning: #e8e45c;
+  --color-info: #60a5fa;
+  /* The dot scenery's own colours (components/christmas2027/). */
+  --dots-snow: #f4f8ff;
+  --dots-pine: #3d8f6b;
+  --dots-pine-light: #59b389;
+  --dots-gold: #f0b957;
+  --dots-red: #ea5c68;
+  --dots-blue: #6fb4f2;
+  --dots-wood: #a9764c;
+  --dots-wood-light: #d3a376;
+  --dots-santa: #c94552;
+}
 :root[data-theme="ocean"] {
   --color-bg: #071a1f;
   --color-surface: #0d262e;
@@ -1959,6 +1988,37 @@ table {
   .halloween-bat {
     display: none;
   }
+}
+
+/* The dot scenery (components/christmas2027/DotScenery.tsx): one canvas over
+   the whole window, at the other scenery's z-index. The cabin box draws
+   nothing: it is where a press on the page brings up the countdown words. */
+.dots-decor {
+  display: contents;
+}
+.dots-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+.dots-cabin {
+  position: fixed;
+  pointer-events: none;
+}
+.dots-tag-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+.dots-tag-anchor .christmas-tag {
+  left: 0;
+  bottom: 4px;
+  transform: translateX(-50%);
 }
 
 /* Christmas decorations (components/ChristmasDecor.tsx). Same z-index 10 as
