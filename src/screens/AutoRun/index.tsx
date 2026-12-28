@@ -84,6 +84,7 @@ import {
 } from "./verdicts";
 import { useFlakyMarks } from "./flaky";
 import type { AutoRunTab } from "./useAutoRunReadiness";
+import { pickInSameEnvironment, useOnEnvironmentSwitch } from "../../hooks/useOnEnvironmentSwitch";
 
 /** The screen's tabs, in order. The arrow keys walk this list. Setup is
  * not one: it is a panel beside the Test cases list. */
@@ -206,6 +207,11 @@ export default function AutoRun({
   // The case whose suspected-defect Clear is waiting on Keep / Clear.
   const [confirmingClear, setConfirmingClear] = useState<number | null>(null);
   const [clearScriptsOpen, setClearScriptsOpen] = useState(false);
+  // Both questions are about the scripts of the environment before.
+  useOnEnvironmentSwitch(() => {
+    setConfirmingClear(null);
+    setClearScriptsOpen(false);
+  });
   const queryClient = useQueryClient();
   /** Whether the assistant's discovery holds the Auto Test browser. */
   const discovering = useDiscoveryActive();
@@ -324,10 +330,12 @@ export default function AutoRun({
    * the test-case JSON importer does. */
   const importScripts = useMutation({
     mutationFn: async () => {
-      const path = await open({
-        multiple: false,
-        filters: [{ name: "Action scripts", extensions: ["json"] }],
-      });
+      const path = await pickInSameEnvironment(() =>
+        open({
+          multiple: false,
+          filters: [{ name: "Action scripts", extensions: ["json"] }],
+        }),
+      );
       if (typeof path !== "string") return null;
       const r = await commands.autoRunImportScripts(org, project, path);
       if (r.status === "error") throw new Error(r.error);

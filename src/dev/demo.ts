@@ -1127,31 +1127,36 @@ function applyPatches() {
   // App Basic mode is kept in memory too: the one shot that documents its
   // switch clicks it on, and a reload puts it back off.
   let demoAppSimpleMode = false;
+  // The assistant's environment switch too, so a click never saves to this
+  // machine's settings.
+  let demoAssistantEnvSwitch = true;
+  const demoSettings = async () => ({
+    ...(await demoPw.getAppSettings()),
+    autorun_mode: demoAutorunMode,
+    app_simple_mode: demoAppSimpleMode,
+    assistant_env_switch: demoAssistantEnvSwitch,
+  });
   const patches = {
     // The Playwright tab: a made-up clone of the team's repo (dev/demoPlaywright).
     ...playwrightPatches({ getAppSettings: realGetAppSettings }),
     // Auto Test's Basic/Advanced mode lives in memory here, never in the
     // settings file: every shot starts in Advanced (a reload resets it), and
     // the one that documents the switch clicks Basic.
-    getAppSettings: async () => ({
-      ...(await demoPw.getAppSettings()),
-      autorun_mode: demoAutorunMode,
-      app_simple_mode: demoAppSimpleMode,
-    }),
+    getAppSettings: demoSettings,
+    setAssistantEnvSwitch: async (on: boolean) => {
+      demoAssistantEnvSwitch = on;
+      return ok(await demoSettings());
+    },
     setAppSimpleMode: async (on: boolean) => {
       demoAppSimpleMode = on;
       return ok({
-        settings: {
-          ...(await demoPw.getAppSettings()),
-          autorun_mode: demoAutorunMode,
-          app_simple_mode: demoAppSimpleMode,
-        },
+        settings: await demoSettings(),
         not_switched_on: [] as string[],
       });
     },
     setAutorunMode: async (mode: AutorunMode) => {
       demoAutorunMode = mode;
-      return ok({ ...(await demoPw.getAppSettings()), autorun_mode: demoAutorunMode });
+      return ok(await demoSettings());
     },
     // Every module on but the one held back (see DEMO_MODULES), so the
     // sample app shows everything (and the help

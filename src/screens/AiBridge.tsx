@@ -7,6 +7,7 @@ import { toast } from "../lib/toast";
 import { commands, type AutoApproveOutcome, type EnvListView } from "../bindings";
 import { copyText } from "../lib/clipboard";
 import { ManageDatabasesDialog } from "../components/ManageDatabasesDialog";
+import AssistantEnvSwitch from "../components/AssistantEnvSwitch";
 import EnvironmentsDialog, { RECIPE_ADDRESS } from "../components/EnvironmentsDialog";
 import { Button } from "../components/ui/button";
 import { Modal } from "../components/ui/modal";
@@ -29,6 +30,7 @@ import { networkToolsSnapshot, saveNetworkTools, subscribeNetworkTools } from ".
 import { isCaptureMode } from "../dev/capture";
 import {
   activeDbMissing,
+  allowNotUpdated,
   envKeys,
   forgetEnvironmentData,
   switchEnvironment,
@@ -73,6 +75,7 @@ import {
   IconRegister,
   IconUnregister,
 } from "../lib/actionIcons";
+import { useOnEnvironmentSwitch } from "../hooks/useOnEnvironmentSwitch";
 
 /** Config keys, mirroring `ai_tools.rs`. The second is our own server's
  * name before it was renamed: a config still holding only that needs
@@ -236,6 +239,11 @@ export default function AiBridge() {
   );
   const [managingEnvs, setManagingEnvs] = useState(false);
   const [switching, setSwitching] = useState(false);
+  // The "Run changes without asking" notes, with the environment they are
+  // about: another one's are cleared however the switch came.
+  const [noAsked, setNoAsked] = useState<{ envId: string; notes: AutoApproveOutcome[] }>({ envId: "", notes: [] });
+  const noAskNotes = noAsked.notes;
+  useOnEnvironmentSwitch((envId) => setNoAsked((n) => (n.envId === envId ? n : { envId, notes: [] })));
   const chooseEnv = async (id: string) => {
     if (id === envs.data?.active) return;
     setSwitching(true);
@@ -246,12 +254,10 @@ export default function AiBridge() {
       // One that could not be updated is named, as the switch below names
       // them: it may still let an assistant run changes without asking.
       const now = view.environments.find((e) => e.id === view.active);
-      setNoAskNotes(allow.filter((o) => o.note && (!o.applied || now?.db_auto_approve)));
+      setNoAsked({ envId: view.active, notes: allow.filter((o) => o.note && (!o.applied || now?.db_auto_approve)) });
       const failed = allow.filter((o) => !o.applied && o.note).map((o) => o.tool);
       if (failed.length > 0) {
-        toast.error(
-          `Could not update ${failed.join(", ")} to match ${now?.name ?? "this environment"} - see Run changes without asking.`,
-        );
+        toast.error(allowNotUpdated(failed, now?.name));
       }
       // Nothing read for the environment before may be shown - or saved
       // back by the Accounts dialog - in this one.
@@ -313,7 +319,6 @@ export default function AiBridge() {
   // all, and only once there is an environment to keep it on.
   const noAsk = Boolean(activeEnv?.db_auto_approve);
   const writesLive = dbWrites && canWrite;
-  const [noAskNotes, setNoAskNotes] = useState<AutoApproveOutcome[]>([]);
   const setNoAsk = async (on: boolean) => {
     if (!activeEnv) return;
     const before = qc.getQueryData<EnvListView>(envKeys.list);
@@ -326,7 +331,7 @@ export default function AiBridge() {
     try {
       const r = await commands.setDbAutoApprove(activeEnv.id, on, global ? null : workingDir || null);
       if (r.status === "error") throw r.error;
-      setNoAskNotes(on ? r.data.filter((o) => o.note) : []);
+      setNoAsked({ envId: activeEnv.id, notes: on ? r.data.filter((o) => o.note) : [] });
       void qc.invalidateQueries({ queryKey: envKeys.list });
       logUi(`db auto-approve ${on ? "on" : "off"}`);
     } catch (e) {
@@ -436,7 +441,7 @@ export default function AiBridge() {
         failed ??= err instanceof Error ? err.message : String(err);
       }
     }
-    setNoAskNotes([]);
+    setNoAsked({ envId: "", notes: [] });
     void qc.invalidateQueries({ queryKey: envKeys.list });
     try {
       const res = await commands.forgetDbCredentials();
@@ -1113,6 +1118,7 @@ export default function AiBridge() {
               the database this environment uses is not set up any more - pick one
             </p>
           )}
+          <AssistantEnvSwitch />
           {managingEnvs && <EnvironmentsDialog onClose={() => setManagingEnvs(false)} />}
         </div>
       </section>

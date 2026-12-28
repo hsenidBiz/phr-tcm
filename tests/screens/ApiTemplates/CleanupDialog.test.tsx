@@ -6,6 +6,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import CleanupDialog, { confirmSentence, NOTHING_MATCHES } from "../../../src/screens/ApiTemplates/CleanupDialog";
 
@@ -206,4 +207,12 @@ test("an empty preview says so and offers nothing to delete", async () => {
   expect(await screen.findByText(NOTHING_MATCHES)).toBeInTheDocument();
   expect(NOTHING_MATCHES).toBe("No test-made drafts match.");
   expect(screen.getByRole("button", { name: "Delete 0 drafts" })).toBeDisabled();
+});
+
+test("a switch of environment closes the dialog and deletes nothing", async () => {
+  const { calls, onClose } = mount([]);
+  await waitFor(() => expect(previews(calls).length).toBeGreaterThan(0));
+  act(() => setActiveEnvId("env-other"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(calls.some((c) => c.cmd === "auto_run_cleanup_run")).toBe(false);
 });

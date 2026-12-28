@@ -11,6 +11,7 @@ import { cn } from "../../lib/cn";
 import { useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { logUi } from "../../lib/uiLog";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 
 /** The preview query's key prefix. */
 export const CLEANUP_KEY = "autorun-cleanup-preview";
@@ -68,6 +69,9 @@ export default function CleanupDialog({
 }) {
   const headingId = useId();
   const envs = useEnvironments();
+  // Its preview and ticks would be re-read for the new environment under
+  // the same Delete button.
+  useCloseOnEnvironmentChange(onClose);
   const [envId, setEnvId] = useState<string | null>(null);
   const [prefix, setPrefix] = useState<string | null>(null);
   const [olderThan, setOlderThan] = useState("7");

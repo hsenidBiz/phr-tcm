@@ -5,7 +5,8 @@
 
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { Toaster } from "../../../src/components/ui/toaster";
 import { afterEach, expect, test, vi } from "vitest";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -1394,4 +1395,20 @@ test("a PBI run cannot be sent while a suite is the scope", async () => {
   renderReview(SEND_RUN, { pbiId: 0, suite: SUITE_REF });
   await screen.findByText(/proposed: passed/i);
   expect(screen.getByRole("button", { name: "Send to Azure DevOps" })).toBeDisabled();
+});
+
+test("a switch of environment closes the review, so the run is not saved into the new one", async () => {
+  setActiveEnvId("env-a");
+  const calls: string[] = [];
+  const { onClose } = renderReview(RUN, {
+    extra: (cmd) => {
+      calls.push(cmd);
+      return null;
+    },
+  });
+  await screen.findByRole("button", { name: "Save review" });
+  act(() => setActiveEnvId("env-b"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(calls).not.toContain("auto_run_save_run");
+  localStorage.removeItem("tcm-v2-active-env");
 });

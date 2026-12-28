@@ -20,6 +20,7 @@ import { IconCancel, IconConfirm } from "../../lib/actionIcons";
 import { activeEnvironment, envKeys, loadEnvironments, toInput, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
+import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 
 /** "hr.example.internal" from "https://hr.example.internal/login"; the text
  * itself when it is not an address at all. */
@@ -49,6 +50,8 @@ export default function SiteAddressDialog({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  // The address typed here is for the environment the dialog opened on.
+  useCloseOnEnvironmentChange(onClose);
   // The recipe is read only for the address an empty box falls back to.
   const recipe = useQuery({
     queryKey: ["autorun-recipe", org, project],

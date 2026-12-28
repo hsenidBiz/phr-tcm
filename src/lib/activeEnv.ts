@@ -85,6 +85,21 @@ export function setActiveEnvId(id: string): void {
   notify();
 }
 
+let adoptions = 0;
+
+/** How many times this window has taken on an environment from Rust. */
+export function adoptionSnapshot(): number {
+  return adoptions;
+}
+
+/** The window has taken on an environment: its settings are to be sent
+ * again even when nothing they say has changed, because Rust waits for them
+ * after a switch. */
+export function noteAdoption(): void {
+  adoptions += 1;
+  notify();
+}
+
 /** Where a per-environment switch is stored for the active environment
  * (`base:<id>`), or `base` itself while none is known. */
 export function envScopedKey(base: string): string {
