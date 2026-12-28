@@ -77,6 +77,8 @@ pub enum AutorunDataKind {
     Environments,
     /// The discovery recordings list: one was kept or removed.
     Recordings,
+    /// The saved accounts: an assistant synced their passwords or added some.
+    Accounts,
 }
 
 /// Emitted after a successful write to that data, whoever made it, so the

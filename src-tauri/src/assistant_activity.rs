@@ -85,6 +85,8 @@ pub fn route_action(method: &str, path: &str, body: &str) -> Option<(ActivityGro
         "/autorun-order" => (Saved, "Saved the run order"),
         "/accounts-propose" => (Proposed, "Proposed accounts"),
         "/accounts-lookup-set" => (Saved, "Changed the account lookup"),
+        "/accounts-sync" => (Saved, "Synced account passwords"),
+        "/accounts-db-add" => (Saved, "Added accounts from the database"),
         "/autorun-propose-sign-in" => (Proposed, "Proposed a sign-in"),
         "/autorun-divergence" => (Proposed, "Reported a divergence"),
         "/autorun-divergence-ruling" => (Proposed, "Ruled on a divergence"),

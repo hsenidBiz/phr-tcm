@@ -3677,7 +3677,9 @@ export type AutorunDataKind = "areas" | "components" | "map" | "mappingSummary" 
  */
 "environments" | 
 /**  The discovery recordings list: one was kept or removed. */
-"recordings";
+"recordings" | 
+/**  The saved accounts: an assistant synced their passwords or added some. */
+"accounts";
 
 /**
  *  Emitted when a discovery starts or ends in the Auto Test browser: while

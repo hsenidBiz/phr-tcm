@@ -25,6 +25,7 @@ mod serial;
 mod serial_order;
 
 mod account_lookup;
+mod agent_logins;
 mod db_check;
 mod db_check_run;
 mod db_check_save;

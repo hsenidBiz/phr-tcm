@@ -269,7 +269,7 @@ pub(crate) async fn accounts_lookup_set(ctx: &BridgeContext, body: &str) -> (u16
 /// assistant's `db_query` tool is switched off, so which it was is told here.
 /// (The app's own Sync Database does not go through the
 /// assistant's tool switch.)
-fn lookup_refusal(refused: (u16, String)) -> String {
+pub(crate) fn lookup_refusal(refused: (u16, String)) -> String {
     use crate::autorun::account_lookup::{db_refusal, DB_TOOL_OFF};
     if refused.1 == FLOW_NEEDS_READING && crate::modules::on(crate::modules::Module::DbAccess) {
         return DB_TOOL_OFF.to_string();

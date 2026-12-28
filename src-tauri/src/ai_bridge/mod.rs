@@ -60,6 +60,7 @@ mod discovery_end;
 mod discovery_recording;
 mod explore;
 mod guide_routes;
+mod login_routes;
 mod replay;
 mod report_tools;
 mod run_results;
@@ -73,6 +74,7 @@ mod test_file_routes;
 mod writing_routes;
 
 pub use self::account_routes::*;
+pub use self::login_routes::*;
 pub use self::autorun_common::*;
 pub use self::autorun_network::*;
 pub use self::autorun_page::*;
@@ -1093,6 +1095,11 @@ pub async fn route_as(
         // The account lookup the app reads passwords with on a test
         // environment: the assistant may change the table and columns.
         ("POST", "/accounts-lookup-set") => accounts_lookup_set(ctx, body).await,
+        // The account table: the saved accounts' passwords read again, the
+        // table's logins listed, and ticked ones added. No password answered.
+        ("POST", "/accounts-sync") => accounts_sync(ctx, body).await,
+        ("POST", "/accounts-db-logins") => accounts_db_logins(ctx, body).await,
+        ("POST", "/accounts-db-add") => accounts_db_add(ctx, body).await,
         // Check sign-in: each account signed in once, in a browser of its own,
         // and walked as far as an area. Uses no slot: the person's Auto Test
         // browser and the assistant's own are left alone.
