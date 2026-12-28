@@ -234,3 +234,11 @@ test("holds unsaved work once the order is moved, and not before", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Move #3 down" }));
   expect(unsavedWorkHeld()).toBe(false);
 });
+
+test("with the first plan unread, a moved order is still unsaved work", async () => {
+  mount(null);
+  await screen.findByText("Could not work out the order.");
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Move #3 up" }));
+  expect(unsavedWorkHeld()).toBe(true);
+});

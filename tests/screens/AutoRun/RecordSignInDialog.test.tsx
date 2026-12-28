@@ -591,3 +591,14 @@ test("a finished recording waiting to be checked is unsaved work", async () => {
   await toReview();
   expect(unsavedWorkHeld()).toBe(true);
 });
+
+test("a recording being closed is unsaved work", async () => {
+  mount(recorder(undefined, (cmd) => (cmd === "auto_run_record_sign_in_stop" ? new Promise(() => {}) : undefined)), {
+    recipe: RECIPE,
+  });
+  await startRecording();
+  await send(step("marker", 0, 'link "Kim"'));
+  fireEvent.click(await screen.findByRole("button", { name: "Finish" }));
+  await screen.findByText("Closing the recording browser…");
+  expect(unsavedWorkHeld()).toBe(true);
+});

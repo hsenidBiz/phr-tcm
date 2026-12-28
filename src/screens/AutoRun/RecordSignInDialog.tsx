@@ -141,7 +141,8 @@ export default function RecordSignInDialog({
   // While recording Rust refuses a switch itself. Afterwards the draft is
   // only here until its check saves it, and so is an address typed before.
   useHoldsUnsavedWork(
-    phase.kind === "review" ||
+    phase.kind === "finishing" ||
+      phase.kind === "review" ||
       phase.kind === "checking" ||
       (phase.kind === "before" && start !== null && start.trim() !== effectiveSite(envs.data, recipe.data).start_url),
   );

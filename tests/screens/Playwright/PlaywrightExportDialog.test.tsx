@@ -969,3 +969,12 @@ test("suggestions it opens with are not unsaved work, a typed folder is", async 
   typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
   expect(unsavedWorkHeld()).toBe(true);
 });
+
+test("a folder typed and then cleared is not unsaved work", async () => {
+  mount();
+  await screen.findByRole("checkbox", { name: /Create a cycle/ });
+  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
+  expect(unsavedWorkHeld()).toBe(true);
+  clearFolder("Folder for Definition Wizard");
+  expect(unsavedWorkHeld()).toBe(false);
+});

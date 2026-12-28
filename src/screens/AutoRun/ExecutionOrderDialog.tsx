@@ -55,6 +55,7 @@ export default function ExecutionOrderDialog({
   /** Counts the questions asked, so an old answer cannot overwrite a newer one. */
   const asked = useRef(0);
   const [order, setOrder] = useState<SuiteCase[]>(cases);
+  const [touched, setTouched] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -81,12 +82,14 @@ export default function ExecutionOrderDialog({
   }, []);
 
   const unchanged = baseline != null && order.every((c, i) => c.id === baseline[i]);
-  useHoldsUnsavedWork(baseline != null && !unchanged);
+  // With no first plan to compare with, anything moved counts.
+  useHoldsUnsavedWork(baseline != null ? !unchanged : loaded && touched);
 
   /** The list was moved: work out its reset points again. The old lines
    * stay on screen until the answer arrives. */
   const moved = (next: SuiteCase[]) => {
     setOrder(next);
+    setTouched(true);
     const mine = ++asked.current;
     void fetchPlan(org, project, scope, cases.map((c) => c.id), next.map((c) => c.id)).catch(() => null).then((p) => {
       if (mine !== asked.current) return;

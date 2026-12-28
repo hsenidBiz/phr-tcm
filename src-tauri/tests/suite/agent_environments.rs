@@ -885,3 +885,17 @@ async fn the_persons_switch_goes_ahead_with_work_unsaved() {
     persons_switch(&r.path, &store, &r.qa, &ctx).await.unwrap();
     assert_eq!(active_id(&r.path).unwrap(), r.qa);
 }
+
+/// Only the assistant's arm reads the flag: the person's switch, which the
+/// test above cannot tell apart from one that asked and ignored the answer,
+/// never looks at it.
+#[test]
+fn only_the_assistants_arm_of_the_app_switch_reads_the_unsaved_work_flag() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/commands/environments.rs");
+    let source = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let from = &source[source.find("pub async fn switch_app(").expect("switch_app")..];
+    let body = &from[..from.find("\n}\n").unwrap()];
+    let arm = body.find("Some(asked) => {").expect("the assistant's arm");
+    assert_eq!(source.matches("UnsavedWork>").count(), 1, "the flag is read somewhere else too");
+    assert!(body.find("UnsavedWork>").expect("the flag is read") > arm, "read outside the assistant's arm");
+}

@@ -79,6 +79,18 @@ export function repoStatus(c: Pick<PreviewCase, "in_repo" | "repo_note" | "from_
   return `In the repo${where}${c.from_app ? " (exported by this app)" : ""}`;
 }
 
+/** Blank, or holding only blanks. */
+function isBlank(v: unknown): boolean {
+  if (v === "" || v === null || v === undefined) return true;
+  return typeof v === "object" && Object.values(v).every(isBlank);
+}
+
+/** The rows as text without their blank entries, so a row filled in and then
+ * cleared compares as never touched. */
+function filledOnly(rows: unknown): string {
+  return JSON.stringify(rows, (_key, v: unknown) => (isBlank(v) ? undefined : v));
+}
+
 export default function PlaywrightExportDialog({
   org,
   project,
@@ -121,7 +133,7 @@ export default function PlaywrightExportDialog({
   /** The rows as they were last seeded from a preview. What they suggest is
    * not the person's work; only what differs from this is. */
   const [seeded, setSeeded] = useState("");
-  useHoldsUnsavedWork(seeded !== "" && JSON.stringify([areas, users, comps, own]) !== seeded);
+  useHoldsUnsavedWork(seeded !== "" && filledOnly([areas, users, comps, own]) !== filledOnly(JSON.parse(seeded)));
   /** A preview that failed after a successful write: secondary to the summary. */
   const [refreshError, setRefreshError] = useState("");
 

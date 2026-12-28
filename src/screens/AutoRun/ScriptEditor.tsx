@@ -255,7 +255,8 @@ function ScriptEditorBody({
     removedPre.length > 0 ||
     removedNeeds.length > 0 ||
     putBack.length > 0;
-  useHoldsUnsavedWork(unsaved);
+  // The clean-up removed only lands on Save too.
+  useHoldsUnsavedWork(unsaved || cleanupRemoved);
   const UNSAVED_REASON = "Save or discard your changes first";
 
   const blockedReason = existing.isLoading

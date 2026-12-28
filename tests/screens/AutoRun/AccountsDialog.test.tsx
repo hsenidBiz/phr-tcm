@@ -1596,3 +1596,28 @@ test("holds unsaved work while logins are ticked in the database picker", async 
   fireEvent.click(tick);
   expect(unsavedWorkHeld()).toBe(false);
 });
+
+test("a tick or typed password for a login no longer proposed holds nothing", async () => {
+  const m = mountWithProposals({});
+  await openTab("Proposed");
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Add hr.admin" }));
+  fireEvent.click(screen.getByRole("button", { name: "Set password for hr.sup" }));
+  fireEvent.change(screen.getByLabelText("Password for proposed hr.sup"), { target: { value: "s3cret" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  m.state.proposals = [];
+  await act(() => m.qc.invalidateQueries());
+  await waitFor(() => expect(unsavedWorkHeld()).toBe(false));
+});
+
+test("answering Keep forgets the password typed for that login", async () => {
+  mountWithProposals({ addProposals: () => ["hr.admin"] });
+  await openTab("Proposed");
+  fireEvent.click(await screen.findByRole("button", { name: "Set password for hr.admin" }));
+  fireEvent.change(screen.getByLabelText("Password for proposed hr.admin"), { target: { value: "s3cret" } });
+  const tick = screen.getByRole("checkbox", { name: "Add hr.admin" });
+  if (tick.getAttribute("aria-checked") !== "true") fireEvent.click(tick);
+  fireEvent.click(screen.getByRole("button", { name: "Add selected (1)" }));
+  await screen.findByText("Replace hr.admin?");
+  fireEvent.click(screen.getByRole("button", { name: "Keep hr.admin" }));
+  await waitFor(() => expect(unsavedWorkHeld()).toBe(false));
+});

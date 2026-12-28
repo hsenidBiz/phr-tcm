@@ -239,7 +239,6 @@ export default function AccountsDialog({
     rows !== null &&
     baseline !== null &&
     (rows.length !== baseline.length || rows.some((r) => !baseline.some((b) => sameAccount(b, r))));
-  useHoldsUnsavedWork(rowsChanged || picked.size > 0 || Object.values(typed).some((v) => v !== ""));
 
   // What the search box holds, and the logins whose password field the
   // person opened with Set password.
@@ -257,6 +256,9 @@ export default function AccountsDialog({
   }, [focusKey]);
 
   const proposals: ProposedAccount[] = proposed.data ?? [];
+  // Only a tick or a password for a login still proposed can be lost: the
+  // list is read again while the dialog is open.
+  useHoldsUnsavedWork(rowsChanged || proposals.some((p) => picked.has(p.key) || (typed[p.key] ?? "") !== ""));
   const shown = query.trim()
     ? proposals.filter((p) => matchesQuery([p.key, p.label, p.role, p.username], query))
     : proposals;
@@ -345,6 +347,7 @@ export default function AccountsDialog({
     const kept = asking.keys.filter((k) => !answers[k]);
     setAsking(null);
     setPicked((cur) => new Set([...cur].filter((k) => !kept.includes(k))));
+    setTyped((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !kept.includes(k))));
     if (yes.length === 0) return;
     setProposalProblem("");
     setBusy(true);
@@ -357,6 +360,7 @@ export default function AccountsDialog({
       );
       await takeAdded(yes);
       setPicked((cur) => new Set([...cur].filter((k) => !yes.includes(k))));
+      setTyped((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => !yes.includes(k))));
       setTab("accounts");
     } catch (e) {
       setProposalProblem(e instanceof Error ? e.message : String(e));

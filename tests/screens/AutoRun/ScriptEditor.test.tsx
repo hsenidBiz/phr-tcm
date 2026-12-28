@@ -1470,3 +1470,34 @@ test("holds unsaved work only once the script is changed", async () => {
   fireEvent.click(await screen.findByRole("option", { name: "HR Admin (hr.admin)" }));
   expect(unsavedWorkHeld()).toBe(true);
 });
+
+test("removing the cycle clean-up is unsaved work, and a refused save keeps holding it", async () => {
+  setModulesForTest(["seeder"]);
+  let refused = 0;
+  mockIPC((cmd) => {
+    if (cmd === "auto_run_load_script") return { case_id: 7, title: "t", steps: ONE_STEP, cleanup: ["pms_cycles"] };
+    if (cmd === "auto_run_list_accounts") return ACCOUNTS;
+    if (cmd === "auto_run_load_nav") return { direct_urls: true, modules: AREAS };
+    if (cmd === "auto_run_save_script") {
+      refused += 1;
+      // A string, as the app refuses: the bindings answer it as an error.
+      throw "disk full";
+    }
+    return null;
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ScriptEditor caseId={7} title="t" steps={[]} org="acme" project="Web" onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const remove = await screen.findByRole("button", { name: "Remove cycle clean-up" });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(remove);
+  expect(unsavedWorkHeld()).toBe(true);
+  const save = screen.getByRole("button", { name: "Save script" });
+  await waitFor(() => expect(save).not.toBeDisabled());
+  fireEvent.click(save);
+  await waitFor(() => expect(refused).toBe(1));
+  await act(async () => {});
+  expect(unsavedWorkHeld()).toBe(true);
+});
