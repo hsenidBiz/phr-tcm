@@ -27,6 +27,18 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.27",
+    date: "2026-12-28",
+    items: [
+      "AI assistants can list your environments and switch to one marked Test environment; a message says which assistant switched and where to",
+      "AI Bridge: turn off Let the assistant switch environments in the Environment card to keep switching to yourself; assistants can never create, edit or delete an environment",
+      "An assistant's switch is refused while something is running, another assistant is working, or you have unsaved work open, and your own switch always wins",
+      "AI assistants can search the test logins in an environment's database, add the ones they pick to your accounts, and sync the saved accounts with the database; the app reads the passwords itself and never shows them to the assistant",
+      "Database queries from an assistant that name the password column, or select everything from the accounts table, are refused",
+      "Auto Test: open dialogs and run setups close when the environment changes, so nothing is saved to or run in the wrong one",
+    ],
+  },
+  {
     version: "2.5.3-beta.26",
     date: "2026-12-28",
     items: [
