@@ -29,6 +29,7 @@ function runIn(over: Partial<BackgroundRun>): BackgroundRun {
   return {
     org: "acme",
     project: "Web",
+    envId: "",
     scope: { kind: "pbi", pbi: { id: 42, title: "Login work", work_item_type: "Product Backlog Item", project: "Web" } },
     cases: CASES,
     plan: null,

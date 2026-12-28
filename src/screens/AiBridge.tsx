@@ -242,7 +242,8 @@ export default function AiBridge() {
   // The "Run changes without asking" notes, with the environment they are
   // about: another one's are cleared however the switch came.
   const [noAsked, setNoAsked] = useState<{ envId: string; notes: AutoApproveOutcome[] }>({ envId: "", notes: [] });
-  const noAskNotes = noAsked.notes;
+  // An answer can land after a switch: only the active one's are shown.
+  const noAskNotes = noAsked.envId === activeEnv?.id ? noAsked.notes : [];
   useOnEnvironmentSwitch((envId) => setNoAsked((n) => (n.envId === envId ? n : { envId, notes: [] })));
   const chooseEnv = async (id: string) => {
     if (id === envs.data?.active) return;

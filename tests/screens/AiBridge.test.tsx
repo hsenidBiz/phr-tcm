@@ -1,6 +1,7 @@
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { envKeys } from "../../src/lib/environments";
 import { setActiveEnvId } from "../../src/lib/activeEnv";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Toaster } from "../../src/components/ui/toaster";
@@ -2628,4 +2629,41 @@ test("the old Run changes without asking notes go when the environment changes e
   expect(await screen.findByText(note)).toBeInTheDocument();
   act(() => setActiveEnvId("env-elsewhere"));
   await waitFor(() => expect(screen.queryByText(note)).not.toBeInTheDocument());
+});
+
+test("an answer that lands after the environment changed shows none of its notes", async () => {
+  localStorage.setItem("tcm-v2-db-selected", "dev-login");
+  const dev = { ...ENV_DEFAULT, db_id: "dev-login", db_auto_approve: false };
+  const other = { ...ENV_QA, db_id: "dev-login", db_auto_approve: false };
+  const note = "VS Code keeps this in its own window";
+  let answer: (outcomes: unknown) => void = () => {};
+  let asked = false;
+  let active = dev.id;
+  dbMocks((cmd) => {
+    if (cmd === "env_list") return { active, environments: [dev, other] };
+    if (cmd === "set_db_auto_approve") {
+      asked = true;
+      return new Promise((r) => (answer = r));
+    }
+    return undefined;
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderBridge(qc);
+  await screen.findByText("Signs in as sgdev01db01_devlogin");
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Create, update and delete" })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole("switch", { name: "Create, update and delete" }));
+  const noAsk = () => screen.getByRole("switch", { name: "Run database changes without asking" });
+  await waitFor(() => expect(noAsk()).not.toBeDisabled());
+  fireEvent.click(noAsk());
+  await waitFor(() => expect(asked).toBe(true));
+
+  active = other.id;
+  act(() => {
+    qc.setQueryData(envKeys.list, { active: other.id, environments: [dev, other] });
+    setActiveEnvId(other.id);
+  });
+  await act(async () => answer([{ tool: "VS Code", applied: false, note }]));
+  // Let the list be read again, as the answer asks.
+  await act(() => new Promise((r) => setTimeout(r, 100)));
+  expect(screen.queryByText(note)).not.toBeInTheDocument();
 });
