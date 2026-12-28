@@ -12,10 +12,11 @@ pub async fn fetch_board(
     area: Option<String>,
     pbi_id: Option<i32>,
     current_sprint: bool,
+    assignees: Vec<String>,
 ) -> Result<work_board::BoardData, ado::AdoError> {
     let token = get_fresh_token(&app).await?;
     ado::AdoClient::new(token)
-        .fetch_board(&organization, &project, area.as_deref(), pbi_id, current_sprint)
+        .fetch_board(&organization, &project, area.as_deref(), pbi_id, current_sprint, assignees)
         .await
 }
 
@@ -29,10 +30,28 @@ pub async fn fetch_board_all(
     area: Option<String>,
     pbi_id: Option<i32>,
     current_sprint: bool,
+    assignees: Vec<String>,
 ) -> Result<work_board::BoardData, ado::AdoError> {
     let token = get_fresh_token(&app).await?;
     ado::AdoClient::new(token)
-        .fetch_board_all(&organization, area.as_deref(), pbi_id, current_sprint)
+        .fetch_board_all(&organization, area.as_deref(), pbi_id, current_sprint, assignees)
+        .await
+}
+
+/// Everyone with work items in an area, for the assignee filter of a board
+/// that does not hold them all. `project` None means every project.
+#[tauri::command]
+#[specta::specta]
+pub async fn board_assignees(
+    app: tauri::AppHandle,
+    organization: String,
+    project: Option<String>,
+    area: String,
+    current_sprint: bool,
+) -> Result<Vec<work_board::BoardAssignee>, ado::AdoError> {
+    let token = get_fresh_token(&app).await?;
+    ado::AdoClient::new(token)
+        .board_assignees(&organization, project.as_deref(), &area, current_sprint)
         .await
 }
 

@@ -27,6 +27,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.26",
+    date: "2026-12-28",
+    items: [
+      "Work board: pick a person on an Area board to see all of their items, not only those among the 500 most recently changed",
+      "Work board: the assignee list on a large area offers everyone with items in it, including people who have since left the team",
+      "Work board: a large area now says how many items it is showing out of how many, and that search looks only at those",
+      "Work board: a column draws 100 cards at a time, with a button to show more",
+      "Work board: the board says how many items it found for a chosen person, and how many removed items it is not showing",
+    ],
+  },
+  {
     version: "2.5.3-beta.25",
     date: "2026-12-18",
     items: [

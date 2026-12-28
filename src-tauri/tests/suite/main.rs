@@ -334,6 +334,7 @@ mod webtheme;
 mod stack_budget;
 mod step_observer;
 mod wit_batch;
+mod board_area;
 mod work_board;
 mod work_history;
 mod workspace;

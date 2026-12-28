@@ -251,6 +251,8 @@ export const TOUR_BOARD: BoardData = {
   },
   states_by_project: {},
   parent_projects: {},
+  total: 5,
+  total_capped: false,
 };
 
 /** The same board as the organization-wide board answers it: no type-wide

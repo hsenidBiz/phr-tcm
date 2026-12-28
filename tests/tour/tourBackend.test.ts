@@ -67,12 +67,12 @@ test("every stand-in command is answered locally", async () => {
   await expect(commands.detectAiTools(null)).resolves.toHaveLength(3);
   await expect(commands.dbDatabases()).resolves.toHaveLength(1);
   await expect(
-    commands.fetchBoard(TOUR_ORG, TOUR_PROJECT, null, null, false),
+    commands.fetchBoard(TOUR_ORG, TOUR_PROJECT, null, null, false, []),
   ).resolves.toMatchObject({ status: "ok" });
   // The board across projects: the same board, every card naming the sample
   // project and the states filed under it, so the tour reads the same
   // whichever way the board is asked.
-  const all = await commands.fetchBoardAll(TOUR_ORG, null, null, false);
+  const all = await commands.fetchBoardAll(TOUR_ORG, null, null, false, []);
   expect(all.status).toBe("ok");
   if (all.status === "ok") {
     expect(all.data.items.length).toBeGreaterThan(2);

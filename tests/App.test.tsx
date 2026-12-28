@@ -3069,7 +3069,7 @@ function seedNotification(project = "Payroll", kind: "work-item" | "pr" = "pr") 
 /** One pull request overview asked for. */
 type PrAsk = { organization: string; project: string };
 
-const emptyAllBoard = { items: [], states_by_type: {}, states_by_project: {}, parent_projects: {} };
+const emptyAllBoard = { items: [], states_by_type: {}, states_by_project: {}, parent_projects: {}, total: 0, total_capped: false };
 
 function prMocks(asked: PrAsk[], extra: (cmd: string, args: unknown) => unknown = () => undefined) {
   signedInMocks((cmd, args) => {
@@ -3152,7 +3152,7 @@ test("in combined mode a work item notification opens on the board of every proj
   // No Project selector appears; the board asked the whole organization, and
   // the item opened where it lives.
   expect(screen.queryByRole("combobox", { name: "Project" })).not.toBeInTheDocument();
-  expect(boards[boards.length - 1]).toEqual({ organization: "acme", area: null, pbiId: null, currentSprint: false });
+  expect(boards[boards.length - 1]).toEqual({ organization: "acme", area: null, pbiId: null, currentSprint: false, assignees: [] });
   expect(details[0]).toMatchObject({ organization: "acme", project: "Payroll", id: 55 });
   // The home project is untouched.
   await act(async () => {
