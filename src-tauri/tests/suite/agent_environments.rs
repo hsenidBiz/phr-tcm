@@ -78,6 +78,8 @@ struct Host {
     root: PathBuf,
     asked: Mutex<Vec<(String, String)>>,
     refuse: Option<&'static str>,
+    /// The environments file is spoiled once the switch has landed.
+    breaks_the_list: bool,
     settles: AtomicBool,
     /// Switched to right after the asked one, as a person or another
     /// assistant would while this call waits.
@@ -86,7 +88,7 @@ struct Host {
 
 impl Host {
     fn new(root: &Path) -> Self {
-        Host { root: root.to_path_buf(), asked: Mutex::new(vec![]), refuse: None, settles: AtomicBool::new(true), then: None }
+        Host { root: root.to_path_buf(), asked: Mutex::new(vec![]), refuse: None, settles: AtomicBool::new(true), then: None, breaks_the_list: false }
     }
     fn asked(&self) -> Vec<(String, String)> {
         self.asked.lock().unwrap().clone()
@@ -103,6 +105,9 @@ impl EnvSwitchHost for Host {
             set_active(&self.root, &id)?;
             if let Some(next) = &self.then {
                 set_active(&self.root, next)?;
+            }
+            if self.breaks_the_list {
+                std::fs::write(self.root.join("environments.json"), "not json").unwrap();
             }
             Ok(())
         })
@@ -784,4 +789,22 @@ fn the_timeline_takes_a_switch_from_what_the_answer_says() {
     assert_eq!(answer(200, r#"{"switched":false}"#), None);
     assert_eq!(answer(409, "refused"), Some(409));
     assert_eq!(recorded_status("/autorun-try", &(409, r#"{"switched":false}"#.to_string())), Some(409));
+}
+
+/// The list cannot be read once the switch has landed: still a failure, and
+/// still recorded as the switch it was.
+#[tokio::test]
+async fn an_unreadable_list_after_the_switch_still_says_it_switched() {
+    let _a = crate::serial::agents();
+    let r = three();
+    let mut host = Host::new(&r.path);
+    host.breaks_the_list = true;
+    agents::clear();
+    let answered = switch(&host, &caller('a', None), &r.path, true, "QA East").await;
+    assert_eq!(answered.0, 500, "{}", answered.1);
+    let v: serde_json::Value = serde_json::from_str(&answered.1).expect("a JSON answer");
+    assert_eq!(v["switched"], true);
+    assert!(v["message"].as_str().is_some_and(|m| !m.is_empty()), "{v}");
+    assert_eq!(recorded_status("/autorun-environment-switch", &answered), Some(200));
+    agents::clear();
 }

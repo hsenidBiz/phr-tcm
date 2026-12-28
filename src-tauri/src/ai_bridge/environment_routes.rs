@@ -198,7 +198,8 @@ pub async fn environment_switch_with(
                 return (409, serde_json::json!({ "environment": now.name, "switched": true, "message": message }).to_string());
             }
             Ok(_) => {}
-            Err(e) => return (500, e),
+            // The switch landed all the same, and the timeline must say so.
+            Err(e) => return (500, serde_json::json!({ "switched": true, "message": e }).to_string()),
         }
         if host.settled(&id) {
             break true;
