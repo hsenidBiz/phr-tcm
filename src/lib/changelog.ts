@@ -34,6 +34,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Work board: the assignee list on a large area offers everyone with items in it, including people who have since left the team",
       "Work board: a large area now says how many items it is showing out of how many, and that search looks only at those",
       "Work board: a column draws 100 cards at a time, with a button to show more",
+      "Work board: the board says how many items it found for a chosen person, and how many removed items it is not showing",
     ],
   },
   {

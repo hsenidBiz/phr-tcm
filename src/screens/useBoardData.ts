@@ -1,7 +1,7 @@
 // What the board shows. An Area board holds only its newest items when the
 // Area has more, so a chosen person's items are then read by name, and the
 // people offered come from the whole Area.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { commands } from "../bindings";
 import { CACHE, cacheKeys, persistentQuery } from "../lib/cache";
@@ -30,6 +30,7 @@ export function useBoardData({
   /** The names ticked in the assignee filter. */
   assigneeFilter: string[];
 }) {
+  const qc = useQueryClient();
   const pbiPart = pbiMode ? (pbiId ?? "none") : "";
   // The board across projects is the organization's one board, so its key
   // names no project; the per-project key is as it always was.
@@ -60,8 +61,9 @@ export function useBoardData({
   );
 
   const peopleProject = allProjects ? null : project;
+  const peopleKey = ["board-assignees", org, peopleProject, scope, sprintFilter];
   const people = useQuery({
-    queryKey: ["board-assignees", org, peopleProject, scope, sprintFilter],
+    queryKey: peopleKey,
     ...persistentQuery({
       key: cacheKeys.boardAssignees(org, peopleProject, scope, sprintFilter),
       fetcher: () => unwrap(commands.boardAssignees(org, peopleProject, scope, sprintFilter)),
@@ -98,13 +100,28 @@ export function useBoardData({
     .flatMap((name) => uniqueByName.get(name) ?? [name === UNASSIGNED ? "" : name])
     .sort();
   const byPerson = partial && wanted.length > 0;
-  const personKey = [...boardKey, wanted];
+  const personKey = [...boardKey, [...assigneeFilter].sort(), wanted];
+  // Everything of the key but the unique names: the scope, the sprint and the
+  // ticked names.
+  const asked = (key: readonly unknown[]) => JSON.stringify(key.slice(0, -1));
   const person = useQuery({
     queryKey: personKey,
     queryFn: () => fetchBoard(wanted),
     enabled: byPerson,
     ...options,
+    // The people list arriving only spells the same ticked names as unique
+    // names: the cards stay while they are read again. Any other change of
+    // key starts from nothing.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && asked(previousQuery.queryKey) === asked(personKey) ? previous : undefined,
   });
+
+  /** The person's Refresh: every board of the scope, and the people list.
+   * A save refreshes the boards only. */
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: boardKey });
+    if (partial) void qc.invalidateQueries({ queryKey: peopleKey });
+  };
 
   return {
     /** Prefix of every board query of this scope: invalidating it refreshes all. */
@@ -119,5 +136,13 @@ export function useBoardData({
     partial,
     assignees,
     peopleFailed: partial && people.isError && !people.data,
+    /** The first read of the people list is still running. */
+    peopleListing: partial && people.isLoading,
+    peopleFetching: partial && people.isFetching,
+    /** Ticked names the people list offers. */
+    listed: assigneeFilter.filter((name) => uniqueByName.has(name)),
+    /** An area board whose whole-scope query hit its limit. */
+    areaCapped: Boolean(area && board.data?.total_capped),
+    refresh,
   };
 }

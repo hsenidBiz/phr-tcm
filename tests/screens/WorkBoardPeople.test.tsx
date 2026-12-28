@@ -56,15 +56,18 @@ function mockBoards({
   base = newest as unknown,
   person = (() => lees) as Answer,
   assignees = (() => people) as Answer,
+  other = (() => undefined) as (cmd: string, args: Record<string, unknown>) => unknown,
 } = {}) {
   const calls: Call[] = [];
   mockIPC((cmd, raw) => {
     const args = (raw ?? {}) as Record<string, unknown>;
     calls.push({ cmd, args });
+    const answered = other(cmd, args);
+    if (answered !== undefined) return answered;
     if (cmd === "fetch_board" || cmd === "fetch_board_all")
       return (args.assignees as string[]).length ? person(args) : base;
     if (cmd === "board_assignees") return assignees(args);
-    if (cmd === "classification_paths") return ["HRM\\Gamma"];
+    if (cmd === "classification_paths") return ["HRM\\Gamma", "HRM\\Delta"];
     if (cmd === "classification_paths_all")
       return { paths: ["HRM\\Gamma"], coverage: { shown: 1, total: 1 } };
     if (cmd === "board_pr_links" || cmd === "board_pr_links_all") return [];
@@ -181,7 +184,7 @@ test("without the list of people the loaded names are offered, and it says why",
   await openArea();
   expect(
     await screen.findByText(
-      "Could not list everyone in this area, so only the people on these cards are offered.",
+      "Could not list everyone in this area, so only the people on these cards are offered. Press Refresh to try again.",
     ),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText("Filter assignee"));
@@ -247,4 +250,250 @@ test("the every-project board does the same", async () => {
     area: "HRM\\Gamma",
     currentSprint: false,
   });
+});
+
+/** A promise a test settles itself. */
+function deferred<T = unknown>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 20));
+const refresh = () => screen.getByRole("button", { name: "Refresh work items" });
+const listCalls = (calls: Call[]) => calls.filter((c) => c.cmd === "board_assignees").length;
+const inColumn = (col: string, title: string) =>
+  within(screen.getByTestId(`col-${col}`)).queryByText(title);
+
+function drag(title: string, column: string) {
+  fireEvent.dragStart(screen.getByText(title).closest("[draggable]")!);
+  fireEvent.drop(screen.getByTestId(`col-${column}`));
+}
+
+test("removed items are not drawn or counted in a lane, and the board says how many", async () => {
+  localStorage.setItem("tcm-v2-board-swimlanes", "on");
+  const gone = (id: number) => ({ ...card(id, `Gone ${id}`, "Avin"), column: null as unknown as string });
+  mockBoards({
+    base: boardOf([card(1, "Newest work", "Avin"), gone(2), gone(3)]),
+  });
+  await openArea();
+  expect(await screen.findByText("2 removed items are not shown.")).toBeInTheDocument();
+  expect(screen.getByText("1 card")).toBeInTheDocument();
+  expect(screen.queryByText("Gone 2")).not.toBeInTheDocument();
+});
+
+test("a board of only removed items says so instead of showing nothing", async () => {
+  mockBoards({ base: boardOf([{ ...card(2, "Gone", "Avin"), column: null as unknown as string }]) });
+  await openArea();
+  fireEvent.click(screen.getByRole("switch", { name: "Swimlanes" }));
+  expect(await screen.findByText("1 removed item is not shown.")).toBeInTheDocument();
+  expect(screen.queryByText("No cards match these filters.")).not.toBeInTheDocument();
+});
+
+test("while everyone is being listed the board says so and Refresh spins", async () => {
+  const list = deferred();
+  mockBoards({ assignees: () => list.promise });
+  await openArea();
+  expect(await screen.findByText("Still listing everyone in this area")).toHaveAttribute("role", "status");
+  expect(refresh().querySelector("[data-spinning]")).not.toBeNull();
+  list.resolve(people);
+  await vi.waitFor(() =>
+    expect(screen.queryByText("Still listing everyone in this area")).not.toBeInTheDocument(),
+  );
+});
+
+test("Refresh reads the list of people again", async () => {
+  const calls = mockBoards();
+  await openArea();
+  await vi.waitFor(() => expect(listCalls(calls)).toBe(1));
+  await settle();
+  fireEvent.click(refresh());
+  await vi.waitFor(() => expect(listCalls(calls)).toBe(2));
+});
+
+test("a capped board says which items the assignee list covers", async () => {
+  mockBoards({ base: boardOf([card(1, "Newest work", "Avin")], 19999, true) });
+  await openArea();
+  expect(
+    await screen.findByText("The assignee list covers only the 19,999 most recently changed items."),
+  ).toBeInTheDocument();
+});
+
+test("a chosen person's board says how many items it found", async () => {
+  const theirs = boardOf(Array.from({ length: 312 }, (_, i) => card(i + 1, `T${i}`, "Lee Gone")));
+  mockBoards({ person: () => theirs });
+  await openArea();
+  await pick("Lee Gone");
+  expect(await screen.findByText("312 items for Lee Gone")).toBeInTheDocument();
+});
+
+test("a listed person with no items is reported as a mismatch, not as having nothing", async () => {
+  mockBoards({ person: () => boardOf([]) });
+  await openArea();
+  await pick("Lee Gone");
+  expect(
+    await screen.findByText(
+      "Azure DevOps returned no items for Lee Gone although the area lists them. Press Refresh.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Nothing assigned to/)).not.toBeInTheDocument();
+});
+
+test("the empty messages name the sprint when This sprint is on", async () => {
+  localStorage.setItem("tcm-v2-this-sprint", "on");
+  mockBoards({ base: boardOf([]) });
+  await openArea();
+  expect(await screen.findByText("Nothing under the HRM\\Gamma area in this sprint yet.")).toBeInTheDocument();
+});
+
+test("the list arriving after a pick keeps the cards; another name does not", async () => {
+  const list = deferred();
+  const calls = mockBoards({
+    assignees: () => list.promise,
+    person: (args) => {
+      const names = args.assignees as string[];
+      return names.length === 1 && names[0] === "Avin"
+        ? boardOf([card(5, "Avin's item", "Avin")])
+        : new Promise(() => {});
+    },
+  });
+  await openArea();
+  await screen.findByText("Newest work");
+  await pick("Avin");
+  await screen.findByText("Avin's item");
+  list.resolve(people);
+  await vi.waitFor(() => expect(personCalls(calls).pop()!.args.assignees).toEqual(["avin@x.com"]));
+  expect(screen.getByText("Avin's item")).toBeInTheDocument();
+  await pick("Lee Gone");
+  expect(screen.queryByText("Avin's item")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("col-To Do")).not.toBeInTheDocument();
+});
+
+test("a fetch during a move that answers first does not put the card back", async () => {
+  const moving = deferred();
+  const calls = mockBoards({ other: (cmd) => (cmd === "move_board_item" ? moving.promise : undefined) });
+  await openArea();
+  await pick("Lee Gone");
+  await screen.findByText("Old work");
+  drag("Old work", "In Progress");
+  await vi.waitFor(() => expect(inColumn("In Progress", "Old work")).not.toBeNull());
+  const before = personCalls(calls).length;
+  fireEvent.click(refresh());
+  // The server has not applied the move yet: the answer puts it back.
+  await vi.waitFor(() => expect(inColumn("To Do", "Old work")).not.toBeNull());
+  expect(personCalls(calls).length).toBeGreaterThan(before);
+  moving.resolve("In Progress");
+  await vi.waitFor(() => expect(inColumn("In Progress", "Old work")).not.toBeNull());
+});
+
+test("a stale fetch still running when a move ends is read again", async () => {
+  const moving = deferred();
+  const stale = deferred();
+  let reads = 0;
+  const moved = boardOf([{ ...card(900, "Old work", "Lee Gone"), column: "In Progress", state: "In Progress" }]);
+  mockBoards({
+    person: () => (++reads === 1 ? lees : reads === 2 ? stale.promise : moved),
+    other: (cmd) => (cmd === "move_board_item" ? moving.promise : undefined),
+  });
+  await openArea();
+  await pick("Lee Gone");
+  await screen.findByText("Old work");
+  drag("Old work", "In Progress");
+  await vi.waitFor(() => expect(inColumn("In Progress", "Old work")).not.toBeNull());
+  fireEvent.click(refresh());
+  await vi.waitFor(() => expect(reads).toBe(2));
+  moving.resolve("In Progress");
+  await vi.waitFor(() => expect(reads).toBe(3));
+  stale.resolve(lees);
+  await settle();
+  expect(inColumn("In Progress", "Old work")).not.toBeNull();
+});
+
+test("a failed move on a person's board puts the card back", async () => {
+  let reads = 0;
+  mockBoards({
+    // The re-read after the failure never answers: the roll-back alone shows.
+    person: () => (++reads === 1 ? lees : new Promise(() => {})),
+    other: (cmd) => {
+      if (cmd === "move_board_item")
+        return Promise.reject({ kind: "Http", detail: { status: 400, body: "not allowed" } });
+      return undefined;
+    },
+  });
+  await openArea();
+  await pick("Lee Gone");
+  await screen.findByText("Old work");
+  drag("Old work", "In Progress");
+  await vi.waitFor(() => expect(reads).toBe(2));
+  expect(inColumn("To Do", "Old work")).not.toBeNull();
+  expect(inColumn("In Progress", "Old work")).toBeNull();
+});
+
+test("a drawer save reads both boards again, and not the list of people", async () => {
+  const detail = {
+    id: 900, title: "Old work", work_item_type: "Task", state: "To Do", assigned_to: "Lee Gone",
+    assigned_to_unique: "lee@x.com", activity: "", tags: "", area_path: "P", iteration_path: "P\\S1",
+    remaining_work: null, completed_work: null, original_estimate: null, start_date: "",
+    target_date: "", description_text: "", description_html: "",
+    description_field: "System.Description", extra_pages: [], extra_pages_error: null,
+    inline_images: [],
+  };
+  const calls = mockBoards({
+    other: (cmd) => {
+      if (cmd === "work_item_detail") return detail;
+      if (cmd === "list_team_members" || cmd === "activity_values" || cmd === "work_item_comments") return [];
+      if (cmd === "update_work_item") return null;
+      return undefined;
+    },
+  });
+  await openArea();
+  await pick("Lee Gone");
+  fireEvent.click(await screen.findByText("Old work"));
+  fireEvent.change(await screen.findByLabelText(/Title/), { target: { value: "New title" } });
+  await settle();
+  const people_ = personCalls(calls).length;
+  const whole = boardCalls(calls).length - people_;
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await vi.waitFor(() => {
+    expect(personCalls(calls).length).toBeGreaterThan(people_);
+    expect(boardCalls(calls).length - personCalls(calls).length).toBeGreaterThan(whole);
+  });
+  expect(listCalls(calls)).toBe(1);
+});
+
+test("a sprint change while a person's items load never shows the earlier answer", async () => {
+  const first = deferred();
+  mockBoards({ person: (args) => (args.currentSprint ? new Promise(() => {}) : first.promise) });
+  await openArea();
+  await screen.findByText("Newest work");
+  await pick("Lee Gone");
+  fireEvent.click(screen.getByRole("switch", { name: "This sprint" }));
+  first.resolve(lees);
+  await settle();
+  expect(screen.queryByText("Old work")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("col-To Do")).not.toBeInTheDocument();
+});
+
+test("a scope change while a person's items load never shows the earlier answer", async () => {
+  const first = deferred();
+  mockBoards({
+    person: (args) => (args.area === "HRM\\Gamma" ? first.promise : new Promise(() => {})),
+  });
+  await openArea();
+  await screen.findByText("Newest work");
+  await pick("Lee Gone");
+  // Close the assignee list, then change the scope.
+  fireEvent.click(screen.getByLabelText("Filter assignee"));
+  fireEvent.click(screen.getByLabelText("Board scope"));
+  fireEvent.click(await screen.findByText("Area: HRM\\Delta"));
+  await screen.findByText("Newest work");
+  await pick("Lee Gone");
+  first.resolve(lees);
+  await settle();
+  expect(screen.queryByText("Old work")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("col-To Do")).not.toBeInTheDocument();
 });

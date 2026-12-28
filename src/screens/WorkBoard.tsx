@@ -435,17 +435,30 @@ export default function WorkBoard({
   const areaPaths = allProjects ? (areasAll.data?.paths ?? []) : (areas.data ?? []);
   const areaCoverage = allProjects ? areasAll.data?.coverage : undefined;
 
-  const { boardKey, board, shown, shownId, byPerson, partial, assignees, peopleFailed } =
-    useBoardData({
-      org,
-      project,
-      allProjects,
-      scope,
-      pbiMode,
-      pbiId: pbiScope?.id ?? null,
-      sprintFilter,
-      assigneeFilter,
-    });
+  const {
+    boardKey,
+    board,
+    shown,
+    shownId,
+    byPerson,
+    partial,
+    assignees,
+    peopleFailed,
+    peopleListing,
+    peopleFetching,
+    listed,
+    areaCapped,
+    refresh,
+  } = useBoardData({
+    org,
+    project,
+    allProjects,
+    scope,
+    pbiMode,
+    pbiId: pbiScope?.id ?? null,
+    sprintFilter,
+    assigneeFilter,
+  });
   // What the board draws: the scope's items, or the chosen person's own.
   const data = shown.data;
   const pages = useColumnPages(
@@ -552,18 +565,24 @@ export default function WorkBoard({
         toast.error(`Could not move #${item.id}: ${e.message}`);
       }
     },
-    onSuccess: ({ item, state }, _vars, ctx) => {
-      qc.setQueriesData<BoardData>({ queryKey: ctx?.key ?? boardKey }, (d) => {
+    onSuccess: async ({ item, column, state }, _vars, ctx) => {
+      const key = ctx?.key ?? boardKey;
+      // A fetch still running began during the move and may answer from
+      // before it: drop it and read again.
+      const running = qc.isFetching({ queryKey: key }) > 0;
+      if (running) await qc.cancelQueries({ queryKey: key });
+      qc.setQueriesData<BoardData>({ queryKey: key }, (d) => {
         if (!d) return d;
         const color = statesFor(d, item).find((s) => s.name === state)?.color ?? "";
         return {
           ...d,
           items: d.items.map((i) =>
-            i.id === item.id ? { ...i, state, state_color: color } : i,
+            i.id === item.id ? { ...i, column, state, state_color: color } : i,
           ),
         };
       });
       toast.success(`#${item.id} moved to ${state}`);
+      if (running) void qc.invalidateQueries({ queryKey: key });
     },
   });
 
@@ -615,9 +634,13 @@ export default function WorkBoard({
     return true;
   });
 
+  // A removed item has no column and is never drawn; the board says how many.
+  const drawn = visible.filter((i) => i.column !== null);
+  const removed = visible.length - drawn.length;
+
   // Swimlanes: the filters above apply first, so a lane they emptied never
   // appears.
-  const allLanes = swimlanes ? groupIntoLanes(visible) : [];
+  const allLanes = swimlanes ? groupIntoLanes(drawn) : [];
   const lanes = openLanesOnly ? allLanes.filter(laneHasOpenWork) : allLanes;
   const doneLanes = allLanes.length - lanes.length;
   // A lane opened by its toggle unfolds; the lanes the board first loads
@@ -778,6 +801,7 @@ export default function WorkBoard({
     data?.items.find((i) => i.id === open?.id) ?? board.data?.items.find((i) => i.id === open?.id);
   const notice = data ? boardNotice(data, partial && !byPerson) : null;
   const failure = shown.error ?? board.error;
+  const inSprint = sprintFilter ? " in this sprint" : "";
 
   // Together there is no project to be missing: the board reads them all.
   if (!org || (!allProjects && !project)) {
@@ -793,13 +817,18 @@ export default function WorkBoard({
       <div className="min-w-0 flex-1 space-y-3 overflow-y-auto pr-3">
         <PageHeader
           title="Work items"
-          onRefresh={() => qc.invalidateQueries({ queryKey: boardKey })}
+          onRefresh={refresh}
           refreshLabel="Refresh work items"
           // The one spinner on this page. The PR first-load note beside it
           // used to carry its own - two spinning arrows side by side for one
           // wait - so that load spins THIS icon too and the note stays
           // text-only.
-          refreshing={board.isFetching || shown.isFetching || (prLinks.isFetching && !prLinks.data)}
+          refreshing={
+            board.isFetching ||
+            shown.isFetching ||
+            peopleFetching ||
+            (prLinks.isFetching && !prLinks.data)
+          }
           aside={
             // Only the FIRST-ever load - once the disk cache has an answer,
             // chips paint instantly and the background refresh needs no
@@ -937,10 +966,38 @@ export default function WorkBoard({
         {peopleFailed && (
           <p className="text-xs text-danger">
             Could not list everyone in this area, so only the people on these cards are offered.
+            Press Refresh to try again.
+          </p>
+        )}
+
+        {peopleListing && (
+          <p role="status" className="text-xs text-faint">
+            Still listing everyone in this area
           </p>
         )}
 
         {notice && <p className="text-xs text-muted">{notice}</p>}
+
+        {areaCapped && board.data && (
+          <p className="text-xs text-muted">
+            The assignee list covers only the {board.data.total.toLocaleString()} most recently
+            changed items.
+          </p>
+        )}
+
+        {byPerson && data && data.items.length > 0 && (
+          <p className="text-xs text-muted">
+            {`${data.items.length.toLocaleString()} item${data.items.length === 1 ? "" : "s"} for ${assigneeFilter.join(", ")}`}
+          </p>
+        )}
+
+        {removed > 0 && (
+          <p className="text-xs text-muted">
+            {removed === 1
+              ? "1 removed item is not shown."
+              : `${removed.toLocaleString()} removed items are not shown.`}
+          </p>
+        )}
 
         {shown.isLoading && (
           <div className="grid grid-cols-3 gap-3">
@@ -972,22 +1029,24 @@ export default function WorkBoard({
 
         {data && data.items.length === 0 && !pbiMode && (
           <p className="rounded-md border border-border p-6 text-center text-sm text-muted">
-            {byPerson
-              ? `Nothing assigned to ${assigneeFilter.join(", ")} under the ${scope} area.`
+            {byPerson && listed.length > 0
+              ? `Azure DevOps returned no items for ${listed.join(", ")} although the area lists them. Press Refresh.`
+              : byPerson
+              ? `Nothing assigned to ${assigneeFilter.join(", ")} under the ${scope} area${inSprint}.`
               : scope
-              ? `Nothing under the ${scope} area yet.`
+              ? `Nothing under the ${scope} area${inSprint} yet.`
               : `Nothing assigned to you in ${allProjects ? "any project" : "this project"} - quick create one above, or switch to an area board.`}
           </p>
         )}
 
-        {data && !swimlanes && renderGrid(visible, null)}
+        {data && !swimlanes && renderGrid(drawn, null)}
 
         {/* Swimlanes group by parent - filtering out every card also
             empties every lane, so the columns below have nothing to show.
             The switch-off board still renders its (empty) columns in that
             case; lanes have no such "nothing left, still show the frame"
             fallback, so this says so instead of going blank. */}
-        {data && swimlanes && lanes.length === 0 && data.items.length > 0 && (
+        {data && swimlanes && lanes.length === 0 && data.items.length > 0 && !(removed > 0 && drawn.length === 0) && (
           <p className="rounded-md border border-border p-6 text-center text-sm text-muted">
             {allLanes.length > 0
               ? "Every lane here is done. Turn off Open lanes only to see them."
