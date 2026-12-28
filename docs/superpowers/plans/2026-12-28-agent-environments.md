@@ -47,7 +47,7 @@
   - `sync_refuses_an_account_that_is_not_saved`: 400 naming the key; nothing is read or written.
   - `sync_is_left_to_the_person_when_the_database_changed`: `set_last_fill_db` to another id gives 409, containing both database labels and "Sync Database"; no statement is asked.
   - `search_lists_logins_and_marks_saved_ones`: `{ logins: [{ login, saved }], cut_short }`.
-  - `search_needs_some_text`: an empty or blank `search` gives 400.
+  - `a_blank_search_lists_the_first_logins`, as the person's picker does; a search over `SEARCH_LIMIT` gives 400.
   - `add_saves_the_password_and_answers_logins_only`: `{ environment, added: [{ key, username }], already_saved, not_added: [{ login, reason }] }`, with no password anywhere.
   - `add_refuses_an_empty_list`: 400.
   - `each_is_refused_off_a_test_environment`: 400 containing `NOT_TEST`; no statement is asked.
