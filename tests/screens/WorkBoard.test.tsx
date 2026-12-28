@@ -56,6 +56,8 @@ const boardData = {
       { name: "Done", color: "339933", category: "Completed" },
     ],
   },
+  total: 2,
+  total_capped: false,
 };
 
 /// Cached-first: flipping away and back inside a minute must render from
@@ -1015,7 +1017,13 @@ test("combined board asks every project", async () => {
   expect(screen.getByText("Run payroll")).toBeInTheDocument();
   const board = calls.filter((c) => c.cmd === "fetch_board_all");
   expect(board).toHaveLength(1);
-  expect(board[0].args).toEqual({ organization: "acme", area: null, pbiId: null, currentSprint: false });
+  expect(board[0].args).toEqual({
+    organization: "acme",
+    area: null,
+    pbiId: null,
+    currentSprint: false,
+    assignees: [],
+  });
   // Nothing asks one project.
   expect(calls.some((c) => c.cmd === "fetch_board" || c.cmd === "classification_paths")).toBe(false);
 
@@ -1263,6 +1271,7 @@ test("switched off the board asks the picked project as before", async () => {
     area: null,
     pbiId: null,
     currentSprint: false,
+    assignees: [],
   });
   expect(calls.find((c) => c.cmd === "classification_paths")!.args).toMatchObject({ project: "Web" });
   expect(calls.some((c) => c.cmd === "fetch_board_all" || c.cmd === "classification_paths_all")).toBe(false);

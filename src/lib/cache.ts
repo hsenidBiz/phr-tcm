@@ -98,6 +98,10 @@ export const cacheKeys = {
   boardPrs: (org: string, project: string) => `board-prs:${org}/${project}`,
   boardPrsAll: (org: string) => `board-prs-all:${org}`,
   areasAll: (org: string) => `areas-all:${org}`,
+  // Everyone with items in an area (shelf: CACHE.areas); `project` null is
+  // every project.
+  boardAssignees: (org: string, project: string | null, area: string, currentSprint: boolean) =>
+    `board-people:${org}/${project ?? "*"}/${area}${currentSprint ? ":sprint" : ""}`,
   prPipeline: (org: string, project: string, prId: number, mergeCommit: string) =>
     `pipe:${org}/${project}:${prId}:${mergeCommit}`,
   suiteSeed: (org: string, pbiId: number) => `suite-seed:${org}/${pbiId}`,

@@ -21,6 +21,9 @@ import { requiredFieldsFromError } from "../lib/adoFieldErrors";
 import { unwrap } from "../lib/ipc";
 import { priorityText, matchesQuery, searchPlaceholder } from "../lib/search";
 import { CACHE, cacheKeys, persistentQuery } from "../lib/cache";
+import { boardNotice } from "./boardNotice";
+import { UNASSIGNED, useBoardData } from "./useBoardData";
+import { useColumnPages } from "./useColumnPages";
 import { IconCollapseAll, IconExpandAll, IconHideColumn, IconShowColumn } from "../lib/actionIcons";
 import { Collapse, useRegroupMotion, useSettled } from "../components/ui/collapse";
 import {
@@ -404,13 +407,6 @@ export default function WorkBoard({
     updateCollapsed(next);
   };
 
-  const pbiPart = pbiMode ? (pbiScope?.id ?? "none") : "";
-  // The board across projects is the organization's one board, so its key
-  // names no project; the per-project key is as it always was.
-  const boardKey = allProjects
-    ? ["board-all", org, scope, pbiPart, sprintFilter]
-    : ["board", org, project, scope, pbiPart, sprintFilter];
-
   // Areas (the classification tree) instead of the project's team list:
   // teams accumulate forever in ADO project settings, while areas are what
   // boards actually scope by - and what users recognize.
@@ -439,36 +435,24 @@ export default function WorkBoard({
   const areaPaths = allProjects ? (areasAll.data?.paths ?? []) : (areas.data ?? []);
   const areaCoverage = allProjects ? areasAll.data?.coverage : undefined;
 
-  const board = useQuery({
-    queryKey: boardKey,
-    queryFn: () =>
-      allProjects
-        ? unwrap(
-            commands.fetchBoardAll(
-              org,
-              pbiMode ? null : scope || null,
-              pbiMode && pbiScope ? pbiScope.id : null,
-              sprintFilter,
-            ),
-          )
-        : unwrap(
-            commands.fetchBoard(
-              org,
-              project,
-              pbiMode ? null : scope || null,
-              pbiMode && pbiScope ? pbiScope.id : null,
-              sprintFilter,
-            ),
-          ),
-    enabled:
-      (allProjects ? Boolean(org) : Boolean(org && project)) && (!pbiMode || pbiScope !== null),
-    retry: false,
-    // Cached-first: a tab flip inside a minute renders instantly from
-    // cache; after that the cached list still paints while a background
-    // refetch updates it. Refresh buttons and mutation invalidations
-    // bypass this and always hit the network.
-    staleTime: 60_000,
-  });
+  const { boardKey, board, shown, shownId, byPerson, partial, assignees, peopleFailed } =
+    useBoardData({
+      org,
+      project,
+      allProjects,
+      scope,
+      pbiMode,
+      pbiId: pbiScope?.id ?? null,
+      sprintFilter,
+      assigneeFilter,
+    });
+  // What the board draws: the scope's items, or the chosen person's own.
+  const data = shown.data;
+  const pages = useColumnPages(
+    JSON.stringify([boardKey, assigneeFilter, typeFilter, filterText, openLanesOnly]),
+  );
+  // A drag belongs to the list it started on.
+  useEffect(() => setDragging(null), [shownId]);
 
   // A notification handed us an item: open its drawer. It waits for the
   // board's own load because the drawer takes a card's states from it; an
@@ -545,19 +529,16 @@ export default function WorkBoard({
     },
     onMutate: async ({ item, column }) => {
       await qc.cancelQueries({ queryKey: boardKey });
-      const prev = qc.getQueryData<BoardData>(boardKey);
-      if (prev) {
-        qc.setQueryData<BoardData>(boardKey, {
-          ...prev,
-          items: prev.items.map((i) => (i.id === item.id ? { ...i, column } : i)),
-        });
-      }
-      return { prev };
+      const prev = qc.getQueriesData<BoardData>({ queryKey: boardKey });
+      qc.setQueriesData<BoardData>({ queryKey: boardKey }, (d) =>
+        d && { ...d, items: d.items.map((i) => (i.id === item.id ? { ...i, column } : i)) },
+      );
+      return { key: boardKey, prev };
     },
     onError: (e, { item, column }, ctx) => {
-      if (ctx?.prev) qc.setQueryData(boardKey, ctx.prev);
+      for (const [key, data] of ctx?.prev ?? []) qc.setQueryData(key, data);
       // Re-sync with the server: the snapshot may itself be stale by now.
-      qc.invalidateQueries({ queryKey: boardKey });
+      qc.invalidateQueries({ queryKey: ctx?.key ?? boardKey });
       // ADO rule errors name the fields blocking the transition - say so,
       // open the item, and highlight them instead of a generic failure.
       const fields = requiredFieldsFromError(e.message);
@@ -571,50 +552,43 @@ export default function WorkBoard({
         toast.error(`Could not move #${item.id}: ${e.message}`);
       }
     },
-    onSuccess: ({ item, state }) => {
-      const data = qc.getQueryData<BoardData>(boardKey);
-      if (data) {
-        const color = statesFor(data, item).find((s) => s.name === state)?.color ?? "";
-        qc.setQueryData<BoardData>(boardKey, {
-          ...data,
-          items: data.items.map((i) =>
+    onSuccess: ({ item, state }, _vars, ctx) => {
+      qc.setQueriesData<BoardData>({ queryKey: ctx?.key ?? boardKey }, (d) => {
+        if (!d) return d;
+        const color = statesFor(d, item).find((s) => s.name === state)?.color ?? "";
+        return {
+          ...d,
+          items: d.items.map((i) =>
             i.id === item.id ? { ...i, state, state_color: color } : i,
           ),
-        });
-      }
+        };
+      });
       toast.success(`#${item.id} moved to ${state}`);
     },
   });
 
 
   const types = useMemo(
-    () => [...new Set((board.data?.items ?? []).map((i) => i.work_item_type))].sort(),
-    [board.data],
+    () => [...new Set((data?.items ?? []).map((i) => i.work_item_type))].sort(),
+    [data],
   );
 
   // Cards and lanes name their project only where the board spans two or
   // more; one project's board stays as quiet as it was.
   const showProject = useMemo(
-    () => allProjects && spansProjects(board.data?.items ?? []),
-    [allProjects, board.data],
+    () => allProjects && spansProjects(data?.items ?? []),
+    [allProjects, data],
   );
 
-  // Assignee filter, offered on area boards only (My work is already one
-  // person; a PBI board is small). Options come from the items themselves -
-  // no team-membership API, so it always matches what's actually shown.
-  const UNASSIGNED = "Unassigned";
-  const assignees = useMemo(() => {
-    const names = new Set((board.data?.items ?? []).map((i) => i.assigned_to || UNASSIGNED));
-    return [...names].sort((a, b) =>
-      a === UNASSIGNED ? 1 : b === UNASSIGNED ? -1 : a.localeCompare(b),
-    );
-  }, [board.data]);
-
-  const visible = (board.data?.items ?? []).filter((i) => {
+  // The assignee filter is offered on area boards only (My work is already
+  // one person; a PBI board is small). A person's own list is already only
+  // theirs; a complete board is filtered here.
+  const visible = (data?.items ?? []).filter((i) => {
     if (typeFilter.length > 0 && !typeFilter.includes(i.work_item_type)) return false;
     if (
       scope &&
       !pbiMode &&
+      !byPerson &&
       assigneeFilter.length > 0 &&
       !assigneeFilter.includes(i.assigned_to || UNASSIGNED)
     )
@@ -649,7 +623,7 @@ export default function WorkBoard({
   // A lane opened by its toggle unfolds; the lanes the board first loads
   // with, or that switching Swimlanes on brings in, arrive already open -
   // the switch plays one entrance for the whole set instead.
-  const lanesSettled = useSettled(Boolean(board.data));
+  const lanesSettled = useSettled(Boolean(data));
   const laneRegroup = useRegroupMotion(swimlanes);
   const collapseAllLanes = () =>
     updateCollapsed(new Set([...collapsedLanes, ...lanes.map((l) => l.id)]));
@@ -768,7 +742,7 @@ export default function WorkBoard({
                 <IconHideColumn aria-hidden className="h-3.5 w-3.5" />
               </button>
             </h3>
-            {items.map((item) => (
+            {items.slice(0, pages.limitOf(`${laneId}:${col}`)).map((item) => (
               <Card
                 key={item.id}
                 item={item}
@@ -778,6 +752,16 @@ export default function WorkBoard({
                 onOpen={openCardItem}
               />
             ))}
+            {items.length > pages.limitOf(`${laneId}:${col}`) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="w-full"
+                onClick={() => pages.showMore(`${laneId}:${col}`)}
+              >
+                Show {pages.step(items.length - pages.limitOf(`${laneId}:${col}`))} more
+              </Button>
+            )}
             </div>
           </div>
         );
@@ -787,7 +771,13 @@ export default function WorkBoard({
 
   // The open item's card, when the board holds it (a lane parent, or an item
   // a notification named, may not be on it).
-  const openCard = board.data?.items.find((i) => i.id === open?.id);
+  // The drawer outlives a change of list: while a person's items load it
+  // keeps reading the scope's board, so an open edit is not thrown away.
+  const drawerData = data ?? board.data;
+  const openCard =
+    data?.items.find((i) => i.id === open?.id) ?? board.data?.items.find((i) => i.id === open?.id);
+  const notice = data ? boardNotice(data, partial && !byPerson) : null;
+  const failure = shown.error ?? board.error;
 
   // Together there is no project to be missing: the board reads them all.
   if (!org || (!allProjects && !project)) {
@@ -809,7 +799,7 @@ export default function WorkBoard({
           // used to carry its own - two spinning arrows side by side for one
           // wait - so that load spins THIS icon too and the note stays
           // text-only.
-          refreshing={board.isFetching || (prLinks.isFetching && !prLinks.data)}
+          refreshing={board.isFetching || shown.isFetching || (prLinks.isFetching && !prLinks.data)}
           aside={
             // Only the FIRST-ever load - once the disk cache has an answer,
             // chips paint instantly and the background refresh needs no
@@ -942,9 +932,17 @@ export default function WorkBoard({
           </p>
         )}
 
-        {board.isError && <p className="text-sm text-danger">{board.error.message}</p>}
+        {failure && <p className="text-sm text-danger">{failure.message}</p>}
 
-        {board.isLoading && (
+        {peopleFailed && (
+          <p className="text-xs text-danger">
+            Could not list everyone in this area, so only the people on these cards are offered.
+          </p>
+        )}
+
+        {notice && <p className="text-xs text-muted">{notice}</p>}
+
+        {shown.isLoading && (
           <div className="grid grid-cols-3 gap-3">
             {COLUMNS.map((col) => (
               <div key={col} className="space-y-2 rounded-md border border-border p-2">
@@ -964,30 +962,32 @@ export default function WorkBoard({
 
         {/* Parent links are how items land here - say so when the result is
             sparse, instead of looking silently broken. */}
-        {pbiMode && pbiScope && board.data && (
+        {pbiMode && pbiScope && data && (
           <p className="text-xs text-muted">
-            {board.data.items.length} item{board.data.items.length === 1 ? "" : "s"} under{" "}
+            {data.items.length} item{data.items.length === 1 ? "" : "s"} under{" "}
             <span className="id-mono">#{pbiScope.id}</span> (items must have this PBI as their
             parent to appear)
           </p>
         )}
 
-        {board.data && board.data.items.length === 0 && !pbiMode && (
+        {data && data.items.length === 0 && !pbiMode && (
           <p className="rounded-md border border-border p-6 text-center text-sm text-muted">
-            {scope
+            {byPerson
+              ? `Nothing assigned to ${assigneeFilter.join(", ")} under the ${scope} area.`
+              : scope
               ? `Nothing under the ${scope} area yet.`
               : `Nothing assigned to you in ${allProjects ? "any project" : "this project"} - quick create one above, or switch to an area board.`}
           </p>
         )}
 
-        {board.data && !swimlanes && renderGrid(visible, null)}
+        {data && !swimlanes && renderGrid(visible, null)}
 
         {/* Swimlanes group by parent - filtering out every card also
             empties every lane, so the columns below have nothing to show.
             The switch-off board still renders its (empty) columns in that
             case; lanes have no such "nothing left, still show the frame"
             fallback, so this says so instead of going blank. */}
-        {board.data && swimlanes && lanes.length === 0 && board.data.items.length > 0 && (
+        {data && swimlanes && lanes.length === 0 && data.items.length > 0 && (
           <p className="rounded-md border border-border p-6 text-center text-sm text-muted">
             {allLanes.length > 0
               ? "Every lane here is done. Turn off Open lanes only to see them."
@@ -995,7 +995,7 @@ export default function WorkBoard({
           </p>
         )}
 
-        {board.data && swimlanes && (
+        {data && swimlanes && (
           // Room under the last lane, so the sticky Collapse all never sits
           // over its header once the board is scrolled to its end.
           <div ref={laneRegroup.ref} data-tour="board-columns" className="space-y-3 pb-20">
@@ -1031,7 +1031,7 @@ export default function WorkBoard({
                         No parent is cards of every project - nothing to name. */}
                     {showProject && lane.id !== NO_PARENT && (
                       <ProjectChip
-                        project={board.data?.parent_projects?.[lane.id] || lane.items[0]?.project || ""}
+                        project={data.parent_projects?.[lane.id] || lane.items[0]?.project || ""}
                       />
                     )}
                     {lane.id === NO_PARENT ? (
@@ -1044,7 +1044,7 @@ export default function WorkBoard({
                           setOpen({
                             id: lane.id,
                             project: allProjects
-                              ? (board.data?.parent_projects?.[lane.id] ?? homeProject)
+                              ? (data.parent_projects?.[lane.id] ?? homeProject)
                               : project,
                           })
                         }
@@ -1097,12 +1097,12 @@ export default function WorkBoard({
           document.body,
         )}
 
-      {open != null && board.data && (
+      {open != null && drawerData && (
         <WorkItemDrawer
           org={org}
           project={allProjects ? open.project : project}
           itemId={open.id}
-          states={openCard ? statesFor(board.data, openCard).map((s) => s.name) : []}
+          states={openCard ? statesFor(drawerData, openCard).map((s) => s.name) : []}
           highlightFields={highlightFields}
           onClose={() => {
             setOpen(null);

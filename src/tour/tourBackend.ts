@@ -90,6 +90,8 @@ function standIns(): Partial<Commands> {
     // Work Manager.
     fetchBoard: () => ok(TOUR_BOARD),
     fetchBoardAll: () => ok(TOUR_BOARD_ALL),
+    // The sample board holds everything, so the people are never asked for.
+    boardAssignees: () => ok([]),
     boardPrLinks: () => ok([]),
     boardPrLinksAll: () => ok([]),
     prOverview: () => ok(TOUR_PR_OVERVIEW),

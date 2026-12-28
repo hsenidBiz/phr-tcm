@@ -1566,14 +1566,30 @@ function applyPatches() {
       ]),
 
     fetchBoard: () =>
-      ok({ items: boardItems, states_by_type: boardStates, states_by_project: {}, parent_projects: {} }),
+      ok({
+        items: boardItems,
+        states_by_type: boardStates,
+        states_by_project: {},
+        parent_projects: {},
+        total: boardItems.length,
+        total_capped: false,
+      }),
     fetchBoardAll: () =>
       ok({
         items: boardItems,
         states_by_type: {},
         states_by_project: { "Demo Project": boardStates },
         parent_projects: { 1001: "Demo Project", 1002: "Demo Project" },
+        total: boardItems.length,
+        total_capped: false,
       }),
+    boardAssignees: () =>
+      ok(
+        [...new Set(boardItems.map((i) => i.assigned_to))].map((name) => ({
+          display_name: name,
+          unique_name: name,
+        })),
+      ),
     moveBoardItem: (_o: string, _p: string, itemId: number, _t: string, column: string) => {
       const item = boardItems.find((b) => b.id === itemId);
       const state = column === "Done" ? "Done" : column;
