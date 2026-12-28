@@ -1,6 +1,6 @@
 # "Case changed" check for Auto Test scripts: design
 
-Status: waiting for the owner's approval. The owner asked for this design on 2026-12-29. Nothing is built.
+Status: approved by the owner on 2026-12-29. Changed the same day on the owner's suggestion: a script stores hashes of its case, not the case text.
 
 ## Intent
 
@@ -42,11 +42,13 @@ Letter case and punctuation count: a case may be edited only to correct those, a
 
 ## How it works
 
-**What is stored.** Each script keeps the case text it was written for: every step's action and expected result as plain text, any shared step's id, and the prerequisites, with the time. It is a new optional field in the script's own file, so an older script still reads. It is a record belonging to the script, not a cache. The assistant's script read leaves it out, because it would double the size of the answer; a save ignores one sent in.
+**What is stored.** Each script keeps one short hash per step of the case it was written for, one hash of the prerequisites, the time, and the version of the hashing rules. No case text is stored. It is a new optional field in the script's own file, so an older script still reads. The assistant's script read leaves it out; a save ignores one sent in. Hashes made by other rules count as unknown and are made again, so a later change to the rules never flags every script.
+
+**The old wording.** The hashes alone say which steps changed, were added, removed or moved. When the person opens the card or the editor, or the assistant asks about a case, TCM reads the case from Azure DevOps as it was at the stored time and shows the old words. They are shown only when they match the stored hash. Offline, the list still shows which steps changed, without the old words.
 
 **When it is compared.** When Auto Test loads the case list, TCM compares it with the text just read from Azure DevOps. This needs no extra request. Rust does the comparison (`CaseText` already reduces a case to plain text), so the screen and the assistant always agree.
 
-**Scripts that already exist.** They have no stored text, but every save has stamped its time. For those, TCM asks Azure DevOps once for the case as it read at that time (`asOf`, a read), then stores it. A script with no save time, or a case that cannot be read as of then, gets no badge and no guess. It starts being tracked at its next save.
+**Scripts that already exist.** They have no stored text, but every save has stamped its time. For those, TCM asks Azure DevOps once for the case as it read at that time (`asOf`, a read), then stores its hashes. A script with no save time, or a case that cannot be read as of then, gets no badge and no guess. It starts being tracked at its next save.
 
 **When a run starts.** TCM reads the run's cases once and marks any that changed. If the read fails, the run goes on without marks.
 
@@ -57,11 +59,11 @@ Letter case and punctuation count: a case may be edited only to correct those, a
 | Action | Effect |
 |---|---|
 | The person presses Script still fits | Cleared |
-| The person saves in the Script editor | Cleared. The editor shows the same list of changes above the script, and the text stored is what it showed |
+| The person saves in the Script editor | Cleared. The editor shows the same list of changes above the script, and the hashes stored are of what it showed |
 | The assistant writes a new or whole script | Cleared; it was written from the current case |
 | The assistant repairs some steps | Cleared only when the repair declares every changed step. Otherwise it stays, and the answer names the steps left |
 | A changed prerequisite, after an assistant's repair | Stays until the person presses Script still fits, unless the repair changed the script's preconditions |
-| Import, or copy to another environment | The stored text travels with the script, so an old script is still flagged after the move |
+| Import, or copy to another environment | The stored hashes travel with the script, so an old script is still flagged after the move |
 
 The assistant has no tool to say "still fits". Otherwise it could clear a warning without doing the work.
 
@@ -75,15 +77,16 @@ The assistant has no tool to say "still fits". Otherwise it could clear a warnin
 
 - **Reported mismatches.** When a person rules that a case will be rewritten, TCM already watches that case for an edit. That stays as it is. The card may show both, and the save that closes the mismatch follows the table above for the badge.
 - **Export to Playwright** has its own "Out of date" mark for exported files. It is unchanged.
-- The stored text is left out of the comparisons that ask "is this the same script" (overlapping saves, folder import, replay), so filling it in never looks like an edit.
+- The stored hashes are left out of the comparisons that ask "is this the same script" (overlapping saves, folder import, replay), so filling it in never looks like an edit.
 - Test case text is never written to the log.
 
 ## Approaches
 
-1. **Store the case text with the script (chosen).** Works offline and shows exactly which steps changed. Cost: each script file grows by its case's text.
-2. **Store only a fingerprint.** Smallest, but it can only say "something changed", which leaves the person to find it.
-3. **Store nothing and ask Azure DevOps for the old version every time.** No file growth, but one extra request per script on every load. Used once per script, for those that already exist.
-4. **Compare the work item's changed date with the save time.** Simplest, but any edit to a tag or state would raise it, and people would learn to ignore it.
+1. **Store a hash per step (chosen).** Small files and no second copy of the case. Shows which steps changed without a connection, and the old words with one. Cost: one read when a changed case is opened.
+2. **Store one hash for the whole case.** Smallest, but it can only say "something changed", and a repair of one step could not clear just that step.
+3. **Store the whole case text.** Shows the old words offline too, but every script file carries a copy of its case.
+4. **Store nothing and ask Azure DevOps for the old version every time.** No file growth, but one extra request per script on every load. Used once per script, for those that already exist.
+5. **Compare the work item's changed date with the save time.** Simplest, but any edit to a tag or state would raise it, and people would learn to ignore it.
 
 ## Not included
 

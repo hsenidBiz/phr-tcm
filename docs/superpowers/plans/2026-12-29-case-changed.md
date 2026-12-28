@@ -4,7 +4,9 @@
 
 **Goal:** Auto Test marks a script whose Azure DevOps test case was edited after the script was written, and lists the steps that differ.
 
-**Architecture:** Each `CaseScript` keeps the case text it was written for (`written_for`). One pure Rust module compares it with the case as it reads now; the screen, the run and the assistant all use that module. Older scripts get their text once through Azure DevOps' `asOf`.
+> **Changed 2026-12-29 (owner):** hashes are stored, not case text. Where a task below says the stored "text", read the stored hashes. `WrittenFor { as_of, version, steps: Option<Vec<String>>, preconditions: Option<String> }` holds one hash per step and one for the prerequisites. `change` works on hashes and leaves `was` empty; `with_old_words` and the command `auto_run_case_old_words(organization, project, case, preconditions_ref, environment) -> Option<CaseChange>` read the case as of `as_of` and fill `was` where the hash matches. A part repair keeps the original `as_of`. The assistant's script and failures answers use the old words; `get_test_cases` names step numbers only. The screens show the list at once and add the old words when a card or the editor opens.
+
+**Architecture:** Each `CaseScript` keeps hashes of the case it was written for (`written_for`). One pure Rust module compares it with the case as it reads now; the screen, the run and the assistant all use that module. Older scripts get their text once through Azure DevOps' `asOf`.
 
 **Tech Stack:** Rust (Tauri 2, specta), React 19 + TypeScript, TanStack Query, vitest.
 
