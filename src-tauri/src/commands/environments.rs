@@ -765,13 +765,17 @@ fn db_label(store: &dyn SecretStore, id: &str) -> String {
 /// Whether the active environment's database differs from the one its last
 /// Fill read. `None` with no earlier Fill, or the same database.
 pub fn fill_db_change_in(root: &Path, store: &dyn SecretStore) -> Result<Option<FillDbChange>, String> {
-    let env = environments::active(root)?;
-    Ok(match environments::last_fill_db(root, &env.id) {
+    Ok(fill_db_change_for(root, store, &environments::active(root)?))
+}
+
+/// `fill_db_change_in` for an environment the caller has already read.
+pub(crate) fn fill_db_change_for(root: &Path, store: &dyn SecretStore, env: &Environment) -> Option<FillDbChange> {
+    match environments::last_fill_db(root, &env.id) {
         Some(was) if was != env.db_id => {
             Some(FillDbChange { from: db_label(store, &was), to: db_label(store, &env.db_id) })
         }
         _ => None,
-    })
+    }
 }
 
 /// Whether the Fill should first ask: the environment's database is not the
@@ -783,7 +787,7 @@ pub fn env_fill_db_change(app: tauri::AppHandle, secrets: State<'_, DbSecrets>) 
 }
 
 /// A fill works only on a test environment.
-fn require_test(env: &Environment) -> Result<(), String> {
+pub(crate) fn require_test(env: &Environment) -> Result<(), String> {
     if env.test_environment {
         Ok(())
     } else {
@@ -791,18 +795,18 @@ fn require_test(env: &Environment) -> Result<(), String> {
     }
 }
 
-/// The environment the fill works on and what the lookup found for `users`,
+/// What the lookup found for `users` in `env`'s database,
 /// or the sentence for why not: not a test environment, or the lookup did not
 /// run (database off, no connection, a table or column missing, an ambiguous
 /// password column). Never carries a value.
 async fn fill_lookup<S: crate::autorun::setup_find::RowSource>(
     root: &Path,
+    env: &Environment,
     rows: Result<&S, String>,
     users: &[String],
-) -> Result<(Environment, crate::autorun::account_lookup::LookedUp), String> {
+) -> Result<crate::autorun::account_lookup::LookedUp, String> {
     use crate::autorun::account_lookup::{failure_sentence, look_up, FIX_IN_APP};
-    let env = environments::active(root)?;
-    require_test(&env)?;
+    require_test(env)?;
     let looked = match rows {
         Ok(rows) => look_up(rows, &env.account_lookup, users).await,
         Err(why) => Err(why),
@@ -812,7 +816,7 @@ async fn fill_lookup<S: crate::autorun::setup_find::RowSource>(
             // The Fill read this database: the next one asks only if the
             // environment's database is not this one.
             environments::set_last_fill_db(root, &env.id, &env.db_id);
-            Ok((env, found))
+            Ok(found)
         }
         Err(why) => {
             crate::applog::info(format!("Environments: the account lookup for {} did not run", env.name));
@@ -838,7 +842,7 @@ pub async fn fill_proposals_in<S: crate::autorun::setup_find::RowSource>(
         return Err("there are no proposed logins to fill".to_string());
     }
     let users: Vec<String> = list.iter().map(|p| p.username.clone()).collect();
-    let (env, found) = fill_lookup(root, rows, &users).await?;
+    let found = fill_lookup(root, &env, rows, &users).await?;
     let mut counts = FillCounts::default();
     let before = list.clone();
     for p in &mut list {
@@ -889,9 +893,20 @@ pub async fn fill_accounts_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     keys: &[String],
 ) -> Result<FillCounts, String> {
-    use crate::autorun::account_lookup::Found;
     let env = environments::active(root)?;
-    require_test(&env)?;
+    fill_accounts_for(root, &env, rows, keys).await
+}
+
+/// `fill_accounts_in` for an environment the caller has already read, so the
+/// database `rows` reads and the accounts written are one environment's.
+pub(crate) async fn fill_accounts_for<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    env: &Environment,
+    rows: Result<&S, String>,
+    keys: &[String],
+) -> Result<FillCounts, String> {
+    use crate::autorun::account_lookup::Found;
+    require_test(env)?;
     let all = crate::autorun::accounts::load_accounts_for(root, &env.id)?;
     let targets: Vec<&crate::autorun::accounts::Account> =
         all.iter().filter(|a| keys.is_empty() || keys.iter().any(|k| k.trim() == a.key)).collect();
@@ -899,7 +914,7 @@ pub async fn fill_accounts_in<S: crate::autorun::setup_find::RowSource>(
         return Err("there are no saved accounts to fill".to_string());
     }
     let users: Vec<String> = targets.iter().map(|a| a.username.clone()).collect();
-    let (env, found) = fill_lookup(root, rows, &users).await?;
+    let found = fill_lookup(root, env, rows, &users).await?;
     let mut counts = FillCounts::default();
     let mut changes = vec![];
     // The accounts whose password came from another database than this one.
@@ -1039,16 +1054,32 @@ pub async fn list_logins_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     search: &str,
 ) -> Result<DbLoginList, String> {
+    check_search(search)?;
+    let env = environments::active(root)?;
+    list_logins_for(root, &env, rows, search).await
+}
+
+fn check_search(search: &str) -> Result<(), String> {
     if search.chars().count() > SEARCH_LIMIT {
         return Err(SEARCH_TOO_LONG.to_string());
     }
-    let env = environments::active(root)?;
-    require_test(&env)?;
+    Ok(())
+}
+
+/// `list_logins_in` for an environment the caller has already read.
+pub(crate) async fn list_logins_for<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    env: &Environment,
+    rows: Result<&S, String>,
+    search: &str,
+) -> Result<DbLoginList, String> {
+    check_search(search)?;
+    require_test(env)?;
     let listed = match rows {
         Ok(rows) => crate::autorun::account_lookup::list_logins(rows, &env.account_lookup, search).await,
         Err(why) => Err(why),
     };
-    let (logins, cut_short) = listed.map_err(|why| lookup_failed(&env, why))?;
+    let (logins, cut_short) = listed.map_err(|why| lookup_failed(env, why))?;
     let saved = crate::autorun::accounts::load_accounts_for(root, &env.id)?;
     let logins: Vec<DbLogin> = logins
         .into_iter()
@@ -1070,14 +1101,31 @@ pub async fn add_logins_in<S: crate::autorun::setup_find::RowSource>(
     rows: Result<&S, String>,
     logins: &[String],
 ) -> Result<AddedCounts, String> {
-    use crate::autorun::account_lookup::{
-        key_for_login, no_row_reason, Found, EMPTY_PASSWORD, HASH_ONLY, SAME_AS_DB_LOGIN,
-    };
+    check_login_count(logins)?;
+    let env = environments::active(root)?;
+    add_logins_for(root, &env, rows, logins).await.map(|(counts, _)| counts)
+}
+
+fn check_login_count(logins: &[String]) -> Result<(), String> {
     if logins.len() > crate::autorun::account_lookup::LIST_LIMIT as usize {
         return Err(TOO_MANY_LOGINS.to_string());
     }
-    let env = environments::active(root)?;
-    require_test(&env)?;
+    Ok(())
+}
+
+/// `add_logins_in` for an environment the caller has already read. Beside the
+/// counts, the accounts it appended, each as (key, username).
+pub(crate) async fn add_logins_for<S: crate::autorun::setup_find::RowSource>(
+    root: &Path,
+    env: &Environment,
+    rows: Result<&S, String>,
+    logins: &[String],
+) -> Result<(AddedCounts, Vec<(String, String)>), String> {
+    use crate::autorun::account_lookup::{
+        key_for_login, no_row_reason, Found, EMPTY_PASSWORD, HASH_ONLY, SAME_AS_DB_LOGIN,
+    };
+    check_login_count(logins)?;
+    require_test(env)?;
     let saved = crate::autorun::accounts::load_accounts_for(root, &env.id)?;
     let mut counts = AddedCounts::default();
     let mut asked: Vec<String> = vec![];
@@ -1093,13 +1141,13 @@ pub async fn add_logins_in<S: crate::autorun::setup_find::RowSource>(
         }
     }
     if asked.is_empty() {
-        return Ok(counts);
+        return Ok((counts, vec![]));
     }
     let looked = match rows {
         Ok(rows) => crate::autorun::account_lookup::look_up(rows, &env.account_lookup, &asked).await,
         Err(why) => Err(why),
     };
-    let found = looked.map_err(|why| lookup_failed(&env, why))?;
+    let found = looked.map_err(|why| lookup_failed(env, why))?;
     let mut taken: std::collections::HashSet<String> = saved.iter().map(|a| a.key.clone()).collect();
     let mut ready = vec![];
     for login in asked {
@@ -1132,7 +1180,7 @@ pub async fn add_logins_in<S: crate::autorun::setup_find::RowSource>(
         counts.added,
         counts.not_added.len()
     ));
-    Ok(counts)
+    Ok((counts, appended))
 }
 
 /// "Add accounts from the database": the logins in the account table.

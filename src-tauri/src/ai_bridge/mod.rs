@@ -51,6 +51,7 @@ mod autorun_save;
 mod autorun_scripts;
 mod autorun_try;
 mod bug_reads;
+mod call_env;
 mod case_reads;
 mod db_tools;
 mod discovery;
@@ -74,6 +75,7 @@ mod test_file_routes;
 mod writing_routes;
 
 pub use self::account_routes::*;
+pub use self::call_env::*;
 pub use self::login_routes::*;
 pub use self::autorun_common::*;
 pub use self::autorun_network::*;

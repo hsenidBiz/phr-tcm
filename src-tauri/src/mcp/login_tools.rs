@@ -9,7 +9,7 @@ pub(super) fn login_tool_entries() -> Vec<serde_json::Value> {
             "name": "sync_account_passwords",
             "description": "Read the saved accounts' passwords again from the active environment's account lookup table, and save the ones that changed, as the person's Sync Database button does. Test environments only; no password is ever shown to you - TCM reads and saves it. `accounts` names account keys (get_accounts lists them); left out, every saved account is synced. The answer is counts only: updated, unchanged, no_row and hash_only. If the environment's database has changed since the last sync, nothing is done: ask the person to press Sync Database in Accounts. Use it when a sign-in fails because a password is out of date.",
             "inputSchema": schema(serde_json::json!({
-                "accounts": { "type": "array", "items": { "type": "string" }, "description": "Optional: the keys of the accounts to sync. Left out, every saved account." },
+                "accounts": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Optional: the keys of the accounts to sync. Left out, every saved account." },
             }), &[]),
         },
         {

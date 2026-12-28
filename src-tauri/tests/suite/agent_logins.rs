@@ -6,14 +6,19 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use v2_lib::ai_bridge::{accounts_db_add_in, accounts_db_logins_in, accounts_sync_in, route, BridgeContext};
+use v2_lib::ai_bridge::{
+    accounts_db_add_in, accounts_db_logins_in, accounts_sync_in, call_environment, route, BridgeContext,
+    ENVIRONMENT_MOVED,
+};
 use v2_lib::autorun::account_lookup::NOT_TEST;
 use v2_lib::autorun::accounts::{load_accounts_for, save_accounts, Account};
 use v2_lib::autorun::data_changed::on_data_changed;
 use v2_lib::autorun::setup_find::RowSource;
 use v2_lib::commands::environments::SEARCH_LIMIT;
 use v2_lib::db::credentials::{label_of, MemoryStore};
-use v2_lib::environments::{active_id, load_or_init, save_env, set_active, set_last_fill_db, Environment};
+use v2_lib::environments::{
+    active_id, last_fill_db, load_or_init, load_proposals, save_env, set_active, set_last_fill_db, Environment,
+};
 use v2_lib::events::AutorunDataKind;
 
 const OLD: &str = "Old-Pw-1111";
@@ -27,6 +32,9 @@ struct Fake {
     asked: Mutex<Vec<String>>,
     /// Selects this environment (id) under this root while it answers.
     switch: Option<(PathBuf, String)>,
+    /// Saves these accounts under this root while it answers, as a person
+    /// working in the app would.
+    meanwhile: Option<(PathBuf, Vec<Account>)>,
 }
 
 impl Fake {
@@ -36,6 +44,7 @@ impl Fake {
             rows: rows.iter().map(|r| (r.0.to_string(), r.1.to_string())).collect(),
             asked: Mutex::new(vec![]),
             switch: None,
+            meanwhile: None,
         }
     }
 
@@ -55,6 +64,9 @@ impl RowSource for Fake {
         self.asked.lock().unwrap().push(sql.to_string());
         if let Some((root, id)) = &self.switch {
             set_active(root, id).unwrap();
+        }
+        if let Some((root, accounts)) = &self.meanwhile {
+            save_accounts(root, accounts).unwrap();
         }
         Ok(if sql.contains("INFORMATION_SCHEMA") {
             table(&["COLUMN_NAME", "DATA_TYPE"], vec!["USRACC_USER_ID\tnvarchar".into(), "USRACC_PASSWORD\tnvarchar".into()])
@@ -85,11 +97,13 @@ fn root_with(test: bool) -> (tempfile::TempDir, String) {
     (dir, id)
 }
 
-/// A second test environment beside the first, not selected.
+/// A second test environment beside the first, on another database, not
+/// selected.
 fn second_env(root: &Path) -> String {
     let mut e = first_env(root);
     e.id = String::new();
     e.name = "QA".into();
+    e.db_id = "qa-read".into();
     let file = save_env(root, e, &known()).unwrap();
     file.environments.iter().find(|e| e.name == "QA").unwrap().id.clone()
 }
@@ -291,23 +305,118 @@ async fn a_switch_during_the_lookup_writes_nothing_to_the_other_environment() {
     let root = dir.path();
     let other = second_env(root);
     save_accounts(root, &[account("a", "u1", OLD)]).unwrap();
+    let sources = |id: &str| -> Vec<Option<String>> {
+        load_accounts_for(root, id).unwrap().into_iter().map(|a| a.password_source).collect()
+    };
 
-    // Sync: the first environment's account is updated, the other stays empty.
+    // Sync: the first environment's account is updated from its own
+    // database, and the other environment learns nothing.
     let fake = Fake { switch: Some((root.to_path_buf(), other.clone())), ..Fake::new(&[("u1", NEW)]) };
     let (status, out) = accounts_sync_in(root, &MemoryStore::default(), Ok(&fake), "{}").await;
     assert_eq!(status, 200, "{out}");
     assert_eq!(active_id(root).unwrap(), other, "the switch happened");
     assert_eq!(load_accounts_for(root, &first).unwrap()[0].password, NEW);
+    assert_eq!(sources(&first), [Some("dev-read".to_string())]);
+    assert_eq!(last_fill_db(root, &first).as_deref(), Some("dev-read"));
     assert!(load_accounts_for(root, &other).unwrap().is_empty());
+    assert_eq!(last_fill_db(root, &other), None);
 
     // Add: the login goes to the environment it was asked in.
     set_active(root, &first).unwrap();
     let fake = Fake { switch: Some((root.to_path_buf(), other.clone())), ..Fake::new(&[("u2", SAME)]) };
     let (status, out) = accounts_db_add_in(root, Ok(&fake), r#"{"logins":["u2"]}"#).await;
     assert_eq!(status, 200, "{out}");
+    assert_eq!(active_id(root).unwrap(), other, "the switch happened");
     assert_eq!(parsed(&out)["added"], json!([{ "key": "u2", "username": "u2" }]), "{out}");
-    assert_eq!(load_accounts_for(root, &first).unwrap().len(), 2);
+    assert_eq!(sources(&first), [Some("dev-read".to_string()), Some("dev-read".to_string())]);
+    assert_eq!(last_fill_db(root, &first).as_deref(), Some("dev-read"));
     assert!(load_accounts_for(root, &other).unwrap().is_empty());
+    assert_eq!(last_fill_db(root, &other), None);
+}
+
+/// A login the person saved while the lookup ran is not said to be added.
+#[tokio::test]
+async fn added_names_only_what_the_call_appended() {
+    let (dir, _) = root_with(true);
+    let root = dir.path();
+    let theirs = vec![account("hand", "u1", OLD)];
+    let fake = Fake { meanwhile: Some((root.to_path_buf(), theirs)), ..Fake::new(&[("u1", NEW), ("u2", SAME)]) };
+
+    let (status, out) = accounts_db_add_in(root, Ok(&fake), r#"{"logins":["u1","u2"]}"#).await;
+    assert_eq!(status, 200, "{out}");
+    let v = parsed(&out);
+    assert_eq!(v["added"], json!([{ "key": "u2", "username": "u2" }]), "{out}");
+    assert_eq!(v["already_saved"], 1, "{out}");
+}
+
+/// An empty list is not "every account": leaving it out is.
+#[tokio::test]
+async fn an_empty_list_of_accounts_syncs_nothing() {
+    let (dir, id) = root_with(true);
+    let root = dir.path();
+    save_accounts(root, &[account("a", "u1", OLD)]).unwrap();
+    let fake = Fake::new(&[("u1", NEW)]);
+
+    for body in [r#"{"accounts":[]}"#, r#"{"accounts":[""]}"#, r#"{"accounts":[" ","  "]}"#] {
+        let (status, out) = accounts_sync_in(root, &MemoryStore::default(), Ok(&fake), body).await;
+        assert_eq!(status, 400, "{body}: {out}");
+        assert!(out.contains("leave `accounts` out"), "{body}: {out}");
+    }
+    assert!(fake.asked().is_empty(), "{:?}", fake.asked());
+    assert_eq!(load_accounts_for(root, &id).unwrap()[0].password, OLD);
+}
+
+/// The database read is the environment's own, whatever the context still
+/// holds; the context's switches stay as they were.
+#[test]
+fn a_call_reads_the_database_of_the_environment_it_works_on() {
+    let (dir, id) = root_with(true);
+    let root = dir.path();
+    let mut ctx = BridgeContext {
+        db_id: Some("qa-read".into()),
+        disabled_tools: vec!["db_query".into()],
+        ..Default::default()
+    };
+    ctx.gate.env_id = Some(id.clone());
+
+    let (env, db) = call_environment(&ctx, root).unwrap();
+    assert_eq!((env.id.as_str(), db.db_id.as_deref()), (id.as_str(), Some("dev-read")));
+    assert_eq!(db.disabled_tools, ["db_query"]);
+
+    // No environment named: the active one.
+    ctx.gate.env_id = None;
+    assert_eq!(call_environment(&ctx, root).unwrap().0.id, id);
+
+    ctx.gate.env_id = Some("another".into());
+    let (status, out) = call_environment(&ctx, root).map(|_| ()).unwrap_err();
+    assert_eq!((status, out.as_str()), (409, ENVIRONMENT_MOVED));
+}
+
+/// A call that arrived for one environment does nothing in another.
+#[tokio::test]
+async fn a_call_for_an_environment_that_is_no_longer_active_does_nothing() {
+    let _root = crate::serial::autorun();
+    let (dir, id) = root_with(true);
+    let root = dir.path();
+    v2_lib::autorun::store::set_root(root.to_path_buf());
+    save_accounts(root, &[account("a", "u1", OLD)]).unwrap();
+    let lookup = first_env(root).account_lookup;
+    let mut ctx = BridgeContext::default();
+    ctx.gate.env_id = Some("another".into());
+
+    for (path, body) in [
+        ("/accounts-sync", "{}"),
+        ("/accounts-db-logins", r#"{"search":""}"#),
+        ("/accounts-db-add", r#"{"logins":["u2"]}"#),
+        ("/accounts-propose", r#"{"accounts":[{"key":"hr.sup","username":"sup1"}]}"#),
+        ("/accounts-lookup-set", r#"{"table":"dbo.Users","username_column":"Login"}"#),
+    ] {
+        let (status, out) = route(&ctx, None, "POST", path, body, "1.0.0").await;
+        assert_eq!((status, out.as_str()), (409, ENVIRONMENT_MOVED), "{path}");
+    }
+    assert_eq!(load_accounts_for(root, &id).unwrap().len(), 1);
+    assert!(load_proposals(root, &id).unwrap().is_empty());
+    assert_eq!(first_env(root).account_lookup, lookup);
 }
 
 /// The routes are wired: each answers in its own words, not "no such route".

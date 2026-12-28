@@ -1879,6 +1879,8 @@ fn the_account_tools_reach_their_routes() {
     assert_eq!(set["inputSchema"]["required"], serde_json::json!(["table", "username_column"]));
     assert!(set["inputSchema"]["properties"]["password_column"].is_object());
     assert_eq!(item["required"], serde_json::json!(["key", "label", "username"]));
+    let sync = tools.iter().find(|t| t["name"] == "sync_account_passwords").unwrap();
+    assert_eq!(sync["inputSchema"]["properties"]["accounts"]["minItems"], 1);
     assert!(description.contains("add_database_logins"), "{description}");
     for name in ["sync_account_passwords", "search_database_logins", "add_database_logins"] {
         let said = tools.iter().find(|t| t["name"] == name).unwrap()["description"].as_str().unwrap().to_lowercase();
