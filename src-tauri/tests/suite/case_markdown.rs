@@ -185,12 +185,15 @@ fn a_bracketed_star_is_always_the_character_typed() {
 #[test]
 fn a_copy_read_while_two_stars_were_escaped_is_unchanged() {
     // Betas before this one read the first `(*)` back as `(\*)`.
-    let t = "SELECT COUNT(*) FROM a WHERE n = (SELECT COUNT(*) FROM b)";
-    let old = t.replacen("(*)", r"(\*)", 1);
     for f in FIELDS {
-        let current = plain_html(f, t);
-        assert!(unchanged(&old, &current, f), "{f:?}: the same text");
-        assert!(!unchanged(&old.replace("FROM b", "FROM c"), &current, f), "{f:?}: a real edit");
+        for (t, old) in [
+            ("SELECT COUNT(*) FROM a WHERE n = (SELECT COUNT(*) FROM b)", r"SELECT COUNT(\*) FROM a WHERE n = (SELECT COUNT(*) FROM b)"),
+            ("SELECT *, COUNT(*) FROM b", r"SELECT \*, COUNT(*) FROM b"),
+        ] {
+            let current = plain_html(f, t);
+            assert!(unchanged(old, &current, f), "{f:?}: the same text as {t:?}");
+            assert!(!unchanged(&old.replace("FROM b", "FROM c"), &current, f), "{f:?}: a real edit of {t:?}");
+        }
         // In code the backslash is a character of its own.
         assert!(!unchanged(r"`(\*)`", &to_html(f, "`(*)`"), f), "{f:?}: code");
     }

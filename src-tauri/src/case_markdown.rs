@@ -173,17 +173,29 @@ pub fn prereq_html_to_md(html: &str) -> String {
 /// rewrite the field. An edit that adds bold or a line break differs from
 /// both.
 ///
-/// A copy read before `(*)` was always literal (`case_events`) may hold it as
-/// `(\*)`: no edit either, when it writes the same field.
+/// The fourth reading is `escaped_star_copy`'s.
 pub fn unchanged(new_md: &str, current_html: &str, field: Field) -> bool {
-    let (read, write): (String, fn(&str) -> String) = match field {
-        Field::Step => (step_html_to_md(current_html), step_md_to_html),
-        Field::Prereq => (prereq_html_to_md(current_html), prereq_md_to_html),
+    let read = match field {
+        Field::Step => step_html_to_md(current_html),
+        Field::Prereq => prereq_html_to_md(current_html),
     };
     new_md == read
         || new_md == without_underline(&read)
         || new_md == legacy_text(current_html, field)
-        || (new_md.contains(r"(\*)") && write(new_md) == write(&read))
+        || escaped_star_copy(new_md, &read, field)
+}
+
+/// Whether `new_md` is a copy of the field `read` came from, made before
+/// `(*)` was always literal (`case_events`). That reader put a backslash on
+/// an asterisk so it would not pair up with the one in `(*)`:
+/// `COUNT(\*) ... COUNT(*)`, `SELECT \*, COUNT(*)`. No edit, when both write
+/// the same field.
+pub(crate) fn escaped_star_copy(new_md: &str, read: &str, field: Field) -> bool {
+    let write = match field {
+        Field::Step => step_md_to_html,
+        Field::Prereq => prereq_md_to_html,
+    };
+    new_md.contains(r"\*") && read.contains("(*)") && write(new_md) == write(read)
 }
 
 /// `md` with its bare `<u>` and `</u>` taken out: the reading of a field that
