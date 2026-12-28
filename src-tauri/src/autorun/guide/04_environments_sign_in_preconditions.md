@@ -1,8 +1,10 @@
 ## Environments
 
 The app has one ACTIVE environment at a time: a named website address, a
-database and a set of accounts. The person switches it in the app, and
-everything here follows it: the accounts a script can name, the saved
+database and a set of accounts. The person switches it in the app, and you
+can switch to one marked Test environment with `switch_environment`
+(`list_environments` names them) when the job needs it, saying so in the
+chat. Everything here follows it: the accounts a script can name, the saved
 sign-in sessions, the address a sign-in starts from and the database the
 database tools read. This guide names the one that is active
 now (the section called "The active environment"). Accounts belong to an

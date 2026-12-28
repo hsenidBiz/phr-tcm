@@ -59,6 +59,7 @@ mod discovery_areas;
 mod discovery_browser;
 mod discovery_end;
 mod discovery_recording;
+mod environment_routes;
 mod explore;
 mod guide_routes;
 mod login_routes;
@@ -93,6 +94,7 @@ pub use self::discovery_areas::*;
 pub use self::discovery_browser::*;
 pub use self::discovery_end::*;
 pub use self::discovery_recording::*;
+pub use self::environment_routes::*;
 pub use self::explore::*;
 pub use self::guide_routes::*;
 pub use self::replay::*;
@@ -221,6 +223,9 @@ pub struct SwitchGate {
     /// The write switches a push for this environment asked for while a
     /// hold was on, put in place when the last hold ends.
     pub wanted: Option<(bool, bool)>,
+    /// Whether the webview has sent this environment's settings: false from a
+    /// switch (`move_bridge_to`) until a push for the active environment.
+    pub pushed: bool,
 }
 
 /// Said when an API template call was allowed for one environment, or
@@ -1095,6 +1100,11 @@ pub async fn route_as(
         // Auto Test's own order for a PBI. Reads the PBI's cases from Azure
         // DevOps (a read) to refuse an id the PBI is not tested by.
         ("POST", "/autorun-order") => autorun_order(ctx, client, body).await,
+        // The environments, by name and flag, and a switch to one marked
+        // Test environment (`environment_routes`). Both read the active
+        // environment from disk, so they answer through a switch.
+        ("GET", "/autorun-environments") => environments_list(),
+        ("POST", "/autorun-environment-switch") => environment_switch(caller, body).await,
         // The active environment's accounts: the assistant proposes logins
         // for a person to add, and reads the ones there - key, label,
         // username and whether a password is set, never the password.

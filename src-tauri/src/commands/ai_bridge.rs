@@ -104,6 +104,8 @@ pub async fn bridge_status(app: tauri::AppHandle) -> Result<BridgeStatus, String
     // An assistant's replay to a step runs in the supervised browser this
     // app holds, and a must-not-save script asks the person in its window.
     crate::ai_bridge::set_replay_host(Box::new(AppReplayHost(app.clone())));
+    // An assistant's switch of environment is the person's own, made by the app.
+    crate::ai_bridge::set_env_switch_host(Box::new(AppEnvSwitchHost(app.clone())));
 
     let (port, _token) = crate::ai_bridge::start_listener(
         Arc::clone(&shared),
@@ -194,6 +196,32 @@ impl crate::ai_bridge::ReplayHost for AppReplayHost {
             crate::ai_bridge::supervised_page_in(slot, &organization, &project, crate::browser::snapshot::PAGE_LINES_DEFAULT)
                 .await
         })
+    }
+}
+
+/// Whether the bridge is wholly on `id`: moved there, its writes no longer
+/// held, and the webview's settings for it in place.
+pub fn switch_settled(slot: &std::sync::Mutex<BridgeContext>, id: &str) -> bool {
+    let ctx = slot.lock().unwrap_or_else(|e| e.into_inner());
+    ctx.gate.pushed && ctx.gate.holds == 0 && ctx.gate.env_id.as_deref() == Some(id)
+}
+
+/// The app behind the bridge's `/autorun-environment-switch`: the person's own
+/// switch, named as the assistant's.
+struct AppEnvSwitchHost(tauri::AppHandle);
+
+impl crate::ai_bridge::EnvSwitchHost for AppEnvSwitchHost {
+    fn switch(&self, id: String, by: String) -> crate::ai_bridge::HostFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            // The repository whose AI tool settings follow the environment.
+            let working_dir = running_bridge(&self.0)
+                .and_then(|s| s.ctx.lock().unwrap_or_else(|e| e.into_inner()).working_dir.clone());
+            super::environments::switch_app(&self.0, &id, Some(by), working_dir).await.map(|_| ())
+        })
+    }
+
+    fn settled(&self, id: &str) -> bool {
+        running_bridge(&self.0).is_some_and(|s| switch_settled(&s.ctx, id))
     }
 }
 
@@ -294,6 +322,7 @@ pub fn push_context_with(
     next.gate = ctx.gate.clone();
     if its_own {
         next.gate.env_id = Some(env_id.to_string());
+        next.gate.pushed = true;
         if next.gate.holds > 0 {
             next.gate.wanted = Some((next.db_writes, next.api_writes));
             next.db_writes = false;

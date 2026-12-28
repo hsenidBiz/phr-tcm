@@ -83,6 +83,7 @@ pub fn route_action(method: &str, path: &str, body: &str) -> Option<(ActivityGro
         "/api-template-fixture-save" => (Saved, "Saved an API fixture"),
         "/api-template-flow-save" => (Saved, "Saved an API flow"),
         "/autorun-order" => (Saved, "Saved the run order"),
+        "/autorun-environment-switch" => (Saved, "Switched the environment"),
         "/accounts-propose" => (Proposed, "Proposed accounts"),
         "/accounts-lookup-set" => (Saved, "Changed the account lookup"),
         "/accounts-sync" => (Saved, "Synced account passwords"),

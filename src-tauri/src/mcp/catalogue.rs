@@ -1027,7 +1027,7 @@ pub(super) fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool,
     if let Some(list) = all["tools"].as_array_mut() {
         // The database login tools are listed before get_accounts, with the other account tools.
         let at = list.iter().position(|t| t["name"] == "get_accounts").unwrap_or(list.len());
-        list.splice(at..at, super::login_tools::login_tool_entries());
+        list.splice(at..at, super::environment_tools::environment_tool_entries().into_iter().chain(super::login_tools::login_tool_entries()));
         list.extend(seeder_tool_entries());
         list.extend(super::skill_tools::skill_tool_entries());
     }

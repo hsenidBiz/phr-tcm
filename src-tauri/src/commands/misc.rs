@@ -526,7 +526,7 @@ pub async fn import_app_backup(
     // Every open screen reads the active environment's data again.
     if let Ok(Some((id, _))) = &settled {
         use tauri_specta::Event as _;
-        let _ = crate::events::AutorunEnvironmentChanged { env_id: id.clone() }.emit(&app);
+        let _ = crate::events::AutorunEnvironmentChanged { env_id: id.clone(), by_assistant: None, allow_failed: Vec::new() }.emit(&app);
     }
     let files_restored = restored?;
     if let Err(e) = settled {

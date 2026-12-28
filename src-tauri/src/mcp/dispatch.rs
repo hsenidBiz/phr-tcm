@@ -377,6 +377,8 @@ pub(super) fn tools_call_outcome(params: &serde_json::Value, call: BridgeCall, h
         "set_autorun_order" => call("POST", "/autorun-order", &args.to_string()),
         "propose_accounts" => call("POST", "/accounts-propose", &args.to_string()),
         "set_account_lookup" => call("POST", "/accounts-lookup-set", &args.to_string()),
+        "list_environments" => call("GET", "/autorun-environments", ""),
+        "switch_environment" => call("POST", "/autorun-environment-switch", &args.to_string()),
         "sync_account_passwords" => call("POST", "/accounts-sync", &args.to_string()),
         "search_database_logins" => call("POST", "/accounts-db-logins", &args.to_string()),
         "add_database_logins" => call("POST", "/accounts-db-add", &args.to_string()),

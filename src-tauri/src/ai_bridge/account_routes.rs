@@ -520,7 +520,12 @@ pub(crate) async fn autorun_check_sign_in(ctx: &BridgeContext, body: &str) -> (u
     if let Some(busy) = crate::commands::autorun_check_signin::refusal() {
         return (409, busy);
     }
-    let db = stage_db(ctx).ok();
+    // The database is the one of the environment the accounts are read from.
+    let ctx = match call_environment(ctx, &root) {
+        Ok((_, db)) => db,
+        Err(refused) => return refused,
+    };
+    let db = stage_db(&ctx).ok();
     let rows = db.as_ref().map(crate::autorun::active_login::StageRows);
     let mut browsers = crate::commands::autorun_replay::RealBrowsers::new(
         crate::browser::launch::Browser::from_name(&crate::autorun::store::last_browser(&root)),

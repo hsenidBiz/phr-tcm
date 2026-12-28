@@ -137,6 +137,8 @@ fn tools_list_names_every_tool() {
             "set_autorun_order",
             "propose_accounts",
             "set_account_lookup",
+            "list_environments",
+            "switch_environment",
             "sync_account_passwords",
             "search_database_logins",
             "add_database_logins",
@@ -1662,7 +1664,7 @@ fn with_auto_run_off_and_api_templates_on_the_quirk_tool_stays() {
 /// filled in.
 #[test]
 fn with_only_the_api_templates_row_on_a_quirk_without_from_is_the_api_assistants() {
-    const AUTORUN_ROW_OFF: &str = r#"{"disabled":["save_autorun_script","get_autorun_script","delete_autorun_script","get_autorun_network_wait","get_autorun_page","probe_autorun_locator","try_autorun_action","replay_autorun_to_step","start_autorun_discovery","discover_autorun_actions","save_autorun_area","end_autorun_discovery","start_autorun_recording","stop_autorun_recording","reset_autorun_browser","save_autorun_component","get_autorun_failures","record_validation_rule","mark_autorun_suspected_defect","report_case_divergence","rule_case_divergence","clear_autorun_suspected_defect","set_autorun_order","propose_accounts","set_account_lookup","sync_account_passwords","search_database_logins","add_database_logins","get_accounts","check_autorun_sign_in","inspect_sign_in_page","propose_sign_in_recipe","save_test_file","search_autorun_requests","get_autorun_request","autorun_capture","autorun_har","set_autorun_headers","autorun_cookies","record_explore_change","get_explore_changes","get_kept_actions","save_setup","list_setups","run_setup"]}"#;
+    const AUTORUN_ROW_OFF: &str = r#"{"disabled":["save_autorun_script","get_autorun_script","delete_autorun_script","get_autorun_network_wait","get_autorun_page","probe_autorun_locator","try_autorun_action","replay_autorun_to_step","start_autorun_discovery","discover_autorun_actions","save_autorun_area","end_autorun_discovery","start_autorun_recording","stop_autorun_recording","reset_autorun_browser","save_autorun_component","get_autorun_failures","record_validation_rule","mark_autorun_suspected_defect","report_case_divergence","rule_case_divergence","clear_autorun_suspected_defect","set_autorun_order","propose_accounts","set_account_lookup","list_environments","switch_environment","sync_account_passwords","search_database_logins","add_database_logins","get_accounts","check_autorun_sign_in","inspect_sign_in_page","propose_sign_in_recipe","save_test_file","search_autorun_requests","get_autorun_request","autorun_capture","autorun_har","set_autorun_headers","autorun_cookies","record_explore_change","get_explore_changes","get_kept_actions","save_setup","list_setups","run_setup"]}"#;
     let posted = |tools: &'static str, args: &str| -> (String, serde_json::Value) {
         let calls = std::cell::RefCell::new(vec![]);
         let call = |_m: &str, path: &str, body: &str| -> Result<(u16, String), String> {
@@ -1724,7 +1726,7 @@ fn the_guide_tool_offers_a_topic_only_while_its_row_is_on() {
 
     // Every module on, the Auto Test row switched off: no autorun topic, its
     // parts gone, the others there.
-    const ROW_OFF: &str = r#"{"disabled":["save_autorun_script","get_autorun_script","delete_autorun_script","get_autorun_page","probe_autorun_locator","try_autorun_action","replay_autorun_to_step","start_autorun_discovery","discover_autorun_actions","save_autorun_area","end_autorun_discovery","start_autorun_recording","stop_autorun_recording","reset_autorun_browser","save_autorun_component","get_autorun_failures","record_validation_rule","mark_autorun_suspected_defect","report_case_divergence","rule_case_divergence","clear_autorun_suspected_defect","set_autorun_order","propose_accounts","set_account_lookup","sync_account_passwords","search_database_logins","add_database_logins","get_accounts","check_autorun_sign_in","inspect_sign_in_page","propose_sign_in_recipe","save_test_file","get_autorun_network_wait","record_explore_change","get_explore_changes","get_kept_actions","save_setup","list_setups","run_setup"],"modules":["writing_style","auto_run","api_templates","crystal_reports","db_access","playwright"]}"#;
+    const ROW_OFF: &str = r#"{"disabled":["save_autorun_script","get_autorun_script","delete_autorun_script","get_autorun_page","probe_autorun_locator","try_autorun_action","replay_autorun_to_step","start_autorun_discovery","discover_autorun_actions","save_autorun_area","end_autorun_discovery","start_autorun_recording","stop_autorun_recording","reset_autorun_browser","save_autorun_component","get_autorun_failures","record_validation_rule","mark_autorun_suspected_defect","report_case_divergence","rule_case_divergence","clear_autorun_suspected_defect","set_autorun_order","propose_accounts","set_account_lookup","list_environments","switch_environment","sync_account_passwords","search_database_logins","add_database_logins","get_accounts","check_autorun_sign_in","inspect_sign_in_page","propose_sign_in_recipe","save_test_file","get_autorun_network_wait","record_explore_change","get_explore_changes","get_kept_actions","save_setup","list_setups","run_setup"],"modules":["writing_style","auto_run","api_templates","crystal_reports","db_access","playwright"]}"#;
     let g = guide_of(ROW_OFF);
     assert_eq!(g["inputSchema"]["properties"]["topic"]["enum"], serde_json::json!(["writing", "api_templates", "reports"]));
     assert!(g["inputSchema"]["properties"].get("quick").is_none(), "{g}");
@@ -1810,9 +1812,11 @@ fn the_merged_tools_refuse_the_mixes_they_used_to_ignore() {
 /// "not available" where Auto Test is not offered at all.
 #[test]
 fn the_account_tools_are_listed_only_with_the_auto_run_row_where_auto_run_is_offered() {
-    const ACCOUNT_TOOLS: [&str; 6] = [
+    const ACCOUNT_TOOLS: [&str; 8] = [
         "propose_accounts",
         "set_account_lookup",
+        "list_environments",
+        "switch_environment",
         "sync_account_passwords",
         "search_database_logins",
         "add_database_logins",
@@ -1828,7 +1832,7 @@ fn the_account_tools_are_listed_only_with_the_auto_run_row_where_auto_run_is_off
         if path == "/tools" {
             return Ok((
                 200,
-                r#"{"disabled":["save_autorun_script","get_autorun_script","delete_autorun_script","get_autorun_network_wait","get_autorun_page","probe_autorun_locator","try_autorun_action","replay_autorun_to_step","start_autorun_discovery","discover_autorun_actions","save_autorun_area","end_autorun_discovery","start_autorun_recording","stop_autorun_recording","reset_autorun_browser","save_autorun_component","get_autorun_failures","record_quirk","record_validation_rule","mark_autorun_suspected_defect","report_case_divergence","rule_case_divergence","clear_autorun_suspected_defect","set_autorun_order","propose_accounts","set_account_lookup","sync_account_passwords","search_database_logins","add_database_logins","get_accounts","check_autorun_sign_in","inspect_sign_in_page","propose_sign_in_recipe","save_test_file","search_autorun_requests","get_autorun_request","autorun_capture","autorun_har","set_autorun_headers","autorun_cookies","record_explore_change","get_explore_changes","get_kept_actions","save_setup","list_setups","run_setup"]}"#.into(),
+                r#"{"disabled":["save_autorun_script","get_autorun_script","delete_autorun_script","get_autorun_network_wait","get_autorun_page","probe_autorun_locator","try_autorun_action","replay_autorun_to_step","start_autorun_discovery","discover_autorun_actions","save_autorun_area","end_autorun_discovery","start_autorun_recording","stop_autorun_recording","reset_autorun_browser","save_autorun_component","get_autorun_failures","record_quirk","record_validation_rule","mark_autorun_suspected_defect","report_case_divergence","rule_case_divergence","clear_autorun_suspected_defect","set_autorun_order","propose_accounts","set_account_lookup","list_environments","switch_environment","sync_account_passwords","search_database_logins","add_database_logins","get_accounts","check_autorun_sign_in","inspect_sign_in_page","propose_sign_in_recipe","save_test_file","search_autorun_requests","get_autorun_request","autorun_capture","autorun_har","set_autorun_headers","autorun_cookies","record_explore_change","get_explore_changes","get_kept_actions","save_setup","list_setups","run_setup"]}"#.into(),
             ));
         }
         Ok((200, "{}".into()))
@@ -2951,7 +2955,7 @@ fn the_network_tools_are_off_until_the_app_says_yes() {
             assert!(v["result"]["content"][0]["text"].as_str().unwrap().contains("Network tools switch"), "{tool}: {v}");
         }
         assert!(names.contains(&"get_autorun_page") && names.contains(&"get_autorun_network_wait"), "{names:?}");
-        assert_eq!(names.len(), 78, "{names:?}");
+        assert_eq!(names.len(), 80, "{names:?}");
     }
     // The proxy's own fallback when the app does not answer names no switch.
     let saved = v2_lib::mcp::tools_reply_or_saved(Err("down".into()), Some((Module::ALL.into_iter().collect(), true)));

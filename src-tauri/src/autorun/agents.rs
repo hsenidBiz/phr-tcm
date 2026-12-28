@@ -37,6 +37,14 @@ pub const QUIET_AFTER_MS: u64 = 3_600_000;
 /// `claims::claim`). Any other assistant keeps the longer holds.
 pub const NAMED_HOLD_MS: u64 = 10 * 60 * 1000;
 
+/// An assistant that made a real call this recently is working: another one
+/// may not switch the environment under it (`other_working`).
+pub const OTHER_WORKING_MS: u64 = 120_000;
+
+/// The requests that are not work: a connector reads the tool list (and pings,
+/// and says goodbye) while its assistant sits idle.
+const NOT_WORK: [&str; 3] = ["/tools", "/ping", "/agent-bye"];
+
 /// How often the app asks whether each agent's process still runs.
 pub const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -141,6 +149,9 @@ struct Entry {
     info: AgentInfo,
     /// The sweep has already reported this entry as past its grace.
     grace_reported: bool,
+    /// The last call that was work (`note_work`), apart from `last_ms`,
+    /// which every request moves.
+    last_work_ms: Option<u64>,
 }
 
 static REGISTRY: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
@@ -225,10 +236,36 @@ pub fn note_call(caller: &Caller, headers: &AgentHeaders, now_ms: u64) -> Option
                     gone_since_ms: None,
                 },
                 grace_reported: false,
+                last_work_ms: None,
             });
             Some(label)
         }
     }
+}
+
+/// Record that the request `target` of a caller `note_call` has seen was
+/// work: anything but the connector's own housekeeping.
+pub fn note_work(caller: &Caller, target: &str, now_ms: u64) {
+    let path = target.split_once('?').map_or(target, |(p, _)| p);
+    let Caller::Agent(key) = caller else { return };
+    if NOT_WORK.contains(&path) {
+        return;
+    }
+    if let Some(e) = registry().iter_mut().find(|e| &e.info.key == key) {
+        e.last_work_ms = Some(now_ms);
+    }
+}
+
+/// The label of a live assistant other than `caller` (and its subagents,
+/// which share its id) that did some work in the last `OTHER_WORKING_MS`.
+pub fn other_working(caller: &Caller, now_ms: u64) -> Option<String> {
+    let mine = caller.key().map(|k| k.id.as_str());
+    registry()
+        .iter()
+        .filter(|e| e.info.gone_since_ms.is_none() && Some(e.info.key.id.as_str()) != mine)
+        .filter(|e| e.last_work_ms.is_some_and(|at| now_ms.saturating_sub(at) < OTHER_WORKING_MS))
+        .min_by_key(|e| e.info.number)
+        .map(|e| e.info.label.clone())
 }
 
 /// The entry for one agent, live or gone.

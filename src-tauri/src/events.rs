@@ -95,6 +95,11 @@ pub struct AutorunDataChanged {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type, tauri_specta::Event)]
 pub struct AutorunEnvironmentChanged {
     pub env_id: String,
+    /// The label of the assistant that switched; `None` when the person did.
+    pub by_assistant: Option<String>,
+    /// The AI tools whose own "always allow" could not be made to match
+    /// after an assistant's switch. Empty for the person's own.
+    pub allow_failed: Vec<String>,
 }
 
 /// Emitted while test plans are being scanned for suites, so Run Tests and

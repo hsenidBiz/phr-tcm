@@ -458,6 +458,8 @@ pub fn move_bridge_to(
         // push for it: none is wanted until then.
         ctx.gate.wanted = None;
         ctx.gate.env_id = Some(env.id.clone());
+        // Not settled until the webview pushes for it (`switch_settled`).
+        ctx.gate.pushed = false;
         ctx.db_no_ask = env.db_auto_approve;
         // As the webview's switch does: a database that is not set up any
         // more is no database.
@@ -489,6 +491,19 @@ pub async fn switch_with<T: Send + 'static>(
     bridge: Option<&Mutex<BridgeContext>>,
     after: impl FnOnce() -> T + Send + 'static,
 ) -> Result<(EnvListView, Option<T>), String> {
+    switch_checked_with(root, store, id, bridge, || Ok(()), after).await
+}
+
+/// `switch_with`, with a last `check` of the caller's own: run once no browser,
+/// run or template can start, right before anything moves.
+pub async fn switch_checked_with<T: Send + 'static>(
+    root: &Path,
+    store: &dyn SecretStore,
+    id: &str,
+    bridge: Option<&Mutex<BridgeContext>>,
+    check: impl FnOnce() -> Result<(), String>,
+    after: impl FnOnce() -> T + Send + 'static,
+) -> Result<(EnvListView, Option<T>), String> {
     // Held across the switch, so no supervised browser, the main one or an
     // assistant's, can open halfway through it: the opening lock for writing
     // first (an open in progress finishes, a new one is refused), then every
@@ -505,6 +520,7 @@ pub async fn switch_with<T: Send + 'static>(
     // that started between the look in `refuse_switch` and the write would
     // otherwise sign in to one environment and finish in another.
     let run_slot = crate::api_templates::runner::claim().ok_or_else(|| SWITCH_TEMPLATE_RUNNING.to_string())?;
+    check()?;
     // The writes in flight finish first; one that starts after sees the new
     // environment. No store write happens inside this lock (see `switch_lock`).
     let file = {
@@ -1288,22 +1304,36 @@ pub fn env_remove(app: tauri::AppHandle, secrets: State<'_, DbSecrets>, id: Stri
 #[specta::specta]
 pub async fn env_set_active(
     app: tauri::AppHandle,
-    secrets: State<'_, DbSecrets>,
     id: String,
     working_dir: Option<String>,
 ) -> Result<EnvSwitched, String> {
-    let root = super::autorun::root(&app)?;
-    let bridge = super::ai_bridge::running_bridge(&app);
+    switch_app(&app, &id, None, working_dir).await
+}
+
+/// The switch in the app, for the person's Environment card (`by` is `None`)
+/// and for an assistant's `switch_environment` (`by` is its label). An
+/// assistant's is also refused by the person's toggle and by an environment
+/// not marked as a test one, both read at the moment of the switch.
+pub async fn switch_app(
+    app: &tauri::AppHandle,
+    id: &str,
+    by: Option<String>,
+    working_dir: Option<String>,
+) -> Result<EnvSwitched, String> {
+    use tauri::Manager;
+    let store = std::sync::Arc::clone(&app.state::<DbSecrets>().0);
+    let root = super::autorun::root(app)?;
+    let bridge = super::ai_bridge::running_bridge(app);
     // Each AI tool's own "always allow" for db_query follows the active
     // environment: written when the new one runs changes without asking,
     // taken out when it does not. What was done comes back with the list.
     let after = switch_reconciler(root.clone(), working_dir, super::ai_tools::ToolHome::real());
-    let (view, allow) = switch_with(&root, &*secrets.0, &id, bridge.as_deref().map(|b| &b.ctx), after).await?;
-    // Every open screen reads the new environment's data again.
-    {
-        use tauri_specta::Event as _;
-        let _ = crate::events::AutorunEnvironmentChanged { env_id: view.active.clone() }.emit(&app);
-    }
+    let check = || match by {
+        None => Ok(()),
+        Some(_) => crate::ai_bridge::assistant_may_switch(&root, id, crate::app_settings::current().assistant_env_switch),
+    };
+    let (view, allow) =
+        switch_checked_with(&root, &*store, id, bridge.as_deref().map(|b| &b.ctx), check, after).await?;
     let allow = allow.unwrap_or_else(|| {
         vec![crate::commands::ai_tools::AutoApproveOutcome {
             tool: "Your AI tools".to_string(),
@@ -1311,6 +1341,19 @@ pub async fn env_set_active(
             note: "their settings could not be brought in line with this environment - see Settings > Logs".to_string(),
         }]
     });
+    // Every open screen reads the new environment's data again. After an
+    // assistant's switch the window also says who did it, and which AI tools'
+    // settings it could not bring in line (the person's own switch says so
+    // from the answer).
+    {
+        use tauri_specta::Event as _;
+        let allow_failed = match by {
+            None => Vec::new(),
+            Some(_) => allow.iter().filter(|o| !o.applied && !o.note.is_empty()).map(|o| o.tool.clone()).collect(),
+        };
+        let _ = crate::events::AutorunEnvironmentChanged { env_id: view.active.clone(), by_assistant: by.clone(), allow_failed }
+            .emit(app);
+    }
     Ok(EnvSwitched { view, allow })
 }
 

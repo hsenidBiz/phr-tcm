@@ -86,7 +86,7 @@ pub async fn env_copy_autorun(
     let (done, active) = copy_with(&shared()?, &target_id, &source_key, replace).await?;
     if active {
         use tauri_specta::Event as _;
-        let _ = crate::events::AutorunEnvironmentChanged { env_id: target_id }.emit(&app);
+        let _ = crate::events::AutorunEnvironmentChanged { env_id: target_id, by_assistant: None, allow_failed: Vec::new() }.emit(&app);
     }
     Ok(done)
 }

@@ -20,6 +20,16 @@ pub fn set_close_to_tray(on: bool) -> Result<AppSettings, String> {
     })
 }
 
+/// Whether an assistant may switch to a test environment. Read when it asks.
+#[tauri::command]
+#[specta::specta]
+pub fn set_assistant_env_switch(on: bool) -> Result<AppSettings, String> {
+    app_settings::update(|s| s.assistant_env_switch = on).map_err(|e| {
+        crate::applog::warn(format!("saving the environment switching setting failed: {e}"));
+        "The setting could not be saved. Settings → Logs has the details.".to_string()
+    })
+}
+
 /// The folder of the Playwright automation clone scripts export into.
 #[tauri::command]
 #[specta::specta]

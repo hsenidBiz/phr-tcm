@@ -158,6 +158,8 @@ pub const AUTORUN_TOOLS: &[&str] = &[
     "set_autorun_order",
     "propose_accounts",
     "set_account_lookup",
+    "list_environments",
+    "switch_environment",
     "sync_account_passwords",
     "search_database_logins",
     "add_database_logins",

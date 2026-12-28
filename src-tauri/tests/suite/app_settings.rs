@@ -35,6 +35,7 @@ fn a_missing_file_is_the_defaults() {
             page_size: DEFAULT_PAGE,
             autorun_browsers: 5,
             skill_folders: Vec::new(),
+            assistant_env_switch: true,
         }
     );
 }
@@ -74,6 +75,7 @@ fn missing_fields_take_their_defaults_and_unknown_fields_are_ignored() {
             page_size: DEFAULT_PAGE,
             autorun_browsers: 5,
             skill_folders: Vec::new(),
+            assistant_env_switch: true,
         }
     );
 }
@@ -101,6 +103,7 @@ fn saved_settings_read_back() {
         page_size: PageSize { width: 1920, height: 1080 },
         autorun_browsers: 3,
         skill_folders: Vec::new(),
+        assistant_env_switch: true,
     };
     save(d.path(), &s).unwrap();
     assert_eq!(load(d.path()), s);

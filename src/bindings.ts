@@ -1857,6 +1857,8 @@ export const commands = {
 	skillFoldersSetEnabled: (path: string, on: boolean) => typedError<AppSettings, string>(__TAURI_INVOKE("skill_folders_set_enabled", { path, on })),
 	/**  Whether closing the main window keeps the app running in the tray. */
 	setCloseToTray: (on: boolean) => typedError<AppSettings, string>(__TAURI_INVOKE("set_close_to_tray", { on })),
+	/**  Whether an assistant may switch to a test environment. Read when it asks. */
+	setAssistantEnvSwitch: (on: boolean) => typedError<AppSettings, string>(__TAURI_INVOKE("set_assistant_env_switch", { on })),
 	/**
 	 *  Whether experimental features are shown. Hiding them removes nothing:
 	 *  installed skills stay on disk and come back when it is turned on again.
@@ -3498,6 +3500,11 @@ export type AppSettings = {
 	 *  (`skill_folders`). A bad stored list reads as empty.
 	 */
 	skill_folders?: SkillFolder[],
+	/**
+	 *  "Let the assistant switch environments" (to test environments only).
+	 *  On unless the person turns it off; no tool changes it.
+	 */
+	assistant_env_switch?: boolean,
 };
 
 /**
@@ -3698,6 +3705,13 @@ export type AutorunDiscoveryChanged = {
  */
 export type AutorunEnvironmentChanged = {
 	env_id: string,
+	/**  The label of the assistant that switched; `None` when the person did. */
+	by_assistant: string | null,
+	/**
+	 *  The AI tools whose own "always allow" could not be made to match
+	 *  after an assistant's switch. Empty for the person's own.
+	 */
+	allow_failed: string[],
 };
 
 /**

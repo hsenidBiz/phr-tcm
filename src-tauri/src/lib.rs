@@ -476,6 +476,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             skill_folders::skill_folders_remove,
             skill_folders::skill_folders_set_enabled,
             app_settings::set_close_to_tray,
+            app_settings::set_assistant_env_switch,
             app_settings::set_experimental,
             app_settings::set_playwright_clone,
             pw_rules::pw_rules_status,

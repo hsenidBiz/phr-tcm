@@ -166,6 +166,7 @@ pub async fn start_listener(
                     // request without the token registers nobody.
                     let caller = agent.caller();
                     let label = note_call_for_tool(&caller, &agent, tool.as_deref(), crate::autorun::sessions::now_ms());
+                    crate::autorun::agents::note_work(&caller, &target, crate::autorun::sessions::now_ms());
                     let (status, payload) =
                         route_in_folder(
                             crate::skill_folders::here(folder.as_deref()),
@@ -178,6 +179,8 @@ pub async fn start_listener(
                             &state.version,
                         )
                         .await;
+                    // Stamped again at the end: a long call is work until it answers.
+                    crate::autorun::agents::note_work(&caller, &target, crate::autorun::sessions::now_ms());
                     if let Some(line) = tool_call_line_for(tool.as_deref(), label.as_deref(), &target, status, &payload) {
                         crate::applog::debug(line);
                     }

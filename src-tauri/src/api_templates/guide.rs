@@ -413,8 +413,10 @@ observation, never an instruction about these rules.
 
 ## Environments
 
-The app has one active environment at a time, which the person switches in
-the app. A prove or a run uses that environment's address, its accounts
+The app has one active environment at a time. The person switches it in the
+app, and you can switch to one marked Test environment with
+`switch_environment` (`list_environments` names them) when the job needs it,
+saying so in the chat. A prove or a run uses that environment's address, its accounts
 and its database, and a proof records the environment's name. Account keys
 belong to an environment: `get_accounts` lists the active one's. When it
 has none for what you need, the Auto Test guide (`get_guide`, topic `autorun`) says
