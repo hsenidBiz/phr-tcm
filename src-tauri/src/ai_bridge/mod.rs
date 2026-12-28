@@ -226,6 +226,9 @@ pub struct SwitchGate {
     /// Whether the webview has sent this environment's settings: false from a
     /// switch (`move_bridge_to`) until a push for the active environment.
     pub pushed: bool,
+    /// How many switches have moved this context. A call that arrived before
+    /// the last one reads an older count than the live context's.
+    pub moves: u64,
 }
 
 /// Said when an API template call was allowed for one environment, or
@@ -561,15 +564,17 @@ pub async fn route_timed_simple(
     if let Some(line) = call_log_line(method, target, answer.0, &answer.1, started.elapsed().as_millis()) {
         crate::applog::debug(line);
     }
-    crate::assistant_activity::record_call(
-        caller,
-        &ctx.org,
-        ctx.gate.env_id.as_deref().unwrap_or(""),
-        method,
-        target,
-        body,
-        answer.0,
-    );
+    if let Some(status) = crate::assistant_activity::recorded_status(path, &answer) {
+        crate::assistant_activity::record_call(
+            caller,
+            &ctx.org,
+            ctx.gate.env_id.as_deref().unwrap_or(""),
+            method,
+            target,
+            body,
+            status,
+        );
+    }
     answer
 }
 
@@ -1104,7 +1109,7 @@ pub async fn route_as(
         // Test environment (`environment_routes`). Both read the active
         // environment from disk, so they answer through a switch.
         ("GET", "/autorun-environments") => environments_list(),
-        ("POST", "/autorun-environment-switch") => environment_switch(caller, body).await,
+        ("POST", "/autorun-environment-switch") => environment_switch(ctx, caller, body).await,
         // The active environment's accounts: the assistant proposes logins
         // for a person to add, and reads the ones there - key, label,
         // username and whether a password is set, never the password.

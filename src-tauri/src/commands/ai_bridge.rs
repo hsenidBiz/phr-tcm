@@ -211,12 +211,12 @@ pub fn switch_settled(slot: &std::sync::Mutex<BridgeContext>, id: &str) -> bool 
 struct AppEnvSwitchHost(tauri::AppHandle);
 
 impl crate::ai_bridge::EnvSwitchHost for AppEnvSwitchHost {
-    fn switch(&self, id: String, by: String) -> crate::ai_bridge::HostFuture<'_, Result<(), String>> {
+    fn switch(&self, id: String, asked: crate::ai_bridge::SwitchAsked) -> crate::ai_bridge::HostFuture<'_, Result<(), String>> {
         Box::pin(async move {
             // The repository whose AI tool settings follow the environment.
             let working_dir = running_bridge(&self.0)
                 .and_then(|s| s.ctx.lock().unwrap_or_else(|e| e.into_inner()).working_dir.clone());
-            super::environments::switch_app(&self.0, &id, Some(by), working_dir).await.map(|_| ())
+            super::environments::switch_app(&self.0, &id, Some(asked), working_dir).await.map(|_| ())
         })
     }
 
@@ -304,6 +304,11 @@ pub fn running_bridge(app: &tauri::AppHandle) -> Option<SharedBridge> {
 /// environment is the context's own is there none to keep, and then the
 /// push's are taken (writes still off). "Without asking" is never the
 /// webview's to say: it is the active environment's own, read here.
+///
+/// After a switch, a push for the new environment settles it (`pushed`) only
+/// once it names that environment's own database, or none: one naming another
+/// still holds the last environment's, and until then it turns no write on and
+/// the context keeps the database the switch gave it.
 pub fn push_context_with(
     slot: &std::sync::Mutex<BridgeContext>,
     root: Option<&std::path::Path>,
@@ -320,7 +325,19 @@ pub fn push_context_with(
     });
     let its_own = !env_id.is_empty() && active.as_ref().is_some_and(|e| e.id == env_id);
     next.gate = ctx.gate.clone();
-    if its_own {
+    // Moved by a switch, and no push for where it moved has settled it yet.
+    let awaiting = ctx.gate.moves > 0 && !ctx.gate.pushed;
+    let stale_db = awaiting
+        && next
+            .db_id
+            .as_deref()
+            .is_some_and(|db| !db.is_empty() && active.as_ref().is_some_and(|e| e.db_id != db));
+    if its_own && stale_db {
+        next.gate.env_id = Some(env_id.to_string());
+        next.db_id = ctx.db_id.clone();
+        next.db_writes = false;
+        next.api_writes = false;
+    } else if its_own {
         next.gate.env_id = Some(env_id.to_string());
         next.gate.pushed = true;
         if next.gate.holds > 0 {

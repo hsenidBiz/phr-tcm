@@ -460,6 +460,7 @@ pub fn move_bridge_to(
         ctx.gate.env_id = Some(env.id.clone());
         // Not settled until the webview pushes for it (`switch_settled`).
         ctx.gate.pushed = false;
+        ctx.gate.moves += 1;
         ctx.db_no_ask = env.db_auto_approve;
         // As the webview's switch does: a database that is not set up any
         // more is no database.
@@ -491,16 +492,29 @@ pub async fn switch_with<T: Send + 'static>(
     bridge: Option<&Mutex<BridgeContext>>,
     after: impl FnOnce() -> T + Send + 'static,
 ) -> Result<(EnvListView, Option<T>), String> {
-    switch_checked_with(root, store, id, bridge, || Ok(()), after).await
+    switch_slots(root, store, id, bridge, true, || Ok(()), after).await
 }
 
-/// `switch_with`, with a last `check` of the caller's own: run once no browser,
-/// run or template can start, right before anything moves.
+/// `switch_with` for an assistant. It does not wait on a browser in use
+/// (main's lock is only tried briefly, as the others are), and its `check`
+/// runs with every lock of the switch held, right before anything moves.
 pub async fn switch_checked_with<T: Send + 'static>(
     root: &Path,
     store: &dyn SecretStore,
     id: &str,
     bridge: Option<&Mutex<BridgeContext>>,
+    check: impl FnOnce() -> Result<(), String>,
+    after: impl FnOnce() -> T + Send + 'static,
+) -> Result<(EnvListView, Option<T>), String> {
+    switch_slots(root, store, id, bridge, false, check, after).await
+}
+
+async fn switch_slots<T: Send + 'static>(
+    root: &Path,
+    store: &dyn SecretStore,
+    id: &str,
+    bridge: Option<&Mutex<BridgeContext>>,
+    wait_for_main: bool,
     check: impl FnOnce() -> Result<(), String>,
     after: impl FnOnce() -> T + Send + 'static,
 ) -> Result<(EnvListView, Option<T>), String> {
@@ -511,7 +525,11 @@ pub async fn switch_checked_with<T: Send + 'static>(
     // briefly: one that stays taken is a replay, a batch or an open under
     // way, and the switch is refused at once rather than after it.
     let _opening = crate::commands::autorun_slots::opening().write().await;
-    let slots = crate::commands::autorun::lock_every_slot().await;
+    let slots = if wait_for_main {
+        crate::commands::autorun::lock_every_slot().await
+    } else {
+        crate::commands::autorun::lock_every_slot_briefly().await
+    };
     if slots.busy {
         return Err(SWITCH_BUSY.to_string());
     }
@@ -520,11 +538,11 @@ pub async fn switch_checked_with<T: Send + 'static>(
     // that started between the look in `refuse_switch` and the write would
     // otherwise sign in to one environment and finish in another.
     let run_slot = crate::api_templates::runner::claim().ok_or_else(|| SWITCH_TEMPLATE_RUNNING.to_string())?;
-    check()?;
     // The writes in flight finish first; one that starts after sees the new
     // environment. No store write happens inside this lock (see `switch_lock`).
     let file = {
         let _switching = crate::autorun::roots::switch_lock().write().unwrap_or_else(|e| e.into_inner());
+        check()?;
         move_bridge_to(root, store, id, bridge)?
     };
     // The hold `move_bridge_to` took ends when this does, however it ends.
@@ -1310,14 +1328,15 @@ pub async fn env_set_active(
     switch_app(&app, &id, None, working_dir).await
 }
 
-/// The switch in the app, for the person's Environment card (`by` is `None`)
-/// and for an assistant's `switch_environment` (`by` is its label). An
-/// assistant's is also refused by the person's toggle and by an environment
-/// not marked as a test one, both read at the moment of the switch.
+/// The switch in the app, for the person's Environment card (`assistant` is
+/// `None`) and for an assistant's `switch_environment`. An assistant's does
+/// not wait on a browser in use, and is refused at the moment of the switch
+/// when anyone has switched meanwhile, another assistant is working, the
+/// person's toggle is off or the environment is not marked as a test one.
 pub async fn switch_app(
     app: &tauri::AppHandle,
     id: &str,
-    by: Option<String>,
+    assistant: Option<crate::ai_bridge::SwitchAsked>,
     working_dir: Option<String>,
 ) -> Result<EnvSwitched, String> {
     use tauri::Manager;
@@ -1328,12 +1347,17 @@ pub async fn switch_app(
     // environment: written when the new one runs changes without asking,
     // taken out when it does not. What was done comes back with the list.
     let after = switch_reconciler(root.clone(), working_dir, super::ai_tools::ToolHome::real());
-    let check = || match by {
-        None => Ok(()),
-        Some(_) => crate::ai_bridge::assistant_may_switch(&root, id, crate::app_settings::current().assistant_env_switch),
+    let live = bridge.as_deref().map(|b| &b.ctx);
+    let (view, allow) = match &assistant {
+        None => switch_with(&root, &*store, id, live, after).await?,
+        Some(asked) => {
+            let check = || {
+                let allowed = crate::app_settings::current().assistant_env_switch;
+                crate::ai_bridge::assistant_switch_check(&root, id, allowed, asked, live)
+            };
+            switch_checked_with(&root, &*store, id, live, check, after).await?
+        }
     };
-    let (view, allow) =
-        switch_checked_with(&root, &*store, id, bridge.as_deref().map(|b| &b.ctx), check, after).await?;
     let allow = allow.unwrap_or_else(|| {
         vec![crate::commands::ai_tools::AutoApproveOutcome {
             tool: "Your AI tools".to_string(),
@@ -1347,11 +1371,12 @@ pub async fn switch_app(
     // from the answer).
     {
         use tauri_specta::Event as _;
-        let allow_failed = match by {
+        let by_assistant = assistant.map(|a| a.by);
+        let allow_failed = match by_assistant {
             None => Vec::new(),
             Some(_) => allow.iter().filter(|o| !o.applied && !o.note.is_empty()).map(|o| o.tool.clone()).collect(),
         };
-        let _ = crate::events::AutorunEnvironmentChanged { env_id: view.active.clone(), by_assistant: by.clone(), allow_failed }
+        let _ = crate::events::AutorunEnvironmentChanged { env_id: view.active.clone(), by_assistant, allow_failed }
             .emit(app);
     }
     Ok(EnvSwitched { view, allow })

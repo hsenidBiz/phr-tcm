@@ -351,6 +351,11 @@ async fn tools_says_no_ask_only_with_the_environments_choice_and_writes_on() {
     }
 }
 
+/// What the webview pushes once it has taken up QA: QA's own database.
+fn pushed_for_qa() -> BridgeContext {
+    BridgeContext { db_id: Some("qa-read".into()), ..pushed() }
+}
+
 // ------------------------------------------------- holding writes off
 
 /// A push for the new environment can land while the switch is still
@@ -370,7 +375,7 @@ async fn a_push_for_the_new_environment_during_the_allow_file_update_waits_for_i
     let during = {
         let (ctx, root, qa) = (Arc::clone(&ctx), root.clone(), qa.clone());
         move || {
-            push_context_with(&ctx, Some(&root), pushed(), &qa);
+            push_context_with(&ctx, Some(&root), pushed_for_qa(), &qa);
             let c = ctx.lock().unwrap().clone();
             (c.db_writes, c.api_writes)
         }
@@ -393,7 +398,7 @@ async fn the_hold_ends_even_when_the_allow_file_update_fails() {
         .await
         .unwrap();
     assert_eq!(seen, None, "the answer says it did not finish");
-    push_context_with(&ctx, Some(&root), pushed(), &qa);
+    push_context_with(&ctx, Some(&root), pushed_for_qa(), &qa);
     assert!(ctx.lock().unwrap().db_writes, "nothing is held any more");
 }
 

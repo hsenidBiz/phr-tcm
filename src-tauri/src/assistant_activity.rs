@@ -121,6 +121,21 @@ pub fn caller_label(caller: &Caller) -> String {
         .unwrap_or_else(|| DEFAULT_LABEL.to_string())
 }
 
+/// The status the timeline takes a call's outcome from, or None for a call it
+/// records nothing of. A switch of environment says in its answer whether it
+/// `switched`: one that landed is accepted whatever its status (another may
+/// have overtaken it), and an environment that was already active is nothing.
+pub fn recorded_status(path: &str, answer: &(u16, String)) -> Option<u16> {
+    if path != "/autorun-environment-switch" {
+        return Some(answer.0);
+    }
+    match serde_json::from_str::<serde_json::Value>(&answer.1).ok().and_then(|v| v["switched"].as_bool()) {
+        Some(true) => Some(200),
+        Some(false) => None,
+        None => Some(answer.0),
+    }
+}
+
 /// Records one answered bridge call, when the table names it.
 pub fn record_call(caller: &Caller, org: &str, env: &str, method: &str, target: &str, body: &str, status: u16) {
     let path = target.split_once('?').map(|(p, _)| p).unwrap_or(target);

@@ -13,12 +13,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use v2_lib::ai_bridge::{
-    environment_switch_with, environments_answer, route, BridgeContext, EnvSwitchHost, HostFuture,
-    ENVIRONMENT_MOVED,
+    assistant_switch_check, environment_switch_with, environments_answer, route, BridgeContext, EnvSwitchHost,
+    HostFuture, SwitchAsked, ENVIRONMENT_MOVED, SWITCHED_MEANWHILE,
 };
 use v2_lib::autorun::agents::{self, AgentHeaders, AgentKey, Caller, OTHER_WORKING_MS};
 use v2_lib::commands::ai_bridge::{push_context_with, release_writes, switch_settled};
-use v2_lib::commands::environments::{move_bridge_to, SWITCH_BROWSER_SIGNED_IN, SWITCH_SUPERVISED_OPEN};
+use v2_lib::assistant_activity::recorded_status;
+use v2_lib::autorun::slots::SlotNo;
+use v2_lib::commands::autorun::hold_slot;
+use v2_lib::commands::autorun_slots::opening;
+use v2_lib::commands::environments::{
+    move_bridge_to, switch_checked_with, switch_with, SWITCH_BROWSER_SIGNED_IN, SWITCH_BUSY, SWITCH_SUPERVISED_OPEN,
+};
 use v2_lib::db::credentials::MemoryStore;
 use v2_lib::environments::{active_id, load_or_init, save_env, set_active, Environment};
 
@@ -88,9 +94,9 @@ impl Host {
 }
 
 impl EnvSwitchHost for Host {
-    fn switch(&self, id: String, by: String) -> HostFuture<'_, Result<(), String>> {
+    fn switch(&self, id: String, asked: SwitchAsked) -> HostFuture<'_, Result<(), String>> {
         Box::pin(async move {
-            self.asked.lock().unwrap().push((id.clone(), by));
+            self.asked.lock().unwrap().push((id.clone(), asked.by));
             if let Some(why) = self.refuse {
                 return Err(why.to_string());
             }
@@ -121,7 +127,7 @@ fn now() -> u64 {
 
 async fn switch(host: &Host, who: &Caller, root: &Path, allowed: bool, name: &str) -> (u16, String) {
     let body = json!({ "name": name }).to_string();
-    environment_switch_with(host, who, root, allowed, SHORT, &body).await
+    environment_switch_with(host, who, root, allowed, 0, SHORT, &body).await
 }
 
 fn parsed(body: &str) -> Value {
@@ -164,9 +170,9 @@ fn lists_names_and_flags_only() {
 #[tokio::test]
 async fn switches_by_name_ignoring_case_and_spaces() {
     let _a = crate::serial::agents();
-    agents::clear();
     let r = three();
     let host = Host::new(&r.path);
+    agents::clear();
     let me = caller('a', None);
     let label = connect(&me, now());
     let (status, body) = switch(&host, &me, &r.path, true, "  qa east ").await;
@@ -246,8 +252,9 @@ async fn refused_while_another_assistant_works() {
 #[tokio::test]
 async fn not_refused_for_its_own_subagents_a_quiet_one_or_a_mere_poll() {
     let _a = crate::serial::agents();
-    agents::clear();
     let r = three();
+    let host = Host::new(&r.path);
+    agents::clear();
     let me = caller('a', None);
     let t = now();
     connect(&me, t);
@@ -267,7 +274,6 @@ async fn not_refused_for_its_own_subagents_a_quiet_one_or_a_mere_poll() {
         agents::note_work(&poller, path, t);
     }
     assert_eq!(agents::other_working(&me, t), None);
-    let host = Host::new(&r.path);
     let (status, body) = switch(&host, &me, &r.path, true, "QA East").await;
     assert_eq!(status, 200, "{body}");
 }
@@ -333,7 +339,7 @@ async fn waits_until_the_window_has_sent_the_new_settings() {
     let body = json!({ "name": "QA East" }).to_string();
     let started = std::time::Instant::now();
     let (status, out) =
-        environment_switch_with(&*host, &Caller::Default, &r.path, true, Duration::from_secs(5), &body).await;
+        environment_switch_with(&*host, &Caller::Default, &r.path, true, 0, Duration::from_secs(5), &body).await;
     assert_eq!(status, 200, "{out}");
     assert!(started.elapsed() >= Duration::from_millis(250));
     assert!(!out.contains("caught up"), "{out}");
@@ -383,9 +389,12 @@ fn the_toggle_and_the_test_flag_are_checked_again_at_the_switch() {
 #[tokio::test]
 async fn a_refused_check_stops_the_switch_before_anything_moves() {
     let _root = crate::serial::autorun();
+    let _run = crate::serial::api_template_run();
+    let _held = crate::serial::held_browsers();
+    let _leases = crate::serial::account_leases();
     let r = three();
     let store = MemoryStore::default();
-    let done = v2_lib::commands::environments::switch_checked_with(
+    let done = switch_checked_with(
         &r.path,
         &store,
         &r.qa,
@@ -504,4 +513,275 @@ fn a_settings_file_from_before_the_toggle_reads_as_on() {
     let s = v2_lib::app_settings::load(dir.path());
     assert!(s.beta_updates && s.assistant_env_switch);
     assert!(v2_lib::app_settings::AppSettings::default().assistant_env_switch);
+}
+
+// ------------------------------------------------- queued behind the person
+
+/// What the app's host does for an assistant: its own check, then the switch.
+async fn assistants_switch(
+    root: &Path,
+    store: &MemoryStore,
+    id: &str,
+    ctx: &Mutex<BridgeContext>,
+    moves: u64,
+    ran: &Arc<AtomicBool>,
+) -> Result<(), String> {
+    let asked = SwitchAsked { by: "Assistant 1".into(), caller: caller('a', None), moves };
+    let ran = Arc::clone(ran);
+    switch_checked_with(
+        root,
+        store,
+        id,
+        Some(ctx),
+        || assistant_switch_check(root, id, true, &asked, Some(ctx)),
+        move || ran.store(true, Ordering::SeqCst),
+    )
+    .await
+    .map(|_| ())
+}
+
+async fn persons_switch(root: &Path, store: &MemoryStore, id: &str, ctx: &Mutex<BridgeContext>) -> Result<(), String> {
+    switch_with(root, store, id, Some(ctx), || {}).await.map(|_| ())
+}
+
+/// Polled once or for a moment, and still waiting.
+async fn pending<F: std::future::Future + Unpin>(f: &mut F) {
+    assert!(tokio::time::timeout(Duration::from_millis(100), f).await.is_err(), "it did not wait");
+}
+
+macro_rules! switching_locks {
+    () => {
+        let _a = crate::serial::agents();
+        let _root = crate::serial::autorun();
+        let _run = crate::serial::api_template_run();
+        let _held = crate::serial::held_browsers();
+        let _leases = crate::serial::account_leases();
+        agents::clear();
+    };
+}
+
+/// An assistant's switch queued behind the person's one does not undo it,
+/// also when the person went away and came back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_assistant_switch_gives_way_to_the_persons() {
+    switching_locks!();
+    for back in [false, true] {
+        let r = three();
+        let store = MemoryStore::default();
+        let ctx = Mutex::new(BridgeContext::default());
+        let ran = Arc::new(AtomicBool::new(false));
+        let moves = ctx.lock().unwrap().gate.moves;
+        let main = hold_slot(SlotNo::MAIN).await;
+
+        let away = persons_switch(&r.path, &store, &r.live, &ctx);
+        tokio::pin!(away);
+        pending(&mut away).await;
+        let second = if back { r.default.clone() } else { r.live.clone() };
+        let again = persons_switch(&r.path, &store, &second, &ctx);
+        tokio::pin!(again);
+        pending(&mut again).await;
+        // Its wait for main's lock is brief, so it queues behind the
+        // person's on the opening lock.
+        let theirs = assistants_switch(&r.path, &store, &r.qa, &ctx, moves, &ran);
+        tokio::pin!(theirs);
+        pending(&mut theirs).await;
+
+        drop(main);
+        let (a, b, c) = tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(away, again, theirs) })
+            .await
+            .expect("a switch hung");
+        assert_eq!((a, b), (Ok(()), Ok(())));
+        assert_eq!(c, Err(SWITCHED_MEANWHILE.to_string()), "back: {back}");
+        assert_eq!(active_id(&r.path).unwrap(), second);
+        assert!(!ran.load(Ordering::SeqCst), "the assistant's allow files were touched");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_persons_switch_queued_behind_an_assistants_has_the_last_word() {
+    switching_locks!();
+    let r = three();
+    let store = MemoryStore::default();
+    let ctx = Mutex::new(BridgeContext::default());
+    let ran = Arc::new(AtomicBool::new(false));
+    let reading = opening().try_read().expect("no switch is going");
+
+    let theirs = assistants_switch(&r.path, &store, &r.qa, &ctx, 0, &ran);
+    tokio::pin!(theirs);
+    pending(&mut theirs).await;
+    let person = persons_switch(&r.path, &store, &r.live, &ctx);
+    tokio::pin!(person);
+    pending(&mut person).await;
+
+    drop(reading);
+    let (a, b) = tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(theirs, person) })
+        .await
+        .expect("a switch hung");
+    assert_eq!((a, b), (Ok(()), Ok(())));
+    assert_eq!(active_id(&r.path).unwrap(), r.live);
+    assert_eq!(ctx.lock().unwrap().gate.moves, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_assistant_does_not_wait_for_a_main_browser_in_use() {
+    switching_locks!();
+    let r = three();
+    let store = MemoryStore::default();
+    let ctx = Mutex::new(BridgeContext::default());
+    let ran = Arc::new(AtomicBool::new(false));
+    let main = hold_slot(SlotNo::MAIN).await;
+    let answered = tokio::time::timeout(
+        Duration::from_secs(5),
+        assistants_switch(&r.path, &store, &r.qa, &ctx, 0, &ran),
+    )
+    .await
+    .expect("the assistant's switch waited for main");
+    assert_eq!(answered, Err(SWITCH_BUSY.to_string()));
+    assert_eq!(active_id(&r.path).unwrap(), r.default);
+    drop(main);
+}
+
+/// Asked again at the moment of the switch.
+#[test]
+fn the_switchs_own_check_asks_who_is_working_again() {
+    let _a = crate::serial::agents();
+    let r = three();
+    agents::clear();
+    let asked = SwitchAsked { by: "Assistant 1".into(), caller: caller('a', None), moves: 0 };
+    assert_eq!(assistant_switch_check(&r.path, &r.qa, true, &asked, None), Ok(()));
+    let other = caller('b', None);
+    let label = connect(&other, now());
+    agents::note_work(&other, "/autorun-try", now());
+    assert!(assistant_switch_check(&r.path, &r.qa, true, &asked, None).unwrap_err().contains(&label));
+    agents::clear();
+}
+
+// ------------------------------------------- a push with the old database
+
+#[test]
+fn a_push_holding_the_previous_database_does_not_settle_the_switch() {
+    let _root = crate::serial::autorun();
+    let r = three();
+    let store = MemoryStore::default();
+    let push = |db: Option<&str>| BridgeContext {
+        db_id: db.map(str::to_string),
+        db_writes: true,
+        api_writes: true,
+        ..BridgeContext::default()
+    };
+    for right in [Some("qa-read"), None] {
+        set_active(&r.path, &r.default).unwrap();
+        let ctx = Mutex::new(BridgeContext::default());
+        push_context_with(&ctx, Some(&r.path), push(Some("dev-login")), &r.default);
+        move_bridge_to(&r.path, &store, &r.qa, Some(&ctx)).unwrap();
+
+        // While held, and after: the new id with the old database.
+        for held in [true, false] {
+            if !held {
+                release_writes(&ctx);
+            }
+            push_context_with(&ctx, Some(&r.path), push(Some("dev-login")), &r.qa);
+            assert!(!switch_settled(&ctx, &r.qa), "held: {held}");
+            let now = ctx.lock().unwrap().clone();
+            assert!(!now.gate.pushed && !now.db_writes && !now.api_writes, "held: {held}");
+            assert_eq!(now.db_id.as_deref(), Some("qa-read"), "held: {held}");
+        }
+        assert!(!ctx.lock().unwrap().db_writes, "the release turned a write on");
+
+        push_context_with(&ctx, Some(&r.path), push(right), &r.qa);
+        assert!(switch_settled(&ctx, &r.qa), "{right:?}");
+        let now = ctx.lock().unwrap().clone();
+        assert!(now.db_writes && now.api_writes);
+        assert_eq!(now.db_id.as_deref(), right);
+
+        // Settled: the person may pick another database on the card.
+        push_context_with(&ctx, Some(&r.path), push(Some("dev-login")), &r.qa);
+        assert!(switch_settled(&ctx, &r.qa));
+        assert_eq!(ctx.lock().unwrap().db_id.as_deref(), Some("dev-login"));
+    }
+}
+
+// ------------------------------------------------------- what counts as work
+
+#[test]
+fn listing_the_environments_or_asking_to_switch_is_not_work_by_itself() {
+    let _a = crate::serial::agents();
+    agents::clear();
+    let other = caller('b', None);
+    connect(&other, now());
+    for path in ["/autorun-environments", "/autorun-environment-switch"] {
+        agents::note_work(&other, path, now());
+        let _going = agents::working(&other, path, now());
+        assert_eq!(agents::other_working(&caller('a', None), now()), None, "{path}");
+    }
+    agents::clear();
+}
+
+/// A switch counts once it has landed, and not when it was refused.
+#[tokio::test]
+async fn a_switch_is_work_only_when_it_lands() {
+    let _a = crate::serial::agents();
+    let r = three();
+    let mut host = Host::new(&r.path);
+    host.refuse = Some("no");
+    agents::clear();
+    let me = caller('a', None);
+    let other = caller('b', None);
+    connect(&me, now());
+    assert_eq!(switch(&host, &me, &r.path, true, "QA East").await.0, 409);
+    assert_eq!(agents::other_working(&other, now()), None);
+    host.refuse = None;
+    assert_eq!(switch(&host, &me, &r.path, true, "QA East").await.0, 200);
+    assert!(agents::other_working(&other, now()).is_some());
+    agents::clear();
+}
+
+#[test]
+fn a_connector_with_no_id_is_another_assistant_to_one_with_an_id() {
+    let _a = crate::serial::agents();
+    agents::clear();
+    let me = caller('a', None);
+    agents::note_work(&Caller::Default, "/tools", now());
+    assert_eq!(agents::other_working(&me, now()), None);
+    agents::note_work(&Caller::Default, "/autorun-try", now());
+    assert_eq!(agents::other_working(&me, now()).as_deref(), Some("Another assistant"));
+    assert_eq!(agents::other_working(&Caller::Default, now()), None);
+    assert_eq!(agents::other_working(&me, now() + OTHER_WORKING_MS + 1_000), None);
+    agents::clear();
+}
+
+#[test]
+fn a_call_still_going_is_work_however_long_ago_it_began() {
+    let _a = crate::serial::agents();
+    agents::clear();
+    let me = caller('a', None);
+    let other = caller('b', None);
+    let label = connect(&other, now());
+    for who in [&other, &Caller::Default] {
+        let long_ago = now().saturating_sub(10 * OTHER_WORKING_MS);
+        let going = agents::working(who, "/autorun-replay", long_ago);
+        let later = now() + 10 * OTHER_WORKING_MS;
+        let said = agents::other_working(&me, later);
+        assert_eq!(said.as_deref(), Some(if who == &other { label.as_str() } else { "Another assistant" }));
+        drop(going);
+        // Its end is work too, and after that it goes quiet.
+        assert!(agents::other_working(&me, now()).is_some());
+        assert_eq!(agents::other_working(&me, later), None);
+        agents::clear();
+        connect(&other, now());
+    }
+    agents::clear();
+}
+
+// ---------------------------------------------------------------- activity
+
+#[test]
+fn the_timeline_takes_a_switch_from_what_the_answer_says() {
+    let path = "/autorun-environment-switch";
+    let answer = |status: u16, body: &str| recorded_status(path, &(status, body.to_string()));
+    assert_eq!(answer(200, r#"{"switched":true}"#), Some(200));
+    assert_eq!(answer(409, r#"{"switched":true,"message":"overtaken"}"#), Some(200));
+    assert_eq!(answer(200, r#"{"switched":false}"#), None);
+    assert_eq!(answer(409, "refused"), Some(409));
+    assert_eq!(recorded_status("/autorun-try", &(409, r#"{"switched":false}"#.to_string())), Some(409));
 }

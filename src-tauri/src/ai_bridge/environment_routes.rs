@@ -14,10 +14,21 @@ use crate::environments::{EnvFile, Environment};
 use std::path::Path;
 use std::time::Duration;
 
+/// Who asked for a switch, and what the app was when they did: enough for the
+/// switch to be refused if, by the time it can happen, it should not.
+#[derive(Debug, Clone)]
+pub struct SwitchAsked {
+    /// The assistant's label, for the window.
+    pub by: String,
+    pub caller: Caller,
+    /// The request's own `SwitchGate::moves`.
+    pub moves: u64,
+}
+
 /// What the app does for a switch.
 pub trait EnvSwitchHost: Send + Sync {
-    /// Switch to `id` as the assistant `by`, by the person's own path.
-    fn switch(&self, id: String, by: String) -> HostFuture<'_, Result<(), String>>;
+    /// Switch to `id` for an assistant, by the person's own path.
+    fn switch(&self, id: String, asked: SwitchAsked) -> HostFuture<'_, Result<(), String>>;
     /// Whether the window has sent `id`'s settings and writes are released.
     fn settled(&self, id: &str) -> bool;
 }
@@ -38,6 +49,9 @@ const SETTLE_POLL: Duration = Duration::from_millis(100);
 
 /// Said when the person's toggle is off.
 pub const SWITCHING_TURNED_OFF: &str = "the person turned off switching environments for assistants (\"Let the assistant switch environments\" on the AI Bridge tab) - ask them to switch, or to turn it on";
+
+/// Said when the environment moved between the call and its turn to switch.
+pub const SWITCHED_MEANWHILE: &str = "the environment was switched while this call waited - nothing was changed; call list_environments, and switch again only if the job still needs it";
 
 /// How the caller gets past a refusal about an open browser.
 const CLOSE_YOUR_BROWSER: &str =
@@ -72,6 +86,34 @@ pub fn assistant_may_switch(root: &Path, id: &str, allowed: bool) -> Result<(), 
     }
 }
 
+fn other_is_working(caller: &Caller) -> Result<(), String> {
+    match agents::other_working(caller, crate::autorun::sessions::now_ms()) {
+        Some(other) => Err(format!(
+            "{other} is working in TCM and a switch would move it too - try again when it has finished, or ask the person to switch"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// An assistant's last check, made with every lock of the switch held, right
+/// before anything moves: nobody has switched since the call arrived (the
+/// person wins), the toggle and the test flag still allow it, and no other
+/// assistant has started working. `bridge` is locked only to read its count.
+pub fn assistant_switch_check(
+    root: &Path,
+    id: &str,
+    allowed: bool,
+    asked: &SwitchAsked,
+    bridge: Option<&StdMutex<BridgeContext>>,
+) -> Result<(), String> {
+    let moves = bridge.map(|b| b.lock().unwrap_or_else(|e| e.into_inner()).gate.moves);
+    if moves.is_some_and(|now| now != asked.moves) {
+        return Err(SWITCHED_MEANWHILE.to_string());
+    }
+    assistant_may_switch(root, id, allowed)?;
+    other_is_working(&asked.caller)
+}
+
 /// `GET /autorun-environments`: names and flags only - no id, address,
 /// database or account.
 pub fn environments_answer(root: &Path, allowed: bool) -> (u16, String) {
@@ -96,12 +138,14 @@ pub fn environments_answer(root: &Path, allowed: bool) -> (u16, String) {
 }
 
 /// `POST /autorun-environment-switch`, with the app's side, the toggle and how
-/// long to wait for the window given.
+/// long to wait for the window given. `moves` is the request's own
+/// `SwitchGate::moves`.
 pub async fn environment_switch_with(
     host: &dyn EnvSwitchHost,
     caller: &Caller,
     root: &Path,
     allowed: bool,
+    moves: u64,
     wait: Duration,
     body: &str,
 ) -> (u16, String) {
@@ -130,30 +174,28 @@ pub async fn environment_switch_with(
     if let Err(why) = assistant_may_switch(root, &env.id, allowed) {
         return (409, why);
     }
-    if let Some(other) = agents::other_working(caller, crate::autorun::sessions::now_ms()) {
-        return (
-            409,
-            format!("{other} is working in TCM and a switch would move it too - try again when it has finished, or ask the person to switch"),
-        );
+    if let Err(why) = other_is_working(caller) {
+        return (409, why);
     }
     let id = env.id.clone();
-    if let Err(why) = host.switch(id.clone(), crate::assistant_activity::caller_label(caller)).await {
+    let asked = SwitchAsked { by: crate::assistant_activity::caller_label(caller), caller: caller.clone(), moves };
+    if let Err(why) = host.switch(id.clone(), asked).await {
         let way_out = why == SWITCH_SUPERVISED_OPEN || why == SWITCH_BROWSER_SIGNED_IN;
         return (409, if way_out { format!("{why}. {CLOSE_YOUR_BROWSER}") } else { why });
     }
+    agents::note_landed(caller, crate::autorun::sessions::now_ms());
     let started = std::time::Instant::now();
     let caught_up = loop {
         // Another switch may land while this waits: never answer with an
         // environment the app has left.
         match crate::environments::active(root) {
             Ok(now) if now.id != id => {
-                return (
-                    409,
-                    format!(
-                        "TCM switched to {name}, but the environment has since been switched to {} - nothing more was done; call list_environments",
-                        now.name
-                    ),
+                let message = format!(
+                    "TCM switched to {name}, but the environment has since been switched to {} - nothing more was done; call list_environments",
+                    now.name
                 );
+                // `switched`: this call's own switch did land (the timeline reads it).
+                return (409, serde_json::json!({ "environment": now.name, "switched": true, "message": message }).to_string());
             }
             Ok(_) => {}
             Err(e) => return (500, e),
@@ -181,12 +223,12 @@ pub(crate) fn environments_list() -> (u16, String) {
     }
 }
 
-pub(crate) async fn environment_switch(caller: &Caller, body: &str) -> (u16, String) {
+pub(crate) async fn environment_switch(ctx: &BridgeContext, caller: &Caller, body: &str) -> (u16, String) {
     let root = match autorun_root() {
         Ok(r) => r,
         Err(refused) => return refused,
     };
     let Some(host) = ENV_SWITCH_HOST.get() else { return (503, NO_SWITCH_HOST.to_string()) };
     let allowed = crate::app_settings::current().assistant_env_switch;
-    environment_switch_with(&**host, caller, &root, allowed, SWITCH_WAIT, body).await
+    environment_switch_with(&**host, caller, &root, allowed, ctx.gate.moves, SWITCH_WAIT, body).await
 }

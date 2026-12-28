@@ -42,8 +42,35 @@ pub const NAMED_HOLD_MS: u64 = 10 * 60 * 1000;
 pub const OTHER_WORKING_MS: u64 = 120_000;
 
 /// The requests that are not work: a connector reads the tool list (and pings,
-/// and says goodbye) while its assistant sits idle.
-const NOT_WORK: [&str; 3] = ["/tools", "/ping", "/agent-bye"];
+/// and says goodbye) while its assistant sits idle. Nor is listing the
+/// environments, and a switch counts only once it has landed (`note_landed`):
+/// else two assistants asking would refuse each other for ever.
+const NOT_WORK: [&str; 5] =
+    ["/tools", "/ping", "/agent-bye", "/autorun-environments", "/autorun-environment-switch"];
+
+/// What the callers with no agent id (an older connector) are reported as.
+const UNNAMED_WORKER: &str = "Another assistant";
+
+/// One caller's work, apart from `AgentInfo::last_ms`, which every request
+/// moves.
+#[derive(Clone, Copy)]
+struct Work {
+    last_ms: Option<u64>,
+    /// Calls that have not answered yet (`working`).
+    going: u32,
+}
+
+impl Work {
+    const NONE: Work = Work { last_ms: None, going: 0 };
+
+    fn busy(&self, now_ms: u64) -> bool {
+        self.going > 0 || self.last_ms.is_some_and(|at| now_ms.saturating_sub(at) < OTHER_WORKING_MS)
+    }
+}
+
+/// The one record for every caller with no agent id. Taken after the
+/// registry's lock when both are held.
+static UNNAMED: Mutex<Work> = Mutex::new(Work::NONE);
 
 /// How often the app asks whether each agent's process still runs.
 pub const SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
@@ -149,9 +176,7 @@ struct Entry {
     info: AgentInfo,
     /// The sweep has already reported this entry as past its grace.
     grace_reported: bool,
-    /// The last call that was work (`note_work`), apart from `last_ms`,
-    /// which every request moves.
-    last_work_ms: Option<u64>,
+    work: Work,
 }
 
 static REGISTRY: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
@@ -236,36 +261,86 @@ pub fn note_call(caller: &Caller, headers: &AgentHeaders, now_ms: u64) -> Option
                     gone_since_ms: None,
                 },
                 grace_reported: false,
-                last_work_ms: None,
+                work: Work::NONE,
             });
             Some(label)
         }
     }
 }
 
-/// Record that the request `target` of a caller `note_call` has seen was
-/// work: anything but the connector's own housekeeping.
-pub fn note_work(caller: &Caller, target: &str, now_ms: u64) {
-    let path = target.split_once('?').map_or(target, |(p, _)| p);
-    let Caller::Agent(key) = caller else { return };
-    if NOT_WORK.contains(&path) {
-        return;
+/// The work of `caller`: its agent's (when `note_call` has seen it), or the
+/// one record for callers with no id.
+fn with_work(caller: &Caller, f: impl FnOnce(&mut Work)) {
+    match caller {
+        Caller::Agent(key) => {
+            if let Some(e) = registry().iter_mut().find(|e| &e.info.key == key) {
+                f(&mut e.work);
+            }
+        }
+        Caller::Default => f(&mut UNNAMED.lock().unwrap_or_else(|e| e.into_inner())),
     }
-    if let Some(e) = registry().iter_mut().find(|e| &e.info.key == key) {
-        e.last_work_ms = Some(now_ms);
+}
+
+fn is_work(target: &str) -> bool {
+    let path = target.split_once('?').map_or(target, |(p, _)| p);
+    !NOT_WORK.contains(&path)
+}
+
+/// Record that the request `target` was work: anything but `NOT_WORK`.
+pub fn note_work(caller: &Caller, target: &str, now_ms: u64) {
+    if is_work(target) {
+        with_work(caller, |w| w.last_ms = Some(now_ms));
+    }
+}
+
+/// A switch of environment `caller` asked for has landed.
+pub fn note_landed(caller: &Caller, now_ms: u64) {
+    with_work(caller, |w| w.last_ms = Some(now_ms));
+}
+
+/// A call that is being answered: its caller is working until this drops,
+/// and its end is work too.
+pub struct Working(Option<Caller>);
+
+/// `note_work`, and the call counts as going until the answer is dropped.
+pub fn working(caller: &Caller, target: &str, now_ms: u64) -> Working {
+    if !is_work(target) {
+        return Working(None);
+    }
+    with_work(caller, |w| {
+        w.last_ms = Some(now_ms);
+        w.going += 1;
+    });
+    Working(Some(caller.clone()))
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        if let Some(caller) = &self.0 {
+            let now_ms = crate::autorun::sessions::now_ms();
+            with_work(caller, |w| {
+                w.going = w.going.saturating_sub(1);
+                w.last_ms = Some(now_ms);
+            });
+        }
     }
 }
 
 /// The label of a live assistant other than `caller` (and its subagents,
-/// which share its id) that did some work in the last `OTHER_WORKING_MS`.
+/// which share its id) that has a call going or did some work in the last
+/// `OTHER_WORKING_MS`. A caller with an id is also told of one without.
 pub fn other_working(caller: &Caller, now_ms: u64) -> Option<String> {
     let mine = caller.key().map(|k| k.id.as_str());
-    registry()
+    let named = registry()
         .iter()
         .filter(|e| e.info.gone_since_ms.is_none() && Some(e.info.key.id.as_str()) != mine)
-        .filter(|e| e.last_work_ms.is_some_and(|at| now_ms.saturating_sub(at) < OTHER_WORKING_MS))
+        .filter(|e| e.work.busy(now_ms))
         .min_by_key(|e| e.info.number)
-        .map(|e| e.info.label.clone())
+        .map(|e| e.info.label.clone());
+    named.or_else(|| {
+        let unnamed = mine.is_some() && UNNAMED.lock().unwrap_or_else(|e| e.into_inner()).busy(now_ms);
+        unnamed.then(|| UNNAMED_WORKER.to_string())
+    })
 }
 
 /// The entry for one agent, live or gone.
@@ -385,6 +460,7 @@ pub fn sweep(now_ms: u64, alive: &dyn Fn(u32) -> bool) -> Sweep {
 /// Every entry (tests).
 pub fn clear() {
     registry().clear();
+    *UNNAMED.lock().unwrap_or_else(|e| e.into_inner()) = Work::NONE;
 }
 
 /// A call that cannot name its subagent (a tool with no `agent` property)
