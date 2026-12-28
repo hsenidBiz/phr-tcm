@@ -250,6 +250,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             environments::env_save,
             environments::env_remove,
             environments::env_set_active,
+            commands::unsaved_work::set_unsaved_work,
             env_copy::env_copy_choices,
             env_copy::env_copy_autorun,
             env_copy::auto_run_copy_case_plan,
@@ -674,6 +675,7 @@ pub fn run() {
         )
         .manage(Mutex::new(auth::AuthState::default()))
         .manage(updater::UpdateState::default())
+        .manage(commands::unsaved_work::UnsavedWork::default())
         .manage(SubmitCancel::default())
         .manage(commands::ai_bridge::BridgeHandle::default())
         .manage(filewatch::FileWatchState::default())

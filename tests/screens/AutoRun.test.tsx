@@ -646,6 +646,7 @@ test("no path through this screen - load, selection, a supervised run or an unat
     "auto_run_migration_note", // local: reads and clears the one-time notice the per-environment update left in the app's data folder; never ADO
     "get_app_settings", // read-only, local: the run dialog's Pause before each action box
     "pw_rules_status", // read-only, local: whether a Playwright repo is set, for the Playwright-is-needed dialog (also refreshes the assistant's local agent files); never ADO
+    "set_unsaved_work", // local: a flag in memory saying an editor holds unsaved work; never ADO
     "plugin:event|listen", // Tauri's own event subscription - ReplayPane's progress feed
     "plugin:event|unlisten", // the same subscription's cleanup on unmount
   ]);

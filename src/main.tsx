@@ -10,6 +10,7 @@ import "./index.css";
 import ErrorBoundary, { installGlobalErrorLog } from "./components/ErrorBoundary";
 import { hideSplash } from "./lib/splash";
 import { initCache } from "./lib/cache";
+import { clearUnsavedWorkAtStart } from "./lib/unsavedWork";
 
 // refetchOnWindowFocus off: a desktop app loses/regains focus constantly
 // (alt-tab to the browser and back), and the default would refire every
@@ -52,6 +53,10 @@ if (import.meta.env.DEV && import.meta.env.MODE !== "test") {
 // as they did when it was in localStorage. It never rejects; a database
 // that takes too long only costs this launch its head start.
 await Promise.race([initCache(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+
+// A reload starts with nothing unsaved. The main window only: the runner
+// window has no editor, and must not clear what the main one holds.
+if (window.location.hash !== "#runner") clearUnsavedWorkAtStart();
 
 // The compact always-on-top runner opens as a second webview window on the
 // same bundle, routed by hash (see RunTests -> openRunnerWindow). Loaded

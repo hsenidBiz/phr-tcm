@@ -6,6 +6,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import ExecutionOrderDialog from "../../../src/screens/AutoRun/ExecutionOrderDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 afterEach(() => {
   clearMocks();
@@ -222,4 +223,14 @@ test("a suite's order is planned, saved and cleared under the suite's scope", as
   fireEvent.click(screen.getByRole("button", { name: "Save order" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "auto_run_save_order")).toBe(true));
   expect(calls.find((c) => c.cmd === "auto_run_save_order")?.args).toMatchObject({ scope });
+});
+
+test("holds unsaved work once the order is moved, and not before", async () => {
+  mount();
+  await screen.findByText(/Reset: revert/);
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Move #3 up" }));
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Move #3 down" }));
+  expect(unsavedWorkHeld()).toBe(false);
 });

@@ -51,6 +51,7 @@ import {
   type ResultFilter,
 } from "./verdicts";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The result of a successful send - never the "refused" branch, which
  * never has anything to show beyond its own sentence. */
@@ -178,6 +179,8 @@ export default function RunReview(props: {
       const b = baseline[c.case_id];
       return !b || b.verdict !== c.verdict || b.note !== c.note;
     });
+
+  useHoldsUnsavedWork(dirty);
 
   // One script lookup per case, so a step can say WHY it was never checked
   // - the run only recorded outcomes, not the script's own `unchecked`
@@ -792,6 +795,7 @@ export default function RunReview(props: {
 
       {raising && (
         <BugDialog
+          closesOnSwitch
           org={props.org}
           project={props.project}
           testCase={raising.testCase}

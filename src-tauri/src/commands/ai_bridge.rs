@@ -220,6 +220,11 @@ impl crate::ai_bridge::EnvSwitchHost for AppEnvSwitchHost {
         })
     }
 
+    fn unsaved_work(&self) -> bool {
+        use tauri::Manager;
+        self.0.state::<super::unsaved_work::UnsavedWork>().get()
+    }
+
     fn settled(&self, id: &str) -> bool {
         running_bridge(&self.0).is_some_and(|s| switch_settled(&s.ctx, id))
     }

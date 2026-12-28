@@ -21,6 +21,7 @@ import { activeEnvironment, envKeys, loadEnvironments, toInput, useEnvironments 
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** "hr.example.internal" from "https://hr.example.internal/login"; the text
  * itself when it is not an address at all. */
@@ -68,6 +69,12 @@ export default function SiteAddressDialog({
   // No address of its own: the recipe's address AND allowed sites are
   // used, so this environment's own allowed sites would never be read.
   const noAddress = startValue.trim() === "";
+  useHoldsUnsavedWork(
+    env !== undefined &&
+      env !== null &&
+      (startValue.trim() !== (env.start_url ?? "").trim() ||
+        lines(alsoValue).join("\n") !== (env.allowed_origins ?? []).join("\n")),
+  );
 
   const save = useMutation({
     mutationFn: async () => {

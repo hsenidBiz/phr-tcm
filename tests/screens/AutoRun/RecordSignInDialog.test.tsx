@@ -10,6 +10,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { DraftStepView, FieldChoice, RecordingEvent, SignInDraftView } from "../../../src/bindings";
 import { toast } from "../../../src/lib/toast";
 import RecordSignInDialog, { defaultFieldRoles, stepWords } from "../../../src/screens/AutoRun/RecordSignInDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => {
@@ -577,4 +578,13 @@ test("a switch of environment before recording closes without cancelling anythin
   act(() => setActiveEnvId("env-b"));
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(calls).not.toContain("auto_run_record_cancel");
+});
+
+test("a finished recording waiting to be checked is unsaved work", async () => {
+  mount(recorder(), { recipe: RECIPE });
+  const start = await screen.findByRole("button", { name: "Start" });
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(unsavedWorkHeld()).toBe(false);
+  await toReview();
+  expect(unsavedWorkHeld()).toBe(true);
 });

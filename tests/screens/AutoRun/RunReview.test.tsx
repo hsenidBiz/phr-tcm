@@ -11,6 +11,7 @@ import { Toaster } from "../../../src/components/ui/toaster";
 import { afterEach, expect, test, vi } from "vitest";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import RunReview, { stepLabel } from "../../../src/screens/AutoRun/RunReview";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 
@@ -1411,4 +1412,26 @@ test("a switch of environment closes the review, so the run is not saved into th
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(calls).not.toContain("auto_run_save_run");
   localStorage.removeItem("tcm-v2-active-env");
+});
+
+test("holds unsaved work from an edited note until the review is saved", async () => {
+  renderReview(RUN);
+  await screen.findByText(/proposed: failed/i);
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(within(caseCard(201)).getByLabelText("Note for #201"), { target: { value: "wrong label" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save review" }));
+  await waitFor(() => expect(unsavedWorkHeld()).toBe(false));
+});
+
+test("a bug half written in the review is unsaved work, a bug only opened is not", async () => {
+  renderReview(BUG_RUN, { extra: (cmd) => (cmd === "test_cases_by_ids" ? [BUG_CASE] : null) });
+  await screen.findByText("Valid login");
+  fireEvent.click(within(caseCard(201)).getByRole("button", { name: /Raise bug/ }));
+  const title = await screen.findByLabelText("Bug title");
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(title, { target: { value: "Bug: the button is dead" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(unsavedWorkHeld()).toBe(false);
 });

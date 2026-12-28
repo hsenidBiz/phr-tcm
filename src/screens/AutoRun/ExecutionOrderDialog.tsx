@@ -18,6 +18,7 @@ import type { SuiteCase } from "../../lib/suiteOrder";
 import CaseOrderList from "../ManageCases/CaseOrderList";
 import { runScopeOf } from "../../lib/scope";
 import { batchLabel, fetchPlan, pauseLines, planBatches } from "./plan";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 export default function ExecutionOrderDialog({
   org,
@@ -80,6 +81,7 @@ export default function ExecutionOrderDialog({
   }, []);
 
   const unchanged = baseline != null && order.every((c, i) => c.id === baseline[i]);
+  useHoldsUnsavedWork(baseline != null && !unchanged);
 
   /** The list was moved: work out its reset points again. The old lines
    * stay on screen until the answer arrives. */

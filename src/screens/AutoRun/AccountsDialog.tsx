@@ -43,6 +43,7 @@ import { dbReadAccessOn } from "../../lib/mcpTools";
 import { activeEnvironment, envKeys, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 /** The small word over each field, shown only while a row is stacked. */
 const fieldLabel = "block text-xs font-medium text-muted lg:hidden";
@@ -229,6 +230,14 @@ export default function AccountsDialog({
     keys: string[];
     answers: Record<string, boolean>;
   } | null>(null);
+
+  // A switch of environment would lose these: rows edited, added or removed,
+  // and on the Proposed tab the ticks and typed passwords.
+  const rowsChanged =
+    rows !== null &&
+    baseline !== null &&
+    (rows.length !== baseline.length || rows.some((r) => !baseline.some((b) => sameAccount(b, r))));
+  useHoldsUnsavedWork(rowsChanged || picked.size > 0 || Object.values(typed).some((v) => v !== ""));
 
   // What the search box holds, and the logins whose password field the
   // person opened with Set password.

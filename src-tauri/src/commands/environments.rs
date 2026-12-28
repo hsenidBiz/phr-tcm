@@ -1353,7 +1353,8 @@ pub async fn switch_app(
         Some(asked) => {
             let check = || {
                 let allowed = crate::app_settings::current().assistant_env_switch;
-                crate::ai_bridge::assistant_switch_check(&root, id, allowed, asked, live)
+                let unsaved = app.state::<super::unsaved_work::UnsavedWork>().get();
+                crate::ai_bridge::assistant_switch_check(&root, id, allowed, asked, live, unsaved)
             };
             switch_checked_with(&root, &*store, id, live, check, after).await?
         }

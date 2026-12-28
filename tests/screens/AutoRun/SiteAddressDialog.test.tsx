@@ -10,6 +10,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import SiteAddressDialog, { siteHost } from "../../../src/screens/AutoRun/SiteAddressDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => {
@@ -237,4 +238,17 @@ test("a switch of environment closes the dialog, so the typed address is not sav
   act(() => setActiveEnvId("env-other"));
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(commandsSeen).not.toContain("env_save");
+});
+
+test("holds unsaved work only while the address differs from the saved one", async () => {
+  mount(RECIPE);
+  const start = (await screen.findByRole("textbox", { name: "Start address" })) as HTMLInputElement;
+  await waitFor(() => expect(start.value).toBe("https://qa.example.internal/"));
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(start, { target: { value: "https://people.example.org/" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.change(start, { target: { value: "https://qa.example.internal/" } });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(screen.getByRole("textbox", { name: "Also allowed" }), { target: { value: "https://login.example.com" } });
+  expect(unsavedWorkHeld()).toBe(true);
 });

@@ -38,6 +38,7 @@ import ResetNeededPanel from "./ResetNeededPanel";
 import BatchList from "./BatchList";
 import { stoppedAtPause } from "./plan";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 const BROWSERS = [
   { value: "edge", label: "Microsoft Edge" },
@@ -102,10 +103,10 @@ export default function RunPane({
 }) {
   const queryClient = useQueryClient();
 
-  // Where we are in the selection.
   // Between browsers a switch can land, and what has run belongs to the
   // environment it ran in: close without saving.
   useCloseOnEnvironmentChange(onClose);
+  // Where we are in the selection.
   const [idx, setIdx] = useState(0);
   const current = cases[idx] ?? cases[0];
   const caseId = current?.id ?? 0;
@@ -596,6 +597,12 @@ export default function RunPane({
       un.then((f) => f()).catch(() => {});
     };
   }, []);
+
+  // Nothing is on disk until the run ends: what has run or been marked so
+  // far, a pause between batches included, is lost if this pane closes.
+  useHoldsUnsavedWork(
+    records.length > 0 || Object.keys(results).length > 0 || replayedTo > 0 || verdict !== "" || note.trim() !== "",
+  );
 
   /** The verdict in front of the person right now, as a record. */
   const pageErrorsSeen = Object.values(stepPageErrors).reduce((sum, n) => sum + n, 0);

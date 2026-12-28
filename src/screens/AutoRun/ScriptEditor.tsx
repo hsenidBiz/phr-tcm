@@ -47,6 +47,7 @@ import CopyCaseDialog from "./CopyCaseDialog";
 import SetupSection from "./SetupSection";
 import { canPutBack, preconditionText, putBackPreconditions, repairText } from "./preconditionRepairs";
 import { describeAction, sentenceText, UNREADABLE, type Sentence } from "./describeAction";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 const PLACEHOLDER = `[
   {
@@ -254,6 +255,7 @@ function ScriptEditorBody({
     removedPre.length > 0 ||
     removedNeeds.length > 0 ||
     putBack.length > 0;
+  useHoldsUnsavedWork(unsaved);
   const UNSAVED_REASON = "Save or discard your changes first";
 
   const blockedReason = existing.isLoading

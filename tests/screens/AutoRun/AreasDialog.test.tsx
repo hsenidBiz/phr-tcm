@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "../../../src/lib/toast";
 import AreasDialog from "../../../src/screens/AutoRun/AreasDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => {
@@ -770,4 +771,14 @@ test("searching the Record and try as list narrows it to the matching accounts, 
   fireEvent.click(screen.getByRole("option", { name: "Evelyn Perez (001739) (evelyn1)" }));
   await startRecording();
   expect(calls[0]).toEqual(expect.objectContaining({ account: "evelyn1" }));
+});
+
+test("holds unsaved work once something is typed in the record form", async () => {
+  mount((cmd) => (cmd === "auto_run_load_nav" ? { direct_urls: true, modules: [] } : undefined));
+  await openRecordForm();
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(screen.getByRole("textbox", { name: "Area name" }), { target: { value: "Manage Cycle" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(unsavedWorkHeld()).toBe(false);
 });

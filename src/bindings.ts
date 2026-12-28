@@ -483,6 +483,7 @@ export const commands = {
 	envSave: (env: EnvInput) => typedError<EnvListView, string>(__TAURI_INVOKE("env_save", { env })),
 	envRemove: (id: string) => typedError<EnvListView, string>(__TAURI_INVOKE("env_remove", { id })),
 	envSetActive: (id: string, workingDir: string | null) => typedError<EnvSwitched, string>(__TAURI_INVOKE("env_set_active", { id, workingDir })),
+	setUnsavedWork: (open: boolean) => __TAURI_INVOKE<void>("set_unsaved_work", { open }),
 	/**  Where the environment can copy from. */
 	envCopyChoices: (targetId: string) => typedError<CopyChoices, string>(__TAURI_INVOKE("env_copy_choices", { targetId })),
 	/**

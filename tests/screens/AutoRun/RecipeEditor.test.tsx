@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import RecipeEditor from "../../../src/screens/AutoRun/RecipeEditor";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => { clearMocks(); vi.clearAllMocks(); });
@@ -87,4 +88,16 @@ test("the recipe editor no longer shows the Known quirks", async () => {
   expect(screen.getByRole("heading", { name: "Sign-in recipe", level: 2 })).toContainElement(
     screen.getByText("recipe", { selector: "[data-term]" }),
   );
+});
+
+test("holds unsaved work only while the recipe's text differs from the saved one", async () => {
+  mount(RECIPE);
+  const box = (await screen.findByLabelText("Sign-in recipe JSON")) as HTMLTextAreaElement;
+  await waitFor(() => expect(box.value).not.toBe(""));
+  const loaded = box.value;
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(box, { target: { value: `${loaded} ` } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.change(box, { target: { value: loaded } });
+  expect(unsavedWorkHeld()).toBe(false);
 });

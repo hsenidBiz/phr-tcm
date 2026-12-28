@@ -8,6 +8,7 @@ import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { afterEach, expect, test, vi } from "vitest";
 import { toast } from "../../../src/lib/toast";
 import AccountsDialog, { fillSentence, reseedRows } from "../../../src/screens/AutoRun/AccountsDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 // Whether a run or a discovery has the Auto Test browser, as the tests say.
@@ -1557,4 +1558,40 @@ test("a switch of environment closes the dialog and saves nothing", async () => 
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(saves).toEqual([]);
   localStorage.removeItem("tcm-v2-active-env");
+});
+
+test("holds unsaved work while a saved row is edited or a row is added", async () => {
+  mount([{ key: "admin", label: "A", username: "kim", password: "p" }]);
+  await screen.findByDisplayValue("kim");
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(screen.getByLabelText("Name for account 1"), { target: { value: "B" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.change(screen.getByLabelText("Name for account 1"), { target: { value: "A" } });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+  expect(unsavedWorkHeld()).toBe(true);
+});
+
+test("holds unsaved work for a tick or a typed password on the Proposed tab", async () => {
+  mountWithProposals({});
+  await openTab("Proposed");
+  const tick = await screen.findByRole("checkbox", { name: "Add hr.admin" });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Set password for hr.sup" }));
+  fireEvent.change(screen.getByLabelText("Password for proposed hr.sup"), { target: { value: "s3cret" } });
+  expect(unsavedWorkHeld()).toBe(true);
+});
+
+test("holds unsaved work while logins are ticked in the database picker", async () => {
+  const picker = await openPicker(SOME_SAVED);
+  const tick = await within(picker).findByRole("checkbox", { name: "Add lee.two" });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.click(tick);
+  expect(unsavedWorkHeld()).toBe(false);
 });

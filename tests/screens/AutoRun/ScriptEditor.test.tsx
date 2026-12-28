@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { resetModulesStore, setModulesForTest } from "../../../src/lib/modules";
 import ScriptEditor from "../../../src/screens/AutoRun/ScriptEditor";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 vi.mock("../../../src/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 afterEach(() => {
@@ -1459,4 +1460,13 @@ test("while the Seeder module is not offered the note and Remove are hidden, but
   fireEvent.click(save);
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0]).toEqual(expect.objectContaining({ cleanup: ["pms_cycles"] }));
+});
+
+test("holds unsaved work only once the script is changed", async () => {
+  mountWith({ case_id: 7, title: "t", steps: ONE_STEP }, ACCOUNTS, []);
+  const pick = await screen.findByRole("combobox", { name: "Runs as" });
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(pick);
+  fireEvent.click(await screen.findByRole("option", { name: "HR Admin (hr.admin)" }));
+  expect(unsavedWorkHeld()).toBe(true);
 });

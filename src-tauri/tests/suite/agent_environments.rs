@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use v2_lib::ai_bridge::{
     assistant_switch_check, environment_switch_with, environments_answer, route, BridgeContext, EnvSwitchHost,
-    HostFuture, SwitchAsked, ENVIRONMENT_MOVED, SWITCHED_MEANWHILE,
+    HostFuture, SwitchAsked, ENVIRONMENT_MOVED, SWITCHED_MEANWHILE, UNSAVED_WORK,
 };
 use v2_lib::autorun::agents::{self, AgentHeaders, AgentKey, Caller, OTHER_WORKING_MS};
 use v2_lib::commands::ai_bridge::{push_context_with, release_writes, switch_settled};
@@ -22,6 +22,7 @@ use v2_lib::assistant_activity::recorded_status;
 use v2_lib::autorun::slots::SlotNo;
 use v2_lib::commands::autorun::hold_slot;
 use v2_lib::commands::autorun_slots::opening;
+use v2_lib::commands::unsaved_work::UnsavedWork;
 use v2_lib::commands::environments::{
     move_bridge_to, switch_checked_with, switch_with, SWITCH_BROWSER_SIGNED_IN, SWITCH_BUSY, SWITCH_SUPERVISED_OPEN,
 };
@@ -80,6 +81,11 @@ struct Host {
     refuse: Option<&'static str>,
     /// The environments file is spoiled once the switch has landed.
     breaks_the_list: bool,
+    /// What the window has said about unsaved work.
+    unsaved: UnsavedWork,
+    /// Said by the window once the request is in: the switch then runs the
+    /// real last check.
+    becomes_unsaved: bool,
     settles: AtomicBool,
     /// Switched to right after the asked one, as a person or another
     /// assistant would while this call waits.
@@ -88,7 +94,7 @@ struct Host {
 
 impl Host {
     fn new(root: &Path) -> Self {
-        Host { root: root.to_path_buf(), asked: Mutex::new(vec![]), refuse: None, settles: AtomicBool::new(true), then: None, breaks_the_list: false }
+        Host { root: root.to_path_buf(), asked: Mutex::new(vec![]), refuse: None, settles: AtomicBool::new(true), then: None, breaks_the_list: false, unsaved: UnsavedWork::default(), becomes_unsaved: false }
     }
     fn asked(&self) -> Vec<(String, String)> {
         self.asked.lock().unwrap().clone()
@@ -98,9 +104,23 @@ impl Host {
 impl EnvSwitchHost for Host {
     fn switch(&self, id: String, asked: SwitchAsked) -> HostFuture<'_, Result<(), String>> {
         Box::pin(async move {
-            self.asked.lock().unwrap().push((id.clone(), asked.by));
+            self.asked.lock().unwrap().push((id.clone(), asked.by.clone()));
             if let Some(why) = self.refuse {
                 return Err(why.to_string());
+            }
+            if self.becomes_unsaved {
+                self.unsaved.set(true);
+                let store = MemoryStore::default();
+                return switch_checked_with(
+                    &self.root,
+                    &store,
+                    &id,
+                    None,
+                    || assistant_switch_check(&self.root, &id, true, &asked, None, self.unsaved.get()),
+                    || {},
+                )
+                .await
+                .map(|_| ());
             }
             set_active(&self.root, &id)?;
             if let Some(next) = &self.then {
@@ -111,6 +131,9 @@ impl EnvSwitchHost for Host {
             }
             Ok(())
         })
+    }
+    fn unsaved_work(&self) -> bool {
+        self.unsaved.get()
     }
     fn settled(&self, _id: &str) -> bool {
         self.settles.load(Ordering::SeqCst)
@@ -538,7 +561,7 @@ async fn assistants_switch(
         store,
         id,
         Some(ctx),
-        || assistant_switch_check(root, id, true, &asked, Some(ctx)),
+        || assistant_switch_check(root, id, true, &asked, Some(ctx), false),
         move || ran.store(true, Ordering::SeqCst),
     )
     .await
@@ -653,11 +676,11 @@ fn the_switchs_own_check_asks_who_is_working_again() {
     let r = three();
     agents::clear();
     let asked = SwitchAsked { by: "Assistant 1".into(), caller: caller('a', None), moves: 0 };
-    assert_eq!(assistant_switch_check(&r.path, &r.qa, true, &asked, None), Ok(()));
+    assert_eq!(assistant_switch_check(&r.path, &r.qa, true, &asked, None, false), Ok(()));
     let other = caller('b', None);
     let label = connect(&other, now());
     agents::note_work(&other, "/autorun-try", now());
-    assert!(assistant_switch_check(&r.path, &r.qa, true, &asked, None).unwrap_err().contains(&label));
+    assert!(assistant_switch_check(&r.path, &r.qa, true, &asked, None, false).unwrap_err().contains(&label));
     agents::clear();
 }
 
@@ -807,4 +830,51 @@ async fn an_unreadable_list_after_the_switch_still_says_it_switched() {
     assert!(v["message"].as_str().is_some_and(|m| !m.is_empty()), "{v}");
     assert_eq!(recorded_status("/autorun-environment-switch", &answered), Some(200));
     agents::clear();
+}
+
+// ------------------------------------------- the person's unsaved work
+
+const UNSAVED: &str = "The person has unsaved work open in Test Case Manager, so the environment was not switched. Ask them to save or close it first.";
+
+#[tokio::test]
+async fn refused_while_the_person_has_unsaved_work_and_allowed_once_it_is_cleared() {
+    let _a = crate::serial::agents();
+    let r = three();
+    let host = Host::new(&r.path);
+    agents::clear();
+    assert_eq!(UNSAVED_WORK, UNSAVED);
+    host.unsaved.set(true);
+    let refused = switch(&host, &caller('a', None), &r.path, true, "QA East").await;
+    assert_eq!(refused, (409, UNSAVED.to_string()));
+    assert!(host.asked.lock().unwrap().is_empty(), "the switch was begun");
+    assert_eq!(active_id(&r.path).unwrap(), r.default);
+    host.unsaved.set(false);
+    assert_eq!(switch(&host, &caller('a', None), &r.path, true, "QA East").await.0, 200);
+    agents::clear();
+}
+
+/// Typed between the request and the moment of the switch.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_begun_after_the_request_still_refuses_the_switch() {
+    switching_locks!();
+    let r = three();
+    let mut host = Host::new(&r.path);
+    host.becomes_unsaved = true;
+    let refused = switch(&host, &caller('a', None), &r.path, true, "QA East").await;
+    assert_eq!(refused, (409, UNSAVED.to_string()));
+    assert_eq!(active_id(&r.path).unwrap(), r.default);
+    agents::clear();
+}
+
+/// The person's own switch has no check to ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_persons_switch_goes_ahead_with_work_unsaved() {
+    switching_locks!();
+    let r = three();
+    let store = MemoryStore::default();
+    let ctx = Mutex::new(BridgeContext::default());
+    let unsaved = UnsavedWork::default();
+    unsaved.set(true);
+    persons_switch(&r.path, &store, &r.qa, &ctx).await.unwrap();
+    assert_eq!(active_id(&r.path).unwrap(), r.qa);
 }

@@ -27,6 +27,7 @@ pub mod crystal;
 pub mod discovery;
 pub mod env_copy;
 pub mod environments;
+pub mod unsaved_work;
 pub mod guide;
 pub mod skill_answers;
 pub mod skill_ask;

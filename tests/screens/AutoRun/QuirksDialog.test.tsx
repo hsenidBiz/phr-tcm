@@ -11,6 +11,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, expect, test, vi } from "vitest";
 import type { Quirk_Serialize } from "../../../src/bindings";
 import QuirksDialog from "../../../src/screens/AutoRun/QuirksDialog";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 afterEach(() => { clearMocks(); vi.clearAllMocks(); });
 
@@ -275,4 +276,14 @@ test("an edit left open counts as unsaved, and once saved it does not", async ()
   await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("holds unsaved work while a note is being typed in the list", async () => {
+  mount([quirk("q1", "the grid paginates at 50 rows")]);
+  const box = await screen.findByLabelText("Add a note");
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.change(box, { target: { value: "half a note" } });
+  expect(unsavedWorkHeld()).toBe(true);
+  fireEvent.change(box, { target: { value: "" } });
+  expect(unsavedWorkHeld()).toBe(false);
 });

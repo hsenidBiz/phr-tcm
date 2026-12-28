@@ -31,6 +31,8 @@ pub trait EnvSwitchHost: Send + Sync {
     fn switch(&self, id: String, asked: SwitchAsked) -> HostFuture<'_, Result<(), String>>;
     /// Whether the window has sent `id`'s settings and writes are released.
     fn settled(&self, id: &str) -> bool;
+    /// Whether the person has unsaved work a switch would close.
+    fn unsaved_work(&self) -> bool;
 }
 
 static ENV_SWITCH_HOST: std::sync::OnceLock<Box<dyn EnvSwitchHost>> = std::sync::OnceLock::new();
@@ -52,6 +54,9 @@ pub const SWITCHING_TURNED_OFF: &str = "the person turned off switching environm
 
 /// Said when the environment moved between the call and its turn to switch.
 pub const SWITCHED_MEANWHILE: &str = "the environment was switched while this call waited - nothing was changed; call list_environments, and switch again only if the job still needs it";
+
+/// Said while the person has something typed that a switch would close.
+pub const UNSAVED_WORK: &str = "The person has unsaved work open in Test Case Manager, so the environment was not switched. Ask them to save or close it first.";
 
 /// How the caller gets past a refusal about an open browser.
 const CLOSE_YOUR_BROWSER: &str =
@@ -95,23 +100,34 @@ fn other_is_working(caller: &Caller) -> Result<(), String> {
     }
 }
 
+fn nothing_unsaved(unsaved: bool) -> Result<(), String> {
+    if unsaved {
+        Err(UNSAVED_WORK.to_string())
+    } else {
+        Ok(())
+    }
+}
+
 /// An assistant's last check, made with every lock of the switch held, right
 /// before anything moves: nobody has switched since the call arrived (the
-/// person wins), the toggle and the test flag still allow it, and no other
-/// assistant has started working. `bridge` is locked only to read its count.
+/// person wins), the toggle and the test flag still allow it, no other
+/// assistant has started working, and the person has nothing unsaved
+/// (`unsaved`, read by the caller as this is called). `bridge` is locked only to read its count.
 pub fn assistant_switch_check(
     root: &Path,
     id: &str,
     allowed: bool,
     asked: &SwitchAsked,
     bridge: Option<&StdMutex<BridgeContext>>,
+    unsaved: bool,
 ) -> Result<(), String> {
     let moves = bridge.map(|b| b.lock().unwrap_or_else(|e| e.into_inner()).gate.moves);
     if moves.is_some_and(|now| now != asked.moves) {
         return Err(SWITCHED_MEANWHILE.to_string());
     }
     assistant_may_switch(root, id, allowed)?;
-    other_is_working(&asked.caller)
+    other_is_working(&asked.caller)?;
+    nothing_unsaved(unsaved)
 }
 
 /// `GET /autorun-environments`: names and flags only - no id, address,
@@ -174,7 +190,7 @@ pub async fn environment_switch_with(
     if let Err(why) = assistant_may_switch(root, &env.id, allowed) {
         return (409, why);
     }
-    if let Err(why) = other_is_working(caller) {
+    if let Err(why) = other_is_working(caller).and_then(|()| nothing_unsaved(host.unsaved_work())) {
         return (409, why);
     }
     let id = env.id.clone();

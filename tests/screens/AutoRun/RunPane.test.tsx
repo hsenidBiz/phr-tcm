@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetModulesStore, setModulesForTest } from "../../../src/lib/modules";
 import { toast } from "../../../src/lib/toast";
 import RunPane from "../../../src/screens/AutoRun/RunPane";
+import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
 // Auto Test sits under Database Access, which these tests expect on.
 beforeEach(() => setModulesForTest(["db_access", "auto_run"]));
@@ -1569,4 +1570,22 @@ test("a switch of environment closes the pane without saving its run", async () 
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(saved).toEqual([]);
   localStorage.removeItem("tcm-v2-active-env");
+});
+
+test("a clean pane holds no unsaved work, and a marked verdict does", async () => {
+  const s = mockSession();
+  renderPane([{ id: 1, title: "Valid login" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await waitFor(() => expect(s.launched).toEqual(["edge"]));
+  expect(unsavedWorkHeld()).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  expect(unsavedWorkHeld()).toBe(true);
+});
+
+test("verdicts held only in memory at a pause between batches are unsaved work", async () => {
+  const s = mockSession();
+  renderPlanned();
+  await reachTheReset(s);
+  expect(s.saved).toHaveLength(0);
+  expect(unsavedWorkHeld()).toBe(true);
 });

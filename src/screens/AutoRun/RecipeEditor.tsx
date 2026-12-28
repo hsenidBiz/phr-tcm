@@ -14,6 +14,7 @@ import { MODAL_LARGE } from "./modalWidths";
 import { IconCancel, IconConfirm } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
 import { Term } from "../../components/Term";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 const PLACEHOLDER = `{
   "start_url": "https://hr.example.internal/",
@@ -52,6 +53,7 @@ export default function RecipeEditor({ org, project, onClose }: { org: string; p
   const [recipeProblem, setRecipeProblem] = useState("");
   const loadedRecipe = existing.data ? JSON.stringify(existing.data, null, 2) : "";
   const value = text ?? loadedRecipe;
+  useHoldsUnsavedWork(text !== null && text !== loadedRecipe);
   const recipeBlocked = existing.isLoading || existing.isError;
   const recipeEmpty = value.trim() === "";
 

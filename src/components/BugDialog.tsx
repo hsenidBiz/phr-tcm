@@ -23,6 +23,7 @@ import { Input, Textarea } from "./ui/input";
 import { Select } from "./ui/select";
 import { Modal } from "./ui/modal";
 import { IconBug, IconCancel } from "../lib/actionIcons";
+import { useHoldsUnsavedWork } from "../hooks/useHoldsUnsavedWork";
 
 /** A line that opens (or closes) a fenced code block. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -114,6 +115,7 @@ export default function BugDialog({
   video,
   initialTitle,
   initialRepro,
+  closesOnSwitch = false,
   onClose,
   onFiled,
 }: {
@@ -130,6 +132,9 @@ export default function BugDialog({
    * case's own steps. */
   initialTitle?: string;
   initialRepro?: string;
+  /** Opened over one environment's run, so a switch of environment closes it:
+   * what is typed here then counts as unsaved work. */
+  closesOnSwitch?: boolean;
   onClose: () => void;
   onFiled: (bugId: number) => void;
 }) {
@@ -211,6 +216,15 @@ export default function BugDialog({
   );
   const [violations, setViolations] = useState<Record<string, string>>({});
   const [extraRefs, setExtraRefs] = useState<string[]>([]);
+  // The values start as last picked, so only a change here counts.
+  const [valuesTyped, setValuesTyped] = useState(false);
+  useHoldsUnsavedWork(
+    closesOnSwitch &&
+      (title !== (initialTitle ?? `Bug: ${testCase.title}`) ||
+        repro !== (initialRepro ?? defaultRepro) ||
+        pasted.length > 0 ||
+        valuesTyped),
+  );
   // The fields this project's Bug requires. A failed lookup means no extra
   // fields: the bug can still be filed with a title, as before.
   const lookup = useQuery({
@@ -275,6 +289,7 @@ export default function BugDialog({
 
   const setValue = (ref: string, v: string) => {
     setValues((x) => ({ ...x, [ref]: v }));
+    setValuesTyped(true);
     setViolations((x) => {
       if (!(ref in x)) return x;
       const rest = { ...x };

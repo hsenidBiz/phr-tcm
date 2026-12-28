@@ -26,6 +26,7 @@ import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
 import { areaKey, sameAreaName } from "../../lib/areaName";
 import { useAutoRunMode } from "./useAutoRunMode";
+import { useHoldsUnsavedWork } from "../../hooks/useHoldsUnsavedWork";
 
 type Phase =
   | { kind: "list" }
@@ -104,6 +105,13 @@ export default function AreasDialog({
   const who = keys.includes(picked) ? picked : (keys[0] ?? "");
   const busy =
     phase.kind === "starting" || phase.kind === "recording" || phase.kind === "checking" || trying !== null;
+
+  // A name typed in the form and not recorded yet. While recording or
+  // checking, Rust refuses a switch itself.
+  useHoldsUnsavedWork(
+    (phase.kind === "choose" && (phase.module.trim() !== "" || (phase.area ?? "").trim() !== "")) ||
+      phase.kind === "replace",
+  );
 
   // Read inside the event listener below, whose own effect only runs once -
   // a plain closure over `phase` there would see whatever phase was current
