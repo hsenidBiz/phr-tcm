@@ -13,7 +13,7 @@ const SEQUENCE = new RegExp(
 /** A colour code whose escape character was lost on the way. "[30m]" and
  * "[30ms]" are a time in brackets, not a code. */
 const BARE = /\[(\d{1,3}(?:;\d{1,3})*)(m)(?![a-z]{0,4}\])/g;
-const COLOUR = /(?:^|;)(?:3[0-7]|9[0-7])$/;
+const COLOUR = /(?:^|;)(?:3[0-7]|9[0-7])(?:;|$)/;
 const RESET = /^(?:0|39)$/;
 
 /** Without the escape a code could be the text itself, so a line has to

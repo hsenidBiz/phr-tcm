@@ -15,6 +15,7 @@ test.each([
   ["character sets, titles and links", `${E}]0;a title${String.fromCharCode(7)}${E}(Bdone${E}]8;;${E}\\`, "done", ""],
   ["a cut-off sequence takes no text with it", `${E}[ Hello`, `${E}[ Hello`, ""],
   ["a bare code closed the short way", "[32mok[39m then", "ok then", ""],
+  ["a bare colour followed by bold", "[31;1mfailed[0m", "failed", "text-danger"],
   ["codes whose escape was lost", "[96mChecking[0m", "Checking", "text-info"],
   ["an empty coloured line", `${E}[92m${E}[0m`, "", ""],
 ])("%s", (_name, line, text, tone) => {

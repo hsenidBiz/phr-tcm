@@ -202,3 +202,26 @@ test("two threads need no View more, and hidden resolved ones are only counted",
   renderThreads(numbered("fixed", "fixed", "fixed"), []);
   expect(await screen.findByRole("button", { name: "View 1 more" })).toBeInTheDocument();
 });
+
+test("a thread resolved in the short list stays there, with its Reactivate", async () => {
+  const threads = numbered("active", "active", "active");
+  mockIPC((cmd, args) => {
+    if (cmd === "pr_threads") return threads.map((t) => ({ ...t }));
+    if (cmd === "comment_images") return [];
+    if (cmd === "set_pr_thread_status") {
+      const { threadId, status } = args as { threadId: number; status: string };
+      threads.find((t) => t.id === threadId)!.status = status;
+      return status;
+    }
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PrThreads org="acme" project="Web" repo="repo" prId={1} enabled finalized={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("button", { name: "View 1 more (1 unresolved)" })).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole("button", { name: "Resolve" })[0]);
+  expect(await screen.findByRole("button", { name: "Reactivate" })).toBeInTheDocument();
+  for (const n of [1, 2, 3]) expect(screen.getByText(`Comment ${n}`)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^View/ })).toBeNull();
+});
