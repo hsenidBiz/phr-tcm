@@ -478,7 +478,7 @@ test("a step's issues sit under its log, titled, with errors and warnings told a
   const panel = issuesPanel();
   expect(within(panel).getByRole("heading", { name: "Issues in this step" })).toBeInTheDocument();
   expect(panel).toHaveTextContent("1 error, 45 warnings");
-  expect(panel).toHaveTextContent("Showing 2. The log has them all.");
+  expect(panel).toHaveTextContent("Showing the first 2; the rest are in the log");
   const [error, warning] = within(panel).getAllByRole("listitem");
   expect(error).toHaveTextContent("Error: Not in the list");
   expect(error.className).toContain("text-danger");
@@ -491,14 +491,14 @@ test("a step's issues sit under its log, titled, with errors and warnings told a
 test("no issues, no panel; a step without a log still shows its issues", () => {
   const issues = [{ kind: "warning", message: "Slow" }];
   const going = { state: "inProgress", result: "" };
-  show([build(1, [step("Fine", going), step("Silent", { ...going, log_id: 0, issues, warning_count: 1 })])]);
+  show([build(1, [step("Fine", going), step("Silent", { ...going, log_id: 0, issues, warning_count: 12 })])]);
   press(row("Fine"));
   expect(screen.getByRole("heading", { name: "Job › Fine" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Issues in this step" })).toBeNull();
   press(row("Silent"));
   expect(screen.getByText("This step has no log.")).toBeInTheDocument();
-  expect(issuesPanel()).toHaveTextContent("1 warning");
-  expect(issuesPanel()).not.toHaveTextContent("Showing");
+  expect(issuesPanel()).toHaveTextContent("12 warningsShowing the first 1");
+  expect(issuesPanel()).not.toHaveTextContent("in the log");
 });
 
 test("history saved before errors and warnings were told apart is shown in neither colour", () => {

@@ -159,7 +159,7 @@ function History({ builds, org, project }: { builds: PrBuild[]; org: string; pro
       </ResizablePanel>
       <ResizableHandle aria-label="Resize the run list" />
       <ResizablePanel className="flex flex-col">
-        <Detail picked={pickedNode(builds, picked)} org={org} project={project} />
+        <Detail key={picked} picked={pickedNode(builds, picked)} org={org} project={project} />
       </ResizablePanel>
     </ResizablePanelGroup>
   );

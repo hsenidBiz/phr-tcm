@@ -26,15 +26,15 @@ export function StepIssues({ step }: { step: TimelineTask }) {
   const total = Math.max(errors + warnings, issues.length);
   const count = [counted(errors, "error"), counted(warnings, "warning")].filter(Boolean).join(", ");
   return (
-    <section aria-label="Issues in this step" className="shrink-0 border-t border-border">
-      <header className="flex flex-wrap items-baseline gap-x-2 px-3 pt-2">
+    <section aria-label="Issues in this step" className="flex max-h-[45%] shrink-0 flex-col border-t border-border">
+      <header className="flex shrink-0 flex-wrap items-baseline gap-x-2 px-3 pt-2">
         <h4 className="text-xs font-semibold text-text">Issues in this step</h4>
         <span className="text-xs text-muted">{count || total}</span>
         {total > issues.length && (
-          <span className="text-[11px] text-faint">Showing {issues.length}. The log has them all.</span>
+          <span className="text-[11px] text-faint">Showing the first {issues.length}{step.log_id > 0 && "; the rest are in the log"}</span>
         )}
       </header>
-      <ul className="max-h-40 space-y-1 overflow-y-auto p-2">
+      <ul className="max-h-40 min-h-0 space-y-1 overflow-y-auto p-2">
         {issues.map(({ kind, message }, i) => {
           const { row, Icon, spoken } = LOOK[kind];
           return (
