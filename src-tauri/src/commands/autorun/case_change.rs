@@ -18,7 +18,7 @@ const READ_WITHIN: Duration = Duration::from_secs(10);
 
 /// The case's saved script, unless it cannot be read or is another
 /// organization's (its work item ids are not this one's).
-fn script_here(root: &Path, organization: &str, case_id: i32) -> Option<CaseScript> {
+pub(crate) fn script_here(root: &Path, organization: &str, case_id: i32) -> Option<CaseScript> {
     let script = store::load_script(root, case_id).ok().flatten()?;
     let elsewhere = script.organization.as_deref().is_some_and(|o| !o.eq_ignore_ascii_case(organization.trim()));
     (!elsewhere).then_some(script)

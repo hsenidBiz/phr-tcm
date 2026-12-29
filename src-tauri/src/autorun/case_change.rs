@@ -321,6 +321,22 @@ fn step_said(step: &WrittenStep, other: Option<&WrittenStep>) -> String {
     )
 }
 
+/// Which step, and how: "step 2 changed".
+fn step_name(s: &StepChange) -> String {
+    match s.kind {
+        StepChangeKind::Changed => format!("step {} changed", s.step),
+        StepChangeKind::Added => format!("step {} added", s.step),
+        StepChangeKind::Removed => format!("step {} removed", s.step),
+        StepChangeKind::Moved => format!("step {} moved from step {}", s.step, s.was_step.unwrap_or_default()),
+    }
+}
+
+/// What differs, with none of the case's words.
+pub fn names(c: &CaseChange) -> Vec<String> {
+    let preconditions = c.preconditions.is_some().then(|| "prerequisites changed".to_string());
+    c.steps.iter().map(step_name).chain(preconditions).collect()
+}
+
 /// "step 2 changed: was ... / now ..." lines for the assistant.
 pub fn lines(c: &CaseChange) -> Vec<String> {
     let mut out: Vec<String> = c
@@ -330,14 +346,7 @@ pub fn lines(c: &CaseChange) -> Vec<String> {
             let was = s.was.as_ref().map(|w| format!("was {}", step_said(w, s.now.as_ref())));
             let now = s.now.as_ref().map(|n| format!("now {}", step_said(n, s.was.as_ref())));
             let both = [was, now].into_iter().flatten().collect::<Vec<_>>().join(" / ");
-            let head = match s.kind {
-                StepChangeKind::Changed => format!("step {} changed", s.step),
-                StepChangeKind::Added => format!("step {} added", s.step),
-                StepChangeKind::Removed => format!("step {} removed", s.step),
-                StepChangeKind::Moved => {
-                    format!("step {} moved from step {}", s.step, s.was_step.unwrap_or_default())
-                }
-            };
+            let head = step_name(s);
             if both.is_empty() {
                 head
             } else {

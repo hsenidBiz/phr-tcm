@@ -242,15 +242,38 @@ pub(crate) fn script_case_id(found: Option<serde_json::Value>, shape: &str) -> R
 /// `GET /autorun-script?case_id=N`: case N's saved script, whole, as the
 /// JSON `save_autorun_script` takes for one entry. 404 when the case has
 /// none on this machine.
-pub(crate) fn autorun_script_read(target: &str) -> (u16, String) {
-    match autorun_root() {
-        Ok(root) => autorun_script_read_at(&root, target),
-        Err(refused) => refused,
-    }
+pub(crate) async fn autorun_script_read(
+    ctx: &BridgeContext,
+    client: Option<&crate::ado::AdoClient>,
+    target: &str,
+) -> (u16, String) {
+    let root = match autorun_root() {
+        Ok(root) => root,
+        Err(refused) => return refused,
+    };
+    let case_id = q(target, "case_id").and_then(|v| v.trim().parse::<i32>().ok()).filter(|id| *id > 0);
+    let changed = match case_id {
+        Some(id) => script_change_lines(ctx, client, &root, id).await,
+        None => None,
+    };
+    script_answer(&root, target, changed)
 }
 
 /// `autorun_script_read` against the store at `root`.
 pub fn autorun_script_read_at(root: &std::path::Path, target: &str) -> (u16, String) {
+    script_answer(root, target, None)
+}
+
+/// The script's own JSON, without what it keeps of its case, and
+/// `case_changed` beside it when the case differs.
+fn script_answer(root: &std::path::Path, target: &str, case_changed: Option<Vec<String>>) -> (u16, String) {
+    #[derive(serde::Serialize)]
+    struct Answer<'a> {
+        #[serde(flatten)]
+        script: &'a crate::autorun::CaseScript,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        case_changed: Option<Vec<String>>,
+    }
     const SHAPE: &str = "?case_id=<the test case id>";
     let case_id = match script_case_id(q(target, "case_id").map(serde_json::Value::String), SHAPE) {
         Ok(id) => id,
@@ -262,7 +285,8 @@ pub fn autorun_script_read_at(root: &std::path::Path, target: &str) -> (u16, Str
             if !crate::modules::on(crate::modules::Module::Seeder) {
                 script.cleanup.clear();
             }
-            (200, serde_json::to_string_pretty(&script).unwrap_or_default())
+            script.written_for = None;
+            (200, serde_json::to_string_pretty(&Answer { script: &script, case_changed }).unwrap_or_default())
         }
         Ok(None) => (404, crate::autorun::store::no_script(case_id)),
         Err(e) => {

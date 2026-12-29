@@ -6,6 +6,7 @@ other tool that does the same job, your own browser, an editor or a sub-agent in
 - You report; you never change a script, a component, a case or the run order. Read with
   `get_test_cases`, `get_autorun_script` and `get_run_results`; look at the live app only to
   confirm a finding.
+- Check first the cases marked as changed since their scripts were written.
 - Compare every expected result and precondition of the case with the script, step by step, and
   class each finding:
   - FITTED: a check's value is the environment's, not the case's (a count, a list or a name the

@@ -14,7 +14,11 @@ pub(crate) async fn release_rewritten_cases(ctx: &BridgeContext, client: Option<
 
 /// A run's failed cases, as text an assistant can act on - and, when it
 /// must not touch the script at all, the reason why.
-pub(crate) fn autorun_failures(ctx: &BridgeContext, target: &str) -> (u16, String) {
+pub(crate) async fn autorun_failures(
+    ctx: &BridgeContext,
+    client: Option<&crate::ado::AdoClient>,
+    target: &str,
+) -> (u16, String) {
     let root = match autorun_root() {
         Ok(r) => r,
         Err(refused) => return refused,
@@ -72,6 +76,11 @@ pub(crate) fn autorun_failures(ctx: &BridgeContext, target: &str) -> (u16, Strin
     // a person has yet to rule on, what waits for a repair, what was ruled.
     let stopped: Vec<i32> =
         run.cases.iter().filter(|c| crate::autorun::failures::is_failed(c)).map(|c| c.case_id).collect();
+    // A failing step the case changed under is read with that in mind.
+    if let Some(section) = failures_section(ctx, client, &root, &stopped).await {
+        said.push_str("\n\n");
+        said.push_str(&section);
+    }
     if let Ok(list) = crate::autorun::divergences::load(&root, &ctx.org, &ctx.project) {
         if let Some(section) =
             crate::autorun::divergences::failures_section(&list, &stopped, crate::autorun::sessions::now_ms())
