@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { expect, test } from "vitest";
 import {
@@ -21,6 +21,7 @@ function Host({ groups = GROUPS, start = {} }: { groups?: FilterGroup[]; start?:
       <FilterMenu groups={groups} value={value} onChange={setValue} buttonRef={button} />
       <FilterChips groups={groups} value={value} onChange={setValue} returnFocus={button} />
       <p>outside</p>
+      <button type="button">elsewhere</button>
     </>
   );
 }
@@ -98,10 +99,35 @@ test("a group past eight options gets a search box", () => {
   render(<Host groups={[{ id: "assignee", label: "Assignee", options: many }]} />);
   fireEvent.click(button());
   const search = screen.getByRole("textbox", { name: "Search assignee" });
+  // Typing narrows at once: the box has the focus.
+  expect(document.activeElement).toBe(search);
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(search);
   fireEvent.change(search, { target: { value: "person 7" } });
   expect(screen.getAllByRole("checkbox")).toHaveLength(1);
   fireEvent.keyDown(search, { key: "ArrowDown" });
   expect(document.activeElement).toBe(box("Person 7"));
   fireEvent.change(search, { target: { value: "zzz" } });
   expect(screen.getByText("No matches")).toBeInTheDocument();
+});
+
+test("tabbing away closes; Escape elsewhere is not the menu's", () => {
+  render(<Host />);
+  fireEvent.click(button());
+  const elsewhere = screen.getByRole("button", { name: "elsewhere" });
+  fireEvent.keyDown(elsewhere, { key: "Escape" });
+  expect(button()).toHaveAttribute("aria-expanded", "true");
+  act(() => elsewhere.focus());
+  expect(button()).toHaveAttribute("aria-expanded", "false");
+  expect(document.activeElement).toBe(elsewhere);
+});
+
+test("Escape in the search box closes and returns to the button", () => {
+  const many = Array.from({ length: 9 }, (_, i) => `Person ${i}`);
+  render(<Host groups={[{ id: "assignee", label: "Assignee", options: many }]} />);
+  fireEvent.click(button());
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Search assignee" }), { key: "Escape" });
+  expect(button()).toHaveAttribute("aria-expanded", "false");
+  expect(document.activeElement).toBe(button());
 });

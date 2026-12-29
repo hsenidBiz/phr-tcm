@@ -66,3 +66,55 @@ test("stacked panes use the up and down arrows", () => {
   fireEvent.keyDown(line(), { key: "ArrowDown" });
   expect(sizes()).toEqual(["55", "45"]);
 });
+
+/** A group 1000 px wide, so ten pixels are one percent. */
+function draggable(onLayout = vi.fn()) {
+  render(<Split onLayout={onLayout} />);
+  line().parentElement!.getBoundingClientRect = () => ({ width: 1000, height: 500 }) as DOMRect;
+  return onLayout;
+}
+
+test.each(["pointerUp", "lostPointerCapture"] as const)(
+  "a drag follows the pointer, selects no text, and settles once on %s",
+  (end) => {
+    const onLayout = draggable();
+    fireEvent.pointerDown(line(), { button: 0, clientX: 320, pointerId: 1 });
+    expect(document.body.style.userSelect).toBe("none");
+    fireEvent.pointerMove(line(), { clientX: 420, pointerId: 1 });
+    fireEvent.pointerMove(line(), { clientX: 470, pointerId: 1 });
+    expect(sizes()).toEqual(["47", "53"]);
+    // Nothing is stored while it moves.
+    expect(onLayout).not.toHaveBeenCalled();
+
+    fireEvent[end](line(), { pointerId: 1 });
+    fireEvent.lostPointerCapture(line(), { pointerId: 1 });
+    expect(onLayout).toHaveBeenCalledExactlyOnceWith([47, 53]);
+    expect(document.body.style.userSelect).toBe("");
+    fireEvent.pointerMove(line(), { clientX: 900, pointerId: 1 });
+    expect(sizes()).toEqual(["47", "53"]);
+  },
+);
+
+test("the line sits above the panes, so both halves of its grab strip work", () => {
+  render(<Split />);
+  expect(line().className).toContain("z-10");
+});
+
+test("a double-click goes to the pane's reset size, and each direction keeps its own", () => {
+  const view = (direction: "horizontal" | "vertical") => (
+    <ResizablePanelGroup direction={direction}>
+      <ResizablePanel defaultSize={direction === "horizontal" ? 45 : 40} resetSize={32}>
+        a
+      </ResizablePanel>
+      <ResizableHandle aria-label="Resize" />
+      <ResizablePanel>b</ResizablePanel>
+    </ResizablePanelGroup>
+  );
+  const { rerender } = render(view("horizontal"));
+  fireEvent.doubleClick(line());
+  expect(sizes()).toEqual(["32", "68"]);
+  rerender(view("vertical"));
+  expect(sizes()).toEqual(["40", "60"]);
+  rerender(view("horizontal"));
+  expect(sizes()).toEqual(["32", "68"]);
+});

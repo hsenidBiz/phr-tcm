@@ -2,7 +2,7 @@
  * live refresh must leave alone. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { PrBuild, TimelineTask } from "../../src/bindings";
 import PipelineDialog, { SPLIT_KEY } from "../../src/components/PipelineDialog";
@@ -24,7 +24,20 @@ vi.mock("../../src/lib/cn", async (original) => {
   };
 });
 
+let walked = 0;
+vi.mock("../../src/components/ui/code-block", async (original) => {
+  const real = await original<typeof import("../../src/components/ui/code-block")>();
+  return {
+    CodeBlock: (props: Parameters<typeof real.CodeBlock>[0]) => {
+      walked += 1;
+      return <real.CodeBlock {...props} />;
+    },
+  };
+});
+
 afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
   clearMocks();
   copyText.mockClear();
   localStorage.clear();
@@ -89,7 +102,15 @@ function show(builds: PrBuild[], log: () => string = () => LOG) {
     </QueryClientProvider>
   );
   const r = render(view(builds));
-  return { qc, calls, refresh: (list: PrBuild[]) => r.rerender(view(list)) };
+  return {
+    qc,
+    calls,
+    refresh: (list: PrBuild[]) => r.rerender(view(list)),
+    reopen: (list: PrBuild[]) => {
+      r.rerender(<></>);
+      r.rerender(view(list));
+    },
+  };
 }
 
 const tree = () => screen.getByRole("tree", { name: "Pipeline runs" });
@@ -117,13 +138,25 @@ test("opens on the first failed step: its branches open, its errors and log besi
   expect(panel!.className).not.toMatch(/max-w-/);
 });
 
-test("firstPick: a failed step with a log, else the running one, else the newest run", () => {
-  const bad = step("Bad", { result: "failed", log_id: 0 });
+test("firstPick: the newest failing or running run, then a failed or running step in it", () => {
+  const bad = step("Bad", { result: "failed" });
+  const silent = step("Silent", { result: "failed", log_id: 0 });
   const going = step("Going", { state: "inProgress", result: "" });
-  expect(firstPick([build(2, [going]), build(1, [step("Bad", { result: "failed" })])])).toBe("1/0/0/0");
-  expect(firstPick([build(2, [step("A"), going]), build(1, [bad])])).toBe("2/0/0/1");
+  // The running run is newer than the failed one.
+  expect(firstPick([build(2, [going]), build(1, [bad])])).toBe("2/Build#0/Job#0/Going#0");
+  expect(firstPick([build(2, [step("A")]), build(1, [step("A"), bad])])).toBe("1/Build#0/Job#0/Bad#0");
+  expect(firstPick([build(2, [silent]), build(1, [bad])])).toBe("2");
   expect(firstPick([build(2, [step("A")]), build(1, [step("A")])])).toBe("2");
   expect(firstPick([])).toBeNull();
+});
+
+test("a row inserted above keeps the picked step, and a slash in a name is safe", () => {
+  const picked = step("Build/Test", { result: "failed" });
+  const { refresh } = show([build(1, [step("Restore"), picked])]);
+  refresh([build(1, [step("Set up"), step("Restore"), picked])]);
+  expect(row("Build/Test")).toHaveAttribute("aria-selected", "true");
+  expect(row("Restore")).toHaveAttribute("aria-selected", "false");
+  expect(screen.getByRole("heading", { name: "Job › Build/Test" })).toBeInTheDocument();
 });
 
 test("two runs of one pipeline and two steps of one name never share an id", () => {
@@ -143,7 +176,7 @@ test("two runs of one pipeline and two steps of one name never share an id", () 
 test("search takes commas, keeps each step's id, and opens what matched", () => {
   const builds = [build(1, [step("Restore"), step("Compile"), step("Deploy")])];
   expect(pipelineTree(builds, "compile", false).items[0].children![0].children![0].children![0].id).toBe(
-    "1/0/0/1",
+    "1/Build#0/Job#0/Compile#0",
   );
   show(builds);
   fireEvent.change(screen.getByRole("textbox", { name: "Search stages and steps" }), {
@@ -160,6 +193,10 @@ test("search takes commas, keeps each step's id, and opens what matched", () => 
 });
 
 test("Failures only leaves the failed steps, and is off when nothing failed", () => {
+  show([build(1, [step("Restore")])]);
+  expect(screen.getByRole("button", { name: "Failures only" })).toBeDisabled();
+  clearMocks();
+  cleanup();
   show([build(1, [step("Restore"), step("Test", { result: "failed" })])]);
   fireEvent.click(screen.getByRole("button", { name: "Failures only" }));
   expect(row("Test")).toBeInTheDocument();
@@ -282,4 +319,123 @@ test("log lines are coloured by their markers, success before failure", () => {
 test("no runs: the window says so", () => {
   show([]);
   expect(screen.getByText("No builds found for this pull request.")).toBeInTheDocument();
+});
+
+const going = () => [build(1, [step("Image", { state: "inProgress", result: "", log_id: 5 })])];
+const done = () => [build(1, [step("Image", { log_id: 5 })])];
+
+test("a log read while its step ran is not shown as the finished one on reopening", async () => {
+  let text = "half";
+  const { reopen } = show(going(), () => text);
+  await screen.findByText("half");
+  text = "whole";
+  reopen(done());
+  // The finished run is not notable, so its step is picked by hand.
+  press(row("Build"));
+  press(row("Job"));
+  press(row("Image"));
+  expect(screen.queryByText("half")).toBeNull();
+  expect(await screen.findByText("whole")).toBeInTheDocument();
+});
+
+test("nor after another step was picked while it finished", async () => {
+  let text = "half";
+  const two = (over: Partial<TimelineTask>) => [
+    build(1, [step("Image", { log_id: 5, ...over }), step("Push", { log_id: 6 })]),
+  ];
+  const { refresh, calls } = show(two({ state: "inProgress", result: "" }), () => text);
+  await screen.findByText("half");
+  text = "other";
+  press(row("Push"));
+  await screen.findByText("other");
+  refresh(two({}));
+  text = "whole";
+  press(row("Image"));
+  expect(screen.queryByText("half")).toBeNull();
+  expect(await screen.findByText("whole")).toBeInTheDocument();
+  // And the whole one is kept: picking it again asks for nothing.
+  press(row("Push"));
+  press(row("Image"));
+  expect(screen.getByText("whole")).toBeInTheDocument();
+  expect(calls).toHaveLength(3);
+});
+
+test("a step that finishes in view keeps its text until the whole log arrives", async () => {
+  let text = "half";
+  const { refresh } = show(going(), () => text);
+  await screen.findByText("half");
+  text = "whole";
+  refresh(done());
+  expect(screen.getByText("half")).toBeInTheDocument();
+  expect(await screen.findByText("whole")).toBeInTheDocument();
+});
+
+test("a running log is read every 5 seconds, a finished one is not", async () => {
+  vi.useFakeTimers();
+  const { calls, refresh } = show(going());
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(calls).toHaveLength(1);
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(calls).toHaveLength(2);
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(calls).toHaveLength(3);
+  refresh(done());
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect(calls).toHaveLength(4);
+});
+
+test("a refresh that fails keeps the text and says so, without the raw error", async () => {
+  let fail = false;
+  const { qc } = show(going(), () => {
+    if (fail) throw { kind: "Http", detail: { status: 500, body: "secret detail" } };
+    return "half";
+  });
+  await screen.findByText("half");
+  fail = true;
+  await act(() => qc.refetchQueries({ queryKey: ["build-log"] }));
+  expect(await screen.findByText("The log could not be refreshed.")).toBeInTheDocument();
+  expect(screen.getByText("half")).toBeInTheDocument();
+  expect(screen.queryByText(/secret detail/)).toBeNull();
+});
+
+test("typing in the tree search does not walk the log again", async () => {
+  show([build(1, [step("Test", { result: "failed" })])]);
+  await screen.findByText("##[error]it broke");
+  walked = 0;
+  fireEvent.change(screen.getByRole("textbox", { name: "Search stages and steps" }), {
+    target: { value: "Te" },
+  });
+  expect(walked).toBe(0);
+});
+
+test("a stored off opens unwrapped", async () => {
+  localStorage.setItem(WRAP_KEY, "off");
+  show([build(1, [step("Test", { result: "failed" })])]);
+  expect(screen.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "false");
+  expect((await screen.findByText("##[error]it broke")).className).not.toContain("pre-wrap");
+});
+
+test("stacked under 760 px: 40 percent, and the stored width is left alone", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(max-width: 759px)",
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  localStorage.setItem(SPLIT_KEY, "55");
+  show([build(1, [step("Test")])]);
+  expect(line()).toHaveAttribute("aria-orientation", "horizontal");
+  expect(line()).toHaveAttribute("aria-valuenow", "40");
+  fireEvent.keyDown(line(), { key: "ArrowDown" });
+  expect(line()).toHaveAttribute("aria-valuenow", "45");
+  fireEvent.doubleClick(line());
+  expect(line()).toHaveAttribute("aria-valuenow", "40");
+  expect(localStorage.getItem(SPLIT_KEY)).toBe("55");
+});
+
+test("a double-click returns to 32 percent whatever was remembered", () => {
+  localStorage.setItem(SPLIT_KEY, "55");
+  show([build(1, [step("Test")])]);
+  fireEvent.doubleClick(line());
+  expect(line()).toHaveAttribute("aria-valuenow", "32");
+  expect(localStorage.getItem(SPLIT_KEY)).toBe("32");
 });

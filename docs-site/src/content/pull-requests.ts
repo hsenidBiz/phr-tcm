@@ -49,10 +49,24 @@ export const pullRequests: Screen = {
     },
     {
       id: PIPELINE,
-      route: [...OPEN_HISTORY, { click: { role: "treeitem", name: "demo-web 2026.7.24-12" } }, { waitFor: { role: "region", name: "Run details" } }],
+      route: [
+        ...OPEN_HISTORY,
+        { click: { text: "demo-web 2026.7.25-03" } },
+        { click: { role: "treeitem", name: "demo-web 2026.7.24-12" } },
+        { waitFor: { role: "region", name: "Run details" } },
+      ],
       alt: "The pipeline history of a pull request, with one run's details",
     },
-    { id: LOG, route: [...OPEN_HISTORY, { waitFor: { role: "region", name: "Log lines" } }], alt: "The failed step of a pipeline run, with its log" },
+    {
+      id: LOG,
+      route: [
+        ...OPEN_HISTORY,
+        { click: { role: "button", name: "Failures only" } },
+        { click: { role: "treeitem", name: "Run Unit Test" } },
+        { waitFor: { role: "region", name: "Log lines" } },
+      ],
+      alt: "The failed step of a pipeline run, with its log",
+    },
   ],
   groups: [
     { id: "what-to-show", title: "Choose what to show", summary: "Your own pull requests, the repositories you follow, active or completed." },
@@ -332,7 +346,8 @@ export const pullRequests: Screen = {
       locate: { role: "treeitem", name: "Run Unit Test" },
       name: "Step",
       does:
-        "A step of the run. Pick one to read its errors and its log on the right. The window opens on the first step that failed, else on the one running now.",
+        "A step of the run. Pick one to read its errors and its log on the right. " +
+        "The window opens in the newest run that is failing or still going, on its first failed step, else on the one running now.",
     },
     {
       id: "wrap-lines",
@@ -353,6 +368,7 @@ export const pullRequests: Screen = {
   ],
   tips: [
     "The log of a step that is still running keeps filling in while it is open, and follows the newest lines while you are at the end.",
+    "While a run is still going, the pipeline window reads it again every 15 seconds, so its stages and steps move on in front of you.",
     "In the pipeline history, the line under the title says how many runs there were and how far the change got, such as the last environment it reached.",
     "Clicking a pull request in the notification bell opens this page with that pull request open. If no list here holds it, a message says what to tick to see it.",
   ],

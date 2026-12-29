@@ -3,7 +3,8 @@
 // Panes side by side or stacked with a line between them that can be
 // dragged. Sizes are in percent. The line is a real separator: arrow keys
 // move it (Shift: twice as far), Home and End go to the limits, and a
-// double-click puts it back where it started.
+// double-click puts it back to the pane's own size. Side by side and stacked
+// each keep their own sizes.
 //
 // A resize re-renders the group, the panes and the lines, but not what the
 // panes hold: their children are the caller's own elements, unchanged.
@@ -13,6 +14,7 @@ import {
   createContext,
   isValidElement,
   useContext,
+  useEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -42,8 +44,12 @@ type Group = {
   direction: "horizontal" | "vertical";
   sizes: number[];
   limits: Limits[];
-  initial: number[];
-  resize: (from: number[], at: number, delta: number) => void;
+  /** Where a double-click puts each pane. */
+  reset: number[];
+  /** Moves a line and returns the new sizes, or null when nothing moved. */
+  resize: (from: number[], at: number, delta: number) => number[] | null;
+  /** The person is done: a drag ended, or a key or double-click moved it. */
+  settle: (sizes: number[]) => void;
 };
 
 const GroupContext = createContext<Group | null>(null);
@@ -59,7 +65,8 @@ export function ResizablePanelGroup({
   children,
 }: {
   direction?: "horizontal" | "vertical";
-  /** Every pane's size in percent, after the person resizes. */
+  /** Every pane's size in percent, once a drag ends or a key or double-click
+   * moves a line; not while dragging. */
   onLayout?: (sizes: number[]) => void;
   className?: string;
   children: ReactNode;
@@ -70,20 +77,23 @@ export function ResizablePanelGroup({
   const open = panes.filter((p) => p.defaultSize === undefined).length;
   const initial = panes.map((p) => p.defaultSize ?? Math.max(0, 100 - given) / open);
   const limits = panes.map((p) => ({ min: p.minSize ?? 0, max: p.maxSize ?? 100 }));
-  const [moved, setMoved] = useState<number[] | null>(null);
-  const sizes = moved && moved.length === panes.length ? moved : initial;
+  const reset = panes.map((p, i) => p.resetSize ?? initial[i]);
+  const [moved, setMoved] = useState<Partial<Record<"horizontal" | "vertical", number[]>>>({});
+  const own = moved[direction];
+  const sizes = own && own.length === panes.length ? own : initial;
 
   const group: Group = {
     direction,
     sizes,
     limits,
-    initial,
+    reset,
     resize: (from, at, delta) => {
       const next = shiftPanes(from, limits, at, delta);
-      if (next.every((s, i) => Math.abs(s - sizes[i]) < 0.01)) return;
-      setMoved(next);
-      onLayout?.(next.map((s) => Math.round(s * 100) / 100));
+      if (next.every((s, i) => Math.abs(s - sizes[i]) < 0.01)) return null;
+      setMoved((was) => ({ ...was, [direction]: next }));
+      return next;
     },
+    settle: (next) => onLayout?.(next.map((s) => Math.round(s * 100) / 100)),
   };
 
   let pane = -1;
@@ -105,6 +115,8 @@ export function ResizablePanelGroup({
 
 type PanelProps = {
   defaultSize?: number;
+  /** Where a double-click on the line puts it; defaultSize without one. */
+  resetSize?: number;
   minSize?: number;
   maxSize?: number;
   className?: string;
@@ -128,8 +140,17 @@ export function ResizablePanel({ className, children }: PanelProps) {
 export function ResizableHandle({ "aria-label": ariaLabel }: { "aria-label": string }) {
   const group = useContext(GroupContext);
   const at = useContext(SlotContext);
-  const drag = useRef<{ pos: number; px: number; sizes: number[] } | null>(null);
+  const drag = useRef<{ pos: number; px: number; sizes: number[]; moved: number[] | null } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // No text is selected by a drag, wherever the pointer goes.
+  useEffect(() => {
+    if (!dragging) return;
+    const was = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+    return () => {
+      document.body.style.userSelect = was;
+    };
+  }, [dragging]);
   if (!group) return null;
   const horizontal = group.direction === "horizontal";
   const position = (e: PointerEvent) => (horizontal ? e.clientX : e.clientY);
@@ -140,16 +161,23 @@ export function ResizableHandle({ "aria-label": ariaLabel }: { "aria-label": str
     e.preventDefault();
     e.currentTarget.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { pos: position(e), px: Math.max(1, horizontal ? box.width : box.height), sizes: group.sizes };
+    drag.current = { pos: position(e), px: Math.max(1, horizontal ? box.width : box.height), sizes: group.sizes, moved: null };
     setDragging(true);
   };
   const onPointerMove = (e: PointerEvent) => {
     const d = drag.current;
-    if (d) group.resize(d.sizes, at, ((position(e) - d.pos) / d.px) * 100);
+    if (d) d.moved = group.resize(d.sizes, at, ((position(e) - d.pos) / d.px) * 100) ?? d.moved;
   };
+  // Pointer up and capture lost both land here; the first one settles.
   const release = () => {
+    const d = drag.current;
     drag.current = null;
     setDragging(false);
+    if (d?.moved) group.settle(d.moved);
+  };
+  const nudge = (delta: number) => {
+    const next = group.resize(group.sizes, at, delta);
+    if (next) group.settle(next);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -163,7 +191,7 @@ export function ResizableHandle({ "aria-label": ariaLabel }: { "aria-label": str
     else if (e.key === "End") delta = group.limits[at].max - group.sizes[at];
     else return;
     e.preventDefault();
-    group.resize(group.sizes, at, delta);
+    nudge(delta);
   };
 
   return (
@@ -182,10 +210,11 @@ export function ResizableHandle({ "aria-label": ariaLabel }: { "aria-label": str
       onPointerUp={release}
       onPointerCancel={release}
       onLostPointerCapture={release}
-      onDoubleClick={() => group.resize(group.sizes, at, group.initial[at] - group.sizes[at])}
+      onDoubleClick={() => nudge(group.reset[at] - group.sizes[at])}
       onKeyDown={onKeyDown}
       className={cn(
-        "relative shrink-0 touch-none bg-border outline-none transition-colors motion-reduce:transition-none",
+        // Above both panes, or the one after it covers half the grab strip.
+        "relative z-10 shrink-0 touch-none bg-border outline-none transition-colors motion-reduce:transition-none",
         "hover:bg-border-strong focus-visible:bg-accent data-[dragging]:bg-accent",
         // A wider strip to take hold of than the line that is drawn.
         "after:absolute after:content-['']",

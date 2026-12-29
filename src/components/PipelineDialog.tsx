@@ -22,6 +22,8 @@ export { duration, failurePath, label, tone } from "./pipeline/status";
 
 export const SPLIT_KEY = "tcm-v2-pipeline-split";
 const SPLIT = { initial: 32, min: 20, max: 60 };
+/** The run list's height when the sides are stacked; not remembered. */
+const STACKED = 40;
 
 /** The remembered width of the run list, if it is one the divider allows. */
 function storedSplit(): number {
@@ -54,6 +56,7 @@ function Detail({ picked, org, project }: { picked: Picked | null; org: string; 
           title={title}
           logId={step.log_id}
           live={isRunning(step.state)}
+          finished={step.state === "completed"}
         />
       ) : (
         <div className="space-y-2 p-4">
@@ -84,10 +87,24 @@ function History({ builds, org, project }: { builds: PrBuild[]; org: string; pro
   return (
     <ResizablePanelGroup
       direction={narrow ? "vertical" : "horizontal"}
-      onLayout={(sizes) => localStorage.setItem(SPLIT_KEY, String(sizes[0]))}
+      onLayout={(sizes) => {
+        // Stacked heights are never written over the side-by-side width.
+        if (narrow) return;
+        try {
+          localStorage.setItem(SPLIT_KEY, String(sizes[0]));
+        } catch {
+          // session-only
+        }
+      }}
       className="flex-1"
     >
-      <ResizablePanel defaultSize={split} minSize={SPLIT.min} maxSize={SPLIT.max} className="flex flex-col">
+      <ResizablePanel
+        defaultSize={narrow ? STACKED : split}
+        resetSize={narrow ? STACKED : SPLIT.initial}
+        minSize={SPLIT.min}
+        maxSize={SPLIT.max}
+        className="flex flex-col"
+      >
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
           <SearchInput
             aria-label="Search stages and steps"

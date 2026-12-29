@@ -3,7 +3,8 @@
 // One Filters button for a toolbar, opening collapsible groups of checkboxes,
 // and the chips that say what is picked. Up and down move through groups and
 // options, Home and End jump, left and right fold a group, Enter or Space
-// picks, Escape closes. Nothing picked in a group means all of it.
+// picks, Escape closes, and so does tabbing away. Nothing picked in a group
+// means all of it.
 
 import {
   useEffect,
@@ -64,9 +65,17 @@ function Panel({
       ?.focus();
   };
 
-  // The panel takes the focus as it opens, so the arrows work at once.
+  const searchBox = (group: string) =>
+    [...(root.current?.querySelectorAll<HTMLInputElement>("input[data-group]") ?? [])].find(
+      (el) => el.dataset.group === group,
+    );
+
+  // The panel takes the focus as it opens: the first group's search box
+  // where it has one, so typing narrows at once, else its first row.
   useLayoutEffect(() => {
-    root.current?.querySelector<HTMLElement>("[data-key]")?.focus();
+    const first = searchBox(groups[0]?.id) ?? root.current?.querySelector<HTMLElement>("[data-key]");
+    first?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const setGroup = (id: string, to: boolean) =>
@@ -76,18 +85,25 @@ function Panel({
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    // In a search box, only the arrow down leaves it; the rest is typing.
+    // In a search box, only up and down leave it; the rest is typing.
     if (target.tagName === "INPUT") {
-      if (e.key !== "ArrowDown") return;
-      const first = rows.find((r) => r.group === target.dataset.group && r.option !== null);
+      const group = target.dataset.group;
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
-      if (first) moveTo(first.key);
+      const to =
+        e.key === "ArrowUp"
+          ? rows.find((r) => r.key === `g:${group}`)
+          : rows.find((r) => r.group === group && r.option !== null);
+      if (to) moveTo(to.key);
       return;
     }
     const i = rows.findIndex((r) => r.key === target.dataset.key);
     if (i < 0) return;
     const row = rows[i];
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const search = searchBox(row.group);
+    if (e.key === "ArrowUp" && search && row.option !== null && rows[i - 1]?.option === null) {
+      search.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       moveTo(rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))].key);
     } else if (e.key === "Home" || e.key === "End") {
       moveTo(rows[e.key === "Home" ? 0 : rows.length - 1].key);
@@ -108,6 +124,8 @@ function Panel({
       ref={root}
       role="group"
       aria-label="Filter choices"
+      // A press on the panel's own padding keeps the focus inside.
+      tabIndex={-1}
       onKeyDown={onKeyDown}
       className="t-dropdown absolute left-0 top-full z-40 mt-1 max-h-96 w-64 overflow-y-auto rounded-md border border-border bg-surface p-1 shadow-xl"
     >
@@ -210,21 +228,25 @@ export function FilterMenu({
     const onDown = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
     window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, button]);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [open]);
 
   return (
-    <div ref={box} className="relative">
+    <div
+      ref={box}
+      className="relative"
+      onKeyDown={(e) => {
+        if (!open || e.key !== "Escape") return;
+        e.stopPropagation();
+        setOpen(false);
+        button.current?.focus();
+      }}
+      onBlur={(e) => {
+        // Focus moved on to something else; a press outside is handled above.
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <button
         ref={button as Ref<HTMLButtonElement>}
         type="button"

@@ -2,7 +2,7 @@
 // fills in the way Azure DevOps's own pane does.
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { commands } from "../../bindings";
 import { IconConfirm, IconCopy, IconStepLog } from "../../lib/actionIcons";
 import { copyText } from "../../lib/clipboard";
@@ -25,13 +25,15 @@ function toLine(line: string): CodeLine {
 
 const readWrap = () => localStorage.getItem(WRAP_KEY) !== "off";
 
-export function LogPane({
+/** Memoised: typing in the tree's search must not walk the log again. */
+export const LogPane = memo(function LogPane({
   org,
   project,
   buildId,
   title,
   logId,
   live,
+  finished,
 }: {
   org: string;
   project: string;
@@ -39,19 +41,26 @@ export function LogPane({
   title: string;
   logId: number;
   live: boolean;
+  /** The step has ended, so its log will not change again. */
+  finished: boolean;
 }) {
   const log = useQuery({
     queryKey: ["build-log", org, project, buildId, logId],
-    queryFn: () => unwrap(commands.buildLog(org, project, buildId, logId)),
-    // A running step keeps producing output; a finished one never changes.
+    // `final`: asked for after the step had ended, so it is the whole log.
+    queryFn: async () => ({ final: finished, text: await unwrap(commands.buildLog(org, project, buildId, logId)) }),
     refetchInterval: live ? 5000 : false,
-    staleTime: live ? 0 : Infinity,
+    staleTime: (query) => (query.state.data?.final ? Infinity : 0),
     retry: false,
   });
+  // A finished step never shows a copy read while it was running, except the
+  // one already on screen when it finished, until the whole log arrives.
+  const watched = useRef(!finished);
+  if (!finished) watched.current = true;
+  const usable = log.data && (!finished || log.data.final || watched.current);
 
   const [wrap, setWrap] = useState(readWrap);
   const [copied, setCopied] = useState(false);
-  const raw = log.data ?? "";
+  const raw = usable ? log.data!.text : "";
   const lines = useMemo(() => trimEndWhile(raw, isSpace).split("\n").map(toLine), [raw]);
 
   const box = useRef<HTMLDivElement>(null);
@@ -63,16 +72,24 @@ export function LogPane({
     if (el && wasLive.current && atEnd.current) el.scrollTop = el.scrollHeight;
   }, [lines]);
 
-  // The step finished while open: the polling stops, so read its tail once.
+  if (live) wasLive.current = true;
+
+  // The step finished while open: the polling stops, so read the rest once.
   const { refetch } = log;
+  const partial = finished && log.data?.final === false;
+  const { dataUpdatedAt } = log;
   useEffect(() => {
-    if (live) wasLive.current = true;
-    else if (wasLive.current) void refetch();
-  }, [live, refetch]);
+    // Joins a read already going; a live one that lands then is asked again.
+    if (partial) void refetch({ cancelRefetch: false });
+  }, [partial, dataUpdatedAt, refetch]);
 
   const toggleWrap = () => {
-    localStorage.setItem(WRAP_KEY, wrap ? "off" : "on");
     setWrap(!wrap);
+    try {
+      localStorage.setItem(WRAP_KEY, wrap ? "off" : "on");
+    } catch {
+      // session-only
+    }
   };
 
   const copy = async () => {
@@ -126,10 +143,10 @@ export function LogPane({
         </button>
       </header>
       <div className="min-h-0 flex-1">
-        {log.isPending ? (
-          <p className="id-mono p-3 text-xs text-faint">Loading log…</p>
-        ) : log.isError && !raw ? (
+        {log.isError && !usable ? (
           <p className="id-mono p-3 text-xs text-danger">{log.error.message}</p>
+        ) : !usable ? (
+          <p className="id-mono p-3 text-xs text-faint">Loading log…</p>
         ) : (
           <CodeBlock
             ref={box}
@@ -139,10 +156,15 @@ export function LogPane({
               const el = e.currentTarget;
               atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < END_SLACK;
             }}
-            footer={live && <p className="px-3 pt-1 text-accent">● still running…</p>}
+            footer={
+              <>
+                {log.isError && <p className="px-3 pt-1 text-warning">The log could not be refreshed.</p>}
+                {live && <p className="px-3 pt-1 text-accent">● still running…</p>}
+              </>
+            }
           />
         )}
       </div>
     </section>
   );
-}
+});

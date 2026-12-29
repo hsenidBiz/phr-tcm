@@ -1,6 +1,6 @@
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { cacheEntry, cacheKeys } from "../../src/lib/cache";
 import type { ComponentProps } from "react";
@@ -1464,4 +1464,44 @@ test("the row's link controls are real buttons beside the row, not inside it", a
   expect(open.tagName).toBe("BUTTON");
   expect(row.contains(copy)).toBe(false);
   expect(row.contains(open)).toBe(false);
+});
+
+test.each([
+  ["inProgress", true],
+  ["completed", false],
+])("the pipeline window re-reads %s builds: %s, and only while open", async (status, polls) => {
+  let asked = 0;
+  mockIPC((cmd) => {
+    if (cmd === "pr_overview") return { awaiting: [pr(42)], mine: [] };
+    if (cmd === "list_repos") return [];
+    if (cmd === "pr_work_items") return [];
+    if (cmd === "pr_pipeline") {
+      asked += 1;
+      return [
+        {
+          id: 901, name: "HRM", number: "1", status, result: status === "completed" ? "succeeded" : "",
+          is_validation: false, started: "", finished: "", web_url: "", stages: [], deployments: [],
+        },
+      ];
+    }
+  });
+  renderPanel();
+  fireEvent.click((await screen.findByText("!42")).closest("[aria-expanded]")!);
+  const history = await screen.findByRole("button", { name: "View history" });
+
+  vi.useFakeTimers();
+  try {
+    // Shut: nothing is re-read.
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(asked).toBe(1);
+    fireEvent.click(history);
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(asked).toBe(polls ? 3 : 1);
+    const before = asked;
+    fireEvent.click(screen.getByRole("button", { name: "Close pipeline history" }));
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(asked).toBe(before);
+  } finally {
+    vi.useRealTimers();
+  }
 });

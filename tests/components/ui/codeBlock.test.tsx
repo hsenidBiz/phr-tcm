@@ -38,3 +38,12 @@ test("a refresh with the same text and new lines draws only the new ones", () =>
   rerender(<CodeBlock wrap lines={make(2002)} />);
   expect(drawn).toBe(2);
 });
+
+test("wrapped lines off screen are skipped, never the last 200, and never unwrapped ones", () => {
+  const { rerender } = render(<CodeBlock wrap lines={[{ text: "one" }]} />);
+  const row = () => screen.getByText("one").closest(".code-line")!.className;
+  expect(row()).toContain("[&:nth-last-child(n+201)]:[content-visibility:auto]");
+  expect(row()).toContain("[contain-intrinsic-size:auto_20px]");
+  rerender(<CodeBlock wrap={false} lines={[{ text: "one" }]} />);
+  expect(row()).not.toContain("content-visibility");
+});
