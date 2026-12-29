@@ -570,8 +570,8 @@ async fn a_precondition_not_met_stops_it_with_its_blocked_sentence_and_signs_nob
     .await;
     // Blocked, as a watched start blocks it: the pane keeps the sentence as
     // the case's reason.
-    assert_eq!(end, ReplayEnd::Blocked("precondition not met: Publish for 274 (Performance cycle wizard)".into()));
-    assert_eq!(end.sentence(), "precondition not met: Publish for 274 (Performance cycle wizard)");
+    assert_eq!(end, ReplayEnd::Blocked("precondition not met: Publish for 274 (Performance cycle wizard). A new record gets a new id, so this value cannot be built: give the script a setup".into()));
+    assert_eq!(end.sentence(), "precondition not met: Publish for 274 (Performance cycle wizard). A new record gets a new id, so this value cannot be built: give the script a setup");
     assert!(log(&app).is_empty(), "something ran in the browser: {:?}", log(&app));
     assert_eq!((account, held.account()), (None, None), "nobody was signed in");
 }

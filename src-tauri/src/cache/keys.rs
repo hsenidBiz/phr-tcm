@@ -227,6 +227,12 @@ pub fn setup_outputs(case_id: i32) -> String {
     format!("setup-outputs:{case_id}")
 }
 
+/// The records found or built for case `case_id` at that same start (session
+/// tier only), for as long as `SETUP_OUTPUTS_TTL`.
+pub fn setup_records(case_id: i32) -> String {
+    format!("setup-records:{case_id}")
+}
+
 /// How long the tag and prefix a replay issued for case `case_id` are kept
 /// for the steps a person or the assistant runs after it.
 pub const SEEDER_RUN_TTL: Duration = Duration::from_secs(24 * 60 * 60);

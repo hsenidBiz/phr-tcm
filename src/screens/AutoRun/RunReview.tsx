@@ -31,6 +31,7 @@ import CaseVideo, { VideoUnavailableNote } from "./CaseVideo";
 import { caseTimeline, stepLabel } from "./videoTimeline";
 import { CaseChangedBadge } from "./CaseChanged";
 import NoticeBadge from "./NoticeBadge";
+import BuiltBadge from "./BuiltBadge";
 import ProductBugBadge from "./ProductBugBadge";
 import OutcomeGroups from "./OutcomeGroups";
 import PageErrorsBadge from "./PageErrorsBadge";
@@ -544,6 +545,7 @@ export default function RunReview(props: {
                   <RetriedBadge first={c.retried} />
                   {run.changed_cases?.includes(c.case_id) && <CaseChangedBadge ran />}
                   <NoticeBadge notice={c.notice} />
+                  <BuiltBadge built={c.built} />
                   <ProductBugBadge bugs={c.product_bugs} />
                   <PageErrorsBadge seen={c.page_errors_seen} />
                   {isFlakyFailure(c, flakyIds) && <FlakyBadge />}

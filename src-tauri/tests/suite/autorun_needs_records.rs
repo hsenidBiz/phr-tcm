@@ -218,11 +218,22 @@ async fn the_supervised_check_reads_a_script_that_only_declares_needed_records()
     let s = script(json!({ "needs_records": [{ "setup": "Rating scale", "why": "the AUTOTEST rating scale" }] }));
     v2_lib::autorun::store::save_script(root, &s).unwrap();
     let missing = || PreconditionDb::Ready(RunDb(Ok(EMPTY.into())));
-    let c = v2_lib::autorun::preconditions::check_script(root, "acme", "Web", 7, missing).await.unwrap();
+    let c = watched(root, missing).await;
     assert!(c.blocked.unwrap().contains("which is not there - run_setup Rating scale builds it"));
     let there = || PreconditionDb::Ready(RunDb(Ok(rows("4\tAUTOTEST Scale"))));
-    let c = v2_lib::autorun::preconditions::check_script(root, "acme", "Web", 7, there).await.unwrap();
-    assert!(c.blocked.is_none());
+    assert!(watched(root, there).await.blocked.is_none());
+}
+
+/// What the watched start says of case 7, with no browser to build in.
+async fn watched(
+    root: &std::path::Path,
+    db: impl FnOnce() -> PreconditionDb<RunDb>,
+) -> v2_lib::autorun::preconditions::PreconditionCheck {
+    let mut browsers = v2_lib::autorun::setup::NoBrowsers::<crate::common::ScriptedDriver>::default();
+    v2_lib::commands::autorun::supervised_setup(
+        &mut browsers, db, root, "acme", "Web", 7, &crate::common::quick(), std::time::Duration::from_secs(1), &[],
+    )
+    .await
 }
 
 // ---- a setup that cases name stays ----

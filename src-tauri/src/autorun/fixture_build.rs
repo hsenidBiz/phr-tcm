@@ -305,7 +305,8 @@ pub(super) async fn build_shared<B: Browsers>(
     limit: Duration,
     retry_pauses: &[Duration],
     clock: Clock,
-) -> Result<Vec<String>, String> {
+    built: &mut Vec<String>,
+) -> Result<(), String> {
     let failed_before = to_build.iter().find_map(|now| match memory.fixture_build_of(&now.fixture.id) {
         Some(Build::Failed(why)) => Some(why),
         _ => None,
@@ -320,7 +321,6 @@ pub(super) async fn build_shared<B: Browsers>(
         }
     }
 
-    let mut built = Vec::new();
     for now in to_build {
         let f = &now.fixture;
         if cancel.load(Ordering::SeqCst) {
@@ -344,6 +344,11 @@ pub(super) async fn build_shared<B: Browsers>(
             clock,
         ))
         .await;
+        // What was made is named even when a stop lands right after.
+        if matches!(&ran, BeforeCase::Ran { report, .. } if report.ok) {
+            memory.note_fixture_build(f.id.clone(), Build::Built);
+            built.push(f.name.clone());
+        }
         // A stop is nobody's failure: nothing about it is remembered.
         if cancel.load(Ordering::SeqCst) {
             return Err(STOPPED.to_string());
@@ -354,10 +359,7 @@ pub(super) async fn build_shared<B: Browsers>(
             BeforeCase::Busy => return Err(not_built_because(&f.name, API_TEMPLATE_BUSY)),
             BeforeCase::Refused { why, .. } => return Err(not_built_because(&f.name, &without_addresses(why))),
             BeforeCase::Stopped => return Err(STOPPED.to_string()),
-            BeforeCase::Ran { report, .. } if report.ok => {
-                memory.note_fixture_build(f.id.clone(), Build::Built);
-                built.push(f.name.clone());
-            }
+            BeforeCase::Ran { report, .. } if report.ok => {}
             BeforeCase::Ran { report, .. } => {
                 let why = not_built_because(&f.name, &why_in_short(&report));
                 // One refused before the application was touched (the
@@ -369,5 +371,5 @@ pub(super) async fn build_shared<B: Browsers>(
             }
         }
     }
-    Ok(built)
+    Ok(())
 }

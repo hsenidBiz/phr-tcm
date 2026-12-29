@@ -8,7 +8,7 @@ use std::path::Path;
 use v2_lib::api_templates::flow::Flow;
 use v2_lib::api_templates::flow_store;
 use v2_lib::autorun::preconditions::{
-    check_all, check_all_within, check_case, check_script, environment_db, for_run, not_met, problems, NoDb, PreconditionCheck,
+    check_all, check_all_within, check_case, environment_db, for_run, not_met, problems, NoDb, PreconditionCheck,
     PreconditionDb, NEED_DB, NOT_CHECKED,
 };
 use v2_lib::autorun::{store, CaseScript, Precondition};
@@ -340,6 +340,18 @@ fn an_environment_with_no_usable_database_is_no_database() {
     assert_eq!(environment_db(dir.path(), None).err().as_deref(), Some(NEED_DB));
 }
 
+/// What the watched start says of case `id`: it has no setup, so no browser.
+async fn watched(root: &Path, id: i32, db: impl FnOnce() -> PreconditionDb<FakeStageDb>) -> PreconditionCheck {
+    let mut browsers = v2_lib::autorun::setup::NoBrowsers::<crate::common::ScriptedDriver>::default();
+    v2_lib::commands::autorun::supervised_setup(
+        &mut browsers, db, root, "acme", "Web", id, &crate::common::quick(), std::time::Duration::from_secs(1), &[],
+    )
+    .await
+}
+
+/// What a missing fixed value adds to its sentence.
+const CANNOT_BUILD: &str = ". A new record gets a new id, so this value cannot be built: give the script a setup";
+
 #[test]
 fn the_supervised_check_reads_the_script_and_asks_for_a_database_only_when_it_needs_one() {
     let _g = crate::serial::activity_log();
@@ -348,14 +360,14 @@ fn the_supervised_check_reads_the_script_and_asks_for_a_database_only_when_it_ne
     save_flows(root);
     let go = PreconditionCheck::default();
     let never = || -> PreconditionDb<FakeStageDb> { panic!("the database was looked up for a case with no preconditions") };
-    assert_eq!(block(check_script(root, "acme", "Web", 1, never)), Ok(go.clone()), "no script");
+    assert_eq!(block(watched(root, 1, never)), go.clone(), "no script");
 
     let plain: CaseScript = serde_json::from_value(script_with(2, json!([]))).unwrap();
     store::save_script(root, &plain).unwrap();
-    assert_eq!(block(check_script(root, "acme", "Web", 2, never)), Ok(go.clone()), "no preconditions");
+    assert_eq!(block(watched(root, 2, never)), go.clone(), "no preconditions");
     // No preconditions, no notice, even with reading off.
     let off = || -> PreconditionDb<FakeStageDb> { PreconditionDb::ReadingOff };
-    assert_eq!(block(check_script(root, "acme", "Web", 2, off)), Ok(go.clone()));
+    assert_eq!(block(watched(root, 2, off)), go.clone());
 
     let needs: CaseScript = serde_json::from_value(script_with(3, json!([
         { "flow": "pms-performance-cycle", "stage": "publish", "value": 274 }
@@ -364,14 +376,14 @@ fn the_supervised_check_reads_the_script_and_asks_for_a_database_only_when_it_ne
     store::save_script(root, &needs).unwrap();
     let not_done = || PreconditionDb::Ready(FakeStageDb::new().answer("/*publish*/", Ok(false)));
     assert_eq!(
-        block(check_script(root, "acme", "Web", 3, not_done)),
-        Ok(blocked("precondition not met: Publish for 274 (Performance cycle wizard)"))
+        block(watched(root, 3, not_done)),
+        blocked(&format!("precondition not met: Publish for 274 (Performance cycle wizard){CANNOT_BUILD}"))
     );
     let done = || PreconditionDb::Ready(FakeStageDb::new().answer("/*publish*/", Ok(true)));
-    assert_eq!(block(check_script(root, "acme", "Web", 3, done)), Ok(go));
+    assert_eq!(block(watched(root, 3, done)), go);
     let none = || -> PreconditionDb<FakeStageDb> { PreconditionDb::Missing(NEED_DB.to_string()) };
-    assert_eq!(block(check_script(root, "acme", "Web", 3, none)), Ok(blocked(NEED_DB)));
-    assert_eq!(block(check_script(root, "acme", "Web", 3, off)), Ok(notice()), "reading off: a notice, not a block");
+    assert_eq!(block(watched(root, 3, none)), blocked(NEED_DB));
+    assert_eq!(block(watched(root, 3, off)), notice(), "reading off: a notice, not a block");
 }
 
 // ------------------------------------------------------------- on a save

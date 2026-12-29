@@ -55,7 +55,7 @@ fn failed_at_2(proposed: &str, failed: ActionOutcome) -> CaseRecord {
         duration_ms: Some(900),
         account: None,
         retried: None,
-        notice: None,
+        notice: None, built: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: None,
     }

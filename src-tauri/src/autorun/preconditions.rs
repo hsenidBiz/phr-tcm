@@ -404,25 +404,6 @@ pub async fn check_case<D: StageDb>(
     PreconditionCheck { blocked: check_all(db, &flows, preconditions).await.err(), notice: None, ..Default::default() }
 }
 
-/// The supervised run's check for one case, by id, before its sign-in.
-/// Neither field set: the case may go on (it has no script, or no
-/// preconditions, or every one is met). The database is resolved only
-/// when the script has preconditions.
-pub async fn check_script<D: StageDb>(
-    root: &Path,
-    org: &str,
-    project: &str,
-    case_id: i32,
-    db: impl FnOnce() -> PreconditionDb<D>,
-) -> Result<PreconditionCheck, String> {
-    let Some(script) = super::store::load_script(root, case_id)? else { return Ok(PreconditionCheck::go()) };
-    if script.preconditions.is_empty() && script.needs_records.is_empty() {
-        return Ok(PreconditionCheck::go());
-    }
-    let db = db();
-    Ok(super::needs_records::check_script_case(&db, root, org, project, &script).await)
-}
-
 /// The active environment's database, as the place preconditions are
 /// asked, or the Blocked sentence that says why there is none: `NEED_DB`
 /// when none is chosen (or the one chosen is not set up any more), and the

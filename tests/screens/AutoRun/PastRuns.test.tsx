@@ -302,6 +302,26 @@ test("a case whose preconditions were not checked is labelled Not checked, with 
   expect(within(plain).queryByText("Not checked")).not.toBeInTheDocument();
 });
 
+test("a case with data built before it is labelled Built data, with the names", async () => {
+  renderPastRuns(
+    [
+      runOf({
+        cases: [
+          { case_id: 201, title: "Valid login", verdict: "", note: "", proposed: "Passed", built: ["Rating scale"] },
+          { case_id: 202, title: "Locked account", verdict: "", note: "", proposed: "Passed", built: [] },
+        ],
+      }),
+    ],
+    7,
+  );
+
+  const built = await screen.findByRole("listitem", { name: "Run of Valid login" });
+  const label = within(built).getByText("Built data").parentElement!;
+  expect(label).toHaveAttribute("title", "Built before the run: Rating scale");
+  const plain = screen.getByRole("listitem", { name: "Run of Locked account" });
+  expect(within(plain).queryByText("Built data")).not.toBeInTheDocument();
+});
+
 test("a case with downloads lists each with its size and opens it by name", async () => {
   const opened: unknown[] = [];
   renderPastRuns(

@@ -24,28 +24,28 @@ use v2_lib::browser::net_capture::NetCapture;
 use v2_lib::browser::net_record::NetRecord;
 use v2_lib::browser::cdp::Event;
 
-const ORG: &str = "acme";
-const PROJECT: &str = "Web";
-const BUILDER: &str = "build-builder";
-const RUNNER: &str = "build-runner";
+pub(crate) const ORG: &str = "acme";
+pub(crate) const PROJECT: &str = "Web";
+pub(crate) const BUILDER: &str = "build-builder";
+pub(crate) const RUNNER: &str = "build-runner";
 const SCRIPTED: &str = "build-script";
 const RUN: &str = "run-1";
 const SUFFIX: &str = " - what it made may still be there and is not on the Clean up list";
-const EMPTY: &str = "Id\tName\n--\t----\n\n(0 rows affected)\n";
+pub(crate) const EMPTY: &str = "Id\tName\n--\t----\n\n(0 rows affected)\n";
 
 fn row(id: &str, name: &str) -> String {
     format!("Id\tName\n--\t----\n{id}\t{name}\n\n(1 rows affected)\n")
 }
 
 /// The record the setup's create is named for.
-fn found_rows() -> String {
+pub(crate) fn found_rows() -> String {
     row("12", "AUTOTEST Rating")
 }
 
 /// Answers each read with the next of `answers`; the last one repeats.
-struct Seq {
-    answers: Mutex<VecDeque<Result<String, String>>>,
-    asked: AtomicUsize,
+pub(crate) struct Seq {
+    pub(crate) answers: Mutex<VecDeque<Result<String, String>>>,
+    pub(crate) asked: AtomicUsize,
 }
 
 impl StageDb for Seq {
@@ -66,7 +66,17 @@ impl StageDb for Seq {
     }
 }
 
-fn db(answers: &[&str]) -> PreconditionDb<Seq> {
+/// The cases here have no database step of their own.
+impl v2_lib::autorun::db_check::DbRows for Seq {
+    fn select<'a>(
+        &'a self,
+        _sql: &'a str,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send + 'a>> {
+        Box::pin(async { Err("no rows to read".to_string()) })
+    }
+}
+
+pub(crate) fn db(answers: &[&str]) -> PreconditionDb<Seq> {
     db_of(answers.iter().map(|a| Ok(a.to_string())).collect())
 }
 
@@ -74,17 +84,17 @@ fn db_of(answers: Vec<Result<String, String>>) -> PreconditionDb<Seq> {
     PreconditionDb::Ready(Seq { answers: Mutex::new(answers.into()), asked: AtomicUsize::new(0) })
 }
 
-struct Fake {
-    queue: VecDeque<ScriptedDriver>,
-    opened: usize,
-    closed: Vec<ScriptedDriver>,
+pub(crate) struct Fake {
+    pub(crate) queue: VecDeque<ScriptedDriver>,
+    pub(crate) opened: usize,
+    pub(crate) closed: Vec<ScriptedDriver>,
 }
 
 impl Fake {
-    fn with(drivers: Vec<ScriptedDriver>) -> Self {
+    pub(crate) fn with(drivers: Vec<ScriptedDriver>) -> Self {
         Fake { queue: drivers.into(), opened: 0, closed: vec![] }
     }
-    fn none() -> Self {
+    pub(crate) fn none() -> Self {
         Fake::with(vec![])
     }
 }
@@ -100,15 +110,15 @@ impl Browsers for Fake {
     }
 }
 
-fn app() -> ScriptedDriver {
+pub(crate) fn app() -> ScriptedDriver {
     stateful_app(false, None).0
 }
 
-fn typed(d: &ScriptedDriver) -> Vec<String> {
+pub(crate) fn typed(d: &ScriptedDriver) -> Vec<String> {
     d.calls_to("Input.insertText").iter().filter_map(|p| p["text"].as_str().map(str::to_string)).collect()
 }
 
-fn setup(name: &str, account: Option<&str>, actions: Value) -> Value {
+pub(crate) fn setup(name: &str, account: Option<&str>, actions: Value) -> Value {
     let mut v = json!({
         "name": name, "description": "d",
         "inputs": [{ "name": "scale_name", "description": "d", "unique": true, "names_the_record": true }],
@@ -124,14 +134,14 @@ fn setup(name: &str, account: Option<&str>, actions: Value) -> Value {
     v
 }
 
-fn actions() -> Value {
+pub(crate) fn actions() -> Value {
     json!([
         { "kind": "fill", "selector": { "css": "#name" }, "value": "{{scale_name}}" },
         { "kind": "click", "selector": { "css": "#save" } }
     ])
 }
 
-fn save_setups(root: &Path, setups: &[Value]) {
+pub(crate) fn save_setups(root: &Path, setups: &[Value]) {
     std::fs::create_dir_all(root.join("projects")).unwrap();
     std::fs::write(
         v2_lib::autorun::setups::setups_path(root, ORG, PROJECT),
@@ -140,7 +150,7 @@ fn save_setups(root: &Path, setups: &[Value]) {
     .unwrap();
 }
 
-fn set_test_environment(root: &Path, on: bool) {
+pub(crate) fn set_test_environment(root: &Path, on: bool) {
     v2_lib::environments::load_or_init(root, None).unwrap();
     let mut env = v2_lib::environments::active(root).unwrap();
     env.test_environment = on;
@@ -150,7 +160,7 @@ fn set_test_environment(root: &Path, on: bool) {
 
 /// A project on a test environment with the sign-in recipe, three accounts
 /// and one setup, "Rating scale", recorded as `BUILDER`.
-fn project() -> tempfile::TempDir {
+pub(crate) fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     set_test_environment(root, true);
@@ -198,7 +208,7 @@ async fn ready(root: &Path, b: &mut Fake, db: &PreconditionDb<Seq>, script: &Cas
     ready_with(root, b, db, script, None, MayBuild::Yes, memory, &quick(), &cancel).await
 }
 
-fn free(root: &Path, key: &str) -> bool {
+pub(crate) fn free(root: &Path, key: &str) -> bool {
     let env = v2_lib::environments::active(root).unwrap().id;
     lease::try_acquire(&env, key, Holder::Setup).is_ok()
 }

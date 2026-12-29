@@ -9,7 +9,9 @@
 //! opens the browser or calls Azure DevOps: the command hands it the open
 //! supervised session.
 
-use super::needs_build::MakeWay;
+use super::case_start::{self, Built};
+use super::needs_build::{self, MakeWay};
+use super::needs_records::{RecordValues, RunMemory};
 use super::lease::{CookieCheck, Held};
 use super::nav::{Route, TripFrom};
 use super::db_check::{DbRows, DbSource};
@@ -243,6 +245,10 @@ pub struct ReplayAnswer {
     pub end: ReplayEnd,
     pub sentence: String,
     pub tabs: Vec<ReplayedTab>,
+    /// What this replay built before its case, by name, for the record the
+    /// pane saves.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub built: Vec<String>,
 }
 
 impl ReplayAnswer {
@@ -250,7 +256,16 @@ impl ReplayAnswer {
     /// whose clean-up is step `cleanup` (`ReplayEnd::sentence_in`).
     pub fn with_tabs(end: ReplayEnd, tabs: Vec<ReplayedTab>, cleanup: Option<i32>) -> Self {
         let sentence = end.sentence_in(cleanup);
-        ReplayAnswer { end, sentence, tabs }
+        ReplayAnswer { end, sentence, tabs, built: Vec::new() }
+    }
+
+    /// With what the replay built. A refused replay built nothing: the names
+    /// the slot holds then are another replay's.
+    pub fn with_built(mut self, names: Vec<String>) -> Self {
+        if !matches!(self.end, ReplayEnd::Refused(_)) {
+            self.built = names;
+        }
+        self
     }
 }
 
@@ -304,6 +319,9 @@ pub struct ReplayState {
     /// The action the replay going is on, within its step
     /// (`runner::StepProgress`).
     pub actions: runner::StepProgress,
+    /// What the slot's last replay built before its case, by name, for its
+    /// answer. Cleared by a claim.
+    built: std::sync::Mutex<Vec<String>>,
 }
 
 impl ReplayState {
@@ -315,6 +333,7 @@ impl ReplayState {
             progress: std::sync::atomic::AtomicU64::new(0),
             cleanup_at: std::sync::atomic::AtomicI32::new(0),
             seeder: std::sync::Mutex::new(None),
+            built: std::sync::Mutex::new(Vec::new()),
             actions: runner::StepProgress::new(),
         }
     }
@@ -322,6 +341,15 @@ impl ReplayState {
     /// What the next replay in this slot cleans cycles up with.
     pub fn set_seeder(&self, cx: Option<crate::seeder::session::SeederCx>) {
         *self.seeder.lock().unwrap_or_else(|e| e.into_inner()) = cx;
+    }
+
+    fn note_built(&self, names: Vec<String>) {
+        *self.built.lock().unwrap_or_else(|e| e.into_inner()) = names;
+    }
+
+    /// What the slot's last replay built before its case.
+    pub fn built(&self) -> Vec<String> {
+        self.built.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn seeder(&self) -> Option<crate::seeder::session::SeederCx> {
@@ -490,6 +518,7 @@ impl OneReplay {
         s.on_request.store(false, Ordering::SeqCst);
         s.progress.store(0, Ordering::SeqCst);
         s.cleanup_at.store(0, Ordering::SeqCst);
+        s.note_built(Vec::new());
         s.actions.reset();
         Ok(OneReplay(n))
     }
@@ -745,46 +774,72 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     crate::seeder::case::forget(replay.seeder().map_or(0, |c| c.slot), id);
 
     // Preconditions, exactly as a supervised case starts: one not met
-    // stops the replay before anything is signed in.
+    // stops the replay before anything is signed in, and a missing needed
+    // record is built in a browser of its own.
     // The place is looked at only when the script has preconditions or may
     // check the database (a step of its own, or a component's).
     let needs_check = !script.preconditions.is_empty() || !script.needs_records.is_empty();
     let precondition_db = (needs_check || may_check_database(&script)).then(db);
-    let checked = match precondition_db.as_ref().filter(|_| needs_check) {
-        Some(place) => super::needs_records::check_script_case(place, root, organization, project, &script).await,
-        None => preconditions::PreconditionCheck::default(),
-    };
     let db_source = precondition_db.as_ref().map(|p| p.source()).unwrap_or_default();
-    if let Some(why) = checked.blocked {
+    // A browser guarded against saves, by a guard this replay may not lift,
+    // builds nothing.
+    let may = case_start::may_build(&script, d.is_guarding_saves() && !may_lift);
+    let memory = RunMemory::default();
+    let mut built = Built::default();
+    // A build or a setup that signs in as the account this browser holds:
+    // once it will run, this browser's session is ended and its lease let go
+    // first (`setup::make_way`).
+    let mut way = Watched { d: &mut *d, account: &mut *account, lease: &mut *lease, timing };
+    let ready = match precondition_db.as_ref().filter(|_| needs_check) {
+        Some(place) => {
+            let run = format!("replay-{id}");
+            // Boxed: a build holds the sign-in and the step runner.
+            Box::pin(needs_build::ready_case(
+                setup_browsers, None, place, root, organization, project, &script, None, &run, may, &memory, timing,
+                &replay.cancel, &mut way,
+            ))
+            .await
+        }
+        None => needs_build::Ready {
+            check: preconditions::PreconditionCheck::default(),
+            records: RecordValues::default(),
+        },
+    };
+    built.add_records(&ready.check.built);
+    replay.note_built(built.names());
+    if stopped() {
+        return ReplayEnd::Stopped { step: 1 };
+    }
+    let preconditions::PreconditionCheck { blocked, notice, .. } = ready.check;
+    if let Some(why) = blocked {
         return ReplayEnd::Blocked(why);
     }
 
     // The case's fixtures, as an unattended case's: the setup's run makes
     // the case's own draft in a browser of its own, closed before this one
     // signs in. The steps below run from the
-    // copy with the values in; the saved script is never changed.
-    if stopped() {
-        return ReplayEnd::Stopped { step: 1 };
-    }
-    // A setup that signs in as the account this browser holds: once the
-    // setup will run, this browser's session is ended and its lease let
-    // go first (`setup::make_way`). Close stops the setup between its
-    // template steps.
-    let mut way = Watched { d: &mut *d, account: &mut *account, lease: &mut *lease, timing };
-    let data = setup::CaseData::none();
+    // copy with the values in; the saved script is never changed. Close
+    // stops the setup between its template steps.
+    let data = setup::CaseData { records: &ready.records, memory: &memory, may };
     let prepared =
         setup::prepare_case_hooked(setup_browsers, root, organization, project, &script, &data, timing, &replay.cancel, &mut way)
             .await;
-    let script = match prepared {
-        Ok(prepared) => {
-            setup::remember(id, prepared.setup_outputs);
-            prepared.script
-        }
-        Err(why) => return ReplayEnd::Blocked(why),
-    };
+    match &prepared {
+        Ok(p) => built.add_fixtures(&p.built),
+        Err(not) => built.add_fixtures(&not.built),
+    }
+    replay.note_built(built.names());
+    // A Stop is a stop, whatever the preparation made of it.
     if stopped() {
         return ReplayEnd::Stopped { step: 1 };
     }
+    let script = match prepared {
+        Ok(prepared) => {
+            setup::remember(id, prepared.setup_outputs, ready.records.clone());
+            prepared.script
+        }
+        Err(not) => return ReplayEnd::Blocked(not.why),
+    };
 
     // The no-save guard, through the same path as a person's step.
     if let Err(why) =
@@ -943,7 +998,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
             crate::applog::info(format!("{}: {line}", who(id)));
         }
     }
-    ReplayEnd::Ready { case_id: id, step: n, notice: checked.notice, whole: whole_case(&script, n), cleanup: cleanup_ran(&script, n) }
+    ReplayEnd::Ready { case_id: id, step: n, notice, whole: whole_case(&script, n), cleanup: cleanup_ran(&script, n) }
 }
 
 /// Is the supervised browser `d` already signed in as `key`, the case's

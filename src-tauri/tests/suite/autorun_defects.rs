@@ -110,7 +110,7 @@ fn failed_at_3(case_id: i32) -> CaseRecord {
         duration_ms: None,
         account: None,
         retried: None,
-        notice: None,
+        notice: None, built: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: None,
     }

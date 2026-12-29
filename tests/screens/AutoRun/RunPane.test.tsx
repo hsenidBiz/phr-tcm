@@ -532,7 +532,7 @@ test("a saved run is counted toward the project's quirks once", async () => {
 
 /** A session whose one case has preconditions, answering the check with
  * `answer`. Records the checks and sign-ins asked. */
-function mockPreconditions(answer: { blocked: string | null; notice: string | null }) {
+function mockPreconditions(answer: { blocked: string | null; notice: string | null; built?: string[] }) {
   const checked: unknown[] = [];
   const asked: unknown[] = [];
   const saved: { cases: Record<string, unknown>[] }[] = [];
@@ -634,6 +634,65 @@ test("with the Database Access module off the case says its preconditions were n
   expect(s.saved[0].cases[0]).not.toHaveProperty("proposed");
 });
 
+
+test("what the start built is said in the pane and kept on the saved case", async () => {
+  const s = mockPreconditions({ blocked: null, notice: null, built: ["Rating scale", "Grade band"] });
+  renderPane([{ id: 1, title: "Open a published cycle" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+
+  const line = await screen.findByText("Built before the run: Rating scale, Grade band");
+  expect(line).not.toHaveClass("text-warning");
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await waitFor(() => expect(s.saved).toHaveLength(1));
+  expect(s.saved[0].cases[0]).toMatchObject({ built: ["Rating scale", "Grade band"] });
+});
+
+test("a case Blocked after a build still says what was built", async () => {
+  const s = mockPreconditions({ blocked: NOT_MET, notice: null, built: ["Rating scale"] });
+  renderPane([{ id: 1, title: "Open a published cycle" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+
+  expect(await screen.findByText("Built before the run: Rating scale")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
+  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await waitFor(() => expect(s.saved).toHaveLength(1));
+  expect(s.saved[0].cases[0]).toMatchObject({ proposed: "Blocked", built: ["Rating scale"] });
+});
+
+test("a start that built nothing says nothing and saves no list", async () => {
+  const s = mockPreconditions({ blocked: null, notice: null, built: [] });
+  renderPane([{ id: 1, title: "Open a published cycle" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  expect(await screen.findByText("signed in as HR Admin from a saved session")).toBeInTheDocument();
+  expect(screen.queryByText(/Built before the run/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await waitFor(() => expect(s.saved).toHaveLength(1));
+  expect(s.saved[0].cases[0]).not.toHaveProperty("built");
+});
+
+test.each([
+  ["needed records", { needs_records: [{ setup: "Rating scale", why: "the scale" }], steps: STEPS }],
+  [
+    "a shared fixture",
+    { steps: [{ step_number: 1, actions: [{ kind: "check_text", value: "{{fixture.shared.cycle_id}}" }] }] },
+  ],
+])("a case with only %s is prepared before its sign-in, so its data can be built", async (_what, script) => {
+  const seen: string[] = [];
+  mockIPC((cmd) => {
+    seen.push(cmd);
+    if (cmd === "auto_run_load_script") return { case_id: 1, title: "s", account: "hr.admin", ...script };
+    if (cmd === "auto_run_check_preconditions") return { blocked: null, notice: null, built: ["Rating scale"] };
+    if (cmd === "auto_run_sign_in") return OK;
+    return null;
+  });
+  renderPane([{ id: 1, title: "Leave request" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  expect(await screen.findByText("signed in as HR Admin from a saved session")).toBeInTheDocument();
+  expect(seen).toContain("auto_run_check_preconditions");
+  expect(screen.getByText("Built before the run: Rating scale")).toBeInTheDocument();
+});
 
 const NO_GUARD = "the no-save guard could not be set up: Fetch.enable was refused";
 
@@ -881,6 +940,15 @@ test("a replay that is ready with a notice shows the notice", async () => {
     sentence: READY.sentence,
   });
   expect(await screen.findByText("preconditions not checked: the Database Access module is off")).toBeInTheDocument();
+});
+
+test("a replay that built data says what it built", async () => {
+  const r = mockReplay();
+  renderReplay(3);
+  await waitFor(() => expect(r.named("auto_run_replay_to_step")).toHaveLength(1));
+
+  await r.finish({ ...READY, built: ["Rating scale"] });
+  expect(await screen.findByText("Built before the run: Rating scale")).toBeInTheDocument();
 });
 
 test("a replay stopped at step 2 marks step 1, shows step 2's outcomes as failed, and leaves step 2 to run", async () => {

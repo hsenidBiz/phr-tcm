@@ -7,6 +7,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
+import { builtLine } from "./BuiltBadge";
 import { invalidateRuns } from "./flaky";
 import { toast } from "../../lib/toast";
 import {
@@ -215,6 +216,15 @@ export default function RunPane({
     reason: "",
     notice: "",
   });
+  /** What was built before each case, by case id: a start and a replay both
+   * add to it, and a later start of the same case finds the record there and
+   * builds nothing, so it is only ever added to. */
+  const [builtFor, setBuiltFor] = useState<Record<number, string[]>>({});
+  const addBuilt = (id: number, names: string[] | undefined) => {
+    if (!names?.length) return;
+    setBuiltFor((prev) => ({ ...prev, [id]: [...new Set([...(prev[id] ?? []), ...names])] }));
+  };
+  const built = builtFor[caseId] ?? [];
 
   // The failure screenshot on show, as a data URL, or null.
   const [shot, setShot] = useState<string | null>(null);
@@ -375,8 +385,13 @@ export default function RunPane({
   // sign-in) - an explicit guard instead of a lucky race.
   const scriptAccount = script.isSuccess ? (script.data?.account ?? "") : null;
   // A setup is prepared by the same check, after the preconditions and
-  // before the sign-in: it makes the case's draft.
-  const checksFirst = (script.data?.preconditions?.length ?? 0) > 0 || script.data?.setup != null;
+  // before the sign-in: it makes the case's draft. So are a needed record
+  // and a shared fixture, which the check builds when they are missing.
+  const checksFirst =
+    (script.data?.preconditions?.length ?? 0) > 0 ||
+    (script.data?.needs_records?.length ?? 0) > 0 ||
+    script.data?.setup != null ||
+    JSON.stringify(script.data?.steps ?? []).includes("{{fixture.");
   useEffect(() => {
     if (!opened || launches === 0 || scriptAccount === null || busy) return;
     if (signedFor.current === launches) return;
@@ -423,6 +438,7 @@ export default function RunPane({
    * the sentence as its reason, never signs in, and runs no step. */
   const startCase = async (account: string) => {
     const forLaunch = launches;
+    const forCase = caseId;
     setBusy(true);
     setPre({ state: "checking", reason: "", notice: "" });
     let blocked: string | null;
@@ -434,6 +450,7 @@ export default function RunPane({
       } else {
         blocked = r.data.blocked;
         notice = r.data.notice ?? "";
+        addBuilt(forCase, r.data.built);
       }
     } catch (e) {
       blocked = `precondition could not be checked: ${e instanceof Error ? e.message : String(e)}`;
@@ -493,6 +510,7 @@ export default function RunPane({
         return;
       }
       const { end, sentence } = r.data;
+      addBuilt(forCase, r.data.built);
       setReplay({ state: "ended", kind: end.kind, sentence });
       // A refusal never touched the browser this pane would close: whatever
       // is open belongs to someone else, and the pane leaves it alone.
@@ -663,6 +681,7 @@ export default function RunPane({
     // Checks skipped while the Database Access module was off: said on the record
     // too, as an unattended run says it.
     ...(pre.notice ? { notice: pre.notice } : {}),
+    ...(built.length ? { built } : {}),
     // Page errors a flagging script met, as an unattended run counts them.
     ...(pageErrorsSeen ? { page_errors_seen: pageErrorsSeen } : {}),
   });
@@ -983,6 +1002,11 @@ export default function RunPane({
             {pre.notice && (
               <p role="status" className="rounded border border-warning/40 px-2 py-1 text-xs text-warning">
                 {pre.notice}
+              </p>
+            )}
+            {built.length > 0 && (
+              <p role="status" className="rounded border border-border/60 px-2 py-1 text-xs text-muted">
+                {builtLine(built)}
               </p>
             )}
             {pre.state === "blocked" && (

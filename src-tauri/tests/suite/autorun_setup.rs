@@ -255,7 +255,7 @@ async fn an_unbuilt_shared_fixture_blocks_the_case_before_anything_opens() {
     let mut r = setup_rig(vec![]);
     let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}")] }]));
     let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &CaseData::none(), &quick(), &NO_STOP).await;
-    assert_eq!(got.map(|p| p.script), Err(not_built("Fixture shared")));
+    assert_eq!(got.map(|p| p.script).map_err(|not| not.why), Err(not_built("Fixture shared")));
     assert_eq!(r.browsers.opened, 0);
 
     build_shared(r.root.path());
@@ -567,7 +567,7 @@ async fn a_failed_setup_blocks_with_the_fixtures_sentence() {
         CLOCK,
     )
     .await;
-    let why = got.unwrap_err();
+    let why = got.unwrap_err().why;
     assert!(why.starts_with("setup failed: ") && why.contains("(step 1: "), "{why}");
     assert_eq!((r.browsers.opened, r.browsers.closed), (1, 1));
     let env = v2_lib::environments::active_id(r.root.path()).unwrap();
@@ -612,7 +612,7 @@ async fn a_setup_value_filled_into_a_locator_must_fit_what_was_seen() {
         .map(|p| p.script.steps);
         if blocked {
             assert_eq!(
-                got,
+                got.map_err(|not| not.why),
                 Err("Step 1: div[data-cycle-id=\"draft-7\"], as filled in, does not fit what was seen on the live app. Explore that screen again with discovery, or check the value the setup or fixture gives.".to_string())
             );
         } else {
@@ -673,7 +673,7 @@ async fn a_setup_value_typed_then_looked_for_runs_unblocked() {
 
     // One supervised step at a time: step 2 alone, with step 1 filled in
     // from what the start gave.
-    setup::remember(41, prepared.setup_outputs.clone());
+    setup::remember(41, prepared.setup_outputs.clone(), RecordValues::default());
     let step = setup::resolve_step(&root, ORG, PROJECT, 41, &sc.steps[1]).expect("step 2 runs on its own too");
     assert_eq!(serde_json::to_value(&step).unwrap()["actions"][0]["selector"]["text"], json!("Draft AUTOTEST cycle Pending"));
     setup::forget(41);
@@ -762,7 +762,7 @@ async fn a_replay_to_a_step_runs_the_setup_first() {
     let mut held = Held::supervised();
 
     // What an earlier start gave, which the replay replaces.
-    setup::remember(9, [("cycle_id".to_string(), json!(1))].into());
+    setup::remember(9, [("cycle_id".to_string(), json!(1))].into(), RecordValues::default());
     // Never approved, with an old approval file that matches nothing.
     let (old, text) = old_approval_file(&root, 9);
     let step2 = store::load_script(&root, 9).unwrap().unwrap().steps[1].clone();
@@ -1055,7 +1055,7 @@ async fn close_answers_at_once_and_stops_a_running_setup() {
     let timing = quick();
     let began = Instant::now();
     let (blocked, closed_in) = tokio::join!(
-        supervised_setup(&mut r.browsers, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
+        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
         async {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             let at = Instant::now();
@@ -1067,7 +1067,7 @@ async fn close_answers_at_once_and_stops_a_running_setup() {
         }
     );
     assert!(closed_in < std::time::Duration::from_millis(300), "{closed_in:?}");
-    assert_eq!(blocked.as_deref(), Some("setup failed: the run was stopped"));
+    assert_eq!(blocked.blocked.as_deref(), Some("setup failed: the run was stopped"));
     assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
     assert_eq!((r.browsers.opened, r.browsers.closed), (1, 1), "the setup's browser is closed");
 }
@@ -1084,7 +1084,7 @@ async fn the_supervised_browser_question_is_answered_during_a_setup() {
     let root = r.root.path().to_path_buf();
     let timing = quick();
     let (blocked, open) = tokio::join!(
-        supervised_setup(&mut r.browsers, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
+        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
         async {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             tokio::time::timeout(std::time::Duration::from_millis(300), supervised_session_is_open())
@@ -1094,7 +1094,7 @@ async fn the_supervised_browser_question_is_answered_during_a_setup() {
     );
     assert!(!open);
     // Nobody stopped it: the hanging step ran into its limit.
-    let why = blocked.unwrap();
+    let why = blocked.blocked.unwrap();
     assert!(why.starts_with("setup failed: ") && why.contains("(step 1: "), "{why}");
 }
 
@@ -1215,7 +1215,7 @@ async fn prepare(r: &mut Rig, sc: &CaseScript) -> Result<v2_lib::autorun::setup:
         &QUICK_PAUSES,
         CLOCK,
     )
-    .await
+    .await.map_err(|not| not.why)
 }
 
 fn own_here(r: &Rig) -> Here {
@@ -1339,7 +1339,7 @@ async fn a_case_with_no_record_value_is_blocked_before_its_setup_runs() {
     let sc = script(1, Some("own"), json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
     let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &CaseData::none(), &quick(), &NO_STOP).await;
     assert_eq!(
-        got.map(|p| p.script),
+        got.map(|p| p.script).map_err(|not| not.why),
         Err("the record of setup \"Rating scale\" gave no id - check its find rule".to_string())
     );
     assert_eq!(r.browsers.opened, 0);
@@ -1505,6 +1505,7 @@ async fn start_with(
         CLOCK,
     )
     .await
+    .map_err(|not| not.why)
 }
 
 fn first_value(p: &Prepared) -> Value {
@@ -1934,7 +1935,7 @@ async fn a_stop_ends_a_builds_wait_and_nothing_signs_in() {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     };
     let (got, ()) = tokio::join!(waiting, stop);
-    assert_eq!(got.map(|p| p.script), Err(STOPPED.to_string()));
+    assert_eq!(got.map(|p| p.script).map_err(|not| not.why), Err(STOPPED.to_string()));
     assert!(began.elapsed() < std::time::Duration::from_secs(20), "the wait was not ended");
     assert_eq!(b.opened, 0);
     drop(held);
@@ -2020,7 +2021,7 @@ async fn start_kept(
 ) -> Result<Prepared, String> {
     let (records, memory) = (RecordValues::default(), RunMemory::default());
     let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
-    prepare_case_kept(b, kept, r.root.path(), ORG, PROJECT, sc, &data, &quick(), &NO_STOP).await
+    prepare_case_kept(b, kept, r.root.path(), ORG, PROJECT, sc, &data, &quick(), &NO_STOP).await.map_err(|not| not.why)
 }
 
 #[tokio::test]
@@ -2117,7 +2118,7 @@ async fn a_stopped_setup_waiting_for_its_account_keeps_its_sentence() {
         cancel.store(true, std::sync::atomic::Ordering::SeqCst);
     };
     let (got, ()) = tokio::join!(waiting, stop);
-    assert_eq!(got.map(|p| p.script), Err("setup failed: the run was stopped".to_string()));
+    assert_eq!(got.map(|p| p.script).map_err(|not| not.why), Err("setup failed: the run was stopped".to_string()));
     assert_eq!(own_here(&r), Here::Unconfirmed, "a stop says nothing about the fixture");
     drop(held);
 }

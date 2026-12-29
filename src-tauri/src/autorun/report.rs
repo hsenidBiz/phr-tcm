@@ -576,6 +576,9 @@ fn case_notes(
     if let Some(notice) = &case.notice {
         h.push_str(&format!("<p><strong>Notice:</strong> {}</p>", esc_attr(notice)));
     }
+    if !case.built.is_empty() {
+        h.push_str(&format!("<p><strong>Built before the run:</strong> {}</p>", esc_attr(&case.built.join(", "))));
+    }
     for bug in &case.product_bugs {
         h.push_str(&format!("<p><strong>Product bug:</strong> {}</p>", esc_attr(bug)));
     }

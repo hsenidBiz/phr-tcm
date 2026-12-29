@@ -414,7 +414,7 @@ fn case(case_id: i32, steps: Vec<StepRecord>) -> CaseRecord {
         duration_ms: None,
         account: None,
         retried: None,
-        notice: None,
+        notice: None, built: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: None,
     }

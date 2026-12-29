@@ -25,16 +25,19 @@
 //! fixture ids and names, output names, setup names and the runner's own
 //! sentences.
 
+use super::case_start::{self, Built};
 use super::fixture_build::{self, run_before_case, BeforeCase, For};
 use super::kept_browser::KeptBrowser;
 use super::nav::module_key;
-use super::needs_build::{MakeWay, MayBuild};
+use super::needs_build::{self, MakeWay, MayBuild};
 use super::needs_records::{Build, RecordValues, RunMemory};
+use super::preconditions::{PreconditionCheck, PreconditionDb};
 use super::replay::Browsers;
 use crate::api_templates::here::Here;
 use super::{CaseScript, Setup, StepScript};
 use crate::api_templates::fixture::Fixture;
 use crate::api_templates::fixture_run::{self, no_such_fixture, Clock};
+use crate::api_templates::gate::StageDb;
 use crate::api_templates::runner::{API_TEMPLATE_BUSY, RETRY_PAUSES, RUN_LIMIT};
 use crate::api_templates::{exec, fixture_store, store as template_store, ApiTemplate};
 use crate::browser::timing::Timing;
@@ -470,6 +473,25 @@ pub struct Prepared {
     pub built: Vec<String>,
 }
 
+/// A start that was not prepared: the Blocked sentence, and the shared
+/// fixtures it had already built, so their names are not lost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotPrepared {
+    pub why: String,
+    pub built: Vec<String>,
+}
+
+/// `prepare_case_inside`'s answer as a start hands it on.
+fn prepared(
+    inside: Result<(CaseScript, BTreeMap<String, Value>), String>,
+    built: Vec<String>,
+) -> Result<Prepared, NotPrepared> {
+    match inside {
+        Ok((script, setup_outputs)) => Ok(Prepared { script, setup_outputs, built }),
+        Err(why) => Err(NotPrepared { why, built }),
+    }
+}
+
 /// What a case's start has from the run around it.
 pub struct CaseData<'a> {
     /// The records found or built for the case's `{{record...}}`.
@@ -480,7 +502,7 @@ pub struct CaseData<'a> {
     pub may: MayBuild,
 }
 
-static NO_RECORDS: RecordValues = RecordValues { values: BTreeMap::new() };
+static NO_RECORDS: LazyLock<RecordValues> = LazyLock::new(RecordValues::default);
 static NOTHING_REMEMBERED: LazyLock<RunMemory> = LazyLock::new(RunMemory::default);
 
 impl CaseData<'static> {
@@ -503,7 +525,7 @@ pub async fn prepare_case<B: Browsers>(
     data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, NotPrepared> {
     let mut way = |_: String| std::future::ready(());
     prepare_case_hooked(browsers, root, org, project, script, data, timing, cancel, &mut way).await
 }
@@ -520,7 +542,7 @@ pub async fn prepare_case_hooked<B: Browsers>(
     timing: &Timing,
     cancel: &AtomicBool,
     way: &mut impl MakeWay,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, NotPrepared> {
     prepare_case_within(
         browsers,
         root,
@@ -566,9 +588,10 @@ pub async fn prepare_case_kept<B: Browsers>(
     data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, NotPrepared> {
     let mut way = |_: String| std::future::ready(());
-    prepare_case_inside(
+    let mut built = Vec::new();
+    let inside = prepare_case_inside(
         browsers,
         Some(kept),
         root,
@@ -582,8 +605,10 @@ pub async fn prepare_case_kept<B: Browsers>(
         RUN_LIMIT,
         &RETRY_PAUSES,
         Clock::now_local(),
+        &mut built,
     )
-    .await
+    .await;
+    prepared(inside, built)
 }
 
 /// `prepare_case_inside` with no kept browser.
@@ -601,8 +626,13 @@ pub async fn prepare_case_within<B: Browsers>(
     limit: Duration,
     retry_pauses: &[Duration],
     clock: Clock,
-) -> Result<Prepared, String> {
-    prepare_case_inside(browsers, None, root, org, project, script, data, timing, cancel, way, limit, retry_pauses, clock).await
+) -> Result<Prepared, NotPrepared> {
+    let mut built = Vec::new();
+    let inside = prepare_case_inside(
+        browsers, None, root, org, project, script, data, timing, cancel, way, limit, retry_pauses, clock, &mut built,
+    )
+    .await;
+    prepared(inside, built)
 }
 
 /// Everything a case needs from fixtures before it signs in, in order:
@@ -647,9 +677,10 @@ async fn prepare_case_inside<B: Browsers>(
     limit: Duration,
     retry_pauses: &[Duration],
     clock: Clock,
-) -> Result<Prepared, String> {
+    built: &mut Vec<String>,
+) -> Result<(CaseScript, BTreeMap<String, Value>), String> {
     if !uses_fixtures(script) {
-        return Ok(Prepared { script: script.clone(), setup_outputs: BTreeMap::new(), built: Vec::new() });
+        return Ok((script.clone(), BTreeMap::new()));
     }
     let id = script.case_id;
 
@@ -681,13 +712,12 @@ async fn prepare_case_inside<B: Browsers>(
 
     // Nothing is built for a case whose own setup would be refused: it is
     // Blocked with that refusal below.
-    let mut built = Vec::new();
     if !to_build.is_empty()
         && setup.as_ref().is_none_or(|now| {
             fixture_run::ready_to_run(root, org, project, &now.fixture, Some(&now.templates)).is_ok()
         })
     {
-        built = fixture_build::build_shared(
+        fixture_build::build_shared(
             browsers,
             kept.as_deref_mut(),
             root,
@@ -702,6 +732,7 @@ async fn prepare_case_inside<B: Browsers>(
             limit,
             retry_pauses,
             clock,
+            built,
         )
         .await?;
         fixtures = fixture_values(root, org, project, &script.steps);
@@ -745,7 +776,7 @@ async fn prepare_case_inside<B: Browsers>(
 
     let resolved = resolve(script, &fixtures, &setup_outputs, data.records)?;
     check_filled_inputs(root, org, project, script.area_name(), &script.steps, &[], &script.steps, &resolved.steps)?;
-    Ok(Prepared { script: resolved, setup_outputs, built })
+    Ok((resolved, setup_outputs))
 }
 
 /// The run-time half of the seen check for every locator that held a data
@@ -785,18 +816,20 @@ fn check_filled_inputs(
 }
 
 /// Keeps what case `case_id`'s setup gave at its supervised start (or its
-/// replay to a step), replacing what an earlier start gave, for the steps
+/// replay to a step), and the records found or built for it then, replacing
+/// what an earlier start gave, for the steps
 /// a person then runs one at a time. Memory only, in the cache's session
 /// tier: signing in as someone else clears it, and the case is started
 /// again.
-pub fn remember(case_id: i32, outputs: BTreeMap<String, Value>) {
+pub fn remember(case_id: i32, outputs: BTreeMap<String, Value>, records: RecordValues) {
     crate::cache::session_put(&crate::cache::keys::setup_outputs(case_id), outputs);
+    crate::cache::session_put(&crate::cache::keys::setup_records(case_id), records);
 }
 
-/// Lets go of what case `case_id`'s setup gave at an earlier supervised
-/// start: a start that ends Blocked or in an error leaves nothing stale.
+/// Lets go of what case `case_id`'s setup gave, and of its records, at an
+/// earlier supervised start: a start that ends Blocked or in an error leaves nothing stale.
 pub fn forget(case_id: i32) {
-    remember(case_id, BTreeMap::new());
+    remember(case_id, BTreeMap::new(), RecordValues::default());
 }
 
 /// What case `case_id`'s setup gave at its last supervised start, if it is
@@ -844,8 +877,14 @@ pub fn resolve_step_in(root: &Path, org: &str, project: &str, slot: u16, case_id
     Ok(filled)
 }
 
+/// The records case `case_id`'s last supervised start found or built, if
+/// they are still kept.
+fn remembered_records(case_id: i32) -> Option<RecordValues> {
+    crate::cache::session_fresh(&crate::cache::keys::setup_records(case_id), crate::cache::keys::SETUP_OUTPUTS_TTL)
+}
+
 /// `steps` with shared fixtures' current outputs and what case `case_id`'s
-/// setup gave at its supervised start (`remember`) put in, and the
+/// setup gave, and its records, at its supervised start (`remember`) put in, and the
 /// fixtures they name. A value still missing is left as written.
 fn fill_supervised(
     root: &Path,
@@ -856,6 +895,9 @@ fn fill_supervised(
 ) -> Result<(Vec<StepScript>, BTreeMap<String, FixtureValues>), String> {
     let fixtures = fixture_values(root, org, project, steps);
     let mut vars = fixture_vars(&fixtures);
+    if let Some(records) = remembered_records(case_id) {
+        vars.extend(record_vars(steps, &records));
+    }
     if let Some(given) = remembered(case_id) {
         for (output, v) in given {
             vars.insert(format!("setup.{output}"), v.clone());
@@ -963,53 +1005,80 @@ pub fn stop() {
     CANCEL.store(true, Ordering::SeqCst);
 }
 
-/// The supervised start's part: case `case_id`'s fixtures prepared as an
-/// unattended case's are, with what its setup gave kept for its steps
-/// (`remember`); what an earlier start gave is let go first (`forget`).
-/// `way` is `prepare_case`'s: where the supervised browser makes way
-/// (`make_way`), only once a fixture will run. Close stops it between
-/// template steps (`stop`). `Some` is the Blocked sentence. A case with no
-/// script has nothing to prepare.
+/// The supervised start's part: case `case_id`'s preconditions checked, its
+/// missing records built (`needs_build::ready_case`) and its fixtures
+/// prepared, as an unattended case's are. What its setup gave and its records
+/// are kept for its steps (`remember`); what an earlier start gave is let go
+/// first (`forget`). `db` gives the place preconditions are asked, looked at
+/// only when the script has some, or needed records. `way` is where the
+/// supervised browser makes way (`make_way`), only once a build or a fixture
+/// will run. Close stops it (`stop`). A case with no script has nothing to
+/// prepare.
 #[allow(clippy::too_many_arguments)]
-pub async fn check_supervised<B: Browsers>(
+pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
     browsers: &mut B,
+    db: impl FnOnce() -> PreconditionDb<D>,
     root: &Path,
     org: &str,
     project: &str,
     case_id: i32,
-    data: &CaseData<'_>,
     timing: &Timing,
-    way: &mut impl MakeWay,
+    way: &mut W,
     limit: Duration,
     retry_pauses: &[Duration],
-) -> Option<String> {
+) -> PreconditionCheck {
     forget(case_id);
     CANCEL.store(false, Ordering::SeqCst);
     let script = match super::store::load_script(root, case_id) {
         Ok(Some(s)) => s,
-        Ok(None) => return None,
-        Err(why) => return Some(why),
+        Ok(None) => return PreconditionCheck::default(),
+        Err(why) => return PreconditionCheck { blocked: Some(why), ..Default::default() },
     };
-    let prepared = prepare_case_within(
-        browsers,
-        root,
-        org,
-        project,
-        &script,
-        data,
-        timing,
-        &CANCEL,
-        way,
-        limit,
-        retry_pauses,
-        Clock::now_local(),
-    )
-    .await;
-    match prepared {
-        Ok(prepared) => {
-            remember(case_id, prepared.setup_outputs);
-            None
-        }
-        Err(why) => Some(why),
+    let memory = RunMemory::default();
+    let may = case_start::may_build(&script, false);
+    let mut built = Built::default();
+    let mut check = PreconditionCheck::default();
+    let mut records = RecordValues::default();
+    if !script.preconditions.is_empty() || !script.needs_records.is_empty() {
+        let db = db();
+        let run = format!("start-{case_id}");
+        // Boxed: a build holds the sign-in and the step runner.
+        let ready = Box::pin(needs_build::ready_case(
+            browsers, None, &db, root, org, project, &script, None, &run, may, &memory, timing, &CANCEL, way,
+        ))
+        .await;
+        built.add_records(&ready.check.built);
+        check = ready.check;
+        records = ready.records;
     }
+    if check.blocked.is_none() {
+        let data = CaseData { records: &records, memory: &memory, may };
+        let prepared = prepare_case_within(
+            browsers,
+            root,
+            org,
+            project,
+            &script,
+            &data,
+            timing,
+            &CANCEL,
+            way,
+            limit,
+            retry_pauses,
+            Clock::now_local(),
+        )
+        .await;
+        match prepared {
+            Ok(prepared) => {
+                built.add_fixtures(&prepared.built);
+                remember(case_id, prepared.setup_outputs, records);
+            }
+            Err(not) => {
+                built.add_fixtures(&not.built);
+                check.blocked = Some(not.why);
+            }
+        }
+    }
+    check.built = built.names();
+    check
 }

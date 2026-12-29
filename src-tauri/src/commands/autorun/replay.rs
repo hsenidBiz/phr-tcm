@@ -30,7 +30,8 @@ pub async fn auto_run_replay_to_step(
     let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment)).await?;
     // The clean-up named as such: noted by this replay's steps.
     let cleanup = crate::autorun::replay_to::cleanup_at();
-    Ok(crate::autorun::replay_to::ReplayAnswer::with_tabs(end, tabs, cleanup))
+    let answer = crate::autorun::replay_to::ReplayAnswer::with_tabs(end, tabs, cleanup);
+    Ok(answer.with_built(crate::autorun::replay_to::state(SlotNo::MAIN).built()))
 }
 
 /// Who asked for a replay to a step, which decides two rules.

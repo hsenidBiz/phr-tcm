@@ -704,7 +704,8 @@ export const commands = {
 	autoRunStep: (organization: string, project: string, caseId: number, step: StepScript_Deserialize, dbReadAccess: boolean, environment: string) => typedError<StepRun_Serialize, string>(__TAURI_INVOKE("auto_run_step", { organization, project, caseId, step, dbReadAccess, environment })),
 	/**
 	 *  A supervised case's preconditions, checked where the case starts and
-	 *  before its sign-in. `blocked`: the case is Blocked, with the sentence
+	 *  before its sign-in; a missing needed record is built here, and `built`
+	 *  names what was. `blocked`: the case is Blocked, with the sentence
 	 *  as its reason, and the pane never signs it in. `notice`: said before
 	 *  step 1, and the case goes on (the checks were skipped while
 	 *  `db_read_access`, the Database Access module being on, is off). Neither: the case goes on. The active environment's database is
@@ -4289,6 +4290,12 @@ export type CaseRecord_Deserialize = {
 	 */
 	notice?: string | null,
 	/**
+	 *  What was built just before this case, by name: the needed records'
+	 *  setups, then the shared fixtures. Left out when nothing was, so older
+	 *  run files read the same.
+	 */
+	built?: string[],
+	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
 	 */
@@ -4370,6 +4377,12 @@ export type CaseRecord_Serialize = {
 	 *  (`preconditions::NOT_CHECKED`). Never a reason to block.
 	 */
 	notice?: string | null,
+	/**
+	 *  What was built just before this case, by name: the needed records'
+	 *  setups, then the shared fixtures. Left out when nothing was, so older
+	 *  run files read the same.
+	 */
+	built?: string[],
 	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
@@ -8390,6 +8403,11 @@ export type ReplayAnswer_Deserialize = {
 	end: ReplayEnd_Deserialize,
 	sentence: string,
 	tabs: ReplayedTab[],
+	/**
+	 *  What this replay built before its case, by name, for the record the
+	 *  pane saves.
+	 */
+	built: string[],
 };
 
 /**
@@ -8401,6 +8419,11 @@ export type ReplayAnswer_Serialize = {
 	end: ReplayEnd_Serialize,
 	sentence: string,
 	tabs: ReplayedTab[],
+	/**
+	 *  What this replay built before its case, by name, for the record the
+	 *  pane saves.
+	 */
+	built?: string[],
 };
 
 /**

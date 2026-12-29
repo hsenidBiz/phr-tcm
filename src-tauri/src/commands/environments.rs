@@ -364,6 +364,10 @@ pub fn refuse_switch(supervised_open: bool) -> Result<(), String> {
     if supervised_open {
         return Err(SWITCH_SUPERVISED_OPEN.to_string());
     }
+    // A watched start building a case's data, its own browser closed.
+    if crate::autorun::case_start::Preparing::is_going() {
+        return Err(SWITCH_BUSY.to_string());
+    }
     Ok(())
 }
 

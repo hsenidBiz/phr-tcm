@@ -8,7 +8,8 @@ use tauri::Manager;
 use super::*;
 
 /// A supervised case's preconditions, checked where the case starts and
-/// before its sign-in. `blocked`: the case is Blocked, with the sentence
+/// before its sign-in; a missing needed record is built here, and `built`
+/// names what was. `blocked`: the case is Blocked, with the sentence
 /// as its reason, and the pane never signs it in. `notice`: said before
 /// step 1, and the case goes on (the checks were skipped while
 /// `db_read_access`, the Database Access module being on, is off). Neither: the case goes on. The active environment's database is
@@ -43,26 +44,19 @@ pub async fn auto_run_check_preconditions(
         session.used_otherwise();
         note_session_use();
     }
-    // Not held over the setup, which needs it (`make_way_for_setup`).
+    // Not held over the start, which needs it (`make_way_for_setup`): an
+    // environment switch is refused while it prepares.
+    let _preparing = crate::autorun::case_start::Preparing::begin();
     drop(slot);
     let secrets = std::sync::Arc::clone(&app.state::<crate::db::DbSecrets>().0);
-    let mut checked = crate::autorun::preconditions::check_script(&root, &organization, &project, case_id, || {
-        crate::autorun::preconditions::for_run(&root, Some(secrets.as_ref()), db_read_access)
-    })
-    .await
-    .inspect_err(|_| crate::autorun::setup::forget(case_id))?;
-    if checked.blocked.is_some() {
-        // A start that ends Blocked leaves no setup values behind.
-        crate::autorun::setup::forget(case_id);
-        return Ok(checked);
-    }
     let mut browsers = crate::commands::autorun_replay::RealBrowsers::new(
         crate::browser::launch::Browser::from_name(&store::last_browser(&root)),
         false,
     );
     let timing = crate::commands::autorun_replay::replay_timing(false);
-    let blocked = supervised_setup(
+    Ok(supervised_setup(
         &mut browsers,
+        || crate::autorun::preconditions::for_run(&root, Some(secrets.as_ref()), db_read_access),
         &root,
         &organization,
         &project,
@@ -71,12 +65,7 @@ pub async fn auto_run_check_preconditions(
         crate::api_templates::runner::RUN_LIMIT,
         &crate::api_templates::runner::RETRY_PAUSES,
     )
-    .await;
-    if let Some(why) = blocked {
-        // A precondition "checks skipped" notice is still said.
-        checked.blocked = Some(why);
-    }
-    Ok(checked)
+    .await)
 }
 
 /// The supervised browser making way for a fixture run that signs in as `key`
@@ -102,14 +91,14 @@ pub async fn make_way_for_setup(key: String, timing: &crate::browser::timing::Ti
     }
 }
 
-/// A supervised start's setup (`setup::check_supervised`), with the
-/// supervised browser making way only once the setup will run. Nothing
-/// here holds `SESSION` while the setup runs, so Close, a step, Open
-/// browser and an unattended Start all still answer; Close stops the
-/// setup between its template steps. `Some` is the Blocked sentence.
+/// A supervised start's checks and preparation (`setup::check_supervised`),
+/// with the supervised browser making way only once a build or a setup will
+/// run. Nothing here holds `SESSION` while it goes, so Close, a step, Open
+/// browser and an unattended Start all still answer; Close stops it.
 #[allow(clippy::too_many_arguments)]
-pub async fn supervised_setup<B: crate::autorun::replay::Browsers>(
+pub async fn supervised_setup<B: crate::autorun::replay::Browsers, D: crate::api_templates::gate::StageDb>(
     browsers: &mut B,
+    db: impl FnOnce() -> crate::autorun::preconditions::PreconditionDb<D>,
     root: &std::path::Path,
     organization: &str,
     project: &str,
@@ -117,15 +106,14 @@ pub async fn supervised_setup<B: crate::autorun::replay::Browsers>(
     timing: &crate::browser::timing::Timing,
     limit: std::time::Duration,
     retry_pauses: &[std::time::Duration],
-) -> Option<String> {
+) -> crate::autorun::preconditions::PreconditionCheck {
     crate::autorun::setup::check_supervised(
         browsers,
+        db,
         root,
         organization,
         project,
         case_id,
-        // Nothing is built for a watched start yet: no records, no run.
-        &crate::autorun::setup::CaseData::none(),
         timing,
         &mut |key: String| make_way_for_setup(key, timing),
         limit,
