@@ -27,6 +27,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.33",
+    date: "2026-12-29",
+    items: [
+      "Auto Test: when data a case needs is missing, the run now builds it before the case starts, once in a run",
+      "Auto Test: the case, the run's review, Past runs and the report show what was built, and it goes on the Clean up list",
+      "Auto Test: nothing is built outside a test environment or for a Must not save case, and records are only built while Database Access is on. A case whose data could not be built is Blocked with the reason",
+      "Auto Test: a watched case that needs a record is now Blocked when no database is set up, as in an unattended run; before, it ran without the check",
+    ],
+  },
+  {
     version: "2.5.3-beta.32",
     date: "2026-12-29",
     items: [
