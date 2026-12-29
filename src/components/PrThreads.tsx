@@ -148,6 +148,9 @@ export default function PrThreads({
 }) {
   const qc = useQueryClient();
   const [showAll, setShowAll] = useState(false);
+  // Threads whose status was changed here: they stay in the short list, or
+  // resolving one would hide it together with the button that undoes it.
+  const [changed, setChanged] = useState<number[]>([]);
   const toggle = useRef<HTMLButtonElement>(null);
   const key = ["pr-threads", org, project, repo, prId];
   const threads = useQuery({
@@ -199,8 +202,10 @@ export default function PrThreads({
   const all = threads.data ?? [];
   const open = all.filter((t) => !isResolved(t.status));
   const done = all.filter((t) => isResolved(t.status));
-  const hidden = Math.max(all.length - SHOWN, 0);
-  const hiddenOpen = Math.max(open.length - SHOWN, 0);
+  const ordered = [...open, ...done];
+  const short = ordered.filter((t, i) => i < SHOWN || changed.includes(t.id));
+  const hidden = ordered.length - short.length;
+  const hiddenOpen = open.length - short.filter((t) => !isResolved(t.status)).length;
 
   return (
     <div className="space-y-1 pt-1">
@@ -228,12 +233,15 @@ export default function PrThreads({
               needs an answer. Resolved ones follow - they are the record of
               what was already dealt with. A busy review ran on for screens,
               so only the first few show until asked for. */}
-          {[...open, ...done].slice(0, showAll ? undefined : SHOWN).map((t) => (
+          {(showAll ? ordered : short).map((t) => (
             <Thread
               key={t.id}
               thread={t}
               busy={setStatus.isPending}
-              onSetStatus={(status) => setStatus.mutate({ threadId: t.id, status })}
+              onSetStatus={(status) => {
+                setChanged((ids) => (ids.includes(t.id) ? ids : [...ids, t.id]));
+                setStatus.mutate({ threadId: t.id, status });
+              }}
               withImages={withImages}
             />
           ))}

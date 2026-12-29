@@ -72,8 +72,9 @@ export default function PrSide({
 }) {
   return (
     // Its own scroll when it is taller than the window: a stuck column's
-    // end could not be reached otherwise.
-    <div className="w-full shrink-0 space-y-3 lg:sticky lg:top-2 lg:max-h-[calc(100vh-8rem)] lg:w-64 lg:overflow-y-auto">
+    // end could not be reached otherwise. The padding, taken back by the
+    // margin, keeps that from cutting the focus ring of a work item.
+    <div className="w-full shrink-0 space-y-3 lg:sticky lg:top-2 lg:max-h-[calc(100vh-8rem)] lg:-mx-1 lg:w-[16.5rem] lg:overflow-y-auto lg:px-1">
       <div className="space-y-1">
         <p className="font-semibold text-muted">Reviewers</p>
         {reviewers.length === 0 && <p className="text-faint">No reviewers assigned.</p>}
