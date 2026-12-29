@@ -352,7 +352,7 @@ fn only_the_fixture_runner_records_and_only_clean_up_sets_a_status() {
         }
     }
     records.sort();
-    assert_eq!(records, vec!["api_templates/fixture_run.rs", "autorun/needs_build.rs"]);
+    assert_eq!(records, vec!["api_templates/fixture_run.rs", "autorun/needs_build_run.rs"]);
     assert_eq!(explore_records, vec!["autorun/explore.rs"]);
     assert_eq!(statuses, vec!["autorun/cleanup.rs"]);
 }

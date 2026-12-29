@@ -12,7 +12,8 @@ use v2_lib::autorun::accounts::{save_accounts, Account};
 use v2_lib::autorun::cleanup::{self, CleanupQuery, SETUP_MADE};
 use v2_lib::autorun::kept_browser::{Ended, KeptBrowser};
 use v2_lib::autorun::lease::{self, Held, Holder};
-use v2_lib::autorun::needs_build::{ready_case, MayBuild, Ready, MUST_NOT_SAVE, NOT_A_TEST_ENVIRONMENT};
+use v2_lib::autorun::nav::{save_nav, ModulePath, NavFile};
+use v2_lib::autorun::needs_build::{ready_case, MayBuild, Ready, MUST_NOT_SAVE, NOT_A_TEST_ENVIRONMENT, STOPPED};
 use v2_lib::autorun::needs_records::{RunMemory, DID_NOT_ANSWER, NEED_DB, NOT_CHECKED};
 use v2_lib::autorun::preconditions::{PreconditionDb, NEED_DB as PRE_NEED_DB};
 use v2_lib::autorun::replay::Browsers;
@@ -28,10 +29,17 @@ const PROJECT: &str = "Web";
 const BUILDER: &str = "build-builder";
 const RUNNER: &str = "build-runner";
 const SCRIPTED: &str = "build-script";
+const RUN: &str = "run-1";
+const SUFFIX: &str = " - what it made may still be there and is not on the Clean up list";
 const EMPTY: &str = "Id\tName\n--\t----\n\n(0 rows affected)\n";
 
+fn row(id: &str, name: &str) -> String {
+    format!("Id\tName\n--\t----\n{id}\t{name}\n\n(1 rows affected)\n")
+}
+
+/// The record the setup's create is named for.
 fn found_rows() -> String {
-    "Id\tName\n--\t----\n12\tAUTOTEST Rating\n\n(1 rows affected)\n".into()
+    row("12", "AUTOTEST Rating")
 }
 
 /// Answers each read with the next of `answers`; the last one repeats.
@@ -107,7 +115,7 @@ fn setup(name: &str, account: Option<&str>, actions: Value) -> Value {
         "actions": actions,
         "find": { "database": { "sql": "SELECT Id, Name FROM dbo.Scale WHERE Name LIKE {prefix} + N'%'",
                                 "id_column": "Id", "name_column": "Name" } },
-        "creates": [{ "kind": "scale", "name": "{{scale_name}}", "request": "POST /hr/scale/save", "id_at": "/data/Id" }],
+        "creates": [{ "kind": "scale", "name": "AUTOTEST Rating", "request": "POST /hr/scale/save", "id_at": "/data/Id" }],
         "returns": 0, "version": 1, "changes": 0, "saved_at": 1
     });
     if let Some(a) = account {
@@ -182,7 +190,7 @@ async fn ready_with(
     cancel: &AtomicBool,
 ) -> Ready {
     let mut way = |_key: String| std::future::ready(());
-    ready_case(b, None, db, root, ORG, PROJECT, script, run_account, may, memory, timing, cancel, &mut way).await
+    ready_case(b, None, db, root, ORG, PROJECT, script, run_account, RUN, may, memory, timing, cancel, &mut way).await
 }
 
 async fn ready(root: &Path, b: &mut Fake, db: &PreconditionDb<Seq>, script: &CaseScript, memory: &RunMemory) -> Ready {
@@ -248,12 +256,13 @@ async fn a_missing_record_is_built_as_the_setups_account_and_listed() {
     let r = ready_case(
         &mut b,
         Some(&mut kept),
-        &db(&[EMPTY, &found_rows()]),
+        &db(&[EMPTY, EMPTY, &found_rows()]),
         root,
         ORG,
         PROJECT,
         &script(json!({})),
         Some(RUNNER),
+        RUN,
         MayBuild::Yes,
         &RunMemory::default(),
         &quick(),
@@ -271,6 +280,7 @@ async fn a_missing_record_is_built_as_the_setups_account_and_listed() {
     let used = typed(&b.closed[1]);
     assert!(used.contains(&"bee".to_string()), "{used:?}");
     assert!(used.iter().any(|t| t.starts_with("AUTOTEST")), "the fresh name was typed: {used:?}");
+    assert_eq!(b.closed[1].capture_started, 1);
     assert!(lease::try_acquire(&env, BUILDER, Holder::Setup).is_ok());
     // No capture on this driver: the id the find gave is listed.
     let made = test_made::list(root);
@@ -286,13 +296,18 @@ async fn a_missing_record_is_built_as_the_setups_account_and_listed() {
 
 /// A capture holding one save and the JSON it answered with.
 fn capture_with_save(path: &str, answer: &str) -> NetCapture {
+    capture_dated(path, answer, 3600)
+}
+
+/// `capture_with_save` for a save sent `from_now` seconds from now.
+fn capture_dated(path: &str, answer: &str, from_now: i64) -> NetCapture {
     const SITE: &str = "https://hr.example.internal";
     let page = format!("{SITE}/hr/scale");
     let mut cap = NetCapture::default();
     cap.set_app_site(Some(&format!("{SITE}/")));
     cap.confirm_app_site(&format!("{SITE}/hr/home"));
     let mut rec = NetRecord::default();
-    let wall = (v2_lib::autorun::sessions::now_ms() / 1000 + 3600) as f64;
+    let wall = ((v2_lib::autorun::sessions::now_ms() / 1000) as i64 + from_now) as f64;
     let mut feed = |method: &str, params: Value| {
         let e = Event { method: method.to_string(), params };
         rec.observe(&e);
@@ -327,7 +342,7 @@ async fn only_the_second_missing_record_is_built() {
     ] }));
     let cap = capture_with_save("/hr/scale/save", r#"{"data":{"Id":301}}"#);
     let mut b = Fake::with(vec![app().with_capture(cap)]);
-    let r = ready(root, &mut b, &db(&[&found_rows(), EMPTY, &found_rows()]), &s, &RunMemory::default()).await;
+    let r = ready(root, &mut b, &db(&[&found_rows(), EMPTY, EMPTY, &found_rows()]), &s, &RunMemory::default()).await;
     assert_eq!(r.check.blocked, None);
     assert_eq!(r.check.built, vec!["Grade band".to_string()]);
     assert!(r.records.get("Rating scale").is_some() && r.records.get("Grade band").is_some());
@@ -341,7 +356,7 @@ async fn a_record_built_this_run_and_gone_again_is_not_built_twice() {
     let _leases = crate::serial::account_leases();
     let dir = project();
     let mut b = Fake::with(vec![app(), app()]);
-    let db = db(&[EMPTY, &found_rows(), EMPTY]);
+    let db = db(&[EMPTY, EMPTY, &found_rows(), EMPTY]);
     let memory = RunMemory::default();
     let s = script(json!({}));
     assert_eq!(ready(dir.path(), &mut b, &db, &s, &memory).await.check.blocked, None);
@@ -441,11 +456,13 @@ async fn an_action_that_fails_after_the_save_leaves_the_record_listed_and_is_not
     let cap = capture_with_save("/hr/scale/save", r#"{"data":{"Id":301}}"#);
     let mut b = Fake::with(vec![stateful_app(false, Some("#missing")).0.with_capture(cap), app()]);
     let memory = RunMemory::default();
-    let db = db(&[EMPTY]);
+    let db = db(&[EMPTY, EMPTY, &found_rows()]);
     let s = script(json!({}));
     let r = ready(root, &mut b, &db, &s, &memory).await;
     let said = blocked(&r).to_string();
-    assert_eq!(said, "the record could not be built: setup \"Rating scale\" stopped at action 2 (click)");
+    let base = "the record could not be built: setup \"Rating scale\" stopped at action 2 (click): ";
+    assert!(said.starts_with(base) && said.len() > base.len(), "{said}");
+    assert!(!said.contains("://") && !said.contains(SUFFIX), "{said}");
     assert_eq!(b.closed.len(), 1);
     assert!(free(root, BUILDER));
     let made = test_made::list(root);
@@ -454,6 +471,8 @@ async fn an_action_that_fails_after_the_save_leaves_the_record_listed_and_is_not
     let r = ready(root, &mut b, &db, &s, &memory).await;
     assert_eq!(blocked(&r), said);
     assert_eq!(b.opened, 1);
+    let PreconditionDb::Ready(inner) = &db else { unreachable!() };
+    assert_eq!(inner.asked.load(Ordering::SeqCst), 2, "the second case did not look");
 }
 
 #[tokio::test]
@@ -464,28 +483,27 @@ async fn a_record_still_missing_after_a_clean_run_blocks() {
     let r = ready(dir.path(), &mut b, &db(&[EMPTY]), &script(json!({})), &RunMemory::default()).await;
     assert_eq!(
         blocked(&r),
-        "the record could not be built: setup \"Rating scale\" ran, but its record is still not there"
+        format!("the record could not be built: setup \"Rating scale\" ran, but its record is still not there{SUFFIX}")
     );
     assert!(r.check.built.is_empty());
     assert_eq!(b.closed.len(), 1);
 }
 
 #[tokio::test]
-async fn a_record_outside_the_prefix_is_never_a_good_build() {
-    let _leases = crate::serial::account_leases();
+async fn a_record_outside_the_prefix_is_refused_before_anything_opens() {
     let dir = project();
     let root = dir.path();
-    let mut bad = setup("Rating scale", Some(BUILDER), json!([{ "kind": "click", "selector": { "css": "#save" } }]));
+    let mut bad = setup("Rating scale", Some(BUILDER), actions());
     bad["creates"][0]["name"] = json!("Annual");
     save_setups(root, &[bad]);
-    let cap = capture_with_save("/hr/scale/save", r#"{"data":{"Id":301}}"#);
-    let mut b = Fake::with(vec![app().with_capture(cap)]);
-    let r = ready(root, &mut b, &db(&[EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+    let mut b = Fake::none();
+    let r = ready(root, &mut b, &db(&[EMPTY]), &script(json!({})), &RunMemory::default()).await;
     assert_eq!(
         blocked(&r),
-        "the record could not be built: what setup \"Rating scale\" made is not named with the test prefix"
+        "the record could not be built: what setup \"Rating scale\" makes is not named with the test prefix"
     );
-    assert_eq!(test_made::list(root).len(), 1);
+    assert_eq!(b.opened, 0);
+    assert!(test_made::list(root).is_empty());
 }
 
 #[tokio::test]
@@ -498,12 +516,12 @@ async fn an_old_setup_uses_the_runs_account_then_the_scripts() {
 
     let mut b = Fake::with(vec![app()]);
     let s = script(json!({ "account": SCRIPTED }));
-    let r = ready_with(root, &mut b, &db(&[EMPTY, &found_rows()]), &s, Some(RUNNER), MayBuild::Yes, &RunMemory::default(), &quick(), &cancel).await;
+    let r = ready_with(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &s, Some(RUNNER), MayBuild::Yes, &RunMemory::default(), &quick(), &cancel).await;
     assert_eq!(r.check.blocked, None);
     assert!(typed(&b.closed[0]).contains(&"ray".to_string()));
 
     let mut b = Fake::with(vec![app()]);
-    let r = ready_with(root, &mut b, &db(&[EMPTY, &found_rows()]), &s, None, MayBuild::Yes, &RunMemory::default(), &quick(), &cancel).await;
+    let r = ready_with(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &s, None, MayBuild::Yes, &RunMemory::default(), &quick(), &cancel).await;
     assert_eq!(r.check.blocked, None);
     assert!(typed(&b.closed[0]).contains(&"sam".to_string()));
 
@@ -553,7 +571,7 @@ async fn a_stop_while_waiting_for_the_account_opens_nothing_and_is_not_remembere
     let slow = Timing { lease_wait_ms: 20_000, ..quick() };
     let memory = RunMemory::default();
     let mut b = Fake::with(vec![app()]);
-    let db = db(&[EMPTY, EMPTY, &found_rows()]);
+    let db = db(&[EMPTY, EMPTY, EMPTY, &found_rows()]);
     let s = script(json!({}));
     let began = std::time::Instant::now();
     let (r, ()) = tokio::join!(
@@ -601,7 +619,7 @@ async fn a_stop_between_actions_closes_the_browser_and_is_not_remembered() {
     });
     let mut b = Fake::with(vec![d, app()]);
     let memory = RunMemory::default();
-    let db = db(&[EMPTY, EMPTY, &found_rows()]);
+    let db = db(&[EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, &found_rows()]);
     let s = script(json!({}));
     let r = ready_with(root, &mut b, &db, &s, None, MayBuild::Yes, &memory, &quick(), &cancel).await;
     assert!(r.check.blocked.is_some());
@@ -618,7 +636,7 @@ async fn what_a_build_made_is_cleaned_up_like_a_fixtures_and_is_no_explore_sessi
     let dir = project();
     let root = dir.path();
     let mut b = Fake::with(vec![app()]);
-    let r = ready(root, &mut b, &db(&[EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+    let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
     assert_eq!(r.check.blocked, None);
     let env = v2_lib::environments::active(root).unwrap();
     let t: v2_lib::api_templates::ApiTemplate = serde_json::from_value(json!({
@@ -649,4 +667,223 @@ async fn what_a_build_made_is_cleaned_up_like_a_fixtures_and_is_no_explore_sessi
         cleanup::undo_plan(root, ORG, PROJECT, session, &[made.id.clone()], None).unwrap_err(),
         cleanup::not_this_sessions(&made.id)
     );
+}
+
+fn listed(root: &Path) -> Vec<String> {
+    test_made::list(root).into_iter().map(|e| e.id).collect()
+}
+
+/// The stop lands on the save click itself, and the save's answer after it.
+#[tokio::test]
+async fn a_stop_just_after_the_save_still_lists_what_was_made() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    save_setups(root, &[setup("Rating scale", Some(BUILDER), json!([{ "kind": "click", "selector": { "css": "#save" } }]))]);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let at = Arc::new(Mutex::new(None));
+    let (stop, when, releases) = (cancel.clone(), at.clone(), Arc::new(AtomicUsize::new(0)));
+    let mut d = app().with_capture(NetCapture::default()).answering_first(move |method, params| {
+        if method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased" && releases.fetch_add(1, Ordering::SeqCst) == 1 {
+            stop.store(true, Ordering::SeqCst);
+            *when.lock().unwrap() = Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
+        }
+        None
+    });
+    d.late_capture = Some((at, capture_with_save("/hr/scale/save", r#"{"data":{"Id":301}}"#)));
+    let mut b = Fake::with(vec![d]);
+    let patient = Timing { expect_ms: 2000, ..quick() };
+    let r = ready_with(root, &mut b, &db(&[EMPTY]), &script(json!({})), None, MayBuild::Yes, &RunMemory::default(), &patient, &cancel).await;
+    assert_eq!(blocked(&r), STOPPED);
+    assert_eq!(listed(root), vec!["301"]);
+    assert_eq!(b.closed.len(), 1);
+}
+
+#[tokio::test]
+async fn the_find_never_lists_a_record_the_build_did_not_make() {
+    let _leases = crate::serial::account_leases();
+    for found in [row("77", "AUTOTEST Somebody else's"), row("NULL", "AUTOTEST Rating")] {
+        let dir = project();
+        let root = dir.path();
+        let mut b = Fake::with(vec![app()]);
+        let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found]), &script(json!({})), &RunMemory::default()).await;
+        // The steps still use it.
+        assert_eq!(r.check.blocked, None);
+        assert_eq!(r.check.built, vec!["Rating scale".to_string()]);
+        assert!(r.records.get("Rating scale").is_some());
+        assert!(listed(root).is_empty(), "{found}: {:?}", listed(root));
+    }
+    // The name is compared trimmed and in any case.
+    let dir = project();
+    let mut b = Fake::with(vec![app()]);
+    let db = db(&[EMPTY, EMPTY, &row("12", "autotest RATING ")]);
+    ready(dir.path(), &mut b, &db, &script(json!({})), &RunMemory::default()).await;
+    assert_eq!(listed(dir.path()), vec!["12"]);
+}
+
+#[tokio::test]
+async fn a_failed_build_asks_once_more_only_to_list_what_it_made() {
+    let _leases = crate::serial::account_leases();
+    let failing = json!([
+        { "kind": "click", "selector": { "css": "#save" } },
+        { "kind": "click", "selector": { "css": "#missing" } }
+    ]);
+    for (found, expect) in [(found_rows(), vec!["12"]), (row("77", "AUTOTEST Other"), vec![])] {
+        let dir = project();
+        let root = dir.path();
+        save_setups(root, &[setup("Rating scale", Some(BUILDER), failing.clone())]);
+        let mut b = Fake::with(vec![stateful_app(false, Some("#missing")).0]);
+        let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found]), &script(json!({})), &RunMemory::default()).await;
+        assert!(blocked(&r).contains("stopped at action 2 (click)"), "{}", blocked(&r));
+        assert_eq!(blocked(&r).ends_with(SUFFIX), expect.is_empty(), "{}", blocked(&r));
+        assert!(r.records.get("Rating scale").is_none() && r.check.built.is_empty());
+        assert_eq!(listed(root), expect);
+    }
+}
+
+#[tokio::test]
+async fn a_capture_that_does_not_know_the_site_leaves_the_find_to_list() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let mut b = Fake::with(vec![app().with_capture(NetCapture::default())]);
+    let r = ready(dir.path(), &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+    assert_eq!(r.check.blocked, None);
+    assert_eq!(listed(dir.path()), vec!["12"]);
+}
+
+#[tokio::test]
+async fn a_save_from_before_the_build_is_not_taken() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let cap = capture_dated("/hr/scale/save", r#"{"data":{"Id":301}}"#, -3600);
+    let mut b = Fake::with(vec![app().with_capture(cap)]);
+    ready(dir.path(), &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+    assert_eq!(listed(dir.path()), vec!["12"]);
+}
+
+#[tokio::test]
+async fn a_record_that_turns_up_while_the_account_is_waited_for_is_used_not_built() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let mut b = Fake::none();
+    let r = ready(dir.path(), &mut b, &db(&[EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+    assert_eq!(r.check.blocked, None);
+    assert!(r.check.built.is_empty());
+    assert_eq!(r.records.get("Rating scale").unwrap().id.as_deref(), Some("12"));
+    assert_eq!(b.opened, 0);
+}
+
+#[tokio::test]
+async fn a_busy_account_or_a_browser_that_does_not_open_is_not_the_runs_one_build() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    let env = v2_lib::environments::active(root).unwrap().id;
+    let memory = RunMemory::default();
+    let s = script(json!({}));
+    let mut b = Fake::none();
+
+    let other = lease::try_acquire(&env, BUILDER, Holder::Case { run: RUN.into() }).unwrap();
+    let r = ready(root, &mut b, &db(&[EMPTY]), &s, &memory).await;
+    assert!(blocked(&r).starts_with("the record could not be built: "), "{}", blocked(&r));
+    assert!(blocked(&r).contains("another case in this run"), "{}", blocked(&r));
+    assert_eq!(b.opened, 0);
+    drop(other);
+
+    let r = ready(root, &mut b, &db(&[EMPTY]), &s, &memory).await;
+    assert_eq!(blocked(&r), "the record could not be built: the browser did not open: Edge is not installed");
+
+    b.queue.push_back(app());
+    let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &s, &memory).await;
+    assert_eq!(r.check.blocked, None);
+    assert_eq!(r.check.built, vec!["Rating scale".to_string()]);
+}
+
+#[tokio::test]
+async fn a_failed_sign_in_is_not_tried_again() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    let memory = RunMemory::default();
+    let s = script(json!({}));
+    let mut b = Fake::with(vec![stateful_app(false, Some("#user")).0, app()]);
+    let r = ready(root, &mut b, &db(&[EMPTY]), &s, &memory).await;
+    let said = blocked(&r).to_string();
+    assert!(said.starts_with("the record could not be built: setup \"Rating scale\" could not sign in as build-builder"), "{said}");
+    assert!(!said.contains("://") && !said.contains(SUFFIX), "{said}");
+    let r = ready(root, &mut b, &db(&[&found_rows()]), &s, &memory).await;
+    assert_eq!(blocked(&r), said);
+    assert_eq!(b.opened, 1);
+}
+
+#[tokio::test]
+async fn a_case_that_needs_a_ruling_has_nothing_built_for_it() {
+    use v2_lib::autorun::divergences::{report_in, update, DivergenceKind};
+    let dir = project();
+    let root = dir.path();
+    update(root, ORG, PROJECT, |list| {
+        report_in(list, 7, 1, "exactly 4 levels", "6 levels", DivergenceKind::Data, 1_700_000_000_000).map(|_| ())
+    })
+    .unwrap();
+    let mut b = Fake::none();
+    let r = ready(root, &mut b, &db(&[EMPTY]), &script(json!({})), &RunMemory::default()).await;
+    assert!(blocked(&r).starts_with("needs a ruling: step 1:"), "{}", blocked(&r));
+    assert_eq!(b.opened, 0);
+}
+
+fn in_area(area: &str, actions: Value) -> Value {
+    let mut v = setup("Rating scale", Some(BUILDER), actions);
+    v["area"] = json!(area);
+    v
+}
+
+fn record_the_leave_area(root: &Path) {
+    let leave: ModulePath = serde_json::from_value(json!({
+        "module": "Leave", "area": "Leave",
+        "clicks": [ { "role": "link", "name": "Leave", "exact": true } ],
+        "arrived": "/hr/leave", "recorded": "2026-10-05T10:00:00Z"
+    }))
+    .unwrap();
+    save_nav(root, ORG, PROJECT, &NavFile { direct_urls: false, modules: vec![leave], save_words: vec![], protected: vec![] })
+        .unwrap();
+    v2_lib::autorun::recipe::save_recipe(root, ORG, PROJECT, &common::menu_recipe()).unwrap();
+}
+
+#[tokio::test]
+async fn a_setup_with_an_area_makes_the_trip_first_and_counts_its_own_actions() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    record_the_leave_area(root);
+    let actions = json!([
+        { "kind": "click", "selector": { "css": "#save" } },
+        { "kind": "check_text", "value": "no" }
+    ]);
+    save_setups(root, &[in_area("Leave", actions)]);
+    let (d, menu) = common::menu_app(&[("link", "Leave", "/hr/leave")], "/hr/home/index", 0);
+    let mut b = Fake::with(vec![d]);
+    let r = ready(root, &mut b, &db(&[EMPTY]), &script(json!({})), &RunMemory::default()).await;
+    assert!(
+        blocked(&r).starts_with("the record could not be built: setup \"Rating scale\" stopped at action 2 (check_text)"),
+        "{}",
+        blocked(&r)
+    );
+    let log = menu.log.lock().unwrap().clone();
+    let at = |what: &str| log.iter().position(|l| l == what).unwrap_or_else(|| panic!("no {what} in {log:?}"));
+    assert!(at("click Leave") < at("click #save"), "{log:?}");
+}
+
+#[tokio::test]
+async fn a_setup_whose_area_is_gone_is_refused_before_anything_opens() {
+    let dir = project();
+    let root = dir.path();
+    record_the_leave_area(root);
+    save_setups(root, &[in_area("Payroll", actions())]);
+    let mut b = Fake::none();
+    let r = ready(root, &mut b, &db(&[EMPTY]), &script(json!({})), &RunMemory::default()).await;
+    assert_eq!(
+        blocked(&r),
+        format!("the record could not be built: {}", v2_lib::autorun::nav::unrecorded_area("Payroll"))
+    );
+    assert_eq!(b.opened, 0);
 }

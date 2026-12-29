@@ -5,7 +5,7 @@
 //! See the design doc, "The record of test-made drafts" (section 3).
 //!
 //! Three writers add entries, all `pub(crate)`: the fixture runner and a
-//! run's build of a missing record (`record`; `autorun::needs_build`, whose
+//! run's build of a missing record (`record`; `autorun::needs_build_run`, whose
 //! entries carry the fixture `saved-setup`), and an explore session's own
 //! verified creates
 //! (`record_explore`, called only by `autorun::explore`; its entries carry
@@ -96,7 +96,7 @@ pub fn list(root: &Path) -> Vec<TestMade> {
 }
 
 /// Adds `entries` after the ones already recorded. Only the fixture runner
-/// and `autorun::needs_build` call this; an explore session adds its own through `record_explore`.
+/// and `autorun::needs_build_run` call this; an explore session adds its own through `record_explore`.
 pub(crate) fn record(root: &Path, entries: &[TestMade]) -> Result<(), String> {
     if entries.is_empty() {
         return Ok(());

@@ -8,8 +8,10 @@
 //! this keeps much more (allow-listed headers, bodies) and so only for
 //! the requests worth it - the page's own XHR, fetch and documents, to the
 //! application's own site, polls left out exactly as the record marks them
-//! (`observe` asks the tab's record). Only the supervised browser captures
-//! (`Cdp::capture_requests`); an unattended run's browser never does.
+//! (`observe` asks the tab's record). The supervised browser captures, and so
+//! does the browser a run builds a missing record in (`needs_build`), which
+//! reads its saves' answers (`Cdp::capture_requests`); an unattended run's
+//! case browsers never do.
 //!
 //! A request is kept only when it goes to the application's site - never
 //! the "same site as its document" rule alone: a top-level navigation is
