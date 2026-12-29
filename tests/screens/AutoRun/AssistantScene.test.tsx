@@ -34,6 +34,7 @@ function agent(label: string, slot: number | null, activity: AgentActivity): Age
     changed_for_testing: false,
     saves_blocked: false,
     can_stop: false,
+    recent_calls: [],
   };
 }
 

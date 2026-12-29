@@ -108,6 +108,11 @@ export {
   // Halting an assistant's script replay (Auto Test's Assistants card): a
   // circled stop, so it reads apart from IconStop, which ends a discovery.
   CircleStop as IconStopReplay,
+  // One of an assistant's recent tool calls (Auto Test's Assistants card),
+  // by how it stands: still running, worked, or did not.
+  LoaderCircle as IconCallRunning,
+  Check as IconCallDone,
+  CircleAlert as IconCallFailed,
   Unplug as IconUnregister,
   // Wiping saved script FILES for a PBI's cases (Auto Test, dev builds only).
   FileX2 as IconClearScripts,
@@ -195,6 +200,15 @@ export {
   // Re-reading a login's password from the environment's database table
   // (Accounts' Sync Database): a database with an arrow down.
   DatabaseArrowDown as IconFillFromDatabase,
+
+  // The pipeline window: the environments a run was deployed to, the error
+  // Azure DevOps attached to a step, and a step's log.
+  Rocket as IconDeployments,
+  AlertCircle as IconStepIssue,
+  ScrollText as IconStepLog,
+
+  // The one button that opens a list screen's filters.
+  ListFilter as IconFilter,
 
   // Everything else
   // Opening the calendar to choose a date (DateField).

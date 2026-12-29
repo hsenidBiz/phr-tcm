@@ -9,7 +9,7 @@
 // below it, each with a small square in its character's colour. Rust sends
 // the whole list again whenever any of it changes (`autorun-agents-changed`,
 // at most once a second), so the rows are replaced outright rather than
-// patched.
+// patched. Under each row, its last few tool calls, by name and outcome only.
 
 import { useEffect, useId, useState } from "react";
 import { commands, type AgentActivity, type AgentView } from "../../bindings";
@@ -17,6 +17,7 @@ import { useAgents } from "../../hooks/useAgents";
 import { activityText, isWorking } from "../../lib/agentActivity";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import ToolCalls from "../../components/ui/tool-calls";
 import { IconRelease, IconStop, IconStopReplay } from "../../lib/actionIcons";
 import { logUi } from "../../lib/uiLog";
 import AssistantOffice, { hueFor } from "./AssistantScene";
@@ -200,6 +201,7 @@ export default function AssistantsCard() {
                   )}
                 </div>
               </div>
+              <ToolCalls owner={a.label} calls={a.recent_calls} />
               {/* Always present, so a screen reader that watches it hears the
                   answer arrive; only its text changes. A failure is its own
                   alert. */}

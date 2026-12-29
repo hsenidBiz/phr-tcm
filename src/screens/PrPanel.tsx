@@ -36,6 +36,7 @@ import {
   type RepoRef,
 } from "../bindings";
 import PipelineDialog, { duration, failurePath, label, tone } from "../components/PipelineDialog";
+import { keepStages, settled, stillMoving } from "../components/pipeline/status";
 import PrThreads from "../components/PrThreads";
 import ProjectChip from "../components/ProjectChip";
 import { scopeSegment, seedCombinedKey, spansProjects } from "../lib/projectScope";
@@ -478,7 +479,7 @@ function PrRow({
   const finalized = pr.status === "completed" || pr.status === "abandoned";
   const pipeline = useQuery({
     queryKey: ["pr-pipeline", org, project, pr.repo_id, pr.id, pr.merge_commit],
-    queryFn: async () => {
+    queryFn: async ({ client, queryKey }) => {
       const key = cacheKeys.prPipeline(org, project, pr.id, pr.merge_commit);
       if (finalized) {
         const hit = cacheRead<PrBuild[]>(key, CACHE.finished.ttlMs);
@@ -503,13 +504,15 @@ function PrRow({
       }
       // repo_id, not repo: the Build API filters by repository GUID.
       const data = await unwrap(commands.prPipeline(org, project, pr.repo_id, pr.id, pr.merge_commit));
-      if (finalized && data.length > 0 && data.every((b) => b.status === "completed")) {
-        cacheWrite(key, data);
-      }
-      return data;
+      if (finalized && settled(data)) cacheWrite(key, data);
+      return keepStages(client.getQueryData<PrBuild[]>(queryKey), data);
     },
     enabled: open && Boolean(org && project),
     staleTime: finalized ? Infinity : 60_000,
+    // While the pipeline window is open on a run still going, read it again,
+    // so its steps move on and end there.
+    refetchInterval: (query) =>
+      showPipeline && query.state.data?.some(stillMoving) ? 15_000 : false,
     retry: false,
   });
   return (

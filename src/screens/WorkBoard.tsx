@@ -12,7 +12,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import Combobox from "../components/ui/combobox";
 import { SearchInput } from "../components/ui/search-input";
-import MultiSelect from "../components/ui/multiselect";
+import { FilterChips, FilterMenu, type FilterGroup, type FilterValue } from "../components/ui/filter-menu";
 import { Skeleton } from "../components/ui/skeleton";
 import { ListToolbar, ToolbarSwitch } from "../components/ui/list-toolbar";
 import { PageHeader } from "../components/ui/page-header";
@@ -592,6 +592,19 @@ export default function WorkBoard({
     [data],
   );
 
+  // What the Filters button and its chips offer. Assignee only where the
+  // board is an area's: a chip for a pick that is not applied would mislead.
+  const filterGroups: FilterGroup[] = [
+    ...(scope && !pbiMode ? [{ id: "assignee", label: "Assignee", options: assignees }] : []),
+    { id: "type", label: "Type", options: types },
+  ];
+  const filterValue: FilterValue = { type: typeFilter, ...(scope && !pbiMode ? { assignee: assigneeFilter } : {}) };
+  const changeFilters = (next: FilterValue) => {
+    if (next.assignee && next.assignee !== filterValue.assignee) setAssigneeFilter(next.assignee);
+    if (next.type !== filterValue.type) changeTypeFilter(next.type);
+  };
+  const filtersButton = useRef<HTMLButtonElement>(null);
+
   // Cards and lanes name their project only where the board spans two or
   // more; one project's board stays as quiet as it was.
   const showProject = useMemo(
@@ -884,30 +897,16 @@ export default function WorkBoard({
               setAssigneeFilter([]); // a different area means different people
             }}
           />
-          {scope && !pbiMode && (
-            <MultiSelect
-              ariaLabel="Filter assignee"
-              className="w-48"
-              triggerClassName="h-10"
-              allLabel="All assignees"
-              options={assignees}
-              selected={assigneeFilter}
-              onChange={setAssigneeFilter}
-            />
-          )}
           {pbiMode && (
             <div className="w-72">
               <PbiPicker perProject={!allProjects} org={org} project={project} pbi={pbiScope} onChange={setPbiScope} />
             </div>
           )}
-          <MultiSelect
-            ariaLabel="Filter type"
-            className="w-44"
-            triggerClassName="h-10"
-            allLabel="All types"
-            options={types}
-            selected={typeFilter}
-            onChange={changeTypeFilter}
+          <FilterMenu
+            groups={filterGroups}
+            value={filterValue}
+            onChange={changeFilters}
+            buttonRef={filtersButton}
           />
           {sprintApplies && (
             <ToolbarSwitch
@@ -946,6 +945,13 @@ export default function WorkBoard({
           {/* Creation moved to the sidebar's "New Work Item" screen - the
               board stays a read-and-move surface. */}
         </ListToolbar>
+
+        <FilterChips
+          groups={filterGroups}
+          value={filterValue}
+          onChange={changeFilters}
+          returnFocus={filtersButton}
+        />
 
         {/* The area list is capped at a number of projects: say so when it
             left some out, rather than look complete. */}

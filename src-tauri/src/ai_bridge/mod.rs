@@ -759,6 +759,7 @@ pub async fn route_as(
             if let crate::autorun::agents::Caller::Agent(key) = caller {
                 crate::autorun::agents::note_bye(&key.id, crate::autorun::sessions::now_ms());
                 forget_writing_jobs_of(&key.id);
+                crate::autorun::recent_calls::forget_session(&key.id);
             }
             (200, "{}".to_string())
         }

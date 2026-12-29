@@ -305,6 +305,7 @@ mod pw_repo_structure;
 mod pw_repo_sync;
 mod pw_repo_timing;
 mod pw_repo_users;
+mod recent_calls;
 mod relink;
 mod report;
 mod ruling_words;

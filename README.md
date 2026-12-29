@@ -496,6 +496,9 @@ src/                        React and TypeScript frontend
   its colours are the app's tokens, mapped in `src/xiod-theme.css`.
   `tests/xiod.test.ts` holds the pin, the vetted versions, the import
   allowlist and the licence notices (`public/THIRD-PARTY-NOTICES.txt`).
+- Five more (tree, resizable panes, code lines, filter menu, tool calls)
+  are adapted from affectUI's MIT source in `src/components/ui/`, rewritten
+  for the app's tokens and icons. There is no package to update.
 - A render crash shows a fallback with a Reload button and writes the
   stack to the app log.
 

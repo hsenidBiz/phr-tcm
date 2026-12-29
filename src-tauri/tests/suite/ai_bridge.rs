@@ -3074,10 +3074,13 @@ async fn agent_bye_marks_the_agent_gone_even_with_auto_run_off() {
     agents::note_call(&caller, &h, 1_000);
     let Caller::Agent(k) = caller.clone() else { panic!("a valid id is an agent") };
     assert!(agents::is_live(&k));
+    use v2_lib::autorun::recent_calls;
+    recent_calls::begin(&k, "get_current_pbi", 1_000).unwrap().finish(true, 1_001);
 
     let (status, body) = v2_lib::ai_bridge::route_as(&caller, &ctx(), None, "POST", "/agent-bye", "", "1.10.3").await;
     assert_eq!((status, body.as_str()), (200, "{}"));
     assert!(!agents::is_live(&k));
+    assert!(recent_calls::of(&k).is_empty(), "a goodbye ends its record of calls");
 
     // The default caller is answered and ends nothing.
     agents::note_call(&caller, &h, 2_000);

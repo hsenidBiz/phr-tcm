@@ -1,6 +1,6 @@
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { cacheEntry, cacheKeys } from "../../src/lib/cache";
 import type { ComponentProps } from "react";
@@ -716,11 +716,12 @@ test("View history opens a readable pipeline dialog with environments", async ()
   const dialog = await screen.findByRole("dialog");
   // The headline answers "how far did this get?" without reading the detail.
   expect(within(dialog).getByText(/Reached QA/)).toBeInTheDocument();
-  expect(within(dialog).getByText("CI after merge")).toBeInTheDocument();
+  const run = within(within(dialog).getByRole("region", { name: "Run details" }));
+  expect(run.getByText("CI after merge")).toBeInTheDocument();
   // Duration is derived from start/finish.
-  expect(within(dialog).getByText(/5m 30s/)).toBeInTheDocument();
-  expect(within(dialog).getByText("Environments")).toBeInTheDocument();
-  expect(within(dialog).getByText("not started")).toBeInTheDocument();
+  expect(run.getByText(/5m 30s/)).toBeInTheDocument();
+  expect(run.getByText("Environments")).toBeInTheDocument();
+  expect(run.getByText("not started")).toBeInTheDocument();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Close pipeline history" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -753,7 +754,7 @@ test("a full page offers Load more, which fetches the next skip", async () => {
   expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
 });
 
-test("a step's log opens in its own wide dialog with coloured lines", async () => {
+test("a step's log opens beside the run tree with coloured lines", async () => {
   mockIPC((cmd) => {
     if (cmd === "pr_overview") return { awaiting: [pr(42, { merge_commit: "abc" })], mine: [] };
     if (cmd === "list_repos") return [];
@@ -790,9 +791,9 @@ test("a step's log opens in its own wide dialog with coloured lines", async () =
   fireEvent.click((await screen.findByText("!42")).closest("[aria-expanded]")!);
   fireEvent.click(await screen.findByRole("button", { name: "View history" }));
 
-  // Click the failing step inside the history dialog to open its log.
-  const dialogs = await screen.findByRole("dialog");
-  fireEvent.click(within(dialogs).getByTitle("Show this step's log"));
+  // The window opens on the failing step, its log beside the tree.
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("treeitem", { name: "Run Unit Test" })).toHaveAttribute("aria-selected", "true");
 
   expect(await screen.findByText(/3 tests failed/)).toBeInTheDocument();
   // Colour heuristics: the ##[error] line is red, the summary line green.
@@ -1463,4 +1464,86 @@ test("the row's link controls are real buttons beside the row, not inside it", a
   expect(open.tagName).toBe("BUTTON");
   expect(row.contains(copy)).toBe(false);
   expect(row.contains(open)).toBe(false);
+});
+
+test.each([
+  ["inProgress", true],
+  ["completed", false],
+])("the pipeline window re-reads %s builds: %s, and only while open", async (status, polls) => {
+  let asked = 0;
+  mockIPC((cmd) => {
+    if (cmd === "pr_overview") return { awaiting: [pr(42)], mine: [] };
+    if (cmd === "list_repos") return [];
+    if (cmd === "pr_work_items") return [];
+    if (cmd === "pr_pipeline") {
+      asked += 1;
+      return [
+        {
+          id: 901, name: "HRM", number: "1", status, result: status === "completed" ? "succeeded" : "",
+          is_validation: false, started: "", finished: "", web_url: "", stages: [], deployments: [],
+        },
+      ];
+    }
+  });
+  renderPanel();
+  fireEvent.click((await screen.findByText("!42")).closest("[aria-expanded]")!);
+  const history = await screen.findByRole("button", { name: "View history" });
+
+  vi.useFakeTimers();
+  try {
+    // Shut: nothing is re-read.
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(asked).toBe(1);
+    fireEvent.click(history);
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(asked).toBe(polls ? 3 : 1);
+    const before = asked;
+    fireEvent.click(screen.getByRole("button", { name: "Close pipeline history" }));
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(asked).toBe(before);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a poll that could not read the stages keeps them, and polling goes on until they are read", async () => {
+  const stage = (state: string) => [{ name: "Package", state, result: state === "completed" ? "succeeded" : "", started: "", finished: "", jobs: [] }];
+  const answers = [
+    { status: "inProgress", stages: stage("inProgress") },
+    { status: "inProgress", stages: [] },
+    { status: "completed", stages: [] },
+    { status: "completed", stages: stage("completed") },
+  ];
+  let asked = 0;
+  mockIPC((cmd) => {
+    if (cmd === "pr_overview") return { awaiting: [pr(42)], mine: [] };
+    if (cmd === "list_repos") return [];
+    if (cmd === "pr_work_items") return [];
+    if (cmd === "pr_pipeline") {
+      const a = answers[Math.min(asked, answers.length - 1)];
+      asked += 1;
+      return [
+        { id: 901, name: "HRM", number: "1", result: a.status === "completed" ? "succeeded" : "", is_validation: false, started: "", finished: "", web_url: "", deployments: [], ...a },
+      ];
+    }
+  });
+  renderPanel();
+  fireEvent.click((await screen.findByText("!42")).closest("[aria-expanded]")!);
+  const history = await screen.findByRole("button", { name: "View history" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(history);
+    const has = () => screen.getAllByRole("treeitem").some((r) => r.getAttribute("aria-expanded") !== null);
+    expect(has()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(15_500));
+    expect(asked).toBe(2);
+    expect(has()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(asked).toBe(3);
+    expect(has()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(asked).toBe(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });

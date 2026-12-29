@@ -360,9 +360,8 @@ pub fn tool_call_line_for(
     status: u16,
     payload: &str,
 ) -> Option<String> {
-    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     let tool = tool?;
-    if !NAMES.get_or_init(crate::mcp::all_tool_names).iter().any(|t| t == tool) {
+    if !crate::mcp::tool_names().iter().any(|t| t == tool) {
         return None;
     }
     let path = target.split_once('?').map_or(target, |(p, _)| p);

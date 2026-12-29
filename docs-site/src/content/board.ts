@@ -64,9 +64,10 @@ export const board: Screen = {
         ...NAV,
         { click: { role: "combobox", name: "Board scope" } },
         { click: { role: "option", nameRe: "^Area: .*\\\\" } },
-        { waitFor: { role: "button", name: "Filter assignee" } },
+        { click: { role: "button", name: "Filters" } },
+        { waitFor: { role: "button", name: "Assignee" } },
       ],
-      alt: "An area board, with the assignee filter and This sprint",
+      alt: "An area board, with its filters open and This sprint",
     },
     { id: ITEM, route: OPEN_ITEM, alt: "A work item opened from its card" },
     {
@@ -112,12 +113,14 @@ export const board: Screen = {
       does: "Shows only the cards whose title, number, tags, state, assignee, type, priority or parent contain what you type. Several words narrow it: every word must be found.",
     },
     {
-      id: "filter-type",
+      id: "filters",
       shot: COLUMNS,
       group: "scope-filters",
-      locate: { role: "button", name: "Filter type" },
-      name: "All types",
-      does: "Shows only the work item types you tick, such as Bug or Task. The choice is remembered.",
+      locate: { role: "button", name: "Filters" },
+      name: "Filters",
+      does:
+        "Opens the board's filters: **Type**, and on an area board **Assignee**. Tick what you want to see; with nothing ticked in a group, everything shows. " +
+        "The button says how many are ticked, and each one gets a chip under the toolbar, with an x to take it off and **Clear all**. The types you tick are remembered.",
     },
     {
       id: "refresh",
@@ -271,9 +274,9 @@ export const board: Screen = {
       id: "filter-assignee",
       shot: AREA,
       group: "scope-filters",
-      locate: { role: "button", name: "Filter assignee" },
-      name: "All assignees",
-      does: "On an area board: shows only the cards of the people you tick, or **Unassigned**.",
+      locate: { role: "button", name: "Assignee" },
+      name: "Assignee",
+      does: "On an area board, under **Filters**: shows only the cards of the people you tick, or **Unassigned**. With many people, a search box appears above them.",
     },
     {
       id: "this-sprint",

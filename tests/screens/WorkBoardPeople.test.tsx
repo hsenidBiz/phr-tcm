@@ -90,15 +90,19 @@ async function openArea(allProjects = false) {
   await screen.findByTestId("col-To Do");
   fireEvent.click(screen.getByLabelText("Board scope"));
   fireEvent.click(await screen.findByText("Area: HRM\\Gamma"));
-  await screen.findByLabelText("Filter assignee");
+  // The area's board is up: the Filters panel now offers Assignee.
+  openFilters();
+  await screen.findByRole("group", { name: "Assignee" });
+  openFilters();
 }
 
-const optionFor = (name: string) =>
-  screen.getAllByText(name).find((el) => el.closest("label"))!;
+const filtersButton = () => screen.getByRole("button", { name: /^Filters/ });
+const openFilters = () => fireEvent.click(filtersButton());
+
+const optionFor = (name: string) => screen.getByRole("checkbox", { name });
 
 async function pick(name: string) {
-  if (!screen.queryAllByText(name).some((el) => el.closest("label")))
-    fireEvent.click(screen.getByLabelText("Filter assignee"));
+  if (filtersButton().getAttribute("aria-expanded") !== "true") openFilters();
   await vi.waitFor(() => expect(optionFor(name)).toBeDefined());
   fireEvent.click(optionFor(name));
 }
@@ -110,10 +114,10 @@ test("a partial board says so and lists people with no card on it", async () => 
   mockBoards();
   await openArea();
   expect(await screen.findByText(NOTICE)).toBeInTheDocument();
-  fireEvent.click(screen.getByLabelText("Filter assignee"));
+  openFilters();
   await vi.waitFor(() => expect(optionFor("Lee Gone")).toBeDefined());
   // One option per display name.
-  expect(screen.getAllByText("Sam")).toHaveLength(1);
+  expect(screen.getAllByRole("checkbox", { name: "Sam" })).toHaveLength(1);
 });
 
 test("choosing a person asks for their items by unique name and shows them", async () => {
@@ -187,7 +191,7 @@ test("without the list of people the loaded names are offered, and it says why",
       "Could not list everyone in this area, so only the people on these cards are offered. Press Refresh to try again.",
     ),
   ).toBeInTheDocument();
-  fireEvent.click(screen.getByLabelText("Filter assignee"));
+  openFilters();
   expect(optionFor("Avin")).toBeDefined();
 });
 
@@ -486,8 +490,8 @@ test("a scope change while a person's items load never shows the earlier answer"
   await openArea();
   await screen.findByText("Newest work");
   await pick("Lee Gone");
-  // Close the assignee list, then change the scope.
-  fireEvent.click(screen.getByLabelText("Filter assignee"));
+  // Close the filter list, then change the scope.
+  openFilters();
   fireEvent.click(screen.getByLabelText("Board scope"));
   fireEvent.click(await screen.findByText("Area: HRM\\Delta"));
   await screen.findByText("Newest work");

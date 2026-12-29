@@ -2065,7 +2065,7 @@ test("the Assistants card shows before a PBI is picked, and not at all with no a
     activity: { kind: "working" },
     idle_minutes: 0,
     changed_for_testing: false,
-    saves_blocked: false,
+    saves_blocked: false, recent_calls: [],
     can_stop: false,
   };
   let agents: unknown[] = [agent];
@@ -2332,7 +2332,7 @@ test("Simple keeps the Assistants card", async () => {
   autorunMode = "simple";
   const agent = {
     label: "Assistant 1", client: "claude-code", slot: 0, own_browser: false, browser: "Edge", account: null,
-    activity: { kind: "working" }, idle_minutes: 0, changed_for_testing: false, saves_blocked: false, can_stop: false,
+    activity: { kind: "working" }, idle_minutes: 0, changed_for_testing: false, saves_blocked: false, recent_calls: [], can_stop: false,
   };
   mockList([caseRow(1, "Alpha check")], [1], [], (cmd) => (cmd === "auto_run_agents" ? [agent] : null));
   renderScreen();
