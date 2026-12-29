@@ -81,6 +81,36 @@ pub async fn discover_start_in<B: DiscoveryBrowser>(
     area: Option<&str>,
     timing: &crate::browser::timing::Timing,
 ) -> (u16, String) {
+    saying_closed(discover_start_in_unsaid(slot, root, organization, project, account_key, area, timing)).await
+}
+
+/// Run a discovery's start or walk and put what it closed of the
+/// application's error messages into the answer (`closed_errors`).
+pub(super) async fn saying_closed(work: impl std::future::Future<Output = (u16, String)>) -> (u16, String) {
+    let ((status, body), closed) = crate::autorun::closed_errors::collecting(work).await;
+    if closed.is_empty() {
+        return (status, body);
+    }
+    let line = crate::autorun::closed_errors::line(&closed);
+    match serde_json::from_str::<serde_json::Value>(&body) {
+        Ok(serde_json::Value::Object(mut answer)) => {
+            answer.insert("closed_errors".to_string(), line.into());
+            (status, serde_json::Value::Object(answer).to_string())
+        }
+        _ => (status, format!("{}. {line}.", body.trim_end_matches('.'))),
+    }
+}
+
+/// `discover_start_in` without the word on closed error messages.
+async fn discover_start_in_unsaid<B: DiscoveryBrowser>(
+    slot: &mut Option<B>,
+    root: &std::path::Path,
+    organization: &str,
+    project: &str,
+    account_key: &str,
+    area: Option<&str>,
+    timing: &crate::browser::timing::Timing,
+) -> (u16, String) {
     let key = account_key.trim();
     let failed = {
         let Some(browser) = slot.as_mut() else {

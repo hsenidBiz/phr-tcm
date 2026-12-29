@@ -74,11 +74,14 @@ pub fn area_routes(root: &Path, organization: &str, project: &str, names: &[&str
     }
     let nav_file = nav::load_nav(root, organization, project);
     let home = recipe::load_effective_recipe_if_any(root, organization, project);
-    routes_from(&nav_file, &home, names)
+    routes_from(root, organization, project, &nav_file, &home, names)
 }
 
 /// `area_routes` from files already read.
 fn routes_from(
+    root: &Path,
+    organization: &str,
+    project: &str,
     nav_file: &Result<nav::NavFile, String>,
     home: &Result<Option<SignInRecipe>, String>,
     names: &[&str],
@@ -90,9 +93,10 @@ fn routes_from(
                 (Err(why), _) | (_, Err(why)) => Err(why.clone()),
                 (Ok(nav_file), Ok(home)) => match nav::find_area(nav_file, name) {
                     None => Err(nav::unrecorded_area(name)),
-                    Some(path) => {
-                        home.as_ref().map(|h| Route::new(h, path.clone())).ok_or_else(|| NO_HOME_FOR_AREA.to_string())
-                    }
+                    Some(path) => home
+                        .as_ref()
+                        .map(|h| Route::new(h, path.clone()).teaching(root, organization, project))
+                        .ok_or_else(|| NO_HOME_FOR_AREA.to_string()),
                 },
             };
             (nav::module_key(name), route)
@@ -159,7 +163,7 @@ fn area_route_named(root: &Path, organization: &str, project: &str, area: &str) 
     let nav_file = nav::load_nav(root, organization, project)?;
     let path = nav::find_area(&nav_file, area).ok_or_else(|| nav::unrecorded_area(area))?;
     let home = recipe::load_effective_recipe_if_any(root, organization, project)?.ok_or(NO_HOME_FOR_AREA)?;
-    Ok(Route::new(&home, path.clone()))
+    Ok(Route::new(&home, path.clone()).teaching(root, organization, project))
 }
 
 /// Where an authored `navigate` may go for this project: everywhere when
@@ -1003,6 +1007,12 @@ fn stops_the_step(outcome: &ActionOutcome) -> Option<&'static str> {
 /// ran.
 pub const AFTER_STOP: &str = "not run: the run was stopped";
 
+/// Did a Stop end this? Every reader of an outcome asks here. Words added
+/// after the sentence do not hide it: a stopped action is never a pass.
+pub fn ended_by_stop(o: &ActionOutcome) -> bool {
+    !o.ok && o.detail.starts_with(AFTER_STOP)
+}
+
 /// Every other action of a step one of whose components could not be used.
 pub const AFTER_COMPONENT: &str = "not run: a component in this step could not be run";
 
@@ -1060,7 +1070,10 @@ pub async fn run_step_in_run<D: Driver>(
     let merged: Option<NamedAreas> = (!missing.is_empty()).then(|| {
         let mut all = run.areas.cloned().unwrap_or_default();
         all.extend(match run.files {
-            Some(f) => routes_from(&f.nav(root, organization, project), &f.recipe(root, organization, project), &missing),
+            Some(f) => {
+                let (nav_file, home) = (f.nav(root, organization, project), f.recipe(root, organization, project));
+                routes_from(root, organization, project, &nav_file, &home, &missing)
+            }
             None => area_routes(root, organization, project, &missing),
         });
         all
@@ -1210,6 +1223,7 @@ async fn run_expanded_in<D: Driver>(
         cancel: run.cancel,
         stop_each: run.stop_before_each_action,
         stopped_between: AtomicBool::new(false),
+        stuck: Default::default(),
     };
     let mut out = Vec::with_capacity(step.actions.len());
     let mut blocked: Option<&'static str> = None;
@@ -1352,7 +1366,9 @@ async fn run_expanded_in<D: Driver>(
                     // The account is this browser's from here, whichever
                     // way the sign-in goes.
                     Ok(()) => {
-                        let signed = signin::sign_in_in_stoppable(d, root, &r, &who, timing, &lease.browser_words(), run.cancel).await;
+                        // Boxed, as the trip below: this frame keeps a copy of every
+                        // future it awaits (`stack_budget`).
+                        let signed = Box::pin(signin::sign_in_in_stoppable(d, root, &r, &who, timing, &lease.browser_words(), run.cancel)).await;
                         *account = signed.ok.then(|| who.key.clone());
                         let print = match signed.ok {
                             true => crate::browser::session::cookie_print(d, &r.origins()).await,
@@ -1361,6 +1377,12 @@ async fn run_expanded_in<D: Driver>(
                         lease.note_sign_in(print);
                         lease.note_landing(signin::landing_page(d, &r.origins()).await);
                         match route {
+                            // A Stop that ended the sign-in is a Stop, not a
+                            // sign-in that failed.
+                            _ if signed.stopped => {
+                                blocked = Some(AFTER_STOP);
+                                ActionOutcome::failed(AFTER_STOP)
+                            }
                             _ if !signed.ok => {
                                 blocked = Some(AFTER_FAILED_SIGN_IN);
                                 as_action_outcome(&signed)
@@ -1369,11 +1391,18 @@ async fn run_expanded_in<D: Driver>(
                             Some(rt) => {
                                 let who_key = who.key.clone();
                                 let who = format!("Auto Test, step {}", step.step_number);
-                                let went = nav::reach_module(d, rt, nav::TripFrom::SignIn, timing, &who, Some(&who_key)).await;
-                                if !went.ok {
-                                    blocked = Some(AFTER_UNREACHED);
+                                let went = Box::pin(nav::reach_module_stoppable(d, rt, nav::TripFrom::SignIn, timing, run.cancel, &who, Some(&who_key))).await;
+                                // A Stop stays as it is said: a replay
+                                // reads that sentence exactly.
+                                if ended_by_stop(&went) {
+                                    blocked = Some(AFTER_STOP);
+                                    went
+                                } else {
+                                    if !went.ok {
+                                        blocked = Some(AFTER_UNREACHED);
+                                    }
+                                    signed_then_went(&signed, went)
                                 }
-                                signed_then_went(&signed, went)
                             }
                         }
                     }
@@ -1386,7 +1415,7 @@ async fn run_expanded_in<D: Driver>(
             // A named area: its own route, read before the steps. Not
             // reaching it stops the step the same way.
             Action::ReturnToArea { .. } => {
-                let (went, stop) = return_to_area(d, action, &area, areas, step.step_number, account.as_deref(), timing).await;
+                let (went, stop) = return_to_area(d, action, &area, areas, step.step_number, account.as_deref(), timing, run.cancel).await;
                 blocked = stop;
                 went
             }
@@ -1406,7 +1435,7 @@ async fn run_expanded_in<D: Driver>(
                     }
                     _ => step_observer::expect_text_seen(d, action, seen, timing, run.cancel).await,
                 };
-                if outcome.detail == AFTER_STOP {
+                if ended_by_stop(&outcome) {
                     blocked = Some(AFTER_STOP);
                 }
                 outcome
@@ -1419,7 +1448,7 @@ async fn run_expanded_in<D: Driver>(
                     .unwrap_or_else(|| u32::try_from(timing.expect_ms).unwrap_or(db_check::MAX_TIMEOUT_MS))
                     .min(db_check::MAX_TIMEOUT_MS);
                 let outcome = db_check::run_check(&run.db, action, &noted_texts, limit, run.cancel).await;
-                if outcome.detail == AFTER_STOP {
+                if ended_by_stop(&outcome) {
                     blocked = Some(AFTER_STOP);
                 }
                 outcome
@@ -1448,7 +1477,7 @@ async fn run_expanded_in<D: Driver>(
                     None => Some(run.watched_cap_ms.unwrap_or(WATCHED_DOWNLOAD_WAIT_MS)),
                 };
                 let outcome = expect_download(d, action, began, run.cancel, cap).await;
-                if outcome.detail == AFTER_STOP {
+                if ended_by_stop(&outcome) {
                     blocked = Some(AFTER_STOP);
                 }
                 outcome
@@ -1535,7 +1564,7 @@ async fn run_expanded_in<D: Driver>(
         // draws its own, so the marker keeps the action's name.
         let drawn = if mark_at.is_some() { d.take_drawn_label() } else { None };
         let stop_pending = run.cancel.is_some_and(|c| c.load(Ordering::SeqCst));
-        if !outcome.ok && !outcome.harness && outcome.detail != AFTER_STOP && blocked.is_none() && !stop_pending {
+        if !outcome.ok && !outcome.harness && !ended_by_stop(&outcome) && blocked.is_none() && !stop_pending {
             if let Some(key) = account.clone() {
                 if let Some(refusal) = signin::session_refused(d).await {
                     outcome = after_session_refused(d, &here, &key, refusal, step.step_number, timing, account, lease).await;
@@ -1548,7 +1577,7 @@ async fn run_expanded_in<D: Driver>(
         // answering, a Stop, or a page signed in afresh: none of those is
         // the action's page.
         let fresh_session = blocked == Some(AFTER_SESSION_REFUSED);
-        let readable = !outcome.harness && outcome.detail != AFTER_STOP && !stop_pending && !fresh_session;
+        let readable = !outcome.harness && !ended_by_stop(&outcome) && !stop_pending && !fresh_session;
         let mut refused_here = false;
         let mut mine: Option<Changed> = None;
         if let Some((before, action_mark)) = before {
@@ -1650,7 +1679,7 @@ async fn run_expanded_in<D: Driver>(
         let between = here.stopped_between.swap(false, Ordering::SeqCst);
         if let Some(p) = run.progress {
             // A Stop heard inside the action is no failure of it.
-            if outcome.detail == AFTER_STOP {
+            if ended_by_stop(&outcome) {
                 if !between {
                     p.stopped_inside();
                 }
@@ -1663,7 +1692,7 @@ async fn run_expanded_in<D: Driver>(
             run.marks.push(super::VideoMark { at_ms, label });
         }
         // A Stop is no failure to picture.
-        if !outcome.ok && !outcome.harness && outcome.detail != AFTER_STOP {
+        if !outcome.ok && !outcome.harness && !ended_by_stop(&outcome) {
             outcome.screenshot = picture(d, root).await;
         }
         blocked = blocked.or(stops_the_step(&outcome));
@@ -1813,6 +1842,9 @@ struct Here<'a> {
     /// (`stop_heard`): its outcome is the Stop, but nothing was cut inside
     /// a wait, so the replay says it stopped after that action.
     stopped_between: AtomicBool,
+    /// The pop-ups that would not close in this step: not tried again before
+    /// its later actions (`popups::close_shown`).
+    stuck: std::sync::Mutex<Vec<popups::Stuck>>,
 }
 
 impl Here<'_> {
@@ -1962,7 +1994,7 @@ async fn plain_in<D: Driver>(
         Ok(notes) => notes,
         Err(failed) => return failed,
     };
-    notes.extend(popups::close_shown(d, here.popups, action, timing, here.policy).await);
+    notes.extend(popups::close_shown(d, here.popups, action, timing, here.policy, &here.stuck).await);
     let mut out = match action {
         Action::Upload { selector, file } => {
             upload(d, here.root, here.organization, here.project, action, selector, file, timing).await
@@ -2050,12 +2082,16 @@ async fn guard_in<D: Driver>(
         // would; not reaching it stops the step the same way. A guard in
         // the `then` is boxed: the future is its own.
         let (out, stop) = match guarded {
-            Action::ReturnToArea { .. } => return_to_area(d, guarded, area, areas, here.step, account, timing).await,
+            Action::ReturnToArea { .. } => return_to_area(d, guarded, area, areas, here.step, account, timing, here.cancel).await,
             g if g.is_guard() => Box::pin(guarded_in_pass(d, here, g, area, areas, account, timing)).await,
             _ => plain(d, here, guarded, timing).await,
         };
         if let Some(t) = &out.guard {
             inner.push(t.clone());
+        }
+        // A Stop is said as it is, never among the guard's own words.
+        if ended_by_stop(&out) {
+            return (out, Some(AFTER_STOP));
         }
         said.push(out.detail);
         if !out.ok {
@@ -2192,7 +2228,7 @@ async fn repeat_while_visible_in<D: Driver>(
                 return (ActionOutcome::failed(AFTER_STOP), Some(AFTER_STOP));
             }
             let (out, stop) = match step {
-                Action::ReturnToArea { .. } => return_to_area(d, step, area, areas, here.step, account, timing).await,
+                Action::ReturnToArea { .. } => return_to_area(d, step, area, areas, here.step, account, timing, here.cancel).await,
                 // The same helper a step uses: its target gets the page's load
                 // first, then one look, and a target that never shows passes.
                 // Boxed: the pass's own future stays small enough for a debug
@@ -2200,6 +2236,10 @@ async fn repeat_while_visible_in<D: Driver>(
                 Action::WhenVisible { .. } => Box::pin(guarded_in_pass(d, here, step, area, areas, account, timing)).await,
                 _ => plain(d, here, step, timing).await,
             };
+            if ended_by_stop(&out) {
+                repeat::unmark(d).await;
+                return (out, Some(AFTER_STOP));
+            }
             said.push(out.detail.clone());
             if !out.ok {
                 // A pass whose row has already gone did its work: what it
@@ -2310,8 +2350,9 @@ fn return_to_area<'a, D: Driver>(
     step_number: i32,
     account: Option<&'a str>,
     timing: &'a Timing,
+    cancel: Option<&'a AtomicBool>,
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = (ActionOutcome, Option<&'static str>)> + 'a>> {
-    Box::pin(return_to_area_in(d, action, area, areas, step_number, account, timing))
+    Box::pin(return_to_area_in(d, action, area, areas, step_number, account, timing, cancel))
 }
 
 async fn return_to_area_in<D: Driver>(
@@ -2322,13 +2363,14 @@ async fn return_to_area_in<D: Driver>(
     step_number: i32,
     account: Option<&str>,
     timing: &Timing,
+    cancel: Option<&AtomicBool>,
 ) -> (ActionOutcome, Option<&'static str>) {
     let who = format!("Auto Test, step {step_number}");
     if let Some(name) = action.area_named() {
         return match named_route(areas, name) {
             Ok(rt) => {
-                let went = nav::reach_module(d, rt, nav::TripFrom::Elsewhere, timing, &who, account).await;
-                let stop = (!went.ok).then_some(AFTER_NAMED_AREA_UNREACHED);
+                let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::Elsewhere, timing, cancel, &who, account).await;
+                let stop = stop_after(&went, AFTER_NAMED_AREA_UNREACHED);
                 (went, stop)
             }
             Err(why) => (ActionOutcome::failed(format!("return_to_area: {why}")), Some(AFTER_NAMED_AREA_UNREACHED)),
@@ -2336,12 +2378,21 @@ async fn return_to_area_in<D: Driver>(
     }
     match area {
         AreaRoute::To(rt) => {
-            let went = nav::reach_module(d, rt, nav::TripFrom::Elsewhere, timing, &who, account).await;
-            let stop = (!went.ok).then_some(AFTER_AREA_UNREACHED);
+            let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::Elsewhere, timing, cancel, &who, account).await;
+            let stop = stop_after(&went, AFTER_AREA_UNREACHED);
             (went, stop)
         }
         AreaRoute::Unknown(why) => (ActionOutcome::failed(*why), Some(AFTER_AREA_UNREACHED)),
     }
+}
+
+/// What a trip leaves the rest of the step with: nothing when it arrived,
+/// the Stop when that ended it, otherwise `unreached`.
+fn stop_after(went: &ActionOutcome, unreached: &'static str) -> Option<&'static str> {
+    if ended_by_stop(&went) {
+        return Some(AFTER_STOP);
+    }
+    (!went.ok).then_some(unreached)
 }
 
 /// An `upload`, carried out here because only the runner knows the

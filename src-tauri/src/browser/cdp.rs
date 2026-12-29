@@ -735,6 +735,8 @@ pub struct Cdp<T: Transport = WsTransport> {
     /// (`Driver::noted_addresses`). Emptied with the case's tabs
     /// (`close_other_tabs`), so one case never reads another's.
     noted: std::collections::BTreeMap<String, String>,
+    /// Where the home page last arrived (`Driver::home_path`).
+    home_path: Option<String>,
     /// The texts a case's `remember_text` noted, by name
     /// (`Driver::noted_texts`). Emptied with `noted`.
     noted_text: std::collections::BTreeMap<String, String>,
@@ -935,6 +937,7 @@ impl<T: Transport> Cdp<T> {
             extra_headers: std::collections::BTreeMap::new(),
             noted: std::collections::BTreeMap::new(),
             noted_text: std::collections::BTreeMap::new(),
+            home_path: None,
             last_input_ms: None,
             drawn_label: None,
         }
@@ -3118,6 +3121,10 @@ pub trait Driver {
     fn take_save_blocked(&mut self) -> Option<String> {
         None
     }
+    /// Whether a stopped save is waiting to be taken. It stays waiting.
+    fn has_save_blocked(&self) -> bool {
+        false
+    }
     /// See `Cdp::take_saves_stopped`. A driver with no guard stopped nothing.
     fn take_saves_stopped(&mut self) -> Vec<(String, String)> {
         Vec::new()
@@ -3158,6 +3165,14 @@ pub trait Driver {
     /// The signed-in marker shows on the current page: its site is the
     /// application's (`Cdp::confirm_capture_site`).
     fn confirm_capture_site(&mut self) {}
+    /// The address path a sign-in or a load of the home page arrived on:
+    /// the application's home, whatever address it was asked for
+    /// (`autorun::home_ready`).
+    fn note_home_path(&mut self, _path: String) {}
+    /// The last one noted; `None` for a driver that notes none.
+    fn home_path(&self) -> Option<String> {
+        None
+    }
     /// The sign-in typed the account name or password on the current page:
     /// its site is a login page's (`Cdp::note_capture_login_site`).
     fn note_capture_login_site(&mut self) {}
@@ -3287,6 +3302,12 @@ impl<T: Transport> Driver for Cdp<T> {
     fn start_capture(&mut self) {
         Cdp::capture_requests(self)
     }
+    fn note_home_path(&mut self, path: String) {
+        self.home_path = Some(path);
+    }
+    fn home_path(&self) -> Option<String> {
+        self.home_path.clone()
+    }
     fn confirm_capture_site(&mut self) {
         Cdp::confirm_capture_site(self)
     }
@@ -3370,6 +3391,9 @@ impl<T: Transport> Driver for Cdp<T> {
     }
     fn take_save_blocked(&mut self) -> Option<String> {
         Cdp::take_save_blocked(self)
+    }
+    fn has_save_blocked(&self) -> bool {
+        self.blocked_elsewhere.is_some() || self.tabs.iter().any(|t| t.guard.as_ref().is_some_and(|g| g.blocked.is_some()))
     }
     fn take_saves_stopped(&mut self) -> Vec<(String, String)> {
         Cdp::take_saves_stopped(self)

@@ -92,13 +92,28 @@ You open and drive a browser of your own to find what a script needs:
   the home page again and try each other path in order.
 - A project's recipe may name its menu preferences (`menu_preferences`: how
   to open the dialog, each setting's control and the value its areas need).
-  An area records the values in force when it was saved; after each sign-in
-  the app sets them, only where they differ, before walking the area's path,
-  and the answer says what it changed.
-- A recipe may name the application's modes (`modes`: what shows in each, and
-  the control that switches to it). An area records the mode it was saved in,
-  and every trip to it switches to that mode first (and back for an area of
-  the other), skipping an account that has only one.
+  An area records the values in force when it was saved; before walking the
+  area's path the app sets them, only where they differ, and the answer says
+  what it changed.
+- A recipe may name the application's modes, or sides (`modes`: what shows
+  in each, and the control that switches to it). An area records the side it
+  was saved on, and every trip to it switches to that side first. An account
+  whose page offers no switch is left where it is; one the application sends
+  back is told it could not be switched. A case that changes such a setting
+  (or the side) as its own test, and then uses `return_to_area`, gets it set
+  back to the area's own: check the effect before returning.
+- A saved recipe with the same `signed_in` check as PeoplesHR's gets the
+  built-in's modes, pop-ups, loading indicators, menu preferences and home
+  page wait, each only where it has none of its own.
+- An area saved without a side or a setting learns it from trips. When its
+  menu item is missing, a run or discovery tries the same way again, then
+  the other Group Menu Items setting, then the other side; only what that
+  proves is saved. Until a side is saved, the answer or the case's notice
+  says which side it was opened on ('"Leave Requests" was opened on the Self Service side ...'):
+  pass that sentence on to the person. When the screen is the wrong one, or
+  a failed trip says "It was opened ..., as saved with the area" and that is
+  wrong, ask the person to record the area again in Auto Test (**Re-record**):
+  a repair with the same clicks is refused.
 - `end_autorun_discovery` ends your discovery: what it mapped is kept, and the
   browser is closed and its account freed. `keep_browser: true` keeps it open
   and signed in for your next replay or discovery. A browser the person opened

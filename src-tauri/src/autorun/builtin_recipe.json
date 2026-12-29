@@ -18,11 +18,30 @@
       "then": [ { "kind": "click", "selector": { "css": "#sidebar-toggle-menu" } } ] }
   ],
   "close_when_shown": [
-    { "name": "cookie banner", "shown": { "css": "#cookieBanner.show" }, "close": { "css": "#btnCookieClose" } }
+    { "name": "cookie banner", "shown": { "css": "#cookieBanner.show" }, "close": { "css": "#btnCookieClose" } },
+    { "name": "page load error", "error": true,
+      "shown": { "css": ".bootbox.bootbox-alert", "has_text": "while loading the page" },
+      "close": [ { "css": ".bootbox.bootbox-alert", "has_text": "while loading the page" }, { "css": ".bootbox-accept" } ] }
   ],
   "wait_while_shown": [
-    { "name": "page loader", "shown": { "css": "#ehrmLoader" } }
+    { "name": "page loader", "shown": { "css": "#ehrmLoader" } },
+    { "name": "floor plan busy overlay", "shown": { "css": "#fp-page-busy" } }
   ],
+  "modes": [
+    { "name": "Admin",
+      "shown": { "css": "a.phr-switch-mode[href*=\"mode=sshr\"]" },
+      "switch": { "css": "a.phr-switch-mode[href*=\"mode=ehrm\"]" } },
+    { "name": "Self Service",
+      "shown": { "css": "a.phr-switch-mode[href*=\"mode=ehrm\"]" },
+      "switch": { "css": "a.phr-switch-mode[href*=\"mode=sshr\"]" } }
+  ],
+  "home_ready": { "shown": { "css": "#pageHtmlContainer:has(> *), #divPageIFrame" }, "within_ms": 30000 },
+  "menu_preferences": {
+    "open": [ { "css": ".dropdown:has(#toggleBtn) [data-bs-toggle=\"dropdown\"]" }, { "css": "#toggleBtn" } ],
+    "close": { "css": "#preferencesOffcanvas [data-bs-dismiss=\"offcanvas\"]" },
+    "settings": [ { "name": "Group Menu Items", "control": { "css": "#SectionWiseMode" }, "on": true } ],
+    "read_closed": true
+  },
   "signed_in": { "css": "#sidebar-toggle-menu" },
   "password_reset": { "path_contains": "/security/PasswordReset", "field": { "css": "#txtOldPassword" } },
   "allowed_origins": [],

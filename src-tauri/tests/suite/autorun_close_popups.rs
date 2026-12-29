@@ -112,9 +112,24 @@ fn a_placeholder_in_an_entry_is_refused() {
 #[test]
 fn the_built_in_recipe_closes_the_peopleshr_cookie_banner() {
     let r = builtin_recipe();
-    assert_eq!(serde_json::to_value(&r.close_when_shown).unwrap(), json!([cookie_banner()]));
+    assert_eq!(serde_json::to_value(&r.close_when_shown[0]).unwrap(), cookie_banner());
     let all = serde_json::to_string(&r).unwrap();
     assert!(!all.contains("Accept"), "{all}");
+}
+
+/// The one other thing it closes is PeoplesHR's own error message, told apart
+/// from every other message box by its text - and closed only by its own
+/// button, never by another box's OK.
+#[test]
+fn the_built_in_recipe_closes_only_the_page_load_error_message() {
+    let r = builtin_recipe();
+    assert_eq!(r.close_when_shown.len(), 2);
+    let p = &r.close_when_shown[1];
+    assert_eq!(p.name, "page load error");
+    assert!(p.error);
+    assert_eq!(p.shown.describe(), ".bootbox.bootbox-alert holding \"while loading the page\"");
+    assert_eq!(p.close.describe(), ".bootbox-accept in .bootbox.bootbox-alert holding \"while loading the page\"");
+    assert!(!r.close_when_shown[0].error);
 }
 
 // ---------------------------------------------------------------- the runner
@@ -174,7 +189,7 @@ fn banner_page(banner_up: bool, close_works: bool) -> (ScriptedDriver, Seen) {
                 let there = match last.as_str() {
                     "#cookieBanner.show" => up,
                     "#btnCookieClose" => up && close_works,
-                    "#missing" => false,
+                    "#missing" | ".bootbox.bootbox-alert" => false,
                     _ => true,
                 };
                 json!({ "result": if there { vec![json!({ "name": "0", "value": { "objectId": "el" } })] } else { vec![] } })
@@ -271,6 +286,7 @@ async fn a_close_that_fails_leaves_the_actions_own_failure_and_says_so() {
     );
     assert!(out[0].detail.contains("(the cookie banner was showing and could not be closed: "), "{}", out[0].detail);
     assert!(seen.clicks().is_empty());
+    // The one look.
     assert_eq!(seen.looks_for("#cookieBanner.show"), 1, "one check, no retry");
 }
 
@@ -468,4 +484,517 @@ async fn with_no_banner_up_nothing_is_clicked_and_a_zero_wait_is_one_look() {
     assert_eq!(close_shown_within(&mut d, &r, 150, &quick()).await, 0);
     assert!(seen.looks_for("#cookieBanner.show") > 2);
     assert!(seen.clicks().is_empty());
+}
+
+// ------------------------------------------------------------ message boxes
+
+/// A page with message boxes, last on top: each is `(text, up)`, has its own
+/// `.bootbox-accept`, and covers what is under it.
+fn boxes_page(texts: &[&'static str]) -> (ScriptedDriver, Arc<Mutex<Vec<(&'static str, bool)>>>, Arc<Mutex<Vec<String>>>) {
+    boxes_page_ignoring(texts, 0)
+}
+
+/// `boxes_page`, whose first `ignored` clicks on an OK button do nothing (a
+/// message that is still fading in).
+fn boxes_page_ignoring(
+    texts: &[&'static str],
+    mut ignored: u32,
+) -> (ScriptedDriver, Arc<Mutex<Vec<(&'static str, bool)>>>, Arc<Mutex<Vec<String>>>) {
+    let boxes = Arc::new(Mutex::new(texts.iter().map(|t| (*t, true)).collect::<Vec<_>>()));
+    let clicks = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (b, c) = (boxes.clone(), clicks.clone());
+    let mut probed = String::new();
+    let d = ScriptedDriver::new(move |method, params| {
+        let f = params["functionDeclaration"].as_str().unwrap_or("");
+        let object = params["objectId"].as_str().unwrap_or("").to_string();
+        let boxes = b.lock().unwrap().clone();
+        let index = |id: &str| id.split(':').nth(1).and_then(|n| n.parse::<usize>().ok());
+        Ok(match method {
+            "Runtime.evaluate" if params["expression"] == "document" => json!({ "result": { "objectId": "doc" } }),
+            "Runtime.evaluate" => json!({ "result": { "value": { "origin": "https://hr.example.internal", "entries": [] } } }),
+            "DOM.describeNode" => json!({ "node": { "backendNodeId": index(&object).unwrap_or(0) as i64 + 1 } }),
+            // The OK button of each box that is up, by role and name.
+            "Accessibility.queryAXTree" => {
+                let nodes: Vec<serde_json::Value> = (0..boxes.len())
+                    .filter(|i| boxes[*i].1)
+                    .map(|i| json!({ "role": { "value": "button" }, "name": { "value": "OK" }, "backendDOMNodeId": i + 1 }))
+                    .collect();
+                json!({ "nodes": nodes })
+            }
+            "DOM.resolveNode" => {
+                json!({ "object": { "objectId": format!("ok:{}", params["backendNodeId"].as_i64().unwrap_or(1) - 1) } })
+            }
+            "Runtime.callFunctionOn" if f == v2_lib::autorun::popups::INSIDE_JS => {
+                let mine = index(&object).filter(|_| !object.starts_with("aside"));
+                let inside = params["arguments"].as_array().into_iter().flatten().any(|a| {
+                    a["objectId"].as_str().and_then(index).is_some_and(|i| Some(i) == mine)
+                });
+                json!({ "result": { "value": inside } })
+            }
+            "Runtime.callFunctionOn" if f == v2_lib::browser::input::PROBE_JS => {
+                probed = object.clone();
+                let mut probe = common::ready_probe();
+                let above = index(&object).map_or(0, |i| i + 1);
+                if !object.starts_with("aside") && boxes.iter().skip(above).any(|x| x.1) {
+                    probe["hit"] = json!(false);
+                    probe["covered_by"] = json!("div.bootbox.modal");
+                }
+                json!({ "result": { "value": probe } })
+            }
+            "Runtime.callFunctionOn" if f == v2_lib::browser::locator::HAS_TEXT_JS => {
+                let want = params["arguments"][0]["value"].as_str().unwrap_or("");
+                json!({ "result": { "value": index(&object).is_some_and(|i| boxes[i].0.contains(want)) } })
+            }
+            "Runtime.callFunctionOn"
+                if f == v2_lib::browser::locator::VISIBLE_JS || f == v2_lib::browser::input::SHOWN_JS || f == v2_lib::browser::input::HAS_FOCUS_JS =>
+            {
+                json!({ "result": { "value": true } })
+            }
+            "Runtime.callFunctionOn" if params["arguments"][0]["value"].is_string() => {
+                json!({ "result": { "objectId": format!("{}|{object}", params["arguments"][0]["value"].as_str().unwrap()) } })
+            }
+            "Runtime.getProperties" => {
+                let (css, root) = object.split_once('|').unwrap_or(("", ""));
+                let found: Vec<String> = match css {
+                    ".bootbox.bootbox-alert" => (0..boxes.len()).filter(|i| boxes[*i].1).map(|i| format!("box:{i}")).collect(),
+                    ".bootbox-accept" => match index(root) {
+                        Some(i) => vec![format!("ok:{i}")],
+                        None => (0..boxes.len()).filter(|i| boxes[*i].1).map(|i| format!("ok:{i}")).collect(),
+                    },
+                    "#save" => vec!["save".to_string()],
+                    // Beside the message, under nothing.
+                    "#aside" => vec!["aside:0".to_string()],
+                    s if s.ends_with(".modal-footer button") => {
+                        (0..boxes.len()).filter(|i| boxes[*i].1).map(|i| format!("ok:{i}")).collect()
+                    }
+                    _ => vec![],
+                };
+                let list: Vec<serde_json::Value> =
+                    found.iter().enumerate().map(|(n, id)| json!({ "name": n.to_string(), "value": { "objectId": id } })).collect();
+                json!({ "result": list })
+            }
+            "Runtime.callFunctionOn" => json!({ "result": { "value": "text" } }),
+            "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
+                c.lock().unwrap().push(probed.clone());
+                if let Some(i) = probed.strip_prefix("ok:").and_then(|n| n.parse::<usize>().ok()) {
+                    if b.lock().unwrap()[i].0 == STAYS {
+                    } else if ignored > 0 {
+                        ignored -= 1;
+                    } else {
+                        b.lock().unwrap()[i].1 = false;
+                    }
+                }
+                // A message that comes while the step is under way.
+                if probed == "aside:0" {
+                    for x in b.lock().unwrap().iter_mut().filter(|x| x.0 == LATER) {
+                        x.1 = true;
+                    }
+                }
+                json!({})
+            }
+            _ => json!({}),
+        })
+    });
+    boxes.lock().unwrap().iter_mut().filter(|x| x.0 == LATER).for_each(|x| x.1 = false);
+    (d, boxes, clicks)
+}
+
+const LOAD_ERROR: &str = "Something went wrong while loading the page.";
+const OTHER: &str = "Delete this record?";
+/// A message no click closes, and one that comes after the first `#aside`.
+const STAYS: &str = "Something went wrong while loading the page. It stays.";
+const LATER: &str = "Something went wrong while loading the page. Again.";
+
+fn project_with_the_built_ins_error_popup() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = serde_json::to_value(&builtin_recipe().close_when_shown[1]).unwrap();
+    save_recipe(dir.path(), "Acme", "Web", &recipe(with_popups(json!([entry])))).unwrap();
+    dir
+}
+
+/// `n` steps of one click on `#save` each: a step stops at its first failure.
+async fn save_clicks(d: &mut ScriptedDriver, dir: &std::path::Path, n: usize) -> Vec<v2_lib::browser::actions::ActionOutcome> {
+    let save = action(json!({ "kind": "click", "selector": { "css": "#save" } }));
+    let mut acc: Option<String> = None;
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.extend(run_step(d, dir, "Acme", "Web", &step(vec![save.clone()]), &quick(), &mut acc).await.unwrap());
+    }
+    out
+}
+
+#[tokio::test]
+async fn two_error_messages_are_closed_the_topmost_first() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, boxes, clicks) = boxes_page(&[LOAD_ERROR, LOAD_ERROR]);
+    let out = save_clicks(&mut d, dir.path(), 1).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:1", "ok:0", "save"], "{out:?}");
+    assert!(boxes.lock().unwrap().iter().all(|b| !b.1));
+    assert!(out[0].ok, "{out:?}");
+}
+
+#[tokio::test]
+async fn another_message_beside_the_error_one_is_left_alone() {
+    let dir = project_with_the_built_ins_error_popup();
+    // The other one underneath.
+    let (mut d, boxes, clicks) = boxes_page(&[OTHER, LOAD_ERROR]);
+    let out = save_clicks(&mut d, dir.path(), 1).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:1"], "{out:?}");
+    assert_eq!(*boxes.lock().unwrap(), vec![(OTHER, true), (LOAD_ERROR, false)]);
+    // Two errors with another under them: still only the errors.
+    let (mut d, boxes, clicks) = boxes_page(&[OTHER, LOAD_ERROR, LOAD_ERROR]);
+    save_clicks(&mut d, dir.path(), 2).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:2", "ok:1"]);
+    assert_eq!(boxes.lock().unwrap()[0], (OTHER, true));
+    // Alone, another message is not touched at all.
+    let (mut d, _, clicks) = boxes_page(&[OTHER]);
+    save_clicks(&mut d, dir.path(), 1).await;
+    assert!(clicks.lock().unwrap().is_empty());
+}
+
+/// A landing that closed the consent banner does not then wait out its whole
+/// look for an error message that, rightly, never comes.
+#[tokio::test]
+async fn an_error_popup_is_not_waited_for_at_a_landing() {
+    let entry = serde_json::to_value(&builtin_recipe().close_when_shown[1]).unwrap();
+    let r = recipe(with_popups(json!([cookie_banner(), entry])));
+    let (mut d, _seen) = banner_page(true, true);
+    let began = std::time::Instant::now();
+    let closed = v2_lib::autorun::popups::close_shown_within(&mut d, &r, 5_000, &quick()).await;
+    assert_eq!(closed, 1);
+    assert!(began.elapsed() < std::time::Duration::from_secs(1), "{:?}", began.elapsed());
+}
+
+// ------------------------------------------- every error message, and counted
+
+use v2_lib::autorun::closed_errors::collecting;
+
+const ERR: &str = "page load error";
+
+#[tokio::test]
+async fn three_error_messages_are_all_closed_and_counted() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, boxes, clicks) = boxes_page(&[LOAD_ERROR, LOAD_ERROR, LOAD_ERROR]);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:2", "ok:1", "ok:0", "save"], "{out:?}");
+    assert!(boxes.lock().unwrap().iter().all(|b| !b.1));
+    assert_eq!(out[0].detail, "clicked #save (closed the page load error 3 times first)");
+    assert_eq!(closed.get(ERR), Some(&3));
+}
+
+#[tokio::test]
+async fn the_sixth_error_message_is_left_and_said() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, boxes, clicks) = boxes_page(&[LOAD_ERROR; 6]);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:5", "ok:4", "ok:3", "ok:2", "ok:1"], "{out:?}");
+    assert_eq!(boxes.lock().unwrap().iter().filter(|b| b.1).count(), 1);
+    assert!(out[0].detail.contains("still showing after it was closed 5 times"), "{}", out[0].detail);
+    assert_eq!(closed.get(ERR), Some(&5));
+}
+
+/// A click while the message is still fading in is ignored: it is clicked
+/// again until it goes, and counted once.
+#[tokio::test]
+async fn a_close_ignored_during_the_fade_is_clicked_again_and_counted_once() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page_ignoring(&[LOAD_ERROR], 1);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0", "ok:0", "save"], "{out:?}");
+    assert_eq!(closed.get(ERR), Some(&1));
+}
+
+/// Another pop-up is tried once, whatever its close did, and is not counted.
+#[tokio::test]
+async fn another_pop_up_whose_close_is_ignored_is_tried_once_and_not_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut entry = serde_json::to_value(&builtin_recipe().close_when_shown[1]).unwrap();
+    entry.as_object_mut().unwrap().remove("error");
+    save_recipe(dir.path(), "Acme", "Web", &recipe(with_popups(json!([entry])))).unwrap();
+    let (mut d, _boxes, clicks) = boxes_page_ignoring(&[LOAD_ERROR], u32::MAX);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(clicks.lock().unwrap().iter().filter(|c| *c == "ok:0").count(), 1, "{out:?}");
+    assert!(closed.is_empty(), "{closed:?}");
+}
+
+#[test]
+fn a_target_in_the_message_or_the_message_itself_is_left_to_the_action() {
+    use v2_lib::autorun::popups::aimed_at;
+    let p = builtin_recipe().close_when_shown[1].clone();
+    let target = |v: serde_json::Value| -> v2_lib::browser::locator::Target { serde_json::from_value(v).unwrap() };
+    let msg = serde_json::to_value(&p.shown).unwrap();
+    let wider = json!({ "css": ".bootbox.bootbox-alert" });
+    for inside in [
+        msg.clone(),
+        json!([msg.clone(), { "css": ".bootbox-body" }]),
+        json!([wider.clone(), { "role": "button", "name": "OK" }]),
+        wider.clone(),
+        json!(".bootbox.bootbox-alert .modal-body"),
+        serde_json::to_value(&p.close).unwrap(),
+    ] {
+        assert!(aimed_at(&[&target(inside.clone())], &p), "{inside}");
+    }
+    for outside in [json!({ "css": "#save" }), json!({ "css": ".bootbox.bootbox-confirm" }), json!({ "css": ".bootbox.bootbox-alerts" })] {
+        assert!(!aimed_at(&[&target(outside.clone())], &p), "{outside}");
+    }
+}
+
+#[tokio::test]
+async fn an_action_inside_the_message_leaves_it() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page(&[LOAD_ERROR]);
+    let p = builtin_recipe().close_when_shown[1].clone();
+    let inside = json!([serde_json::to_value(&p.shown).unwrap(), { "css": ".bootbox-accept" }]);
+    let click = action(json!({ "kind": "click", "selector": inside }));
+    let mut acc: Option<String> = None;
+    let (out, closed) = collecting(async {
+        run_step(&mut d, dir.path(), "Acme", "Web", &step(vec![click]), &quick(), &mut acc).await.unwrap()
+    })
+    .await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0"], "{out:?}");
+    assert!(!out[0].detail.contains("closed the"), "{}", out[0].detail);
+    assert!(closed.is_empty());
+}
+
+// ---------------------------------------------------------- after a sign-in
+
+async fn after_sign_in(d: &mut ScriptedDriver) -> v2_lib::autorun::closed_errors::ClosedErrors {
+    let entry = builtin_recipe().close_when_shown[1].clone();
+    let steps: Vec<v2_lib::autorun::recipe::RecipeStep> = serde_json::from_value(json!([
+        { "kind": "when_visible", "selector": { "css": ".bootbox-accept" }, "within_ms": 60,
+          "then": [ { "kind": "click", "selector": { "css": ".bootbox-accept" } } ] }
+    ]))
+    .unwrap();
+    let policy = v2_lib::browser::actions::Policy::open();
+    let popups = [entry];
+    let (out, closed) =
+        collecting(v2_lib::autorun::signin::run_after_sign_in(d, &steps, &popups, &quick(), &policy)).await;
+    assert!(out.is_ok(), "{out:?}");
+    closed
+}
+
+/// The sign-in's own step closes one message box of any text: one of the
+/// listed error messages closed that way is still counted.
+#[tokio::test]
+async fn an_error_message_the_sign_ins_own_step_closed_is_counted() {
+    let (mut d, _, clicks) = boxes_page(&[LOAD_ERROR]);
+    assert_eq!(after_sign_in(&mut d).await.get(ERR), Some(&1));
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0"]);
+    // Another box it closed is nobody's error.
+    let (mut d, _, _) = boxes_page(&[OTHER]);
+    assert!(after_sign_in(&mut d).await.is_empty());
+}
+
+/// What that step leaves - it cannot tell several boxes apart - is closed
+/// after it.
+#[tokio::test]
+async fn several_messages_after_a_sign_in_are_all_closed() {
+    let (mut d, boxes, _) = boxes_page(&[LOAD_ERROR, LOAD_ERROR, LOAD_ERROR]);
+    assert_eq!(after_sign_in(&mut d).await.get(ERR), Some(&3));
+    assert!(boxes.lock().unwrap().iter().all(|b| !b.1));
+}
+
+// ------------------------------------------ inside, however it is written
+
+async fn one_action(d: &mut ScriptedDriver, dir: &std::path::Path, a: serde_json::Value) -> Vec<v2_lib::browser::actions::ActionOutcome> {
+    let mut acc: Option<String> = None;
+    run_step(d, dir, "Acme", "Web", &step(vec![action(a)]), &quick(), &mut acc).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_target_inside_the_message_written_another_way_leaves_it() {
+    for selector in [
+        json!({ "role": "button", "name": "OK" }),
+        json!({ "css": ".bootbox-accept" }),
+        json!({ "css": ".bootbox.modal.show .modal-footer button" }),
+    ] {
+        let dir = project_with_the_built_ins_error_popup();
+        let (mut d, _boxes, clicks) = boxes_page(&[LOAD_ERROR]);
+        let click = json!({ "kind": "click", "selector": selector });
+        let (out, closed) = collecting(one_action(&mut d, dir.path(), click)).await;
+        assert_eq!(*clicks.lock().unwrap(), vec!["ok:0"], "{selector}: {out:?}");
+        assert!(out[0].ok && !out[0].detail.contains("closed the"), "{selector}: {out:?}");
+        assert!(closed.is_empty(), "{selector}");
+    }
+}
+
+#[tokio::test]
+async fn a_target_behind_the_message_has_it_closed_first() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page(&[LOAD_ERROR]);
+    let (out, _) = collecting(one_action(&mut d, dir.path(), json!({ "kind": "click", "selector": { "css": "#save" } }))).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0", "save"], "{out:?}");
+}
+
+#[tokio::test]
+async fn an_expect_no_change_on_the_message_leaves_it() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page(&[LOAD_ERROR]);
+    let check = json!({ "kind": "expect_no_change", "selector": { "css": ".bootbox-accept" }, "within_ms": 200 });
+    let (out, closed) = collecting(one_action(&mut d, dir.path(), check)).await;
+    assert!(!out[0].detail.contains("closed the"), "{out:?}");
+    assert!(closed.is_empty() && clicks.lock().unwrap().is_empty(), "{out:?}");
+}
+
+/// One close is given the close's own time in all, the last click included.
+#[tokio::test]
+async fn a_message_that_will_not_close_costs_one_close_in_all() {
+    // Every click is ignored, and after 1.6 s the button cannot be clicked.
+    let (mut d, _boxes, _clicks) = boxes_page_ignoring(&[LOAD_ERROR], u32::MAX);
+    let began = std::time::Instant::now();
+    d.covered_from = Some(began + std::time::Duration::from_millis(1_600));
+    let timing = v2_lib::browser::timing::Timing { action_ms: 6_000, ..quick() };
+    let entry = builtin_recipe().close_when_shown[1].clone();
+    let policy = v2_lib::browser::actions::Policy::open();
+    let targets = Vec::new();
+    v2_lib::autorun::popups::close_listed(&mut d, &[entry], &targets, &timing, &policy, "here").await;
+    assert!(began.elapsed() < std::time::Duration::from_millis(3_000), "{:?}", began.elapsed());
+}
+
+/// Having failed once in a step, it is not tried before every later action.
+#[tokio::test]
+async fn a_message_that_would_not_close_is_left_for_the_rest_of_the_step() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page_ignoring(&[LOAD_ERROR], u32::MAX);
+    let aside = json!({ "kind": "click", "selector": { "css": "#aside" } });
+    let mut acc: Option<String> = None;
+    let two = step(vec![action(aside.clone()), action(aside)]);
+    let out = run_step(&mut d, dir.path(), "Acme", "Web", &two, &quick(), &mut acc).await.unwrap();
+    let clicks = clicks.lock().unwrap().clone();
+    let first_aside = clicks.iter().position(|c| c == "aside:0").expect("the first action ran");
+    assert_eq!(clicks[first_aside..], ["aside:0", "aside:0"], "{out:?}");
+    assert!(out[0].detail.contains("could not be closed"), "{out:?}");
+}
+
+/// A click that was not on the message is not waited on for it to go.
+#[tokio::test]
+async fn a_sign_ins_click_beside_the_message_is_not_waited_on_to_close_it() {
+    let (mut d, _boxes, _) = boxes_page(&[LOAD_ERROR]);
+    let steps: Vec<v2_lib::autorun::recipe::RecipeStep> =
+        serde_json::from_value(json!([
+            { "kind": "when_visible", "selector": { "css": "#aside" }, "within_ms": 100,
+              "then": [ { "kind": "click", "selector": { "css": "#aside" } } ] }
+        ]))
+        .unwrap();
+    let popups = [builtin_recipe().close_when_shown[1].clone()];
+    let timing = v2_lib::browser::timing::Timing { action_ms: 6_000, ..quick() };
+    let policy = v2_lib::browser::actions::Policy::open();
+    let began = std::time::Instant::now();
+    let (out, closed) =
+        collecting(v2_lib::autorun::signin::run_after_sign_in(&mut d, &steps, &popups, &timing, &policy)).await;
+    assert!(out.is_ok(), "{:?}", out.err());
+    assert!(began.elapsed() < std::time::Duration::from_millis(1_500), "{:?}", began.elapsed());
+    assert_eq!(closed.get(ERR), Some(&1), "it is closed after the steps");
+}
+
+/// The window's last full try counts the message its click closed.
+#[tokio::test]
+async fn a_message_closed_by_a_windows_last_try_is_counted() {
+    let (mut d, _boxes, clicks) = boxes_page(&[LOAD_ERROR]);
+    // The button is covered for as long as the window is watched.
+    d.covered_until = Some(std::time::Instant::now() + std::time::Duration::from_millis(5_200));
+    let steps: Vec<v2_lib::autorun::recipe::RecipeStep> = serde_json::from_value(json!([
+        { "kind": "when_visible", "selector": { "css": ".bootbox-accept" }, "within_ms": 4000,
+          "then": [ { "kind": "click", "selector": { "css": ".bootbox-accept" } } ] }
+    ]))
+    .unwrap();
+    let popups = [builtin_recipe().close_when_shown[1].clone()];
+    let timing = v2_lib::browser::timing::Timing { action_ms: 8_000, ..quick() };
+    let policy = v2_lib::browser::actions::Policy::open();
+    let (out, closed) =
+        collecting(v2_lib::autorun::signin::run_after_sign_in(&mut d, &steps, &popups, &timing, &policy)).await;
+    assert!(out.is_ok(), "{:?}", out.err());
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0"]);
+    assert_eq!(closed.get(ERR), Some(&1));
+}
+
+/// Left alone is that message, not every one of its name.
+#[tokio::test]
+async fn another_message_over_the_stuck_one_is_still_closed() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page(&[STAYS, LATER]);
+    let aside = json!({ "kind": "click", "selector": { "css": "#aside" } });
+    let mut acc: Option<String> = None;
+    let two = step(vec![action(aside.clone()), action(aside)]);
+    let (out, closed) = collecting(run_step(&mut d, dir.path(), "Acme", "Web", &two, &quick(), &mut acc)).await;
+    let out = out.unwrap();
+    let clicks = clicks.lock().unwrap().clone();
+    let first_aside = clicks.iter().position(|c| c == "aside:0").expect("the first action ran");
+    assert_eq!(clicks[first_aside..], ["aside:0", "ok:1", "aside:0"], "{out:?}");
+    assert_eq!(closed.get(ERR), Some(&1));
+}
+
+/// `banner_page` whose x is only there once `x_after` has been clicked, and
+/// whose banner, where `inside`, holds every element of the page.
+fn odd_banner(x_after: Option<&'static str>, inside: bool) -> (ScriptedDriver, Seen) {
+    let banner = Arc::new(AtomicBool::new(true));
+    let clicks = Arc::new(Mutex::new(Vec::<String>::new()));
+    let looks = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Seen { clicks: clicks.clone(), looks: looks.clone(), banner: banner.clone() };
+    let mut last = String::new();
+    let d = ScriptedDriver::new(move |method, params| {
+        let f = params["functionDeclaration"].as_str().unwrap_or("");
+        let up = banner.load(Ordering::SeqCst);
+        Ok(match method {
+            "Runtime.evaluate" if params["expression"] == "document" => json!({ "result": { "objectId": "doc" } }),
+            "Runtime.callFunctionOn" if f == v2_lib::browser::input::PROBE_JS => json!({ "result": { "value": common::ready_probe() } }),
+            "Runtime.callFunctionOn" if f == v2_lib::autorun::popups::INSIDE_JS => json!({ "result": { "value": inside } }),
+            "Runtime.callFunctionOn"
+                if f == v2_lib::browser::locator::VISIBLE_JS || f == v2_lib::browser::input::SHOWN_JS || f == v2_lib::browser::input::HAS_FOCUS_JS =>
+            {
+                json!({ "result": { "value": true } })
+            }
+            "Runtime.callFunctionOn" if params["arguments"][0]["value"].is_string() && params["objectId"] == "doc" => {
+                last = params["arguments"][0]["value"].as_str().unwrap().to_string();
+                looks.lock().unwrap().push(last.clone());
+                json!({ "result": { "objectId": "arr" } })
+            }
+            "Runtime.getProperties" => {
+                let x = up && x_after.is_none_or(|a| clicks.lock().unwrap().iter().any(|c| c == a));
+                let there = match last.as_str() {
+                    "#cookieBanner.show" => up,
+                    "#btnCookieClose" => x,
+                    "#missing" | ".bootbox.bootbox-alert" => false,
+                    _ => true,
+                };
+                json!({ "result": if there { vec![json!({ "name": "0", "value": { "objectId": "el" } })] } else { vec![] } })
+            }
+            "Runtime.callFunctionOn" => json!({ "result": { "value": "text" } }),
+            "Runtime.evaluate" => json!({ "result": { "value": { "origin": "https://hr.example.internal", "entries": [] } } }),
+            "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
+                clicks.lock().unwrap().push(last.clone());
+                if last == "#btnCookieClose" {
+                    banner.store(false, Ordering::SeqCst);
+                }
+                json!({})
+            }
+            _ => json!({}),
+        })
+    });
+    (d, seen)
+}
+
+/// Still sliding in at the first action: its close fails, and is tried again
+/// before the next.
+#[tokio::test]
+async fn an_ordinary_pop_up_whose_close_failed_is_tried_again_before_the_next_action() {
+    let dir = project_with_banner();
+    let (mut d, seen) = odd_banner(Some("#save"), false);
+    let mut acc: Option<String> = None;
+    let a = action(json!({ "kind": "click", "selector": { "css": "#save" } }));
+    let b = action(json!({ "kind": "click", "selector": { "css": "#next" } }));
+    let out = run_step(&mut d, dir.path(), "Acme", "Web", &step(vec![a, b]), &quick(), &mut acc).await.unwrap();
+    assert!(out.iter().all(|o| o.ok), "{out:?}");
+    assert_eq!(seen.clicks(), ["#save", "#btnCookieClose", "#next"]);
+}
+
+#[tokio::test]
+async fn an_ordinary_pop_up_as_wide_as_the_page_is_still_closed() {
+    let dir = project_with_banner();
+    let (mut d, seen) = odd_banner(None, true);
+    let mut acc: Option<String> = None;
+    let a = action(json!({ "kind": "click", "selector": { "css": "#save" } }));
+    let out = run_step(&mut d, dir.path(), "Acme", "Web", &step(vec![a]), &quick(), &mut acc).await.unwrap();
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert_eq!(seen.clicks(), ["#btnCookieClose", "#save"]);
 }

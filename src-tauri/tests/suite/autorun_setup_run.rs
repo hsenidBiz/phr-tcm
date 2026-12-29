@@ -807,3 +807,32 @@ fn a_panic_in_a_run_clears_the_setup_running_mark() {
     assert!(panicked, "the run did not reach the database");
     assert!(!b.as_mut().unwrap().parts().discovery.as_ref().unwrap().explore.as_ref().unwrap().setup_running);
 }
+
+#[tokio::test]
+async fn a_builds_trip_to_an_area_with_no_side_says_which_it_used() {
+    let _g = crate::serial::autorun();
+    let dir = root_with_recipe_and_account();
+    let root = dir.path();
+    let mut recipe = serde_json::to_value(v2_lib::autorun::recipe::load_effective_recipe(root, ORG, PROJECT).unwrap()).unwrap();
+    recipe["modes"] = json!([
+        { "name": "Admin", "shown": { "css": "#offer-ss" }, "switch": { "css": "#offer-admin" } },
+        { "name": "Self Service", "shown": { "css": "#offer-admin" }, "switch": { "css": "#offer-ss" } }
+    ]);
+    v2_lib::autorun::recipe::save_recipe(root, ORG, PROJECT, &serde_json::from_value(recipe).unwrap()).unwrap();
+    let area = serde_json::from_value(json!({
+        "area": "Leave", "module": "Leave", "clicks": [ { "css": "#leave" } ], "arrived": "/", "start": "/",
+        "recorded": "2026-10-21T10:00:00Z"
+    }))
+    .unwrap();
+    v2_lib::autorun::nav::put_path(root, ORG, PROJECT, area).unwrap();
+    let id = begin(root, ORG, PROJECT, "admin", NOW).unwrap();
+    let mut setup = leave_setup(database_rule());
+    setup.area = Some("Leave".into());
+    saved(root, setup);
+    let mut b = browser(app(&[], ""), going(&id, false));
+
+    let (status, body) = run(&mut b, root, Some(&Rows::none()), json!({ "name": NAME })).await;
+    assert_eq!(status, 200, "{body}");
+    let said = parsed(&body)["area_note"].as_str().unwrap_or_default().to_string();
+    assert!(said.contains("\"Leave\" was opened on the Admin side; the area has no side saved."), "{body}");
+}

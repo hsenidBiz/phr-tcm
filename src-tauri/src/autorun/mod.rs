@@ -12,6 +12,8 @@ pub mod active_login;
 pub mod action_help;
 pub mod agents;
 pub mod api_checks;
+pub mod area_learning;
+pub mod area_memory;
 pub mod area_repair;
 pub mod capture_redact;
 pub mod capture_tools;
@@ -22,6 +24,8 @@ pub mod case_start;
 pub mod by_auto_run;
 pub mod case_change;
 pub mod cleanup;
+pub mod closed_errors;
+pub mod tallying;
 pub mod defects;
 pub mod divergences;
 pub mod components;
@@ -61,6 +65,7 @@ pub mod page_errors;
 pub mod patterns;
 pub mod plan;
 pub mod loading;
+pub mod home_ready;
 pub mod popups;
 pub mod preconditions;
 pub mod script_notes;
@@ -717,6 +722,12 @@ pub struct CaseRecord {
     /// nothing went unchecked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_listed: Vec<String>,
+    /// The application's own error messages that were closed while this case
+    /// was prepared and run, counted by the recipe's name for each
+    /// (`closed_errors`), a retry included. Said so that a closed message
+    /// never hides a defect; the verdict is not changed by it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed_errors: closed_errors::ClosedErrors,
     /// The product bugs (quirks of that class) this case works around, each
     /// `id: text`, copied from the project's quirks when the case was run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

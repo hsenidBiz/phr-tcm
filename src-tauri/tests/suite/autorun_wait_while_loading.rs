@@ -137,7 +137,8 @@ fn max_ms_out_of_range_is_refused() {
 #[test]
 fn the_built_in_recipe_waits_for_the_peopleshr_page_loader() {
     let r = builtin_recipe();
-    assert_eq!(serde_json::to_value(&r.wait_while_shown).unwrap(), json!([page_loader()]));
+    let busy = json!({ "name": "floor plan busy overlay", "shown": { "css": "#fp-page-busy" } });
+    assert_eq!(serde_json::to_value(&r.wait_while_shown).unwrap(), json!([page_loader(), busy]));
     assert_eq!(r.wait_while_shown[0].limit_ms(), DEFAULT_MAX_MS);
 }
 

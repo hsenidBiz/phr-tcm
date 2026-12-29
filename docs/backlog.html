@@ -115,6 +115,21 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">Sides, menus, error pop-ups and loading (2.5.3-beta.34)</span><span class="status todo">Hand checks owed</span></div>
+    <ul>
+      <li>From an account left in Self Service, run a case whose area is on the Admin side, and the reverse: the side is switched, and a switch PeoplesHR refuses is said within seconds.</li>
+      <li>With Group Menu Items off, run a case whose area was recorded with it on, and the reverse: the setting is changed and the area reached.</li>
+      <li>Run a case whose area was recorded before this release, from the other side and the other setting: the area is learned, and the case says which side it was opened on.</li>
+      <li>Let PeoplesHR's page loading error come up during a case: it is closed, and the review, Past runs and the report say so.</li>
+      <li>Open a home page that is slow to fill, and the Floor Plan screen while its busy cover shows: the run waits for both.</li>
+      <li>Press Stop while a case is signing in: it counts as stopped, with no result proposed.</li>
+      <li>Known limits: an error message inside a frame is not closed; a guard stopped partway drops its trace from the record; a case with no area of its own starts on whichever side the account was left on, and does not say so.</li>
+      <li>Known limits: saving the areas file drops fields this version does not know; an area only one account uses is searched for again after the app restarts.</li>
+      <li>Known limits: a case tried again in a fresh browser can show both tries' side sentences when they used different sides; an ordinary pop-up that never closes costs up to 2 seconds before each menu click; two accounts that both lack an Admin item, with an item of the same name in Self Service, can still teach the wrong side.</li>
+      <li>Open: when an area's saved side is wrong but its menu clicks still work, an assistant's repair answers that there is nothing to repair; the area has to be recorded again by hand.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Missing data built before a case (2.5.3-beta.33)</span><span class="status todo">Built, hand checks owed</span></div>
     <ul>
       <li>Have a real record a case needs missing on a test environment, then run the case unattended, watched and by replay to a step: it is built, the case starts from it, and the case says Built before the run.</li>
@@ -363,6 +378,7 @@
     <li>Hand checks still owed: afterwards Import Test Cases for that PBI shows none of its rows; a question waiting for the feature still blocks Clear with discard; an unreadable queue file shows its own sentence.</li>
     <li>Deferred minors: the count shown can be out of date if more cases are queued between opening the confirm and pressing it (they move to History too); an upload already running when Clear is pressed is not stopped; no test pins the queue path spelled by the upload to the one Clear sends (they share one builder today).</li>
   </ul>
+  <p class="done">Built 29 December 2026 for 2.5.3-beta.34: Auto Test knows which side (Admin, Self Service) and which Group Menu Items setting an area needs and learns it for older areas, closes PeoplesHR's page loading error and says so on the case, waits for the home page and busy screens, and counts a case stopped while signing in as stopped.</p>
   <p class="done">Built 29 December 2026 for 2.5.3-beta.33: build missing data. A record or shared fixture a case needs that is not there is built before the case signs in, once per run, on a test environment; steps can use the record found or built; the run, review, Past runs and report say what was built. Design: <code>docs/superpowers/specs/2026-12-29-build-missing-data-design.md</code>.</p>
   <p class="done">Built 23 December 2026 for 2.5.3-beta.28 (left out of the changelog on the owner's word): the Christmas 2027 theme (dot-drawn snow that drifts and scatters under the pointer, tree, cabin and parked sleigh). Hand checks owed in a real window: the look and frame cost, the lights along the top over the title bar, dialogs staying above the snow, the sleigh and tree with the rail open and closed.</p>
   <p class="done">Built 18 December 2026 for 2.5.3-beta.25: SonarQube fix round (owner, 18 Dec): Suites and PR rows get real action buttons beside the row, board cards open from a title button with a card-wide overlay, four swallowed promise failures logged, 27 super-linear regexes rewritten linear, async file work moved to tokio::fs/spawn_blocking, Sonar analysis narrowed (scripts and src/dev out). Open: combobox/multiselect Clear spans (move beside the trigger); queue.rs parse_file still blocking; DB preset passwords (owner, later); Sonar analysis stopped after 30 Nov (owner to check the project page). Hand checks owed: board drag-and-drop and clicks through the overlay, Suites tree elbows and row clicks, PR row spacing.</p>

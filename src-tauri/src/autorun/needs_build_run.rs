@@ -64,6 +64,8 @@ pub(super) struct Attempt {
     pub unlisted: Option<(String, String)>,
     /// Something else it may have made is not on the test-made list.
     pub others_left: bool,
+    /// What the build's trips said the case must be told.
+    pub said: Option<String>,
 }
 
 async fn stop_asked(cancel: &AtomicBool) {
@@ -185,11 +187,13 @@ pub(super) async fn build<B: Browsers, S: RowSource, W: MakeWay>(
         Err(why) => return refused(format!("the browser did not open: {why}")),
     };
     d.start_capture();
-    let attempt = Box::pin(run_actions(
+    // Its trips, the setup's own `return_to_area` among them.
+    let (mut attempt, said) = super::area_learning::collecting(run_actions(
         &mut d, root, org, project, script, saved, env, account, &recipe, &who, actions, &values, &mut lease, timing,
         cancel,
     ))
     .await;
+    attempt.said = (!said.side.is_empty()).then(|| format!("setup \"{name}\": {}", said.side.join(" ")));
     browsers.close(d).await;
     drop(lease);
     if attempt.failed.is_none() {
@@ -223,8 +227,13 @@ async fn run_actions<D: Driver>(
     let name = &saved.name;
     let returned = saved.creates.get(saved.returns);
     let unlisted = returned.map(|c| (c.kind.clone(), setup_run::filled(&c.name, values)));
-    let not_started =
-        |why: String| Attempt { failed: Some(why), started: false, unlisted: unlisted.clone(), others_left: false };
+    let not_started = |why: String| Attempt {
+        failed: Some(why),
+        started: false,
+        unlisted: unlisted.clone(),
+        others_left: false,
+        said: None,
+    };
     let stopped = || not_started(STOPPED.to_string());
     if cancel.load(Ordering::SeqCst) {
         return stopped();
@@ -255,8 +264,16 @@ async fn run_actions<D: Driver>(
     // After the trip: a save the page sent on the way is not the build's.
     let floor = super::sessions::now_ms();
     let kinds: Vec<String> = actions.iter().map(Action::kind).collect();
+    // A guard or a loop first: a Stop that lands inside it is its outcome,
+    // though a click it holds may have saved. Only a Stop already set when the
+    // step began means nothing was done.
+    let holds_others = matches!(
+        actions.first(),
+        Some(Action::WhenVisible { .. } | Action::WhenHidden { .. } | Action::RepeatWhileVisible { .. })
+    );
+    let stopped_already = cancel.load(Ordering::SeqCst);
     let outcomes = run_step(d, root, org, project, actions, &mut current, lease, timing, cancel).await;
-    let started = outcomes.first().is_some_and(|o| o.detail != runner::AFTER_STOP);
+    let started = outcomes.first().is_some_and(|o| !runner::ended_by_stop(o) || (holds_others && !stopped_already));
     let (listed, others_left) = if started {
         list_captured(d, root, env, script.case_id, saved, values, floor, timing, cancel).await
     } else {
@@ -266,7 +283,7 @@ async fn run_actions<D: Driver>(
         let kind = kinds.get(at).map(String::as_str).unwrap_or_default();
         could_not(format!("setup \"{name}\" stopped at action {} ({kind})", at + 1))
     });
-    Attempt { failed, started, unlisted: unlisted.filter(|_| !listed), others_left }
+    Attempt { failed, started, unlisted: unlisted.filter(|_| !listed), others_left, said: None }
 }
 
 /// One step of the build, run as a case's step is. A step that could not run

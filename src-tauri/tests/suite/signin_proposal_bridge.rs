@@ -736,3 +736,53 @@ async fn approving_a_proposal_closes_the_accounts_sign_in_problem() {
     v2_lib::commands::autorun_signin_proposal::approve_with(dir.path(), ORG, PROJECT, false).unwrap();
     assert!(!signin_attempts::is_open(dir.path(), "sup"), "the problem stayed open after approval");
 }
+
+/// Approving what a trial proposed writes the sign-in and none of the rules
+/// the trial ran with.
+#[tokio::test]
+async fn an_approved_proposal_saves_none_of_the_filled_in_rules() {
+    use v2_lib::commands::autorun_signin_proposal::approve_with;
+    let _a = crate::serial::autorun();
+    let _h = crate::serial::held_browsers();
+    let _l = crate::serial::account_leases();
+    let _n = crate::serial::sign_in_attempts();
+    let _t = crate::serial::sign_in_trial();
+    let mut same = good();
+    same["signed_in"] = serde_json::to_value(v2_lib::autorun::recipe::builtin_recipe().signed_in).unwrap();
+    let dir = root_with("", Some(serde_json::from_value(same.clone()).unwrap()));
+    let mut draft = same.clone();
+    draft["steps"][2]["selector"] = json!({ "css": "#go-now" });
+    // The fake's `#marker`, under the built-in's selector; nothing loads and
+    // nothing pops up.
+    let mut fake = Fake::new(|| {
+        let (d, app) = stateful_app(false, None);
+        let mut last = String::new();
+        readable(d, "https://hr.example.internal/home").answering_first(move |m, p| match m {
+            "Runtime.callFunctionOn" if p["objectId"] == "doc" && p["arguments"][0]["value"].is_string() => {
+                last = p["arguments"][0]["value"].as_str().unwrap().to_string();
+                None
+            }
+            "Runtime.getProperties" => {
+                let there = match last.as_str() {
+                    "#sidebar-toggle-menu" => app.signed_in.load(Ordering::SeqCst),
+                    "#ehrmLoader" | "#fp-page-busy" | "#cookieBanner.show" | ".bootbox.bootbox-alert" => false,
+                    _ => return None,
+                };
+                let list = if there { vec![json!({ "name": "0", "value": { "objectId": "el" } })] } else { vec![] };
+                Some(Ok(json!({ "result": list })))
+            }
+            _ => None,
+        })
+    });
+    let (status, text) = propose_in(&mut fake, dir.path(), ORG, PROJECT, &body(draft), &quick()).await;
+    assert_eq!(status, 200, "{text}");
+    approve_with(dir.path(), ORG, PROJECT, false).unwrap();
+    let file = std::fs::read_dir(dir.path().join("projects")).unwrap().flatten().map(|e| e.path()).find(|p| {
+        std::fs::read_to_string(p).is_ok_and(|s| s.contains("#go-now"))
+    });
+    let text = std::fs::read_to_string(file.expect("the approved sign-in was saved")).unwrap();
+    for rule in ["modes", "close_when_shown", "wait_while_shown", "menu_preferences", "home_ready"] {
+        assert!(!text.contains(rule), "{rule} was written: {text}");
+    }
+    signin_attempts::close(dir.path(), "sup");
+}

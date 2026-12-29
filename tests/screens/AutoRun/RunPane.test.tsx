@@ -1930,3 +1930,93 @@ test("what was built and not listed is said in the pane and kept on the record",
   expect(saved[0].cases[0].not_listed).toEqual(["Rating scale"]);
   expect(saved[0].cases[0].notice).toBeUndefined();
 });
+
+test("an error pop-up closed is said in the pane and counted on the record", async () => {
+  const saved: { cases: { closed_errors?: Record<string, number>; proposed: string }[] }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "auto_run_load_script") {
+      return { case_id: 1, title: "s", steps: STEPS, needs_records: [{ setup: "Rating scale", why: "x" }] };
+    }
+    if (cmd === "auto_run_check_preconditions") {
+      return { blocked: null, notice: null, built: [], closed_errors: { "page load error": 2 } };
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") saved.push((args as { run: (typeof saved)[number] }).run);
+    return null;
+  });
+  renderPane([{ id: 1, title: "Valid login" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  expect(
+    await screen.findByText(
+      "The application's own error message was closed during the run: page load error (2 times). The result was not changed",
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save result/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].cases[0].closed_errors).toEqual({ "page load error": 2 });
+});
+
+test("pop-ups closed by the sign-in and by a step add up on the case, not on the next one", async () => {
+  const saved: { cases: { closed_errors?: Record<string, number> }[] }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "auto_run_load_script") {
+      const id = (args as { caseId: number }).caseId;
+      return { case_id: id, title: "s", steps: STEPS, account: id === 1 ? "employee" : undefined };
+    }
+    if (cmd === "auto_run_sign_in") return { ...OK, closed_errors: { "page load error": 1 } };
+    if (cmd === "auto_run_step") {
+      const first = (args as { caseId: number }).caseId === 1;
+      return { outcomes: [{ ok: true, detail: "ok" }], tab: null, closed_errors: first ? { "page load error": 2 } : {} };
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") saved.push((args as { run: (typeof saved)[number] }).run);
+    return null;
+  });
+  renderPane([
+    { id: 1, title: "Valid login" },
+    { id: 2, title: "Locked account" },
+  ]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await screen.findByText("signed in as HR Admin from a saved session");
+  fireEvent.click(await screen.findByRole("button", { name: /Run step 1/ }));
+  expect(await screen.findByText(/closed during the run: page load error \(3 times\)/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save/);
+  expect(await screen.findByText("Case 2 of 2")).toBeInTheDocument();
+  expect(screen.queryByText(/closed during the run/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save/);
+  await waitFor(() => expect(saved[saved.length - 1]?.cases).toHaveLength(2));
+  expect(saved[saved.length - 1].cases[0].closed_errors).toEqual({ "page load error": 3 });
+  expect(saved[saved.length - 1].cases[1].closed_errors).toBeUndefined();
+});
+
+test("what a step's trips said of the side is on the case notice and its record once", async () => {
+  const side = "Opened on the Admin side; the area has no side saved.";
+  const two = [...STEPS, { step_number: 2, actions: [{ kind: "return_to_area" }] }];
+  const saved: { cases: { notice?: string }[] }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "auto_run_load_script") return { case_id: 1, title: "s", steps: two };
+    if (cmd === "auto_run_step") {
+      return { outcomes: [{ ok: true, detail: "done" }], tab: null, dialog: null, page_errors_seen: 0, closed_errors: {}, side_notes: [side] };
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") saved.push((args as { run: (typeof saved)[number] }).run);
+    return null;
+  });
+  renderPane([{ id: 1, title: "Valid login" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  const one = await screen.findByRole("button", { name: "Run step 1" });
+  await waitFor(() => expect(one).toBeEnabled());
+  fireEvent.click(one);
+  await screen.findByText(side);
+  const next = screen.getByRole("button", { name: "Run step 2" });
+  await waitFor(() => expect(next).toBeEnabled());
+  fireEvent.click(next);
+  await waitFor(() => expect(next).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save result/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].cases[0].notice).toBe(side);
+});

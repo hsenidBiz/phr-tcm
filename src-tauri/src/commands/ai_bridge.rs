@@ -173,11 +173,14 @@ impl crate::ai_bridge::ReplayHost for AppReplayHost {
         Box::pin(async move {
             use crate::commands::autorun::{replay_supervised, ReplayBy};
             let (mut built, mut not_listed) = (Vec::new(), Vec::new());
-            replay_supervised(&self.0, slot, &organization, &project, req, ReplayBy::Assistant, holder.as_ref(), None, &mut built, &mut not_listed)
-                .await
+            let replay = crate::autorun::closed_errors::collecting(replay_supervised(&self.0, slot, &organization, &project, req, ReplayBy::Assistant, holder.as_ref(), None, &mut built, &mut not_listed));
+            let ((replayed, closed_errors), said) = crate::autorun::area_learning::collecting(replay).await;
+            replayed
                 .map(|(end, _tabs, discovery, left_open, from, reuse, overrides)| crate::ai_bridge::AssistantReplay {
                     built,
                     not_listed,
+                    closed_errors,
+                    not_put_back: said.lost,
                     end,
                     discovery,
                     left_open,

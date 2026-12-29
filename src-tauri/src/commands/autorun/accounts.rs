@@ -119,7 +119,7 @@ pub async fn auto_run_sign_in(
     session.make_persons().await?;
     session.used_otherwise();
     note_session_use();
-    crate::autorun::signin::sign_in_leased(
+    let (out, closed) = crate::autorun::closed_errors::collecting(crate::autorun::signin::sign_in_leased(
         &mut session.cdp,
         &root,
         &organization,
@@ -128,8 +128,12 @@ pub async fn auto_run_sign_in(
         &mut session.lease,
         &mut session.account,
         &crate::browser::timing::Timing::supervised(),
-    )
-    .await
+    ))
+    .await;
+    out.map(|mut out| {
+        out.closed_errors = closed;
+        out
+    })
 }
 
 /// Throw a saved session away, so the next sign-in goes through the form.

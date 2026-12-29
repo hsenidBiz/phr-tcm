@@ -17,6 +17,45 @@ pub const TAGS_TTL_MS: u64 = 6 * 60 * 60 * 1000;
 /// scan three times.
 pub const SUITE_TREE_TTL: Duration = Duration::from_secs(10 * 60);
 
+/// How long a search for an area's side and menu setting that found nothing
+/// is not made again (`autorun::area_learning`, session tier only): an
+/// account with no permission for the area must not pay for it every case.
+pub const AREA_SEARCH_TTL: Duration = Duration::from_secs(30 * 60);
+/// The same for a search that ended early (a covered item, a page that did
+/// not load, the time limit): it may well work a little later.
+pub const AREA_SEARCH_SHORT_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// How long a side an account proved for an area is kept for it
+/// (`autorun::area_memory`, session tier only).
+pub const AREA_SIDE_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// The side one account found an area on; the parts are `area_search`'s.
+pub fn area_side(environment: &str, org: &str, project: &str, area: &str, account: &str, way: u64) -> String {
+    format!("area-side:{environment}|{org}|{project}|{area}|{account}|{way:x}")
+}
+
+/// Which accounts proved which side for an area.
+pub fn area_side_proofs(environment: &str, org: &str, project: &str, area: &str, way: u64) -> String {
+    format!("area-side-proofs:{environment}|{org}|{project}|{area}|{way:x}")
+}
+
+/// An environment's home page that was slow to fill for a project.
+pub fn home_slow(environment: &str, org: &str, project: &str) -> String {
+    format!("home-slow:{environment}|{org}|{project}")
+}
+pub const HOME_SLOW_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// An account whose pages offer no side link, for any area of the project.
+pub fn area_no_side(environment: &str, org: &str, project: &str, account: &str) -> String {
+    format!("area-no-side:{environment}|{org}|{project}|{account}")
+}
+
+/// One area, account and environment (its Auto Test folder); `way` is a hash
+/// of the way in and the recipe's menu, so a changed one is searched again.
+pub fn area_search(environment: &str, org: &str, project: &str, area: &str, account: &str, way: u64) -> String {
+    format!("area-search:{environment}|{org}|{project}|{area}|{account}|{way:x}")
+}
+
 /// A project's tag names, shared by the UI and the AI bridge.
 pub fn tags(org: &str, project: &str) -> String {
     format!("tags:{org}/{project}")

@@ -583,6 +583,10 @@ fn case_notes(
         let said = super::case_start::not_listed_line(&case.not_listed);
         h.push_str(&format!("<p><strong>Clean up:</strong> {}</p>", esc_attr(&said)));
     }
+    if !case.closed_errors.is_empty() {
+        let said = super::closed_errors::line(&case.closed_errors);
+        h.push_str(&format!("<p><strong>Error pop-up closed:</strong> {}</p>", esc_attr(&said)));
+    }
     for bug in &case.product_bugs {
         h.push_str(&format!("<p><strong>Product bug:</strong> {}</p>", esc_attr(bug)));
     }

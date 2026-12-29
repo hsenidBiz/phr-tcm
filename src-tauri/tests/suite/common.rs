@@ -193,6 +193,12 @@ pub struct ScriptedDriver {
     pub noted: std::collections::BTreeMap<String, String>,
     /// The texts a `remember_text` noted, by name (`noted_texts`); emptied with `noted`.
     pub noted_text: std::collections::BTreeMap<String, String>,
+    /// Where the home page last arrived (`note_home_path`).
+    pub home: Option<String>,
+    /// From this moment every element probed reads as covered.
+    pub covered_from: Option<std::time::Instant>,
+    /// Until this moment every element probed reads as covered.
+    pub covered_until: Option<std::time::Instant>,
     /// A driver that keeps no notebook of texts (`noted_texts` answers `None`).
     pub no_text_notebook: bool,
     /// When (epoch ms) a command that delivers input was last made, as `Cdp` notes the moment the browser
@@ -309,6 +315,9 @@ impl ScriptedDriver {
             late_capture: None,
             noted: std::collections::BTreeMap::new(),
             noted_text: std::collections::BTreeMap::new(),
+            home: None,
+            covered_from: None,
+            covered_until: None,
             no_text_notebook: false,
             last_input: None,
         }
@@ -373,6 +382,12 @@ impl ScriptedDriver {
 }
 
 impl Driver for ScriptedDriver {
+    fn note_home_path(&mut self, path: String) {
+        self.home = Some(path);
+    }
+    fn home_path(&self) -> Option<String> {
+        self.home.clone()
+    }
     fn noted_addresses(&mut self) -> Option<&mut std::collections::BTreeMap<String, String>> {
         Some(&mut self.noted)
     }
@@ -512,7 +527,15 @@ impl Driver for ScriptedDriver {
             e.started_at = Instant::now();
             self.downloads.push(e);
         }
-        let reply = (self.handler)(method, &params);
+        let mut reply = (self.handler)(method, &params);
+        let now = std::time::Instant::now();
+        let covered = self.covered_from.is_some_and(|t| now >= t) || self.covered_until.is_some_and(|t| now < t);
+        if covered && params["functionDeclaration"].as_str() == Some(v2_lib::browser::input::PROBE_JS) {
+            if let Ok(r) = &mut reply {
+                r["result"]["value"]["hit"] = serde_json::json!(false);
+                r["result"]["value"]["covered_by"] = serde_json::json!("div.veil");
+            }
+        }
         let mut opened = vec![];
         self.dialogs_on_call.retain(|(m, kind, message)| {
             if m == method {
@@ -654,6 +677,10 @@ impl Driver for ScriptedDriver {
 
     fn take_save_blocked(&mut self) -> Option<String> {
         self.save_blocked.take()
+    }
+
+    fn has_save_blocked(&self) -> bool {
+        self.save_blocked.is_some()
     }
 
     fn take_saves_stopped(&mut self) -> Vec<(String, String)> {

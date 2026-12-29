@@ -121,7 +121,26 @@ pub struct ClosePopup {
     /// What closes it - never what accepts something on the person's
     /// behalf (a consent banner's x, not its Accept All).
     pub close: Target,
+    /// The application's own error message, not a passing notice. Off when
+    /// left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub error: bool,
 }
+
+/// Content of the home page that arrives after the page itself
+/// (`SignInRecipe::home_ready`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(deny_unknown_fields)]
+pub struct HomeReady {
+    /// What is on the home page once that content has arrived.
+    pub shown: Target,
+    /// The longest it is waited for, from `HOME_READY_MIN_MS` to
+    /// `HOME_READY_MAX_MS`.
+    pub within_ms: u32,
+}
+
+pub const HOME_READY_MIN_MS: u32 = 1_000;
+pub const HOME_READY_MAX_MS: u32 = 60_000;
 
 /// The page a site sends a login to when its password has expired, instead
 /// of home. A sign-in that ends on it fails as "password expired"
@@ -196,6 +215,11 @@ pub struct MenuPreferences {
     /// The control that closes it.
     pub close: Target,
     pub settings: Vec<MenuPreference>,
+    /// The settings' controls are in the page while the dialog is closed:
+    /// they are read there, and the dialog is opened only to change one. A
+    /// setting an area recorded no value for is then left as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_closed: bool,
 }
 
 /// One setting in the dialog.
@@ -208,12 +232,13 @@ pub struct MenuPreference {
     /// aria-checked="true") is on.
     pub control: Target,
     /// What the project's areas need when an area recorded no value for it.
+    /// Not applied by a `read_closed` dialog.
     pub on: bool,
 }
 
 /// One of the application's modes (Admin, Self Service): the same screens
 /// drawn for a different role, switched between by a control.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct MenuMode {
     /// How areas and answers name it: "Admin", "Self Service".
@@ -222,6 +247,17 @@ pub struct MenuMode {
     pub shown: Target,
     /// Clicked, from another mode, to switch to this one.
     pub switch: Target,
+    /// Set for the built-in's own modes, never read from or written to a
+    /// file: a recipe that named none of them is not held to their names.
+    #[serde(skip)]
+    pub built_in: bool,
+}
+
+/// Where a mode came from is not part of what it is.
+impl PartialEq for MenuMode {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.name, &self.shown, &self.switch) == (&other.name, &other.shown, &other.switch)
+    }
 }
 
 /// Why a recipe's modes cannot be used, or `Ok`.
@@ -332,6 +368,9 @@ pub struct SignInRecipe {
     /// (`loading::wait_out`) - so no script needs a long first-step wait.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wait_while_shown: Vec<LoadingIndicator>,
+    /// Content the home page draws late, when the application has some.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_ready: Option<HomeReady>,
     /// Exactly one visible match of this means "signed in" - or, with
     /// `signed_in_in_menu`, at least one match on the page.
     pub signed_in: Target,
@@ -585,6 +624,29 @@ fn check_loaders(loaders: &[LoadingIndicator]) -> Result<(), String> {
     Ok(())
 }
 
+/// Why a recipe's `home_ready` cannot be used, or `Ok`.
+fn check_home_ready(home: &HomeReady) -> Result<(), String> {
+    let at = |e: String| format!("home_ready: {e}");
+    home.shown.validate().map_err(|e| at(format!("\"shown\" - {e}")))?;
+    if crate::browser::locator::has_input_placeholder(&home.shown) {
+        return Err(at("\"shown\" - a component input has no value here; write the selector out".to_string()));
+    }
+    if serde_json::to_value(home).is_ok_and(|v| has_placeholder_anywhere(&v)) {
+        return Err(at(
+            "{{username}} and {{password}} are filled in for the recipe's own steps only - here they would be used as they are"
+                .to_string(),
+        ));
+    }
+    if !(HOME_READY_MIN_MS..=HOME_READY_MAX_MS).contains(&home.within_ms) {
+        return Err(at(format!(
+            "within_ms must be from {HOME_READY_MIN_MS} to {HOME_READY_MAX_MS} ({} to {} s)",
+            HOME_READY_MIN_MS / 1000,
+            HOME_READY_MAX_MS / 1000
+        )));
+    }
+    Ok(())
+}
+
 /// The rule a recipe's `start_url` must pass, on its own: a recording asks
 /// before it opens a browser, with the same words `validate` refuses in.
 pub fn check_start_url(url: &str) -> Result<(), String> {
@@ -743,6 +805,9 @@ impl SignInRecipe {
         check_modes(&self.modes)?;
         check_popups(&self.close_when_shown)?;
         check_loaders(&self.wait_while_shown)?;
+        if let Some(home) = &self.home_ready {
+            check_home_ready(home)?;
+        }
         self.signed_in.validate().map_err(|e| format!("signed_in: {e}"))?;
         if let Some(page) = &self.password_reset {
             if page.path_contains.trim().is_empty() || page.path_contains.contains(['?', '#']) {
@@ -933,13 +998,47 @@ pub fn copy_saved_recipe_if_absent(source: &Path, target: &Path, org: &str, proj
 /// The recipe as it runs in `env`: an environment with an address signs in
 /// there, and `navigate` may go to that address and the environment's own
 /// allowed sites - never the recipe's, which belong to another site. An
-/// environment with no address leaves the recipe exactly as it is.
+/// environment with no address leaves the recipe's own.
+///
+/// Either way, a recipe of the built-in's application also gets the
+/// built-in's rules it has none of (`add_builtin_rules`). What this returns
+/// is for running: it is never written back over the saved recipe.
 pub fn effective_recipe(recipe: &SignInRecipe, env: &crate::environments::Environment) -> SignInRecipe {
+    let mut out = recipe.clone();
+    add_builtin_rules(&mut out);
     let start = env.start_url.trim();
-    if start.is_empty() {
-        return recipe.clone();
+    if !start.is_empty() {
+        out.start_url = start.to_string();
+        out.allowed_origins = env.allowed_origins.clone();
     }
-    SignInRecipe { start_url: start.to_string(), allowed_origins: env.allowed_origins.clone(), ..recipe.clone() }
+    out
+}
+
+/// The built-in's `modes`, `close_when_shown`, `wait_while_shown`,
+/// `menu_preferences` and `home_ready`, each given to a recipe that has
+/// none of its own, so a sign-in saved before a rule existed still has it.
+/// Only for a recipe of the same application, told by its signed-in check
+/// being the built-in's.
+fn add_builtin_rules(recipe: &mut SignInRecipe) {
+    let built_in = builtin_recipe();
+    if recipe.signed_in != built_in.signed_in {
+        return;
+    }
+    if recipe.modes.is_empty() {
+        recipe.modes = built_in.modes;
+    }
+    if recipe.close_when_shown.is_empty() {
+        recipe.close_when_shown = built_in.close_when_shown;
+    }
+    if recipe.wait_while_shown.is_empty() {
+        recipe.wait_while_shown = built_in.wait_while_shown;
+    }
+    if recipe.menu_preferences.is_none() {
+        recipe.menu_preferences = built_in.menu_preferences;
+    }
+    if recipe.home_ready.is_none() {
+        recipe.home_ready = built_in.home_ready;
+    }
 }
 
 /// The sign-in this app ships, used by every project that has not saved
@@ -957,7 +1056,11 @@ pub const NO_SITE_ADDRESS: &str = "set the site address first - Auto Test, Setup
 pub fn builtin_recipe() -> SignInRecipe {
     let mut v: serde_json::Value = serde_json::from_str(BUILTIN_RECIPE_JSON).expect("the built-in recipe is JSON");
     v["start_url"] = serde_json::Value::String(String::new());
-    serde_json::from_value(v).expect("the built-in recipe is a recipe")
+    let mut recipe: SignInRecipe = serde_json::from_value(v).expect("the built-in recipe is a recipe");
+    for mode in &mut recipe.modes {
+        mode.built_in = true;
+    }
+    recipe
 }
 
 /// The project's recipe as it runs in the active environment, or None when

@@ -902,3 +902,24 @@ test("Clear results names the environment the runs were read for", async () => {
   await waitFor(() => expect(sent).toEqual({ environment: "env-a" }));
   localStorage.removeItem("tcm-v2-active-env");
 });
+
+test("a case during which an error pop-up was closed carries the badge, with the sentence", async () => {
+  renderPastRuns(
+    [
+      runOf({
+        cases: [
+          { case_id: 201, title: "Valid login", verdict: "", note: "", proposed: "Passed", closed_errors: { "page load error": 2 } },
+          { case_id: 202, title: "Locked account", verdict: "", note: "", proposed: "Passed" },
+        ],
+      }),
+    ],
+    7,
+  );
+
+  const sentence =
+    "The application's own error message was closed during the run: page load error (2 times). The result was not changed";
+  const row = await screen.findByRole("listitem", { name: "Run of Valid login" });
+  expect(within(row).getByTitle(sentence)).toBeInTheDocument();
+  const plain = screen.getByRole("listitem", { name: "Run of Locked account" });
+  expect(within(plain).queryByTitle(/closed during the run/)).not.toBeInTheDocument();
+});

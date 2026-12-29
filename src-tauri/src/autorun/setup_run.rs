@@ -446,7 +446,9 @@ pub async fn run_setup_in<B: DiscoveryBrowser, S: RowSource>(
         return (409, format!("The setup needs saving again: {}.", why.trim().trim_end_matches('.')));
     }
     let running = Running::on(slot);
-    run_found_or_built(&mut *running.slot, root, org, project, &setup, &session, &values, &prefix, rows, timing, now).await
+    let work = run_found_or_built(&mut *running.slot, root, org, project, &setup, &session, &values, &prefix, rows, timing, now);
+    let (answer, said) = super::area_learning::collecting(work).await;
+    with_note(answer, said)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -563,4 +565,15 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
         })
         .to_string(),
     )
+}
+
+/// The answer, with what its trips to an area said when they said anything.
+fn with_note((status, body): (u16, String), said: super::area_learning::Said) -> (u16, String) {
+    match serde_json::from_str::<Value>(&body) {
+        Ok(mut answer) if answer.is_object() && !said.side.is_empty() => {
+            answer["area_note"] = Value::String(said.side.join(" "));
+            (status, answer.to_string())
+        }
+        _ => (status, body),
+    }
 }

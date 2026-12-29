@@ -16,7 +16,7 @@ use super::lease::{CookieCheck, Held};
 use super::nav::{Route, TripFrom};
 use super::db_check::{DbRows, DbSource};
 use super::preconditions::{self, NoDb, PreconditionDb};
-use super::runner::{self, AreaRoute, InRun, AFTER_STOP};
+use super::runner::{self, AreaRoute, InRun};
 use super::recipe::SignInRecipe;
 use super::replay::Browsers;
 use super::setup::{self, NoBrowsers};
@@ -253,6 +253,12 @@ pub struct ReplayAnswer {
     /// (`CaseRecord::not_listed`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_listed: Vec<String>,
+    /// The error messages closed during the replay (`CaseRecord::closed_errors`).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed_errors: super::closed_errors::ClosedErrors,
+    /// The side sentences of its trips, for the case's notice.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub side_notes: Vec<String>,
 }
 
 impl ReplayAnswer {
@@ -260,12 +266,38 @@ impl ReplayAnswer {
     /// whose clean-up is step `cleanup` (`ReplayEnd::sentence_in`).
     pub fn with_tabs(end: ReplayEnd, tabs: Vec<ReplayedTab>, cleanup: Option<i32>) -> Self {
         let sentence = end.sentence_in(cleanup);
-        ReplayAnswer { end, sentence, tabs, built: Vec::new(), not_listed: Vec::new() }
+        ReplayAnswer {
+            end,
+            sentence,
+            tabs,
+            built: Vec::new(),
+            not_listed: Vec::new(),
+            closed_errors: Default::default(),
+            side_notes: Vec::new(),
+        }
     }
 
     /// With what the replay built (`OneReplay::built`), however it ended.
     pub fn with_built(mut self, names: Vec<String>) -> Self {
         self.built = names;
+        self
+    }
+
+    /// With the error messages closed during it (`closed_errors::collecting`).
+    pub fn with_closed_errors(mut self, closed: super::closed_errors::ClosedErrors) -> Self {
+        self.closed_errors = closed;
+        self
+    }
+
+    /// With what its trips said (`area_learning::collecting`). A stop has no
+    /// words of a trip in it: what it could not put back is added.
+    pub fn with_said(mut self, said: super::area_learning::Said) -> Self {
+        for sentence in &said.lost {
+            if !self.sentence.contains(sentence.as_str()) && matches!(self.end, ReplayEnd::Stopped { .. }) {
+                self.sentence = format!("{}. {sentence}", self.sentence.trim_end_matches('.'));
+            }
+        }
+        self.side_notes = said.side;
         self
     }
 
@@ -903,7 +935,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
             false
         };
         if reused {
-            let (went, menu) = replay::trip_to_module_noted(d, root, &route, TripFrom::Elsewhere, timing, &who(id), Some(key)).await;
+            let (went, menu) = replay::trip_to_module_noted(d, root, &route, TripFrom::Elsewhere, timing, Some(&replay.cancel), &who(id), Some(key)).await;
             if !menu.is_empty() {
                 reuse.menu.extend(menu);
                 reuse.account = Some(key.to_string());
@@ -966,7 +998,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     }
     if reuse.went.is_none() {
         let from = if signed_now { TripFrom::SignIn } else { TripFrom::Elsewhere };
-        let (went, menu) = replay::trip_to_module_noted(d, root, &route, from, timing, &who(id), script.account.as_deref()).await;
+        let (went, menu) = replay::trip_to_module_noted(d, root, &route, from, timing, Some(&replay.cancel), &who(id), script.account.as_deref()).await;
         if !menu.is_empty() {
             reuse.menu.extend(menu);
             if reuse.account.is_none() {
@@ -975,6 +1007,9 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
         }
         if closed(&went) {
             return ReplayEnd::BrowserGone { step: 1, why: None, outcomes: Vec::new() };
+        }
+        if runner::ended_by_stop(&went) {
+            return ReplayEnd::Stopped { step: 1 };
         }
         if !went.ok {
             return ReplayEnd::StoppedAt { phase: ReplayPhase::Area, step: 1, why: went.detail.clone(), outcomes: vec![went] };
@@ -1625,7 +1660,7 @@ async fn run_steps_marked<D: Driver>(
             Ok(o) => o,
             Err(why) => return Some(ReplayEnd::StoppedAt { phase: ReplayPhase::Step, step: k, why, outcomes: Vec::new() }),
         };
-        if outcomes.iter().any(|o| o.detail == AFTER_STOP) {
+        if outcomes.iter().any(|o| runner::ended_by_stop(o)) {
             return Some(ReplayEnd::Stopped { step: k });
         }
         if outcomes.iter().any(closed) {

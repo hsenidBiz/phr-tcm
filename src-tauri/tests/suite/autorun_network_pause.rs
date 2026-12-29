@@ -625,3 +625,76 @@ mod app_gate {
         assert!(network::waits().current().is_none());
     }
 }
+
+// ------------------------------------------ the error pop-ups of each go
+
+/// `d`, closing one error pop-up at its first call.
+fn closing_one(d: common::ScriptedDriver) -> common::ScriptedDriver {
+    let mut said = false;
+    d.answering_first(move |_, _| {
+        if !std::mem::replace(&mut said, true) {
+            v2_lib::autorun::closed_errors::note("page load error");
+        }
+        None
+    })
+}
+
+fn passing() -> common::ScriptedDriver {
+    common::FakePage { body_has_text: true, ..common::FakePage::default() }.driver()
+}
+
+fn closed(run: &LocalRun) -> Vec<u32> {
+    run.cases.iter().map(|c| c.closed_errors.get("page load error").copied().unwrap_or(0)).collect()
+}
+
+#[tokio::test]
+async fn what_one_case_closed_is_not_the_next_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    saved_cases(dir.path(), &[1, 2]);
+    let mut b = browsers(&[]);
+    b.drivers = VecDeque::from([Some(closing_one(passing())), Some(passing())]);
+    let mut run = new_run("own");
+    run_with(dir.path(), &mut b, &mut run, &[1, 2], &mut NeverPauses, &mut vec![]).await;
+    assert_eq!(closed(&run), vec![1, 0]);
+}
+
+#[tokio::test]
+async fn a_retried_case_counts_both_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    saved_cases(dir.path(), &[1]);
+    let mut b = browsers(&[]);
+    b.drivers = VecDeque::from([Some(closing_one(harness_driver())), Some(closing_one(passing()))]);
+    let mut run = new_run("retried");
+    let mut g = NeverPauses;
+    run_full(dir.path(), &mut b, &mut run, &[1], &mut g, &mut vec![], true, &AtomicBool::new(false)).await;
+    assert_eq!(b.opened, 2);
+    assert_eq!(closed(&run), vec![2]);
+}
+
+#[tokio::test]
+async fn a_network_rerun_counts_the_go_thrown_away_too() {
+    let dir = tempfile::tempdir().unwrap();
+    saved_cases(dir.path(), &[1]);
+    let failing = common::FakePage { body_has_text: false, ..common::FakePage::default() }.driver();
+    let mut b = browsers(&[]);
+    b.drivers = VecDeque::from([Some(closing_one(failing)), Some(closing_one(passing()))]);
+    let mut g = gate(&[Network::Reachable, Network::Unreachable], Network::Reachable, &[WaitEnd::Resumed]);
+    let mut run = new_run("rerun-closed");
+    run_with(dir.path(), &mut b, &mut run, &[1], &mut g, &mut vec![]).await;
+    assert_eq!(b.opened, 2);
+    assert_eq!(closed(&run), vec![2]);
+}
+
+#[tokio::test]
+async fn a_case_left_for_the_network_keeps_what_its_go_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    saved_cases(dir.path(), &[1, 2]);
+    let failing = common::FakePage { body_has_text: false, ..common::FakePage::default() }.driver();
+    let mut b = browsers(&[]);
+    b.drivers = VecDeque::from([Some(closing_one(failing))]);
+    let mut g = gate(&[Network::Reachable, Network::Unreachable], Network::Reachable, &[WaitEnd::Stopped]);
+    let mut run = new_run("left-closed");
+    run_with(dir.path(), &mut b, &mut run, &[1, 2], &mut g, &mut vec![]).await;
+    assert_eq!(run.cases[0].reason, NETWORK_STOPPED);
+    assert_eq!(closed(&run), vec![1, 0]);
+}

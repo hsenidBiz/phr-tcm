@@ -49,6 +49,20 @@ pub async fn discover_area_in<B: DiscoveryBrowser>(
     clicks: Vec<crate::browser::locator::Target>,
     timing: &crate::browser::timing::Timing,
 ) -> (u16, String) {
+    super::discovery::saying_closed(discover_area_in_unsaid(slot, root, organization, project, name, module, clicks, timing)).await
+}
+
+/// `discover_area_in` without the word on closed error messages.
+async fn discover_area_in_unsaid<B: DiscoveryBrowser>(
+    slot: &mut Option<B>,
+    root: &std::path::Path,
+    organization: &str,
+    project: &str,
+    name: &str,
+    module: &str,
+    clicks: Vec<crate::browser::locator::Target>,
+    timing: &crate::browser::timing::Timing,
+) -> (u16, String) {
     let answer = save_discovered_area(slot, root, organization, project, name, module, clicks, None, timing).await;
     if let Some(browser) = slot.as_mut() {
         let p = browser.parts();
@@ -79,6 +93,21 @@ pub async fn discover_area_in<B: DiscoveryBrowser>(
 /// (`repaired_by_assistant`) so the person can put it back.
 #[allow(clippy::too_many_arguments)]
 pub async fn repair_area_in<B: DiscoveryBrowser>(
+    slot: &mut Option<B>,
+    root: &std::path::Path,
+    organization: &str,
+    project: &str,
+    name: &str,
+    module: &str,
+    clicks: Vec<crate::browser::locator::Target>,
+    reason: &str,
+    timing: &crate::browser::timing::Timing,
+) -> (u16, String) {
+    super::discovery::saying_closed(repair_area_in_unsaid(slot, root, organization, project, name, module, clicks, reason, timing)).await
+}
+
+/// `repair_area_in` without the word on closed error messages.
+async fn repair_area_in_unsaid<B: DiscoveryBrowser>(
     slot: &mut Option<B>,
     root: &std::path::Path,
     organization: &str,
@@ -207,6 +236,20 @@ pub(crate) async fn stand_in_saved_area<D: crate::browser::cdp::Driver>(
 /// (`{saved: false, unchanged: true}`). Not in a mapping run, which adds and
 /// updates its own areas only.
 pub async fn variant_area_in<B: DiscoveryBrowser>(
+    slot: &mut Option<B>,
+    root: &std::path::Path,
+    organization: &str,
+    project: &str,
+    name: &str,
+    module: &str,
+    clicks: Vec<crate::browser::locator::Target>,
+    timing: &crate::browser::timing::Timing,
+) -> (u16, String) {
+    super::discovery::saying_closed(variant_area_in_unsaid(slot, root, organization, project, name, module, clicks, timing)).await
+}
+
+/// `variant_area_in` without the word on closed error messages.
+async fn variant_area_in_unsaid<B: DiscoveryBrowser>(
     slot: &mut Option<B>,
     root: &std::path::Path,
     organization: &str,
@@ -479,10 +522,13 @@ pub(crate) async fn save_discovered_area<B: DiscoveryBrowser>(
         if !went.ok {
             return (409, format!("the area's saved path could not be tried: {}", went.detail));
         }
-        let route = nav::Route::new(&recipe, old.clone());
-        let tried = nav::reach_module(d, &route, nav::TripFrom::SignIn, timing, "Auto Test area repair", account.as_deref()).await;
+        let route = nav::Route::new(&recipe, old.clone()).teaching(root, organization, project);
+        let trip = nav::reach_module(d, &route, nav::TripFrom::SignIn, timing, "Auto Test area repair", account.as_deref());
+        let (tried, said) = crate::autorun::area_learning::collecting(trip).await;
         if tried.ok {
-            return (409, area_repair::NOTHING_TO_REPAIR.to_string());
+            // Which side it was opened on, where the area has none.
+            let answer = std::iter::once(area_repair::NOTHING_TO_REPAIR.to_string()).chain(said.side);
+            return (409, answer.collect::<Vec<_>>().join(". "));
         }
         if tried.harness {
             return (
@@ -523,7 +569,8 @@ pub(crate) async fn save_discovered_area<B: DiscoveryBrowser>(
         // without.
         let preferences = match recipe.menu_preferences.as_ref() {
             Some(prefs) => match crate::autorun::menu_setup::read_preferences(d, prefs, timing).await {
-                Ok(read) => Some(read),
+                // Nothing read is not "no values": the area keeps what it held.
+                Ok(read) => Some(read).filter(|r| !r.is_empty()),
                 Err(why) => {
                     crate::applog::warn(format!("area {name}: the menu preferences could not be read: {why}"));
                     None

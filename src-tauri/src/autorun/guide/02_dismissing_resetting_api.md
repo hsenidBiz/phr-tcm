@@ -22,6 +22,18 @@ action is a check, the banner can still be open, and the page a tool reads
 
     { "kind": "when_visible", "selector": { "css": "#btnCookieClose" }, "within_ms": 4000, "then": [ { "kind": "click", "selector": { "css": "#btnCookieClose" } } ] }
 
+**The application's own error message.** A listed entry marked `error` - for
+PeoplesHR, the message saying something went wrong "while loading the
+page" - is closed like the others, also before each menu click of a trip
+and after a sign-in, again while it stays, at most five times at one
+place. The case's result does not change, and the case, its report and
+your answer (`closed_errors`) say it was closed. So do NOT script closing
+it, and tell the person when an answer says it was closed: the
+application failed to load something, even where the case passed. When the
+message is what the case tests, check it straight after the action that
+raises it (a check never closes it) and aim at it: an action on the message
+or anything inside it leaves it to your script.
+
 For anything NOT on that list, guard the click with `when_visible`:
 
     { "kind": "when_visible", "selector": { "role": "button", "name": "Continue here" }, "then": [ { "kind": "click", "selector": { "role": "button", "name": "Continue here" } } ] }

@@ -296,3 +296,23 @@ fn a_retired_quirk_leaves_the_repo_file() {
     assert_eq!(merge_app_quirks_removing(Some(REPO_FILE), &[], &all), None);
     assert_eq!(merge_app_quirks_removing(None, &[], &all), None);
 }
+
+/// An error message is not a passing notice: the export says whose it is, so
+/// whoever takes the handling does not just hide it.
+#[test]
+fn an_error_popup_is_exported_as_the_applications_own_error() {
+    let recipe: SignInRecipe = serde_json::from_value(json!({
+        "start_url": "https://hr.example.internal/",
+        "steps": [ { "kind": "click", "selector": { "css": "#login" } } ],
+        "signed_in": { "css": "#marker" },
+        "close_when_shown": [ { "name": "load error", "error": true, "shown": { "css": ".err" }, "close": { "css": ".err-ok" } } ]
+    }))
+    .unwrap();
+    let e = quirk_entries(&[], &[1], Some(&recipe));
+    assert_eq!(
+        e[0].cause,
+        "the load error is the application's own error message, up over the page's controls, so an action behind it \
+         fails (TCM's sign-in recipe closes it; report it, too)"
+    );
+    assert_eq!(e[0].fix, "close it with .err-ok whenever .err is visible");
+}

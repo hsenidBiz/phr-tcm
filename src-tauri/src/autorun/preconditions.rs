@@ -365,6 +365,10 @@ pub struct PreconditionCheck {
     /// list (`CaseRecord::not_listed`), by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_listed: Vec<String>,
+    /// The error messages closed while the case's data was looked at and
+    /// built (`CaseRecord::closed_errors`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed_errors: super::closed_errors::ClosedErrors,
     /// The watched start was stopped (Close, Release) before it finished:
     /// the case is not Blocked, and nothing is said of it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -406,6 +410,7 @@ pub async fn check_case<D: StageDb>(
                 stopped: false,
                 built: Vec::new(),
                 not_listed: Vec::new(),
+                closed_errors: Default::default(),
                 blocked: Some(format!("{COULD_NOT}: the flows could not be read - see Settings, Logs")),
                 notice: None,
             };

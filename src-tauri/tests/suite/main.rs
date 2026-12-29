@@ -17,6 +17,9 @@
 //! Run one module's tests with a path filter:
 //!   cargo test --test suite throttle_backoff::
 
+// The library's own limit (`src/lib.rs`): a test that spawns a run asks the
+// compiler whether a deeply boxed future is `Send`.
+#![recursion_limit = "256"]
 mod bridge_source;
 mod mcp_source;
 mod mcp_folder;
@@ -83,6 +86,7 @@ mod audio;
 mod auth;
 mod autorun_accounts;
 mod autorun_api_checks;
+mod autorun_area_learning;
 mod autorun_recommended;
 mod simple_mode;
 mod simple_bridge;
@@ -101,6 +105,8 @@ mod autorun_env_removed;
 mod autorun_env_roots;
 mod autorun_env_switch;
 mod autorun_close_popups;
+mod autorun_home_ready;
+mod autorun_stopped_trip;
 mod autorun_bridge;
 mod autorun_built;
 mod autorun_case_values;

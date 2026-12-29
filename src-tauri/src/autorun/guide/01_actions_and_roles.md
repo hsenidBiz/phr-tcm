@@ -226,6 +226,12 @@ runs, tries, discoveries and replays alike. So scripts need NO long
 first-step waits: keep each `timeout_ms` to what the action itself needs
 once the page has loaded, and never raise one to cover the spinner.
 
+PeoplesHR's recipe also lists the Floor Plan screen's busy overlay
+(`#fp-page-busy`), and names the home page's late content (`home_ready`):
+before the first click of a trip to an area the app waits for it, at most
+30 s, and goes on when it does not come (a trip sits out that limit only
+once). So add no `wait_for` for the home page.
+
 There is no action that runs page script, waits a fixed time or retries a step, and none will be
 added: a save, a try or a discovery that asks for one (`evaluate`, `sleep`, `retry` and the like) is
 refused with the reason. Wait for what the step needs with `wait_for` or a check's `timeout_ms`; a

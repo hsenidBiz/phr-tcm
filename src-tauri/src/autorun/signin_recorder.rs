@@ -835,6 +835,7 @@ impl Draft {
             password_reset: existing.and_then(|r| r.password_reset.clone()),
             close_when_shown: existing.map(|r| r.close_when_shown.clone()).unwrap_or_default(),
             wait_while_shown: existing.map(|r| r.wait_while_shown.clone()).unwrap_or_default(),
+            home_ready: existing.and_then(|r| r.home_ready.clone()),
             signed_in,
             signed_in_in_menu: self.marker_in_menu,
             allowed_origins: existing.map(|r| r.allowed_origins.clone()).unwrap_or_default(),

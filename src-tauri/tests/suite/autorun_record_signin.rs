@@ -549,6 +549,7 @@ fn a_draft_becomes_a_recipe_with_placeholders_fixed_text_and_the_default_setting
             password_reset: None,
             close_when_shown: vec![],
             wait_while_shown: vec![],
+            home_ready: None,
             signed_in: css("#marker"),
             signed_in_in_menu: false,
             allowed_origins: vec![],

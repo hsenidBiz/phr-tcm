@@ -2039,7 +2039,7 @@ async fn a_pin_refusal_is_reported_at_its_click() {
         variants: Vec::new(),
     };
     let recipe = v2_lib::autorun::recipe::load_effective_recipe(dir.path(), ORG, PROJECT).unwrap();
-    let route = Route { home: Home::of(&recipe), path };
+    let route = Route { home: Home::of(&recipe), path, teach: None };
     let failure = go_to_module_pinning(&mut d, &route, &quick()).await.unwrap_err();
     assert!(matches!(failure.at, Where::Click { n: 2, .. }), "{:?}", failure.at);
     assert!(!failure.harness);
@@ -6183,8 +6183,9 @@ async fn a_start_whose_walk_fails_stays_started_and_says_why() {
 }
 
 /// The project's cookie banner, up when the start lands, is closed by the
-/// start itself: one more click than the same start in a project with no
-/// pop-ups list.
+/// start itself. This page's banner never goes, so it is tried once after
+/// the sign-in and once when the start lands: two more clicks than the same
+/// start in a project with no pop-ups list.
 #[tokio::test]
 async fn a_start_closes_the_projects_banner_before_it_answers() {
     let _leases = crate::serial::account_leases();
@@ -6203,7 +6204,7 @@ async fn a_start_closes_the_projects_banner_before_it_answers() {
         assert_eq!(status, 200, "{body}");
         browser.as_ref().unwrap().d.calls_to("Input.dispatchMouseEvent").iter().filter(|c| c["type"] == "mouseReleased").count()
     }
-    assert_eq!(mouse_releases(true).await, mouse_releases(false).await + 1);
+    assert_eq!(mouse_releases(true).await, mouse_releases(false).await + 2);
 }
 
 #[test]
