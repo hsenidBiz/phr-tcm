@@ -331,7 +331,7 @@ test("expanding a PR shows its linked work items as DevOps-style chips", async (
   expect(chip).toHaveTextContent("In Progress");
 });
 
-test("work items render inside their own right-hand panel, sibling to the description column, not nested in it", async () => {
+test("reviewers and work items render inside their own right-hand panel, sibling to the description column, not nested in it", async () => {
   // Long enough to sit at the truncation cap, so "View more" renders and
   // the description's own lazy fetch (pr_description) can be exercised too.
   const longDescription = "Alpha ".repeat(70).trim();
@@ -364,8 +364,13 @@ test("work items render inside their own right-hand panel, sibling to the descri
   // change is that the shared parent has exactly these two children.
   const heading = await screen.findByText("Work items");
   const chip = screen.getByText("555").closest("button")!;
-  const workItemsPanel = heading.parentElement!;
+  const workItemsPanel = heading.parentElement!.parentElement!;
   expect(workItemsPanel).toContainElement(chip);
+  // The reviewers sit above them, as in Azure DevOps.
+  const reviewers = screen.getByText("Reviewers");
+  expect(workItemsPanel).toContainElement(reviewers);
+  expect(workItemsPanel).toContainElement(screen.getByText("Kim"));
+  expect(reviewers.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const row = workItemsPanel.parentElement!;
   const siblings = Array.from(row.children) as HTMLElement[];
   expect(siblings).toContain(workItemsPanel);

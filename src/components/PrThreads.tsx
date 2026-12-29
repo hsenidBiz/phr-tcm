@@ -10,6 +10,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, MessageSquare, RotateCcw } from "lucide-react";
+import { useRef, useState } from "react";
 import { toast } from "../lib/toast";
 import { commands, type PrThread } from "../bindings";
 import MarkdownView from "./MarkdownView";
@@ -125,6 +126,9 @@ function Thread({
   );
 }
 
+/** How many show before "View more". */
+const SHOWN = 2;
+
 export default function PrThreads({
   org,
   project,
@@ -143,6 +147,8 @@ export default function PrThreads({
   finalized: boolean;
 }) {
   const qc = useQueryClient();
+  const [showAll, setShowAll] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const key = ["pr-threads", org, project, repo, prId];
   const threads = useQuery({
     queryKey: key,
@@ -193,6 +199,8 @@ export default function PrThreads({
   const all = threads.data ?? [];
   const open = all.filter((t) => !isResolved(t.status));
   const done = all.filter((t) => isResolved(t.status));
+  const hidden = Math.max(all.length - SHOWN, 0);
+  const hiddenOpen = Math.max(open.length - SHOWN, 0);
 
   return (
     <div className="space-y-1 pt-1">
@@ -217,11 +225,10 @@ export default function PrThreads({
       ) : (
         <div className="space-y-1.5">
           {/* Unresolved first: the whole point of the list is what still
-              needs an answer. Resolved ones stay visible underneath rather
-              than being hidden - they are the record of what was already
-              dealt with, and hiding them makes a reviewer re-read the PR
-              in the browser to check. */}
-          {[...open, ...done].map((t) => (
+              needs an answer. Resolved ones follow - they are the record of
+              what was already dealt with. A busy review ran on for screens,
+              so only the first few show until asked for. */}
+          {[...open, ...done].slice(0, showAll ? undefined : SHOWN).map((t) => (
             <Thread
               key={t.id}
               thread={t}
@@ -230,6 +237,20 @@ export default function PrThreads({
               withImages={withImages}
             />
           ))}
+          {hidden > 0 && (
+            <button
+              ref={toggle}
+              aria-expanded={showAll}
+              className="text-[11px] font-medium text-accent hover:underline"
+              onClick={() => {
+                setShowAll(!showAll);
+                // Folding a long list moves this button up, out of view.
+                if (showAll) requestAnimationFrame(() => toggle.current?.scrollIntoView?.({ block: "nearest" }));
+              }}
+            >
+              {showAll ? "View less" : `View ${hidden} more${hiddenOpen > 0 ? ` (${hiddenOpen} unresolved)` : ""}`}
+            </button>
+          )}
         </div>
       )}
     </div>

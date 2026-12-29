@@ -175,3 +175,30 @@ test("script and event handlers in a comment are stripped", async () => {
   expect(container.querySelector("[onerror]")).toBeNull();
   expect((window as unknown as { __x?: number }).__x).toBeUndefined();
 });
+
+const numbered = (...statuses: string[]) =>
+  statuses.map((status, i) => ({ ...threadWithComment(`Comment ${i + 1}`)[0], id: i + 1, status }));
+
+test("only the first two threads show, unresolved ones first, until View more", async () => {
+  renderThreads(numbered("fixed", "active", "fixed", "active", "active"), []);
+  expect(await screen.findByText("Comment 2")).toBeInTheDocument();
+  expect(screen.getByText("Comment 4")).toBeInTheDocument();
+  expect(screen.queryByText("Comment 5")).toBeNull();
+  expect(screen.queryByText("Comment 1")).toBeNull();
+  // An unresolved thread is never hidden without saying so.
+  const more = screen.getByRole("button", { name: "View 3 more (1 unresolved)" });
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(more);
+  for (const n of [1, 2, 3, 4, 5]) expect(screen.getByText(`Comment ${n}`)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "View less" }));
+  expect(screen.queryByText("Comment 5")).toBeNull();
+});
+
+test("two threads need no View more, and hidden resolved ones are only counted", async () => {
+  const { unmount } = renderThreads(numbered("active", "fixed"), []);
+  expect(await screen.findByText("Comment 2")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^View/ })).toBeNull();
+  unmount();
+  renderThreads(numbered("fixed", "fixed", "fixed"), []);
+  expect(await screen.findByRole("button", { name: "View 1 more" })).toBeInTheDocument();
+});
