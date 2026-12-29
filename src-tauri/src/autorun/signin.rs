@@ -40,6 +40,11 @@ pub struct SignInOutcome {
     #[serde(skip)]
     #[specta(skip)]
     pub harness: bool,
+    /// The run's Stop ended this sign-in, set where the sign-in hears it.
+    /// Process-internal like `harness`.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub stopped: bool,
     /// The optional (`when_visible`) steps whose element DID show up, by
     /// description - `button "Continue here"` is PeoplesHR taking the
     /// account's session over from wherever else it was signed in.
@@ -86,6 +91,8 @@ struct Run<'a> {
     steps: Vec<ActionOutcome>,
     appeared: Vec<String>,
     landed: Option<String>,
+    /// The run's Stop ended it (`SignInOutcome::stopped`).
+    stopped: bool,
     /// The recipe's pop-ups, set while `after_sign_in` runs: a prompt's
     /// click there may close an error message, which is then counted.
     popups: &'a [ClosePopup],
@@ -114,6 +121,7 @@ impl Run<'_> {
             harness,
             appeared: self.appeared,
             landed: self.landed,
+            stopped: self.stopped,
             wrong_password: false,
         }
     }
@@ -1181,7 +1189,7 @@ async fn sign_in_core<D: Driver>(
     // The application's site, which a supervised browser's capture keeps
     // requests to - never the identity provider's.
     d.set_capture_site(Some(&recipe.start_url));
-    let mut run = Run { account: Some(account), steps: vec![], appeared: vec![], landed: None, popups: &[] };
+    let mut run = Run { account: Some(account), steps: vec![], appeared: vec![], landed: None, stopped: false, popups: &[] };
     let go = Action::Navigate { url: recipe.start_url.clone() };
     let who = if account.label.trim().is_empty() { account.key.clone() } else { account.label.clone() };
 
@@ -1202,6 +1210,7 @@ async fn sign_in_core<D: Driver>(
                 // session: it is kept, and the sign-in stops there.
                 if is_site_slow(&arrived.detail) || arrived.detail == SIGN_IN_STOPPED {
                     let why = arrived.detail.clone();
+                    run.stopped = why == SIGN_IN_STOPPED;
                     let _ = session::clear(d, &origins).await;
                     run.keep(arrived);
                     return run.done(false, format!("{PAGE_DID_NOT_OPEN}{why}"), false, false);
@@ -1286,7 +1295,9 @@ async fn sign_in_core<D: Driver>(
         }
     }
 
-    if !run.keep(open_start(d, &go, timing, &policy, cancel, true).await) {
+    let opened = open_start(d, &go, timing, &policy, cancel, true).await;
+    run.stopped = opened.detail == SIGN_IN_STOPPED;
+    if !run.keep(opened) {
         let last = run.steps.last();
         let why = last.map(|s| s.detail.clone()).unwrap_or_default();
         let harness_failure = last.is_some_and(|s| s.harness);
@@ -1451,7 +1462,7 @@ pub async fn run_after_sign_in<D: Driver>(
     timing: &Timing,
     policy: &Policy,
 ) -> Result<Vec<String>, (usize, String, bool)> {
-    let mut run = Run { account: None, steps: vec![], appeared: vec![], landed: None, popups };
+    let mut run = Run { account: None, steps: vec![], appeared: vec![], landed: None, stopped: false, popups };
     let prompts = Prompts::Together { window_ms: HOME_PROMPT_WINDOW_MS };
     run_steps(d, &mut run, steps, prompts, timing, policy).await?;
     let mut wrong = Vec::new();

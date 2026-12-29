@@ -16,7 +16,7 @@ use super::lease::{CookieCheck, Held};
 use super::nav::{Route, TripFrom};
 use super::db_check::{DbRows, DbSource};
 use super::preconditions::{self, NoDb, PreconditionDb};
-use super::runner::{self, AreaRoute, InRun, AFTER_STOP};
+use super::runner::{self, AreaRoute, InRun};
 use super::recipe::SignInRecipe;
 use super::replay::Browsers;
 use super::setup::{self, NoBrowsers};
@@ -985,7 +985,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
         if closed(&went) {
             return ReplayEnd::BrowserGone { step: 1, why: None, outcomes: Vec::new() };
         }
-        if went.detail == runner::AFTER_STOP {
+        if runner::ended_by_stop(&went) {
             return ReplayEnd::Stopped { step: 1 };
         }
         if !went.ok {
@@ -1637,7 +1637,7 @@ async fn run_steps_marked<D: Driver>(
             Ok(o) => o,
             Err(why) => return Some(ReplayEnd::StoppedAt { phase: ReplayPhase::Step, step: k, why, outcomes: Vec::new() }),
         };
-        if outcomes.iter().any(|o| o.detail == AFTER_STOP) {
+        if outcomes.iter().any(|o| runner::ended_by_stop(o)) {
             return Some(ReplayEnd::Stopped { step: k });
         }
         if outcomes.iter().any(closed) {

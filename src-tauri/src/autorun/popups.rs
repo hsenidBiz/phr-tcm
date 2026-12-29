@@ -18,6 +18,7 @@
 //! does.
 
 use super::closed_errors;
+use super::runner::ended_by_stop;
 use super::recipe::{ClosePopup, SignInRecipe};
 use crate::browser::actions::{execute_in, shown_now, Action, ActionOutcome, Policy};
 use crate::browser::cdp::Driver;
@@ -237,7 +238,14 @@ async fn close_message<D: Driver>(d: &mut D, p: &ClosePopup, timing: &Timing, po
 
 /// Close `p`, which was just seen up, and say what happened: nothing to say
 /// is never the answer. `before` ends the log line ("before click").
-async fn close_up<D: Driver>(d: &mut D, p: &ClosePopup, timing: &Timing, policy: &Policy, before: &str) -> (u32, Vec<String>) {
+async fn close_up<D: Driver>(
+    d: &mut D,
+    p: &ClosePopup,
+    timing: &Timing,
+    policy: &Policy,
+    before: &str,
+    known: &[Stuck],
+) -> (u32, Vec<String>) {
     let name = p.name.trim();
     let refused = |why: &str| {
         crate::applog::warn(format!("Auto Test: the {name} was showing and could not be closed: {why}"));
@@ -266,7 +274,7 @@ async fn close_up<D: Driver>(d: &mut D, p: &ClosePopup, timing: &Timing, policy:
         count += 1;
         closed_errors::note(name);
         crate::applog::info(format!("Auto Test: closed the {name} {before}"));
-        if !up(d, p).await {
+        if !up(d, p).await || stays(d, p, known).await {
             break;
         }
     }
@@ -291,8 +299,23 @@ pub struct Closed {
     pub notes: Vec<String>,
     /// How many were really closed.
     pub count: u32,
-    /// The names of those still there.
-    pub stuck: Vec<String>,
+    /// Those still there.
+    pub stuck: Vec<Stuck>,
+}
+
+/// A message that would not close: the recipe's name for it, and the node
+/// number of the close control that was on top. Only that one is left alone:
+/// another of the same name over it is still closed.
+pub type Stuck = (String, Option<i64>);
+
+/// Is the message on top of `p` now one `known` to stay?
+async fn stays<D: Driver>(d: &mut D, p: &ClosePopup, known: &[Stuck]) -> bool {
+    let name = p.name.trim();
+    if !known.iter().any(|(n, _)| n == name) {
+        return false;
+    }
+    let top = close_controls(d, p).await.last().copied();
+    known.iter().any(|(n, id)| n == name && *id == top)
 }
 
 impl Closed {
@@ -317,14 +340,28 @@ pub async fn close_listed<D: Driver>(
     policy: &Policy,
     before: &str,
 ) -> Closed {
+    close_but(d, popups, targets, timing, policy, before, &[]).await
+}
+
+/// `close_listed`, leaving alone each message `known` to stay.
+pub async fn close_but<D: Driver>(
+    d: &mut D,
+    popups: &[ClosePopup],
+    targets: &[&Target],
+    timing: &Timing,
+    policy: &Policy,
+    before: &str,
+    known: &[Stuck],
+) -> Closed {
     let mut closed = Closed::default();
     for p in popups {
-        if aimed_at(targets, p) || !up(d, p).await || inside(d, targets, p).await {
+        if aimed_at(targets, p) || !up(d, p).await || stays(d, p, known).await || inside(d, targets, p).await {
             continue;
         }
-        let (count, notes) = close_up(d, p, timing, policy, before).await;
+        let (count, notes) = close_up(d, p, timing, policy, before, known).await;
         if notes.iter().any(|n| is_close_failure(n)) {
-            closed.stuck.push(p.name.trim().to_string());
+            let top = close_controls(d, p).await.last().copied();
+            closed.stuck.push((p.name.trim().to_string(), top));
         }
         closed.count += count;
         closed.notes.extend(notes);
@@ -334,7 +371,7 @@ pub async fn close_listed<D: Driver>(
 
 /// Before `action`: `close_listed`, when the action is one a pop-up could be
 /// in the way of. A pop-up the action itself aims at is left to the action
-/// (a script's own guard on the banner's x still works). One named in
+/// (a script's own guard on the banner's x still works). A message in
 /// `stuck` would not close earlier in the step and is left alone; one that
 /// will not close now is added to it.
 pub async fn close_shown<D: Driver>(
@@ -343,14 +380,14 @@ pub async fn close_shown<D: Driver>(
     action: &Action,
     timing: &Timing,
     policy: &Policy,
-    stuck: &Mutex<Vec<String>>,
+    stuck: &Mutex<Vec<Stuck>>,
 ) -> Vec<String> {
     if popups.is_empty() || !touches_the_page(action) {
         return Vec::new();
     }
-    let skipped = stuck.lock().map(|s| s.clone()).unwrap_or_default();
-    let open: Vec<ClosePopup> = popups.iter().filter(|p| !skipped.iter().any(|s| s == p.name.trim())).cloned().collect();
-    let closed = close_listed(d, &open, &action.targets(), timing, policy, &format!("before {}", action.kind())).await;
+    let known = stuck.lock().map(|s| s.clone()).unwrap_or_default();
+    let before = format!("before {}", action.kind());
+    let closed = close_but(d, popups, &action.targets(), timing, policy, &before, &known).await;
     if let Ok(mut s) = stuck.lock() {
         s.extend(closed.stuck);
     }
@@ -392,7 +429,8 @@ pub async fn count_gone<D: Driver>(d: &mut D, before: Vec<(ClosePopup, Option<i6
 
 /// `notes` added to `out`, in brackets after what it says.
 pub fn add_notes(out: &mut ActionOutcome, notes: &[String]) {
-    if !notes.is_empty() {
+    // A stopped outcome keeps its words: a replay reads them exactly.
+    if !notes.is_empty() && !ended_by_stop(out) {
         out.detail.push_str(&format!(" ({})", notes.join("; ")));
     }
 }
@@ -421,7 +459,7 @@ pub async fn close_shown_within<D: Driver>(d: &mut D, recipe: &SignInRecipe, wit
             }
             // Tried once either way: a close that did not work is not retried.
             done[i] = true;
-            closed += close_up(d, p, timing, &policy, "before the discovery's first look").await.0 as usize;
+            closed += close_up(d, p, timing, &policy, "before the discovery's first look", &[]).await.0 as usize;
         }
         // An error message is not expected, so it is not waited for.
         if popups.iter().zip(&done).all(|(p, done)| p.error || *done) || std::time::Instant::now() >= deadline {

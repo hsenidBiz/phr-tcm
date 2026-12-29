@@ -108,7 +108,7 @@ pub async fn trip_to_module_noted<D: Driver>(
     if let Some(sentence) = d.take_save_blocked() {
         out = ActionOutcome::failed(sentence);
         out.screenshot = runner::picture(d, root).await;
-    } else if !out.ok && !out.harness && out.detail != AFTER_STOP {
+    } else if !out.ok && !out.harness && !runner::ended_by_stop(&out) {
         out.screenshot = runner::picture(d, root).await;
         // Read after the picture: taking it read every event the page had
         // sent by then - a save among them is the reason.
@@ -339,7 +339,8 @@ pub fn propose_with(
         };
         return Proposal { verdict: "Failed", reason };
     }
-    if stopped {
+    // Any action a Stop left unrun, whether or not the caller noticed it.
+    if stopped || steps.iter().flat_map(|s| &s.outcomes).any(runner::ended_by_stop) {
         return Proposal { verdict: "", reason: STOPPED_BEFORE_FINISHED.into() };
     }
     if !script.case_steps().flat_map(|s| &s.actions).any(|a| a.is_check()) {
@@ -696,7 +697,7 @@ async fn run_case_in<D: Driver>(
             }
             if save_guard::is_blocked(&out.detail) {
                 skip = Some(AFTER_FAILED_STEP);
-            } else if out.detail == AFTER_STOP {
+            } else if runner::ended_by_stop(&out) {
                 skip = Some(AFTER_STOP);
                 stopped = true;
             } else if !out.ok {
@@ -837,7 +838,7 @@ async fn run_case_in<D: Driver>(
         let mut outcomes = outcomes;
         // A Stop that ended a wait inside the step: the case stops here, as
         // it would have before the next step, with no picture to wait for.
-        let stopped_inside = outcomes.iter().any(|o| o.detail == AFTER_STOP);
+        let stopped_inside = outcomes.iter().any(|o| runner::ended_by_stop(o));
         let harness = outcomes.iter().any(|o| !o.ok && o.harness);
         let picture = if harness || stopped_inside { None } else { Some(runner::step_picture(d, root).await) };
         // A save the page sent after the step's last action had already

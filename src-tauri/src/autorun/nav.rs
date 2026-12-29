@@ -1258,7 +1258,7 @@ pub async fn go_to_module_stoppable<D: Driver>(
     cancel: Option<&AtomicBool>,
     notes: &mut Vec<String>,
 ) -> Result<String, PathFailure> {
-    go_within(d, route, from, timing, &mut Trip { cancel, gave_up: false }, notes).await
+    go_within(d, route, from, timing, &mut Trip { cancel, gave_up: false, stuck: Vec::new() }, notes).await
 }
 
 /// What one trip carries through its goes.
@@ -1267,6 +1267,8 @@ struct Trip<'a> {
     cancel: Option<&'a AtomicBool>,
     /// The home page was waited for in vain once: it is not again.
     gave_up: bool,
+    /// The messages that would not close: not tried again at a later click.
+    stuck: Vec<super::popups::Stuck>,
 }
 
 async fn go_within<D: Driver>(
@@ -1306,7 +1308,8 @@ async fn go_within<D: Driver>(
                 notes.push(format!("reached \"{}\" by its menu path {}", route.path.name(), i + 2));
                 return Ok(at);
             }
-            Err(f) if f.harness => return Err(f),
+            // A Stop is the trip's answer, not a path that failed.
+            Err(f) if f.harness || f.reason == super::runner::AFTER_STOP => return Err(f),
             Err(f) => failures.push(f),
         }
     }
@@ -1342,7 +1345,7 @@ async fn walk_skipping<D: Driver>(
 ) -> Result<String, PathFailure> {
     wait_if_home(d, route, timing, trip).await?;
     let mut skipped = 0;
-    match click_path(d, route, timing, Skip::WhenNextIsReady, &mut 0, &mut skipped, None, said).await {
+    match click_path(d, route, timing, Skip::WhenNextIsReady, &mut 0, &mut skipped, None, said, &mut trip.stuck).await {
         Err(f) if skipped > 0 && !f.harness => {
             crate::applog::info(format!("went home and walked {} again, every click made", route.path.name()));
             let home = load_home_said(d, &route.home, timing, said).await;
@@ -1350,7 +1353,7 @@ async fn walk_skipping<D: Driver>(
                 return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
             }
             wait_for_home(d, route, timing, trip, false).await?;
-            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None, said).await
+            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None, said, &mut trip.stuck).await
         }
         other => other,
     }
@@ -1456,7 +1459,7 @@ async fn walk_primary<D: Driver>(
         // Any failure falls back, a browser that seemed silent included:
         // under the 3 s cap a busy page can look silent, which is no proof
         // the browser is gone (`reach_module` still sees a real one).
-        if let Ok(at) = click_path(d, route, &quick, Skip::WhenNextIsReady, &mut made, &mut 0, None, notes).await {
+        if let Ok(at) = click_path(d, route, &quick, Skip::WhenNextIsReady, &mut made, &mut 0, None, notes, &mut trip.stuck).await {
             return Ok(at);
         }
         crate::applog::info(format!("went home and tried {} again", route.path.name()));
@@ -1470,7 +1473,7 @@ async fn walk_primary<D: Driver>(
                 return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
             }
             wait_for_home(d, route, timing, trip, false).await?;
-            return click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None, notes).await;
+            return click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None, notes, &mut trip.stuck).await;
         }
     }
     the_old_way(d, route, from, timing, trip, None, notes).await
@@ -1488,7 +1491,7 @@ pub async fn go_to_module_pinning<D: Driver>(
 ) -> Result<(String, Vec<Target>, Vec<String>), PathFailure> {
     let mut pins = Pins::default();
     let mut said = Vec::new();
-    let mut trip = Trip { cancel: None, gave_up: false };
+    let mut trip = Trip { cancel: None, gave_up: false, stuck: Vec::new() };
     let at = the_old_way(d, route, TripFrom::SignIn, timing, &mut trip, Some(&mut pins), &mut said).await?;
     pins.notes.extend(said);
     Ok((at, pins.clicks, pins.notes))
@@ -1527,7 +1530,7 @@ async fn the_old_way<D: Driver>(
     match pins {
         Some(pins) => {
             wait_if_home(d, route, timing, trip).await?;
-            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, Some(pins), said).await
+            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, Some(pins), said, &mut trip.stuck).await
         }
         None => walk_skipping(d, route, timing, trip, said).await,
     }
@@ -1563,13 +1566,16 @@ async fn click_path<D: Driver>(
     skipped: &mut usize,
     mut pins: Option<&mut Pins>,
     said: &mut Vec<String>,
+    stuck: &mut Vec<super::popups::Stuck>,
 ) -> Result<String, PathFailure> {
     let policy = Policy::only(route.home.origins.clone());
     let clicks = &route.path.clicks;
     let popups = &route.home.popups;
     for (i, click) in clicks.iter().enumerate() {
         // A pop-up over the menu: closed before it is looked at.
-        super::popups::close_listed(d, popups, &[click], timing, &policy, "before a menu click").await.failures_into(said);
+        let closed = super::popups::close_but(d, popups, &[click], timing, &policy, "before a menu click", stuck).await;
+        closed.failures_into(said);
+        stuck.extend(closed.stuck);
         if skip == Skip::WhenNextIsReady {
             if let Some(next) = clicks.get(i + 1) {
                 if crate::browser::input::clickable_now(d, next).await {
@@ -1603,8 +1609,9 @@ async fn click_path<D: Driver>(
         if !out.ok && !out.harness && out.detail.contains(crate::browser::input::COVERED_BY) {
             // A message that came up meanwhile is closed; anything else,
             // a message that would not close included, is waited out.
-            let closed = super::popups::close_listed(d, popups, &[&click], timing, &policy, "before a menu click").await;
+            let closed = super::popups::close_but(d, popups, &[&click], timing, &policy, "before a menu click", stuck).await;
             closed.failures_into(said);
+            stuck.extend(closed.stuck.iter().cloned());
             if closed.count > 0 || cover_goes(d, &click, timing).await {
                 out = execute_in(d, &Action::Click { selector: click.clone() }, timing, &own).await;
             }
@@ -1780,7 +1787,7 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
 ) -> (ActionOutcome, Vec<String>) {
     let module = route.path.name();
     let mut notes = Vec::new();
-    let mut trip = Trip { cancel, gave_up: false };
+    let mut trip = Trip { cancel, gave_up: false, stuck: Vec::new() };
     let went = go_within(d, route, from, timing, &mut trip, &mut notes).await;
     if stopped(&went) {
         return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);

@@ -6,7 +6,6 @@
 use super::lease::Held;
 use super::replay::{Browsers, SIGN_IN_STEP, STOPPED_BEFORE_FINISHED};
 use super::signin::SIGN_IN_STOPPED;
-use super::runner::AFTER_STOP;
 use super::{CaseRecord, CaseScript};
 use crate::browser::actions::Action;
 
@@ -96,7 +95,7 @@ pub fn ended_from(record: &CaseRecord, script: &CaseScript, account: Option<&str
     let sign_in = record.steps.iter().find(|s| s.step_number == SIGN_IN_STEP);
     let signed_in_ok = sign_in.and_then(|s| s.outcomes.last()).is_none_or(|o| o.ok);
     let stopped = record.reason == STOPPED_BEFORE_FINISHED
-        || record.steps.iter().any(|s| s.outcomes.iter().any(|o| o.detail == AFTER_STOP))
+        || record.steps.iter().any(|s| s.outcomes.iter().any(|o| super::runner::ended_by_stop(o)))
         || sign_in.is_some_and(|s| s.outcomes.iter().any(|o| o.detail.contains(SIGN_IN_STOPPED)));
     Ended {
         account: account.map(str::to_string),

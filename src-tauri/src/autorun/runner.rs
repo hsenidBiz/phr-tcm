@@ -1003,6 +1003,12 @@ fn stops_the_step(outcome: &ActionOutcome) -> Option<&'static str> {
 /// ran.
 pub const AFTER_STOP: &str = "not run: the run was stopped";
 
+/// Did a Stop end this? Every reader of an outcome asks here. Words added
+/// after the sentence do not hide it: a stopped action is never a pass.
+pub fn ended_by_stop(o: &ActionOutcome) -> bool {
+    !o.ok && o.detail.starts_with(AFTER_STOP)
+}
+
 /// Every other action of a step one of whose components could not be used.
 pub const AFTER_COMPONENT: &str = "not run: a component in this step could not be run";
 
@@ -1362,6 +1368,12 @@ async fn run_expanded_in<D: Driver>(
                         lease.note_sign_in(print);
                         lease.note_landing(signin::landing_page(d, &r.origins()).await);
                         match route {
+                            // A Stop that ended the sign-in is a Stop, not a
+                            // sign-in that failed.
+                            _ if signed.stopped => {
+                                blocked = Some(AFTER_STOP);
+                                ActionOutcome::failed(AFTER_STOP)
+                            }
                             _ if !signed.ok => {
                                 blocked = Some(AFTER_FAILED_SIGN_IN);
                                 as_action_outcome(&signed)
@@ -1373,7 +1385,7 @@ async fn run_expanded_in<D: Driver>(
                                 let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::SignIn, timing, run.cancel, &who, Some(&who_key)).await;
                                 // A Stop stays as it is said: a replay
                                 // reads that sentence exactly.
-                                if went.detail == AFTER_STOP {
+                                if ended_by_stop(&went) {
                                     blocked = Some(AFTER_STOP);
                                     went
                                 } else {
@@ -1414,7 +1426,7 @@ async fn run_expanded_in<D: Driver>(
                     }
                     _ => step_observer::expect_text_seen(d, action, seen, timing, run.cancel).await,
                 };
-                if outcome.detail == AFTER_STOP {
+                if ended_by_stop(&outcome) {
                     blocked = Some(AFTER_STOP);
                 }
                 outcome
@@ -1427,7 +1439,7 @@ async fn run_expanded_in<D: Driver>(
                     .unwrap_or_else(|| u32::try_from(timing.expect_ms).unwrap_or(db_check::MAX_TIMEOUT_MS))
                     .min(db_check::MAX_TIMEOUT_MS);
                 let outcome = db_check::run_check(&run.db, action, &noted_texts, limit, run.cancel).await;
-                if outcome.detail == AFTER_STOP {
+                if ended_by_stop(&outcome) {
                     blocked = Some(AFTER_STOP);
                 }
                 outcome
@@ -1456,7 +1468,7 @@ async fn run_expanded_in<D: Driver>(
                     None => Some(run.watched_cap_ms.unwrap_or(WATCHED_DOWNLOAD_WAIT_MS)),
                 };
                 let outcome = expect_download(d, action, began, run.cancel, cap).await;
-                if outcome.detail == AFTER_STOP {
+                if ended_by_stop(&outcome) {
                     blocked = Some(AFTER_STOP);
                 }
                 outcome
@@ -1543,7 +1555,7 @@ async fn run_expanded_in<D: Driver>(
         // draws its own, so the marker keeps the action's name.
         let drawn = if mark_at.is_some() { d.take_drawn_label() } else { None };
         let stop_pending = run.cancel.is_some_and(|c| c.load(Ordering::SeqCst));
-        if !outcome.ok && !outcome.harness && outcome.detail != AFTER_STOP && blocked.is_none() && !stop_pending {
+        if !outcome.ok && !outcome.harness && !ended_by_stop(&outcome) && blocked.is_none() && !stop_pending {
             if let Some(key) = account.clone() {
                 if let Some(refusal) = signin::session_refused(d).await {
                     outcome = after_session_refused(d, &here, &key, refusal, step.step_number, timing, account, lease).await;
@@ -1556,7 +1568,7 @@ async fn run_expanded_in<D: Driver>(
         // answering, a Stop, or a page signed in afresh: none of those is
         // the action's page.
         let fresh_session = blocked == Some(AFTER_SESSION_REFUSED);
-        let readable = !outcome.harness && outcome.detail != AFTER_STOP && !stop_pending && !fresh_session;
+        let readable = !outcome.harness && !ended_by_stop(&outcome) && !stop_pending && !fresh_session;
         let mut refused_here = false;
         let mut mine: Option<Changed> = None;
         if let Some((before, action_mark)) = before {
@@ -1658,7 +1670,7 @@ async fn run_expanded_in<D: Driver>(
         let between = here.stopped_between.swap(false, Ordering::SeqCst);
         if let Some(p) = run.progress {
             // A Stop heard inside the action is no failure of it.
-            if outcome.detail == AFTER_STOP {
+            if ended_by_stop(&outcome) {
                 if !between {
                     p.stopped_inside();
                 }
@@ -1671,7 +1683,7 @@ async fn run_expanded_in<D: Driver>(
             run.marks.push(super::VideoMark { at_ms, label });
         }
         // A Stop is no failure to picture.
-        if !outcome.ok && !outcome.harness && outcome.detail != AFTER_STOP {
+        if !outcome.ok && !outcome.harness && !ended_by_stop(&outcome) {
             outcome.screenshot = picture(d, root).await;
         }
         blocked = blocked.or(stops_the_step(&outcome));
@@ -1823,7 +1835,7 @@ struct Here<'a> {
     stopped_between: AtomicBool,
     /// The pop-ups that would not close in this step: not tried again before
     /// its later actions (`popups::close_shown`).
-    stuck: std::sync::Mutex<Vec<String>>,
+    stuck: std::sync::Mutex<Vec<popups::Stuck>>,
 }
 
 impl Here<'_> {
@@ -2069,7 +2081,7 @@ async fn guard_in<D: Driver>(
             inner.push(t.clone());
         }
         // A Stop is said as it is, never among the guard's own words.
-        if out.detail == AFTER_STOP {
+        if ended_by_stop(&out) {
             return (out, Some(AFTER_STOP));
         }
         said.push(out.detail);
@@ -2215,7 +2227,7 @@ async fn repeat_while_visible_in<D: Driver>(
                 Action::WhenVisible { .. } => Box::pin(guarded_in_pass(d, here, step, area, areas, account, timing)).await,
                 _ => plain(d, here, step, timing).await,
             };
-            if out.detail == AFTER_STOP {
+            if ended_by_stop(&out) {
                 repeat::unmark(d).await;
                 return (out, Some(AFTER_STOP));
             }
@@ -2368,7 +2380,7 @@ async fn return_to_area_in<D: Driver>(
 /// What a trip leaves the rest of the step with: nothing when it arrived,
 /// the Stop when that ended it, otherwise `unreached`.
 fn stop_after(went: &ActionOutcome, unreached: &'static str) -> Option<&'static str> {
-    if went.detail == AFTER_STOP {
+    if ended_by_stop(&went) {
         return Some(AFTER_STOP);
     }
     (!went.ok).then_some(unreached)

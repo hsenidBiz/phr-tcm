@@ -577,10 +577,17 @@ fn boxes_page_ignoring(
             "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
                 c.lock().unwrap().push(probed.clone());
                 if let Some(i) = probed.strip_prefix("ok:").and_then(|n| n.parse::<usize>().ok()) {
-                    if ignored > 0 {
+                    if b.lock().unwrap()[i].0 == STAYS {
+                    } else if ignored > 0 {
                         ignored -= 1;
                     } else {
                         b.lock().unwrap()[i].1 = false;
+                    }
+                }
+                // A message that comes while the step is under way.
+                if probed == "aside:0" {
+                    for x in b.lock().unwrap().iter_mut().filter(|x| x.0 == LATER) {
+                        x.1 = true;
                     }
                 }
                 json!({})
@@ -588,11 +595,15 @@ fn boxes_page_ignoring(
             _ => json!({}),
         })
     });
+    boxes.lock().unwrap().iter_mut().filter(|x| x.0 == LATER).for_each(|x| x.1 = false);
     (d, boxes, clicks)
 }
 
 const LOAD_ERROR: &str = "Something went wrong while loading the page.";
 const OTHER: &str = "Delete this record?";
+/// A message no click closes, and one that comes after the first `#aside`.
+const STAYS: &str = "Something went wrong while loading the page. It stays.";
+const LATER: &str = "Something went wrong while loading the page. Again.";
 
 fn project_with_the_built_ins_error_popup() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -894,5 +905,21 @@ async fn a_message_closed_by_a_windows_last_try_is_counted() {
         collecting(v2_lib::autorun::signin::run_after_sign_in(&mut d, &steps, &popups, &timing, &policy)).await;
     assert!(out.is_ok(), "{:?}", out.err());
     assert_eq!(*clicks.lock().unwrap(), vec!["ok:0"]);
+    assert_eq!(closed.get(ERR), Some(&1));
+}
+
+/// Left alone is that message, not every one of its name.
+#[tokio::test]
+async fn another_message_over_the_stuck_one_is_still_closed() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page(&[STAYS, LATER]);
+    let aside = json!({ "kind": "click", "selector": { "css": "#aside" } });
+    let mut acc: Option<String> = None;
+    let two = step(vec![action(aside.clone()), action(aside)]);
+    let (out, closed) = collecting(run_step(&mut d, dir.path(), "Acme", "Web", &two, &quick(), &mut acc)).await;
+    let out = out.unwrap();
+    let clicks = clicks.lock().unwrap().clone();
+    let first_aside = clicks.iter().position(|c| c == "aside:0").expect("the first action ran");
+    assert_eq!(clicks[first_aside..], ["aside:0", "ok:1", "aside:0"], "{out:?}");
     assert_eq!(closed.get(ERR), Some(&1));
 }

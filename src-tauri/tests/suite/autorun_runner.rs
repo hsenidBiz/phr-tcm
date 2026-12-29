@@ -40,6 +40,7 @@ fn a_sign_in_reads_as_one_action_outcome() {
         used_saved_session: false,
         steps: vec![],
         harness: false,
+        stopped: false,
         appeared: vec![],
         landed: None,
         wrong_password: false,
@@ -57,6 +58,7 @@ fn a_sign_in_reads_as_one_action_outcome() {
         used_saved_session: false,
         steps: vec![],
         harness: true,
+        stopped: false,
         appeared: vec![],
         landed: None,
         wrong_password: false,
@@ -2054,7 +2056,7 @@ async fn a_stop_during_a_mid_script_sign_ins_wait_ends_it_at_once() {
     // Signs in, so holds a browser lease: an environment switch test must not see it.
     let _leases = crate::serial::account_leases();
     use v2_lib::autorun::runner::{run_step_in_run, AreaRoute, InRun};
-    use v2_lib::autorun::signin::SIGN_IN_STOPPED;
+    use v2_lib::autorun::runner::AFTER_STOP;
     let dir = tempfile::tempdir().unwrap();
     let mut r = serde_json::to_value(recipe()).unwrap();
     r["start_url"] = json!("https://hr.example.internal/hr/security/login");
@@ -2089,6 +2091,7 @@ async fn a_stop_during_a_mid_script_sign_ins_wait_ends_it_at_once() {
     )
     .await
     .unwrap();
-    assert!(!out[0].ok && out[0].detail.contains(SIGN_IN_STOPPED), "{:?}", out[0]);
+    // The Stop, not a failed sign-in: the case gets no verdict.
+    assert!(!out[0].ok && out[0].detail == AFTER_STOP, "{:?}", out[0]);
     assert_eq!(d.calls_to("Page.navigate").len(), 1, "{:?}", d.methods());
 }

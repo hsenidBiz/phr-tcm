@@ -256,7 +256,7 @@ async fn run_actions<D: Driver>(
     let floor = super::sessions::now_ms();
     let kinds: Vec<String> = actions.iter().map(Action::kind).collect();
     let outcomes = run_step(d, root, org, project, actions, &mut current, lease, timing, cancel).await;
-    let started = outcomes.first().is_some_and(|o| o.detail != runner::AFTER_STOP);
+    let started = outcomes.first().is_some_and(|o| !runner::ended_by_stop(o));
     let (listed, others_left) = if started {
         list_captured(d, root, env, script.case_id, saved, values, floor, timing, cancel).await
     } else {

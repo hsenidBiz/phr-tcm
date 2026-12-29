@@ -50,6 +50,12 @@ pub(crate) struct Site {
     /// A click on `#save` takes the content away and asks the run to stop
     /// at the next look for it.
     pub(crate) gone_on_save: Arc<AtomicBool>,
+    /// A load of a page takes the content away, and asks to stop, as
+    /// `gone_on_save` does.
+    gone_on_load: Arc<AtomicBool>,
+    /// A click on `#save` puts `#loader` up for this long.
+    pub(crate) loads_for: Arc<AtomicUsize>,
+    loading_till: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Site {
@@ -80,6 +86,9 @@ pub(crate) fn site(after: usize) -> (ScriptedDriver, Site) {
         looks_at_leave: Arc::default(),
         cover_until: Arc::default(),
         gone_on_save: Arc::default(),
+        gone_on_load: Arc::default(),
+        loads_for: Arc::default(),
+        loading_till: Arc::default(),
     };
     let mut leaves = 0;
     let mut first_of_stop = 0;
@@ -94,6 +103,10 @@ pub(crate) fn site(after: usize) -> (ScriptedDriver, Site) {
         Ok(match method {
             "Page.navigate" => {
                 waited = false;
+                if page.gone_on_load.load(Ordering::SeqCst) {
+                    page.after.store(NEVER, Ordering::SeqCst);
+                    page.stops.store(true, Ordering::SeqCst);
+                }
                 let to = v2_lib::autorun::nav::path_of(params["url"].as_str().unwrap_or(""));
                 // The login address sends a signed-in browser on to the home page.
                 *page.path.lock().unwrap() = if to == "/login" { "/hr/home".to_string() } else { to };
@@ -150,7 +163,11 @@ pub(crate) fn site(after: usize) -> (ScriptedDriver, Site) {
                 let there = match css.as_str() {
                     "#content" => page.looks.load(Ordering::SeqCst) >= page.after.load(Ordering::SeqCst),
                     "#err" | "#err-ok" => up,
-                    "#loader" => page.looks.load(Ordering::SeqCst) < page.loading_until.load(Ordering::SeqCst),
+                    "#loader" => {
+                        page.looks.load(Ordering::SeqCst) < page.loading_until.load(Ordering::SeqCst)
+                            || page.loading_till.lock().unwrap().is_some_and(|t| Instant::now() < t)
+                    }
+                    "#nothing" => false,
                     "#admin-shown" => *page.mode.lock().unwrap() == "Admin",
                     "#ss-shown" => *page.mode.lock().unwrap() == "Self Service",
                     _ => true,
@@ -177,6 +194,10 @@ pub(crate) fn site(after: usize) -> (ScriptedDriver, Site) {
                     "css:#to-ss" => *page.mode.lock().unwrap() = "Self Service".to_string(),
                     "css:#to-admin" => *page.mode.lock().unwrap() = "Admin".to_string(),
                     "css:#save" => {
+                        let ms = page.loads_for.load(Ordering::SeqCst) as u64;
+                        if ms > 0 {
+                            *page.loading_till.lock().unwrap() = Some(Instant::now() + Duration::from_millis(ms));
+                        }
                         if page.gone_on_save.load(Ordering::SeqCst) {
                             page.after.store(NEVER, Ordering::SeqCst);
                             page.stops.store(true, Ordering::SeqCst);
@@ -641,4 +662,41 @@ async fn a_message_that_would_not_close_is_said_on_the_sign_in() {
     assert!(out.ok && out.detail.contains("could not be closed"), "{}", out.detail);
     // Where the sign-in arrived is the application's home.
     assert_eq!(d.home_path().as_deref(), Some("/"));
+}
+
+/// A Stop while a menu variant's trip waits ends the trip as a Stop.
+#[tokio::test]
+async fn a_stop_during_a_variants_wait_is_the_trips_answer() {
+    let (mut d, s) = site(0);
+    s.gone_on_load.store(true, Ordering::SeqCst);
+    let p: ModulePath = serde_json::from_value(json!({
+        "module": "Leave", "clicks": [ { "css": "#nothing" } ], "arrived": "/hr/leave",
+        "recorded": "2026-12-29T10:00:00Z",
+        "variants": [ { "clicks": [ { "css": "#leave" } ], "arrived": "/hr/leave" } ]
+    }))
+    .unwrap();
+    let r = route_of(&recipe(), p, 5_000);
+    let (out, _) = go(&mut d, &r, TripFrom::SignIn, Some(&s.stop)).await;
+    assert!(s.stop.load(Ordering::SeqCst), "the Stop never came: {out:?}");
+    assert_eq!(out, Err(v2_lib::autorun::runner::AFTER_STOP.to_string()));
+}
+
+/// A message that would not close is not tried again at the trip's next
+/// click.
+#[tokio::test]
+async fn a_stuck_message_costs_a_trip_one_close() {
+    let (mut d, s) = site(0);
+    s.error.store(true, Ordering::SeqCst);
+    s.stuck.store(true, Ordering::SeqCst);
+    s.aside.store(true, Ordering::SeqCst);
+    let mut p = path();
+    p.clicks.insert(0, serde_json::from_value(json!({ "css": "#to-admin" })).unwrap());
+    let mut r = route_of(&recipe(), path(), 5_000);
+    r.path = p;
+    r.home.home_ready = None;
+    let (out, _) = go(&mut d, &r, TripFrom::SignIn, None).await;
+    assert_eq!(out, arrived());
+    let tries = s.clicks().iter().filter(|c| *c == "#err-ok").count();
+    // One close of 400 ms, clicked again every 133 ms: a second would make six.
+    assert!((1..=4).contains(&tries), "{:?}", s.clicks());
 }
