@@ -27,6 +27,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.29",
+    date: "2026-12-29",
+    items: [
+      "Auto Test: a Case changed badge marks a script whose test case was edited in Azure DevOps after the script was written; open the case to see which steps differ, with the old and new words",
+      "Auto Test: a Case changed button above the list shows only those cases, and Script still fits clears the badge when the script needs no change",
+      "Auto Test: a run marks the cases that had changed when it ran",
+      "AI assistants are told which steps of a test case changed since its script was written, and which are still to update after a repair",
+    ],
+  },
+  {
     version: "2.5.3-beta.28",
     date: "2026-12-28",
     items: [
