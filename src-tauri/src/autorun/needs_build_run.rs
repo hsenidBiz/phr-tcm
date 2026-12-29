@@ -255,8 +255,16 @@ async fn run_actions<D: Driver>(
     // After the trip: a save the page sent on the way is not the build's.
     let floor = super::sessions::now_ms();
     let kinds: Vec<String> = actions.iter().map(Action::kind).collect();
+    // A guard or a loop first: a Stop that lands inside it is its outcome,
+    // though a click it holds may have saved. Only a Stop already set when the
+    // step began means nothing was done.
+    let holds_others = matches!(
+        actions.first(),
+        Some(Action::WhenVisible { .. } | Action::WhenHidden { .. } | Action::RepeatWhileVisible { .. })
+    );
+    let stopped_already = cancel.load(Ordering::SeqCst);
     let outcomes = run_step(d, root, org, project, actions, &mut current, lease, timing, cancel).await;
-    let started = outcomes.first().is_some_and(|o| !runner::ended_by_stop(o));
+    let started = outcomes.first().is_some_and(|o| !runner::ended_by_stop(o) || (holds_others && !stopped_already));
     let (listed, others_left) = if started {
         list_captured(d, root, env, script.case_id, saved, values, floor, timing, cancel).await
     } else {

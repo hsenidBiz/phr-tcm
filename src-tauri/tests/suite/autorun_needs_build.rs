@@ -709,6 +709,37 @@ async fn a_stop_just_after_the_save_still_lists_what_was_made() {
     assert_eq!(b.closed.len(), 1);
 }
 
+/// A setup that begins with a guard: the Stop lands inside it, after the save
+/// click it holds, so the guard's own outcome is the Stop and yet the record
+/// may be there.
+#[tokio::test]
+async fn a_stop_inside_a_setups_first_guard_still_lists_what_was_made() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    let guard = json!([{ "kind": "when_visible", "selector": { "css": "#save" }, "then": [
+        { "kind": "click", "selector": { "css": "#save" } },
+        { "kind": "click", "selector": { "css": "#save" } }
+    ] }]);
+    save_setups(root, &[setup("Rating scale", Some(BUILDER), guard)]);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let at = Arc::new(Mutex::new(None));
+    let (stop, when, releases) = (cancel.clone(), at.clone(), Arc::new(AtomicUsize::new(0)));
+    let mut d = app().with_capture(NetCapture::default()).answering_first(move |method, params| {
+        if method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased" && releases.fetch_add(1, Ordering::SeqCst) == 1 {
+            stop.store(true, Ordering::SeqCst);
+            *when.lock().unwrap() = Some(std::time::Instant::now() + std::time::Duration::from_millis(500));
+        }
+        None
+    });
+    d.late_capture = Some((at, capture_with_save("/hr/scale/save", r#"{"data":{"Id":302}}"#)));
+    let mut b = Fake::with(vec![d]);
+    let patient = Timing { expect_ms: 2000, ..quick() };
+    let r = ready_with(root, &mut b, &db(&[EMPTY]), &script(json!({})), None, MayBuild::Yes, &RunMemory::default(), &patient, &cancel).await;
+    assert_eq!(blocked(&r), STOPPED);
+    assert_eq!(listed(root), vec!["302"]);
+}
+
 #[tokio::test]
 async fn the_find_never_lists_a_record_the_build_did_not_make() {
     let _leases = crate::serial::account_leases();
