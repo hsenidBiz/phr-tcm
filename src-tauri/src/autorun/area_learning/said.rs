@@ -6,6 +6,7 @@
 //! or a build's trip in a browser of its own is counted too. Each distinct
 //! sentence once. Outside any `collecting` a note goes nowhere.
 
+use crate::autorun::tallying::Tallying;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -52,15 +53,14 @@ pub(super) fn note_lost(sentence: &str) {
 
 /// Run `work`, and answer what was said during it as well. Inside another
 /// `collecting`, the outer one has it too.
-pub async fn collecting<F: Future>(work: F) -> (F::Output, Said) {
-    let outer = HERE.try_with(Arc::clone).ok();
-    let mine = Tally::default();
-    let out = HERE.scope(mine.clone(), Box::pin(work)).await;
-    let got = held(&mine).clone();
-    if let Some(outer) = outer {
-        held(&outer).add(&got);
-    }
-    (out, got)
+pub fn collecting<F: Future>(work: F) -> Tallying<Tally, F, Said> {
+    Tallying::new(&HERE, Tally::default(), work, |mine, outer| {
+        let got = held(mine).clone();
+        if let Some(outer) = outer {
+            held(outer).add(&got);
+        }
+        got
+    })
 }
 
 /// What was said so far in the `collecting` this is in, which then starts

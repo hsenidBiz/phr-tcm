@@ -17,6 +17,9 @@
 //! Run one module's tests with a path filter:
 //!   cargo test --test suite throttle_backoff::
 
+// The library's own limit (`src/lib.rs`): a test that spawns a run asks the
+// compiler whether a deeply boxed future is `Send`.
+#![recursion_limit = "256"]
 mod bridge_source;
 mod mcp_source;
 mod mcp_folder;

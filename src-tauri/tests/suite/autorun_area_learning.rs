@@ -1215,6 +1215,23 @@ async fn a_trip_with_no_account_known_keeps_nothing() {
 }
 
 #[tokio::test]
+async fn a_remembered_side_with_no_side_link_claims_no_side_for_the_area() {
+    let (mut d, app) = app(without_the_right());
+    let (_dir, route) = project(area(json!({})));
+    assert!(run_as(&mut d, &route, Some("admin")).await.ok);
+    // The side link is gone, so which side is open cannot be read.
+    again(&app, SS);
+    {
+        let mut w = app.w.lock().unwrap();
+        (w.two_sides, w.link_for_all) = (false, false);
+    }
+    let (out, notes) = run(&mut d, &route).await;
+    assert!(out.ok, "{}", out.detail);
+    let of_the_side: Vec<&String> = notes.iter().filter(|n| n.contains("side")).collect();
+    assert_eq!(of_the_side, [SIDE_UNREAD], "{notes:?}");
+}
+
+#[tokio::test]
 async fn a_remembered_side_that_fails_is_forgotten_and_searched_as_usual() {
     let (mut d, app) = app(without_the_right());
     let (_dir, route) = project(area(json!({})));

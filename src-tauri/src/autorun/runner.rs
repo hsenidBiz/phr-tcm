@@ -1366,7 +1366,9 @@ async fn run_expanded_in<D: Driver>(
                     // The account is this browser's from here, whichever
                     // way the sign-in goes.
                     Ok(()) => {
-                        let signed = signin::sign_in_in_stoppable(d, root, &r, &who, timing, &lease.browser_words(), run.cancel).await;
+                        // Boxed, as the trip below: this frame keeps a copy of every
+                        // future it awaits (`stack_budget`).
+                        let signed = Box::pin(signin::sign_in_in_stoppable(d, root, &r, &who, timing, &lease.browser_words(), run.cancel)).await;
                         *account = signed.ok.then(|| who.key.clone());
                         let print = match signed.ok {
                             true => crate::browser::session::cookie_print(d, &r.origins()).await,
@@ -1389,7 +1391,7 @@ async fn run_expanded_in<D: Driver>(
                             Some(rt) => {
                                 let who_key = who.key.clone();
                                 let who = format!("Auto Test, step {}", step.step_number);
-                                let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::SignIn, timing, run.cancel, &who, Some(&who_key)).await;
+                                let went = Box::pin(nav::reach_module_stoppable(d, rt, nav::TripFrom::SignIn, timing, run.cancel, &who, Some(&who_key))).await;
                                 // A Stop stays as it is said: a replay
                                 // reads that sentence exactly.
                                 if ended_by_stop(&went) {

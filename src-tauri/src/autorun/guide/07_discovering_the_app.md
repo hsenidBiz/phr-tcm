@@ -99,7 +99,9 @@ You open and drive a browser of your own to find what a script needs:
   in each, and the control that switches to it). An area records the side it
   was saved on, and every trip to it switches to that side first. An account
   whose page offers no switch is left where it is; one the application sends
-  back is told it could not be switched.
+  back is told it could not be switched. A case that changes such a setting
+  (or the side) as its own test, and then uses `return_to_area`, gets it set
+  back to the area's own: check the effect before returning.
 - A saved recipe with the same `signed_in` check as PeoplesHR's gets the
   built-in's modes, pop-ups, loading indicators, menu preferences and home
   page wait, each only where it has none of its own.

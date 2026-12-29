@@ -497,7 +497,8 @@ impl Lesson {
             }
         }
         let area = path.name();
-        let remembered = self.chosen.as_ref().filter(|c| c.remembered).map(|c| c.side.as_str());
+        // A side that could not be read is not claimed from what was kept.
+        let remembered = self.chosen.as_ref().filter(|c| c.remembered && now.side.is_some()).map(|c| c.side.as_str());
         let told = match searched.or(remembered) {
             Some(side) => found_on(&self.route.home, area, side),
             None if sideless && as_taught(&self.at, path).mode.is_none() => Some(match now.side.as_deref() {

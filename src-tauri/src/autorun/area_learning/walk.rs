@@ -36,7 +36,10 @@ pub(in crate::autorun) async fn walk<D: Driver>(
         out = ActionOutcome::failed(crate::autorun::runner::AFTER_STOP);
     }
     if out.ok {
-        if let Some(side) = trip.touched.unread.as_deref() {
+        // Only the area's own side is one it is saved for: a side remembered
+        // for the account, or chosen for a control, is not.
+        let own = lesson.as_ref().map_or(&route, |l| l.recorded());
+        if let Some(side) = trip.touched.unread.as_deref().filter(|_| own.path.mode.is_some()) {
             super::saved_side_unread(route.path.name(), side, &mut notes);
         }
         if let Some(at) = route.teach.as_ref().filter(|_| trip.timed_out()) {

@@ -9,6 +9,7 @@
 //! already has it.
 
 use std::collections::BTreeMap;
+use crate::autorun::tallying::Tallying;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -38,16 +39,14 @@ pub fn note(name: &str) {
 
 /// Run `work`, and answer what was closed during it as well. Inside another
 /// `collecting`, the outer one has it too.
-pub async fn collecting<F: Future>(work: F) -> (F::Output, ClosedErrors) {
-    let outer = HERE.try_with(Arc::clone).ok();
-    let mine = Tally::default();
-    // Boxed: what is run is often a whole case's state.
-    let out = HERE.scope(mine.clone(), Box::pin(work)).await;
-    let got = held(&mine).clone();
-    if let Some(outer) = outer {
-        add(&mut held(&outer), &got);
-    }
-    (out, got)
+pub fn collecting<F: Future>(work: F) -> Tallying<Tally, F, ClosedErrors> {
+    Tallying::new(&HERE, Tally::default(), work, |mine, outer| {
+        let got = held(mine).clone();
+        if let Some(outer) = outer {
+            add(&mut held(outer), &got);
+        }
+        got
+    })
 }
 
 /// What was closed so far in the `collecting` this is in, which then starts

@@ -463,7 +463,7 @@ pub async fn run_case_reusing_db<D: Driver>(
     on_step: &mut (dyn FnMut(i32) + Send),
 ) -> CaseRecord {
     let mut cycles = None;
-    let case = closed_errors::collecting(run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, &mut cycles, on_step));
+    let case = closed_errors::collecting(Box::pin(run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, &mut cycles, on_step)));
     let ((mut record, closed), said) = area_learning::collecting(case).await;
     record.closed_errors = closed;
     record.notice = area_learning::on_notice(record.notice.take(), &said);
@@ -1635,12 +1635,14 @@ pub fn run_cases_planned<'a, B: Browsers, P: StageDb + DbRows, G: ResetGate>(
     gate: &'a mut G,
     progress: &'a mut (dyn FnMut(ReplayProgress) + Send),
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<(), String>> + 'a>> {
-    Box::pin(async move {
-        let cases = closed_errors::collecting(run_cases_planned_in(
-            browsers, root, organization, project, run, cases, run_account, retry_transient, timing, cancel, precondition_db, resets, gate, progress,
-        ));
-        area_learning::collecting(cases).await.0 .0
-    })
+    // Boxed where it is made, and wrapped out here rather than inside the
+    // block: every frame it passes through by value in a debug build keeps a
+    // copy of it (`stack_budget`).
+    let cases = closed_errors::collecting(Box::pin(run_cases_planned_in(
+        browsers, root, organization, project, run, cases, run_account, retry_transient, timing, cancel, precondition_db, resets, gate, progress,
+    )));
+    let cases = area_learning::collecting(cases);
+    Box::pin(async move { cases.await.0 .0 })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1881,7 +1883,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                 Ok(()) => crate::applog::info(format!("{}: uses the browser the case before kept", who(case_id))),
                                 Err(why) => crate::applog::info(format!("{}: opens a fresh browser ({why:?})", who(case_id))),
                             }
-                            let first = one_go(browsers, &go, &script, &at, progress, &mut kept, decision.is_ok(), &mut built)
+                            let first = Box::pin(one_go(browsers, &go, &script, &at, progress, &mut kept, decision.is_ok(), &mut built))
                                 .await
                                 .unwrap_or_else(|why| unrun(case_id, title, "Blocked", format!("the browser did not open: {why}")));
                             tried_said = area_learning::take();
@@ -1914,7 +1916,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                             built.add_fixtures(&again.built);
                                             built.add_not_listed(&again.not_listed);
                                             let go = Go { script: &again.script, ..go };
-                                            match one_go(browsers, &go, &script, &at, progress, &mut kept, false, &mut built).await {
+                                            match Box::pin(one_go(browsers, &go, &script, &at, progress, &mut kept, false, &mut built)).await {
                                                 Ok(second) => {
                                                     tried_said = area_learning::take();
                                                     // The first go's video is of a try that is no longer the record.

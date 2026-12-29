@@ -25,6 +25,7 @@ pub mod by_auto_run;
 pub mod case_change;
 pub mod cleanup;
 pub mod closed_errors;
+pub mod tallying;
 pub mod defects;
 pub mod divergences;
 pub mod components;
