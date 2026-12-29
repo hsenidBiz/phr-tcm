@@ -870,7 +870,8 @@ async fn release_refuses_while_a_fixture_cleanup_or_setup_run_holds_its_browser(
     let cleanup = body_of(commands, "pub async fn auto_run_cleanup_run");
     assert!(before(cleanup, "runner::claim()", "run_cleanup("), "a cleanup run opens its browser unclaimed");
     let setup = include_str!("../../src/autorun/setup.rs");
-    let fixture_run = body_of(setup, "async fn run_before_case");
+    let before_case = include_str!("../../src/autorun/fixture_build.rs");
+    let fixture_run = body_of(before_case, "async fn run_before_case");
     assert!(before(fixture_run, "claim()", "run_fixture_for("), "a case's setup opens its browser unclaimed");
     assert!(before(fixture_run, "claim()", "run_fixture_in("), "a case's setup runs in the kept browser unclaimed");
     // The case's own setup and a shared fixture's first build both go through it.

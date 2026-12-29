@@ -31,6 +31,7 @@ pub mod downloads;
 pub mod edits;
 pub mod explore;
 pub mod failures;
+pub mod fixture_build;
 pub mod flaky;
 pub mod floor;
 pub mod forbidden_fixes;
