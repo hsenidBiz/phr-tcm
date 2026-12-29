@@ -1,0 +1,78 @@
+# Know the page: sides, menus, pop-ups and loading (2.5.3-beta.34)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. Steps use checkboxes.
+
+**Goal:** Auto Test knows which side of the application (Admin, Self Service) and which menu shape an area needs, and is not stopped by pop-ups, late home content or a busy page.
+
+**Owner decisions (2026-12-29):** build the side check and all five additions. The areas already saved were recorded in a mixed way (Group Menu Items on for some, off for others), so nothing may assume one value for all of them.
+
+**Where the facts come from:** the PeoplesHR Playwright repository's page objects, read only. None was checked by us in a live application: every new rule must do nothing, quietly and cheaply, when its element is not there.
+
+## Design
+
+### 1. A saved recipe gets the built-in's missing rules
+`effective_recipe` copies `modes`, `close_when_shown`, `wait_while_shown`, `menu_preferences` and `home_ready` from the built-in recipe, each only when the saved recipe has none, and only when the saved recipe's `signed_in` equals the built-in's (the same application). The saved file is never changed, and the editor and a proposal go on reading the raw file. A saved value always wins.
+
+### 2. Built-in rules added
+- `modes`: Admin, shown `a.phr-switch-mode[href*="mode=sshr"]`, switch `a.phr-switch-mode[href*="mode=ehrm"]`; Self Service the other way round. The link always offers the OTHER side.
+- `wait_while_shown`: "floor plan busy overlay", `#fp-page-busy`.
+- `close_when_shown`: "page load error", an error pop-up (4 below): `.bootbox.bootbox-alert` holding the text "while loading the page" (`has_text`), closed by its `.bootbox-accept`. The text keeps every other bootbox message, which a test may be about, untouched.
+- `home_ready`: `#pageHtmlContainer:has(> *)`, 30 s (5 below).
+- `menu_preferences`: "Group Menu Items", control `#SectionWiseMode`, open: the toggle of the dropdown that holds `#toggleBtn`, then `#toggleBtn`; close: the button in `#preferencesOffcanvas` that dismisses it (`[data-bs-dismiss="offcanvas"]`). With the new `read_closed: true`: the control is in the page while the dialog is closed, so it is read there and the dialog is opened only to change it. When it is not in the page, nothing is read, opened or said.
+
+### 3. An area learns its side and its menu shape
+An area with no recorded `mode` (while the recipe names modes), or no recorded value for a preference, is "not known yet". For such an area only:
+- The first go is made as the account stands: `match_preferences` must no longer apply the recipe's `on` to a `read_closed` preference the area has no value for.
+- When a go fails because a click found nothing or the path ended on another address, the go after the home reload is made with the unknown setting the other way round; then the other side; then both. At most four goes in all, each different, none for a harness failure or a stop. An area with everything known keeps today's two goes exactly.
+- The go that arrives decides: the side and the preferences in force are read (one look each) and saved with the area, once, under the nav file's own write path, only if the area still has no value and its clicks are unchanged. Any run, watched run, replay or discovery trip may teach it.
+- When no go arrives, the account's grouping and side are put back as they were, and the failure is the first go's.
+- An account that shows no side link has one side: nothing is tried or saved for the side.
+- The trip's note says what was learned ("Go to Leave (this area is on the Admin side)"). Saving fails quietly into the log: the trip still passed.
+
+### 4. Pop-ups
+- `ClosePopup.error: bool` (default false): PeoplesHR's own error message. While it shows it is closed again until none is left, at most 5 times. Others keep "once, never twice".
+- Listed pop-ups are also closed before each click of a trip to an area (`click_path`), and after `after_sign_in`, which today closes only the first of several messages.
+- An error pop-up that was closed is SAID ON THE CASE, so it can never hide a defect: `CaseRecord.closed_errors` (count by name), a warning badge "Error pop-up closed" in the pane, run review and Past runs, and a line in the report. Its verdict is not changed. Shown for a failed and a passed case alike.
+- An action aimed at the pop-up itself (its close control, or anything inside it) leaves it alone.
+
+### 5. The home page's late content
+`home_ready: { shown, within_ms }`: before the first click of a trip that starts on the home page, wait for `shown`, at most `within_ms`. Never a failure: when the time is up the trip goes on, with one log line. Not waited for in a mode other than the first the recipe names (Self Service never loads it), nor twice for one page load. A stop is heard at every look.
+
+## Global constraints
+- No new DELETE or PUT. No address, login, password, typed value or page text in a sentence, log line or saved file; a pop-up is named by the recipe's name for it.
+- A case that must save nothing: a side or preference switch is let through the guard only for its own stretch (`hold_saves`), as `match_mode` does now. Nothing else is.
+- Old files read as before; new fields are absent when empty. A recipe, area or run file written by this version for a project that uses none of this is byte for byte what beta.33 writes.
+- A project whose recipe is not PeoplesHR's behaves exactly as in beta.33.
+- One look, no wait, when nothing is up. No std lock over an await. One job per file: learning goes in a new `autorun/area_learning.rs`.
+- Rust tests in `src-tauri/tests/suite/` with a `mod` line; locks from `suite/serial.rs`. Never cargo fmt, never CARGO_TARGET_DIR. Regenerate bindings with `cargo test --test bindings`.
+- Theme tokens only; no button label ending in dots; no new setting or button.
+
+## Tasks
+
+### Task 1: the recipe
+Files: `autorun/recipe.rs`, `builtin_recipe.json`, `autorun/menu_setup.rs` (`read_closed`), tests `autorun_recipe.rs`, `autorun_menu_setup.rs`, `autorun_close_popups.rs`.
+- [ ] Failing tests: a saved recipe with the same `signed_in` and none of the rules gets each; its own rule wins; another application's gets none; the saved file is unchanged; the proposal and editor read the raw file; the built-in validates; `read_closed` reads without a click, opens only to change, and is silent when the control is not there; an area with no value is left alone.
+- [ ] Implement 1 and 2, with the fields `error`, `home_ready` and `read_closed` and their checks (`home_ready.within_ms` 1,000 to 60,000).
+- [ ] Focused modules and bindings pass; commit.
+
+### Task 2: pop-ups and late home content
+Files: `autorun/popups.rs`, new `autorun/home_ready.rs`, `autorun/nav.rs`, `autorun/signin.rs`, `autorun/runner.rs`, `autorun/mod.rs`, `replay.rs`, `report.rs`, `src/screens/AutoRun/` (a badge beside `BuiltBadge`), tests.
+- [ ] Failing tests: three error messages in a row all closed and counted; the sixth left and said; a cookie banner still tried once; an action inside the message leaves it; a message over a menu click is closed and the trip arrives; one closed during sign-in, trip or step is on the record, the badge and the report; late content waited for, its absence costing only the limit once and never failing; not waited for in Self Service; a stop heard.
+- [ ] Implement 4 and 5. Focused modules, vitest AutoRun and ui-consistency pass; commit.
+
+### Task 3: areas learn
+Files: new `autorun/area_learning.rs`, `autorun/nav.rs` (`reach_module_noted` and its callers), tests `autorun_area_learning.rs`.
+- [ ] Failing tests: a grouped-on area reached from a grouped-off account and the reverse; an Admin area reached from an account left in Self Service and the reverse; both unknown and both wrong; what is saved and that it is saved once; a known area makes exactly today's goes; no arrival puts both back and gives the first failure; no side link; a harness failure or stop tries nothing more; the area changed meanwhile is not written; a no-save case lets through only the switch; variants (`PathVariant`) still tried in each go.
+- [ ] Implement 3. Focused modules pass; commit.
+
+### Task 4: texts and version
+- [ ] Guide `01`, `02`, `04` and the roles where they speak of modes, preferences or pop-ups; `docs-site` (Areas, run review badge); `docs/backlog.html`; changelog 2.5.3-beta.34 for testers; version in the three places and the lock file; `npm run docs:build`; commit.
+
+Then one whole-branch review (Opus), one fix round, full suites, merge, release.
+
+## Review focus
+- An error message that IS the thing under test must never be closed: only the one text is listed, and an action or check on it still finds it.
+- A wrong lesson: an area that arrives by luck in the wrong side. The address must equal `arrived`, and a later failed trip of a learned area must say what was assumed.
+- Two runs teaching one area at once.
+- An account shared by several runs: the lease covers the switch and the put-back.
+- Time: a project with nothing up must not be slower by more than one look per action.
