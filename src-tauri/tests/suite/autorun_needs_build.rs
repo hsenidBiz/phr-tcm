@@ -1010,3 +1010,35 @@ async fn a_second_look_with_no_answer_leaves_the_next_look_to_decide() {
         assert_eq!(b.opened, 1);
     }
 }
+
+/// The project's recipe names two sides, and its "Leave" area records none.
+fn sideless_area(root: &std::path::Path) {
+    let mut recipe = serde_json::to_value(common::recipe()).unwrap();
+    recipe["modes"] = json!([
+        { "name": "Admin", "shown": { "css": "#offer-ss" }, "switch": { "css": "#offer-admin" } },
+        { "name": "Self Service", "shown": { "css": "#offer-admin" }, "switch": { "css": "#offer-ss" } }
+    ]);
+    let recipe = serde_json::from_value(recipe).unwrap();
+    v2_lib::autorun::recipe::save_recipe(root, ORG, PROJECT, &recipe).unwrap();
+    let area = serde_json::from_value(json!({
+        "area": "Leave", "module": "Leave", "clicks": [ { "css": "#leave" } ], "arrived": "/", "start": "/",
+        "recorded": "2026-10-21T10:00:00Z"
+    }))
+    .unwrap();
+    v2_lib::autorun::nav::put_path(root, ORG, PROJECT, area).unwrap();
+}
+
+#[tokio::test]
+async fn a_builds_trip_keeps_the_sentence_about_the_side_for_the_case() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    sideless_area(root);
+    let mut with_area = setup("Rating scale", Some(BUILDER), actions());
+    with_area["area"] = json!("Leave");
+    save_setups(root, &[with_area]);
+    let mut b = Fake::with(vec![app()]);
+    let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+    let notice = r.check.notice.unwrap_or_default();
+    assert!(notice.contains("Opened on the Admin side; the area has no side saved."), "{notice} {:?}", r.check.blocked);
+}

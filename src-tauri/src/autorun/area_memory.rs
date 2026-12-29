@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
 
+/// Marks, among the proofs, a side an account only arrived on.
+const ARRIVED: &str = "arrived:";
+
 /// One area of one environment, as its way in and the recipe's menu are now.
 pub(super) struct Place {
     environment: String,
@@ -80,9 +83,19 @@ impl Place {
         let _one_writer = nav::nav_lock();
         let mut proofs = self.proofs();
         proofs.insert(account.to_string(), side.to_string());
-        let agreed = proofs.len() > 1 && proofs.values().all(|s| s == side);
+        let provers = proofs.keys().filter(|k| !k.starts_with(ARRIVED)).count();
+        let agreed = provers > 1 && proofs.values().all(|s| s == side);
         crate::cache::session_put(&self.proofs_key(), proofs);
         agreed
+    }
+
+    /// Any account's arrival, proving or not: one on another side keeps a
+    /// side from being saved on the proofs.
+    pub(super) fn arrived_on(&self, account: &str, side: &str) {
+        let _one_writer = nav::nav_lock();
+        let mut proofs = self.proofs();
+        proofs.insert(format!("{ARRIVED}{account}"), side.to_string());
+        crate::cache::session_put(&self.proofs_key(), proofs);
     }
 
     /// A remembered side that failed: the account's memory and its proof go.

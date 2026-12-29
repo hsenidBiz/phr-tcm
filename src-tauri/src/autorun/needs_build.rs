@@ -226,6 +226,12 @@ pub async fn ready_case<B: Browsers, D: StageDb, W: MakeWay>(
                 // Whether the setup's actions made the record, stop or no stop.
                 let acted = attempt.started;
                 let good = acted && attempt.failed.is_none();
+                if let Some(said) = &attempt.said {
+                    check.notice = Some(match check.notice.take() {
+                        Some(before) => format!("{before}; {said}"),
+                        None => said.clone(),
+                    });
+                }
                 let (ran, left) = settle(&looking, root, env, script.case_id, saved, attempt, memory, cancel).await;
                 // A stop is nobody's failure: nothing about it is remembered.
                 // What was built is still named.

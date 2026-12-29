@@ -1310,6 +1310,15 @@ pub(super) struct Trip<'a> {
     pub(super) landed: Option<(String, bool)>,
     /// The application did not let the account switch to the area's side.
     pub(super) refused: bool,
+    /// What the trip's goes set out to change of the account.
+    pub(super) touched: super::menu_setup::Touched,
+    /// The side the recorded settings' control was seen on.
+    pub(super) control_side: Option<String>,
+    /// The settings whose control the side switched to must show; emptied
+    /// once it has been looked for.
+    pub(super) control_of_side: Vec<String>,
+    /// It did not show them: the side was put back.
+    pub(super) control_missing: bool,
     /// The home page was waited for in vain once: it is not again.
     gave_up: bool,
     /// The messages that would not close: not tried again at a later click.
@@ -1326,6 +1335,10 @@ impl<'a> Trip<'a> {
             found_nothing: false,
             landed: None,
             refused: false,
+            touched: Default::default(),
+            control_side: None,
+            control_of_side: Vec::new(),
+            control_missing: false,
             gave_up: false,
             stuck: Vec::new(),
         }
@@ -1508,7 +1521,8 @@ async fn walk_primary<D: Driver>(
     let just_signed_in = from == TripFrom::SignIn;
     let mut from = from;
     let mut switched = false;
-    match super::menu_setup::match_mode(d, &route.home, route.path.mode.as_deref(), timing).await {
+    let wanted = route.path.mode.as_deref();
+    match super::menu_setup::match_mode_noting(d, &route.home, wanted, timing, &mut trip.touched).await {
         Ok(Some(note)) => {
             notes.push(note);
             from = TripFrom::Elsewhere;
@@ -1525,10 +1539,34 @@ async fn walk_primary<D: Driver>(
             return Err(PathFailure { at: Where::Home, reason, harness });
         }
     }
-    let switched_side = switched;
+    let mut switched_side = switched;
+    // A side chosen for a setting's control is kept only if it shows it.
+    if switched_side && !trip.control_of_side.is_empty() {
+        let controls = std::mem::take(&mut trip.control_of_side);
+        let home = load_home_said(d, &route.home, timing, notes).await;
+        if !home.ok {
+            return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
+        }
+        from = TripFrom::SignIn;
+        if super::area_learning::shows_none(d, &route.home, timing, &controls).await {
+            notes.pop();
+            trip.control_missing = true;
+            let was = trip.touched.side.clone();
+            match super::menu_setup::match_mode(d, &route.home, was.as_deref(), timing).await {
+                Ok(_) => switched_side = false,
+                Err(why) => crate::applog::warn(format!("Auto Test: the side was not put back: {why}")),
+            }
+            let home = load_home_said(d, &route.home, timing, notes).await;
+            if !home.ok {
+                return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
+            }
+            switched = true;
+        }
+    }
     let mut preferences_changed = false;
     if just_signed_in && route.home.menu_preferences.is_some() {
-        match super::menu_setup::match_preferences(d, &route.home, &route.path.preferences, timing).await {
+        let wanted = &route.path.preferences;
+        match super::menu_setup::match_preferences_noting(d, &route.home, wanted, timing, &mut trip.touched).await {
             Ok(done) => {
                 preferences_changed = !done.is_empty();
                 switched |= preferences_changed;
@@ -1921,21 +1959,25 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
     let mut notes = Vec::new();
     let mut trip = Trip::new(cancel);
     trip.looking = lesson.is_some();
+    if let Some(lesson) = lesson.as_ref() {
+        trip.control_of_side = lesson.control_of_side();
+    }
+    let mut out = 'trip: {
     let went = go_within(d, &route, from, timing, &mut trip, &mut notes).await;
+    note_control(&mut lesson, &mut route, &mut trip);
     if stopped(&went) {
-        return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
+        break 'trip ActionOutcome::failed(super::runner::AFTER_STOP);
     }
     if let Some(lesson) = lesson.as_mut() {
         lesson.went(&trip, &went);
         if went.is_ok() {
-            lesson.arrived(&trip, d.home_path(), &mut notes);
+            lesson.arrived(&trip, d.home_path(), &mut notes, None);
         }
     }
     let first_wrong = matches!(&went, Err(f) if trip.wrong_menu(f));
     let first = reached_noted(module, went, &notes, account);
     if first.ok || first.harness {
-        log_notes(&notes);
-        return (first, notes);
+        break 'trip first;
     }
     // A side this account may no longer use is not asked for again.
     if let Some(recorded) = lesson.as_mut().filter(|_| trip.refused).and_then(|l| l.forget_side()) {
@@ -1949,13 +1991,14 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
         // Right after a fresh load the browser sits where a sign-in leaves
         // it: on the path's own first page, there is no going home again.
         let went = go_within(d, &route, TripFrom::SignIn, timing, &mut trip, &mut notes).await;
+        note_control(&mut lesson, &mut route, &mut trip);
         if stopped(&went) {
-            return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
+            break 'trip ActionOutcome::failed(super::runner::AFTER_STOP);
         }
         if let Some(lesson) = lesson.as_mut() {
             lesson.went(&trip, &went);
             if went.is_ok() {
-                lesson.arrived(&trip, d.home_path(), &mut notes);
+                lesson.arrived(&trip, d.home_path(), &mut notes, None);
             }
         }
         let wrong = matches!(&went, Err(f) if trip.wrong_menu(f));
@@ -1968,8 +2011,7 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
                     if !stopped_outcome(&out) {
                         super::area_learning::say_used(d, lesson.recorded(), timing, &mut out, false, lesson.first_seen()).await;
                     }
-                    log_notes(&notes);
-                    return (out, notes);
+                    break 'trip out;
                 }
             }
         }
@@ -1983,11 +2025,31 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
     if explain {
         // A refused side is named from the way walked.
         let used = lesson.as_ref().filter(|_| !trip.refused).map_or(&route, |l| l.recorded());
-        super::area_learning::say_used(d, used, timing, &mut second, trip.refused, None).await;
+        match lesson.as_ref().filter(|_| trip.refused).and_then(|l| l.refused_control()) {
+            Some(sentence) => super::area_learning::say(&mut second, &sentence),
+            None => super::area_learning::say_used(d, used, timing, &mut second, trip.refused, None).await,
+        }
+    }
+    second
+    };
+    if let Some(lesson) = lesson.as_ref() {
+        lesson.put_back_changed(d, &trip, timing, &mut out).await;
     }
     log_notes(&notes);
-    (second, notes)
+    (out, notes)
 }
+
+/// Takes in what a go found of the side chosen for a setting's control.
+fn note_control(lesson: &mut Option<super::area_learning::Lesson>, route: &mut Route, trip: &mut Trip<'_>) {
+    if let Some(lesson) = lesson.as_mut().filter(|_| std::mem::take(&mut trip.control_missing)) {
+        *route = lesson.drop_control_side();
+    }
+    if trip.control_side.is_none() && !trip.seen.settings_seen().is_empty() {
+        trip.control_side = trip.seen.side().cloned();
+    }
+}
+
+
 
 fn stopped_outcome(out: &ActionOutcome) -> bool {
     out.detail.starts_with(super::runner::AFTER_STOP)

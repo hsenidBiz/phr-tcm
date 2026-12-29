@@ -284,12 +284,16 @@ async fn trip<B: DiscoveryBrowser>(
     project: &str,
     setup: &SavedSetup,
     timing: &Timing,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     match setup.area.as_deref() {
         Some(area) => {
             let there = Action::ReturnToArea { area: Some(area.to_string()) };
             let answer = discover_action_in(slot, root, org, project, &there, None, None).await;
-            failure_of(&answer).map_or(Ok(()), Err)
+            // The side an area with none was opened on is not lost.
+            let said = serde_json::from_str::<Value>(&answer.1)
+                .ok()
+                .and_then(|v| v["detail"].as_str().filter(|d| super::area_learning::says_a_side(d)).map(str::to_string));
+            failure_of(&answer).map_or(Ok(said), Err)
         }
         None => {
             let Some(browser) = slot.as_mut() else {
@@ -297,7 +301,7 @@ async fn trip<B: DiscoveryBrowser>(
             };
             let parts = browser.parts();
             if went_home(&mut *parts.driver, root, org, project, timing).await {
-                Ok(())
+                Ok(None)
             } else {
                 Err("the browser could not go to the home page".to_string())
             }
@@ -315,13 +319,14 @@ async fn find_in_browser<B: DiscoveryBrowser>(
     setup: &SavedSetup,
     prefix: &str,
     timing: &Timing,
+    area_note: &mut Option<String>,
 ) -> Result<Option<FoundRecord>, String> {
     let rule = setup.find.browser.as_deref().unwrap_or_default();
     let actions = browser_with_prefix(rule, prefix)?;
     let Some(last) = actions.len().checked_sub(1) else {
         return Err("the browser find rule has no actions".to_string());
     };
-    trip(slot, root, org, project, setup, timing).await?;
+    *area_note = trip(slot, root, org, project, setup, timing).await?;
     for (i, action) in actions.iter().enumerate() {
         let answer = discover_action_in(slot, root, org, project, action, None, None).await;
         let Some(why) = failure_of(&answer) else { continue };
@@ -463,6 +468,8 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
     timing: &Timing,
     now: u64,
 ) -> (u16, String) {
+    // What a trip to the area said the case must be told.
+    let mut area_note = None;
     // The find decides everything.
     let found = match (choose(&setup.find, rows.is_some()), &setup.find.database, rows) {
         (FindChoice::Database, Some(db), Some(rows)) => match find_in_database(rows, db, prefix).await {
@@ -470,7 +477,7 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
             DbOutcome::NotFound => None,
             DbOutcome::CouldNotRun(why) => return (409, find_could_not_run(&why)),
         },
-        (FindChoice::Browser, _, _) => match find_in_browser(slot, root, org, project, setup, prefix, timing).await {
+        (FindChoice::Browser, _, _) => match find_in_browser(slot, root, org, project, setup, prefix, timing, &mut area_note).await {
             Ok(f) => f,
             Err(why) => return (409, find_could_not_run(&why)),
         },
@@ -482,15 +489,17 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
     if let Some(record) = found {
         stamp(root, org, project, setup, now);
         crate::applog::info(format!("Auto Test setup {}: found an existing record", setup.name));
-        return (200, json!({ "said": FOUND, "found": true, "record": record, "setup": setup.name }).to_string());
+        let answer = json!({ "said": FOUND, "found": true, "record": record, "setup": setup.name });
+        return (200, with_note(answer, area_note));
     }
 
     // Nothing found: build, unless this session must not save.
     if must_not_save(slot, root) {
         return (409, BUILD_NOT_SAVED.to_string());
     }
-    if let Err(why) = trip(slot, root, org, project, setup, timing).await {
-        return (409, action_failed(0, "the trip to the area", &why));
+    match trip(slot, root, org, project, setup, timing).await {
+        Ok(said) => area_note = said.or(area_note),
+        Err(why) => return (409, action_failed(0, "the trip to the area", &why)),
     }
     let floor = sessions::now_ms();
     let component = Component {
@@ -518,16 +527,13 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
         if let Some(why) = failure_of(&answer) {
             let (recorded, _, _) = record_over(slot, root, session, setup, values, floor);
             crate::applog::info(format!("Auto Test setup {}: stopped at action {n}", setup.name));
-            return (
-                200,
-                json!({
-                    "said": action_failed(n, &action.kind(), &why),
-                    "built": false,
-                    "failed_at": n,
-                    "recorded": recorded,
-                })
-                .to_string(),
-            );
+            let answer = json!({
+                "said": action_failed(n, &action.kind(), &why),
+                "built": false,
+                "failed_at": n,
+                "recorded": recorded,
+            });
+            return (200, with_note(answer, area_note));
         }
     }
     let (recorded, unconfirmed, ids) = record_over(slot, root, session, setup, values, floor);
@@ -550,17 +556,22 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
         None => BUILT.to_string(),
         Some(request) => not_confirmed(request),
     };
-    (
-        200,
-        json!({
-            "said": said,
-            "built": true,
-            "confirmed": unconfirmed.is_empty() && !off_prefix,
-            "record": record,
-            "values": values,
-            "recorded": recorded,
-            "setup": setup.name,
-        })
-        .to_string(),
-    )
+    let answer = json!({
+        "said": said,
+        "built": true,
+        "confirmed": unconfirmed.is_empty() && !off_prefix,
+        "record": record,
+        "values": values,
+        "recorded": recorded,
+        "setup": setup.name,
+    });
+    (200, with_note(answer, area_note))
+}
+
+/// The answer, with what the trip to the area said when it said anything.
+fn with_note(mut answer: Value, area_note: Option<String>) -> String {
+    if let Some(said) = area_note {
+        answer["area_note"] = Value::String(said);
+    }
+    answer.to_string()
 }

@@ -147,6 +147,16 @@ pub async fn read_preferences<D: Driver>(
     Ok(got)
 }
 
+/// What a trip has set out to change of the account: each value as it was
+/// found, noted before the click that changes it, so a click whose answer
+/// never comes still counts.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Touched {
+    /// The side the account was switched from.
+    pub(super) side: Option<String>,
+    pub(super) settings: BTreeMap<String, bool>,
+}
+
 /// Make the account's preferences what the area needs (`wanted`, by name;
 /// a setting it has no value for gets the recipe's `on`), changing only
 /// those that differ. Answers a note for each one changed.
@@ -172,9 +182,20 @@ pub async fn match_preferences<D: Driver>(
     wanted: &BTreeMap<String, bool>,
     timing: &Timing,
 ) -> Result<Vec<String>, String> {
+    match_preferences_noting(d, home, wanted, timing, &mut Touched::default()).await
+}
+
+/// `match_preferences` for a trip that puts back what it changed.
+pub(super) async fn match_preferences_noting<D: Driver>(
+    d: &mut D,
+    home: &Home,
+    wanted: &BTreeMap<String, bool>,
+    timing: &Timing,
+    touched: &mut Touched,
+) -> Result<Vec<String>, String> {
     let Some(prefs) = &home.menu_preferences else { return Ok(Vec::new()) };
     if prefs.read_closed {
-        return match_closed(d, home, prefs, wanted, timing).await;
+        return match_closed(d, home, prefs, wanted, timing, touched).await;
     }
     open_dialog(d, prefs, timing).await?;
 
@@ -201,7 +222,7 @@ pub async fn match_preferences<D: Driver>(
         return Ok(Vec::new());
     }
 
-    change_held(d, home, prefs, &differ, timing).await
+    change_held(d, home, prefs, &differ, timing, touched).await
 }
 
 /// Close the dialog. One that will not close would sit over the menu: the
@@ -231,6 +252,7 @@ async fn match_closed<D: Driver>(
     prefs: &MenuPreferences,
     wanted: &BTreeMap<String, bool>,
     timing: &Timing,
+    touched: &mut Touched,
 ) -> Result<Vec<String>, String> {
     let asked: Vec<_> = prefs.settings.iter().filter_map(|s| wanted.get(&s.name).map(|&want| (s, want))).collect();
     if asked.is_empty() {
@@ -247,7 +269,7 @@ async fn match_closed<D: Driver>(
         return Ok(Vec::new());
     }
     open_or_put_away(d, prefs, timing).await?;
-    change_held(d, home, prefs, &differ, timing).await
+    change_held(d, home, prefs, &differ, timing, touched).await
 }
 
 /// `open_dialog` that does not leave a half-opened one over the page.
@@ -281,9 +303,10 @@ async fn change_held<D: Driver>(
     prefs: &MenuPreferences,
     differ: &[(&super::recipe::MenuPreference, bool)],
     timing: &Timing,
+    touched: &mut Touched,
 ) -> Result<Vec<String>, String> {
     d.hold_saves(true);
-    let out = change_and_close(d, home, prefs, differ, timing).await;
+    let out = change_and_close(d, home, prefs, differ, timing, touched).await;
     d.hold_saves(false);
     out
 }
@@ -297,6 +320,7 @@ async fn change_and_close<D: Driver>(
     prefs: &MenuPreferences,
     differ: &[(&super::recipe::MenuPreference, bool)],
     timing: &Timing,
+    touched: &mut Touched,
 ) -> Result<Vec<String>, String> {
     let mut notes = Vec::new();
     let mut failed = None;
@@ -312,7 +336,9 @@ async fn change_and_close<D: Driver>(
         // Read again now the dialog is open: it may already be right.
         match control_is_on(d, &s.name, &s.control).await {
             Ok(now) if now == *want => continue,
-            Ok(_) => {}
+            Ok(now) => {
+                touched.settings.entry(s.name.clone()).or_insert(now);
+            }
             Err(e) => {
                 failed = Some(e);
                 break;
@@ -466,6 +492,17 @@ pub async fn match_mode<D: Driver>(
     wanted: Option<&str>,
     timing: &Timing,
 ) -> Result<Option<String>, ModeError> {
+    match_mode_noting(d, home, wanted, timing, &mut Touched::default()).await
+}
+
+/// `match_mode` for a trip that puts back what it changed.
+pub(super) async fn match_mode_noting<D: Driver>(
+    d: &mut D,
+    home: &Home,
+    wanted: Option<&str>,
+    timing: &Timing,
+    touched: &mut Touched,
+) -> Result<Option<String>, ModeError> {
     let Some(w) = wanted else { return Ok(None) };
     if home.modes.is_empty() {
         return Ok(None);
@@ -485,6 +522,7 @@ pub async fn match_mode<D: Driver>(
     // nothing would have it stopped by the guard: the click and the wait for
     // the new mode are the app's own requests, held for exactly that stretch
     // and given back on every way out.
+    touched.side.get_or_insert_with(|| from.clone());
     d.hold_saves(true);
     let switched = switch_and_wait(d, home, target, &from, timing).await;
     d.hold_saves(false);
@@ -517,7 +555,7 @@ async fn switch_and_wait<D: Driver>(
             return Ok(());
         }
         // A browser that stopped answering is not waited on.
-        if shown.harness {
+        if shown.harness && super::nav::dead(d).await {
             return Err(ModeError::Failed(format!("the browser did not answer while switching to {} mode", target.name)));
         }
         let back = match was {
