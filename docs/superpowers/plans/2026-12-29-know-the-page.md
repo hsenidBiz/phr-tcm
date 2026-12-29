@@ -17,12 +17,12 @@
 - `modes`: Admin, shown `a.phr-switch-mode[href*="mode=sshr"]`, switch `a.phr-switch-mode[href*="mode=ehrm"]`; Self Service the other way round. The link always offers the OTHER side.
 - `wait_while_shown`: "floor plan busy overlay", `#fp-page-busy`.
 - `close_when_shown`: "page load error", an error pop-up (4 below): `.bootbox.bootbox-alert` holding the text "while loading the page" (`has_text`), closed by its `.bootbox-accept`. The text keeps every other bootbox message, which a test may be about, untouched.
-- `home_ready`: `#pageHtmlContainer:has(> *)`, 30 s (5 below).
+- `home_ready`: `#pageHtmlContainer:has(> *), #divPageIFrame`, 30 s (5 below). Both are hidden while the page loads; the second holds a landing page shown in a frame.
 - `menu_preferences`: "Group Menu Items", control `#SectionWiseMode`, open: the toggle of the dropdown that holds `#toggleBtn`, then `#toggleBtn`; close: the button in `#preferencesOffcanvas` that dismisses it (`[data-bs-dismiss="offcanvas"]`). With the new `read_closed: true`: the control is in the page while the dialog is closed, so it is read there and the dialog is opened only to change it. When it is not in the page, nothing is read, opened or said.
 
 ### 3. An area learns its side and its menu shape
 An area with no recorded `mode` (while the recipe names modes), or no recorded value for a preference, is "not known yet". For such an area only:
-- The first go is made as the account stands: `match_preferences` must no longer apply the recipe's `on` to a `read_closed` preference the area has no value for.
+- The first go is made as the account stands: `match_mode` runs before `match_preferences` (the grouping control exists only on the Admin side), and `match_preferences` must no longer apply the recipe's `on` to a `read_closed` preference the area has no value for.
 - When a go fails because a click found nothing or the path ended on another address, the go after the home reload is made with the unknown setting the other way round; then the other side; then both. At most four goes in all, each different, none for a harness failure or a stop. An area with everything known keeps today's two goes exactly.
 - The go that arrives decides: the side and the preferences in force are read (one look each) and saved with the area, once, under the nav file's own write path, only if the area still has no value and its clicks are unchanged. Any run, watched run, replay or discovery trip may teach it.
 - When no go arrives, the account's grouping and side are put back as they were, and the failure is the first go's.
@@ -36,7 +36,7 @@ An area with no recorded `mode` (while the recipe names modes), or no recorded v
 - An action aimed at the pop-up itself (its close control, or anything inside it) leaves it alone.
 
 ### 5. The home page's late content
-`home_ready: { shown, within_ms }`: before the first click of a trip that starts on the home page, wait for `shown`, at most `within_ms`. Never a failure: when the time is up the trip goes on, with one log line. Not waited for in a mode other than the first the recipe names (Self Service never loads it), nor twice for one page load. A stop is heard at every look.
+`home_ready: { shown, within_ms }`: before the first click of a trip that starts on the home page, wait for `shown`, at most `within_ms`. Never a failure: when the time is up the trip goes on, with one log line. Waited for on both sides (Self Service draws its widgets into the same place). It ends at once when a listed `error` pop-up shows: a home page that failed to load never gets its content. Any visible match will do, not exactly one. Never twice for one page load. A stop is heard at every look.
 
 ## Global constraints
 - No new DELETE or PUT. No address, login, password, typed value or page text in a sentence, log line or saved file; a pop-up is named by the recipe's name for it.
@@ -57,7 +57,7 @@ Files: `autorun/recipe.rs`, `builtin_recipe.json`, `autorun/menu_setup.rs` (`rea
 
 ### Task 2: pop-ups and late home content
 Files: `autorun/popups.rs`, new `autorun/home_ready.rs`, `autorun/nav.rs`, `autorun/signin.rs`, `autorun/runner.rs`, `autorun/mod.rs`, `replay.rs`, `report.rs`, `src/screens/AutoRun/` (a badge beside `BuiltBadge`), tests.
-- [ ] Failing tests: three error messages in a row all closed and counted; the sixth left and said; a cookie banner still tried once; an action inside the message leaves it; a message over a menu click is closed and the trip arrives; one closed during sign-in, trip or step is on the record, the badge and the report; late content waited for, its absence costing only the limit once and never failing; not waited for in Self Service; a stop heard.
+- [ ] Failing tests: three error messages in a row all closed and counted; the sixth left and said; a cookie banner still tried once; an action inside the message leaves it; a message over a menu click is closed and the trip arrives; one closed during sign-in, trip or step is on the record, the badge and the report; late content waited for, its absence costing only the limit once and never failing; waited for on both sides; ended at once by an error message; a stop heard.
 - [ ] Implement 4 and 5. Focused modules, vitest AutoRun and ui-consistency pass; commit.
 
 ### Task 3: areas learn

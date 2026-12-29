@@ -35,7 +35,7 @@
       "shown": { "css": "a.phr-switch-mode[href*=\"mode=ehrm\"]" },
       "switch": { "css": "a.phr-switch-mode[href*=\"mode=sshr\"]" } }
   ],
-  "home_ready": { "shown": { "css": "#pageHtmlContainer:has(> *)" }, "within_ms": 30000 },
+  "home_ready": { "shown": { "css": "#pageHtmlContainer:has(> *), #divPageIFrame" }, "within_ms": 30000 },
   "menu_preferences": {
     "open": [ { "css": ".dropdown:has(#toggleBtn) [data-bs-toggle=\"dropdown\"]" }, { "css": "#toggleBtn" } ],
     "close": { "css": "#preferencesOffcanvas [data-bs-dismiss=\"offcanvas\"]" },
