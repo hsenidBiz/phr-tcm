@@ -51,8 +51,8 @@ export const pullRequests: Screen = {
       id: PIPELINE,
       route: [
         ...OPEN_HISTORY,
-        { click: { text: "demo-web 2026.7.25-03" } },
-        { click: { role: "treeitem", name: "demo-web 2026.7.24-12" } },
+        { click: { text: "portal-web 2026.7.25-03" } },
+        { click: { role: "treeitem", name: "portal-web 2026.7.24-12" } },
         { waitFor: { role: "region", name: "Run details" } },
       ],
       alt: "The pipeline history of a pull request, with one run's details",
@@ -305,7 +305,7 @@ export const pullRequests: Screen = {
       id: "run",
       shot: PIPELINE,
       group: "pipeline",
-      locate: { role: "treeitem", name: "demo-web 2026.7.25-03" },
+      locate: { role: "treeitem", name: "portal-web 2026.7.25-03" },
       name: "Run",
       does:
         "One run, newest first, with its stages, jobs and steps under it. The dot shows how each one went, and the time beside it how long it took. " +
