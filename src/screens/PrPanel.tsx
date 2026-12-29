@@ -510,6 +510,10 @@ function PrRow({
     },
     enabled: open && Boolean(org && project),
     staleTime: finalized ? Infinity : 60_000,
+    // While the pipeline window is open on a run still going, read it again,
+    // so its steps move on and end there.
+    refetchInterval: (query) =>
+      showPipeline && query.state.data?.some((b) => b.status !== "completed") ? 15_000 : false,
     retry: false,
   });
   return (
