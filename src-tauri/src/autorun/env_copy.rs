@@ -1008,7 +1008,8 @@ struct ImportGather {
     differ: Vec<(crate::autorun::CaseScript, Option<String>)>,
 }
 
-/// A script without the assistant's marks, which never travel, and without
+/// A script without the assistant's marks, which never travel, without its
+/// test case's hashes, which are no edit, and without
 /// its save time, which every save restamps: so a script imported before
 /// compares as the same, not as different.
 fn without_marks(mut s: crate::autorun::CaseScript) -> crate::autorun::CaseScript {
@@ -1016,6 +1017,7 @@ fn without_marks(mut s: crate::autorun::CaseScript) -> crate::autorun::CaseScrip
     s.cleared_defect = None;
     s.flaky = None;
     s.saved_at = None;
+    s.written_for = None;
     s
 }
 
@@ -1050,13 +1052,19 @@ fn gather_import(from: &Path, target: &Path) -> Result<ImportGather, String> {
             continue;
         };
         seen.push(script.case_id);
-        let script = without_marks(script);
+        // What the script was written for travels with it: for one from
+        // before the hashes, the time it was written.
+        let written =
+            script.written_for.clone().or_else(|| script.saved_at.clone().map(super::case_change::WrittenFor::unread));
+        let mut script = without_marks(script);
+        let compared = script.clone();
+        script.written_for = written;
         match store::load_script(target, script.case_id) {
             Ok(None) => {
                 plan.new.push(script.case_id);
                 new.push(script);
             }
-            Ok(Some(have)) if same(&without_marks(have.clone()), &script) => plan.same.push(script.case_id),
+            Ok(Some(have)) if same(&without_marks(have.clone()), &compared) => plan.same.push(script.case_id),
             // A script here that cannot be read counts as different: a
             // replace keeps it aside rather than losing it.
             _ => {

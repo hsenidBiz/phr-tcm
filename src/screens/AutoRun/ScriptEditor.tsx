@@ -324,7 +324,7 @@ function ScriptEditorBody({
       ...(existing.data?.ignore_page_errors?.length ? { ignore_page_errors: existing.data.ignore_page_errors } : {}),
       // Kept records the case needs are the assistant's to declare; the editor carries them through.
       ...(keptNeeds.length ? { needs_records: keptNeeds } : {}),
-    }, setUpIn());
+    }, null, setUpIn());
     if (r.status === "error") {
       toast.error(`Could not save the script: ${r.error}`);
       return;

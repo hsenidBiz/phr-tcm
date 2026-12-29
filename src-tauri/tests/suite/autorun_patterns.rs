@@ -59,12 +59,12 @@ fn script(case_id: i32, step_number: i32, action: Action) -> CaseScript {
         needs_state: Default::default(),
         saved_at: None,
         fail_on_unexpected_dialog: false,
-        page_errors: None, ignore_page_errors: vec![], organization: None, project: None, checked: false, checks: 0, given_up: Vec::new(), unfired_guards: Vec::new(), cleared_defect: None, flaky: None, cleanup: Vec::new(),
+        page_errors: None, ignore_page_errors: vec![], organization: None, project: None, checked: false, checks: 0, given_up: Vec::new(), unfired_guards: Vec::new(), cleared_defect: None, written_for: None, flaky: None, cleanup: Vec::new(),
     }
 }
 
 fn run(cases: Vec<CaseRecord>) -> LocalRun {
-    LocalRun { video_unavailable: false, suite: None, id: "run-1".into(), pbi_id: 1, started_at: "1".into(), cases, mode: "unattended".into(), published: None, environment: None, resets: vec![], network_pauses: vec![] }
+    LocalRun { video_unavailable: false, changed_cases: vec![], suite: None, id: "run-1".into(), pbi_id: 1, started_at: "1".into(), cases, mode: "unattended".into(), published: None, environment: None, resets: vec![], network_pauses: vec![] }
 }
 
 /// Every sentence here is the driver's own wording, the way a run file

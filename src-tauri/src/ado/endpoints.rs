@@ -1253,23 +1253,7 @@ impl AdoClient {
         if ids.is_empty() {
             return Ok(vec![]);
         }
-        let mut field_list = vec![
-            "System.Id",
-            "System.Title",
-            "System.Tags",
-            "Microsoft.VSTS.TCM.AutomationStatus",
-            "Microsoft.VSTS.TCM.Steps",
-            "Microsoft.VSTS.Common.Priority",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect::<Vec<_>>();
-        if let Some(m) = module_ref {
-            field_list.push(m.to_string());
-        }
-        if let Some(p) = preconditions_ref {
-            field_list.push(p.to_string());
-        }
+        let fields = full_case_fields(module_ref, preconditions_ref);
 
         let mut cases = Vec::with_capacity(ids.len());
         let urls: Vec<String> = ids.chunks(Self::WORKITEM_BATCH_SIZE)
@@ -1284,44 +1268,42 @@ impl AdoClient {
                     self.base_url,
                     organization,
                     ids_csv,
-                    field_list.join(",")
+                    fields
                 )
             })
             .collect();
         for fetched in self.get_json_all(urls).await? {
             for w in fetched["value"].as_array().cloned().unwrap_or_default() {
-                let f = &w["fields"];
-                let str_of = |key: &str| f[key].as_str().unwrap_or_default().to_string();
-                let steps_xml = str_of("Microsoft.VSTS.TCM.Steps");
-                // Both readings from one parse of the field.
-                let (steps, legacy) = crate::steps_xml::parse_steps_readings(&steps_xml);
-                let preconditions_stored = preconditions_ref.map(|p| super::StoredText {
-                    value: str_of(p),
-                    markdown: stores_markdown(&w, p),
-                });
-                let (preconditions, preconditions_legacy) = prereq_readings(preconditions_stored.as_ref());
-                cases.push(TestCaseFull {
-                    id: w["id"].as_i64().unwrap_or_default() as i32,
-                    title: str_of("System.Title"),
-                    tags: str_of("System.Tags"),
-                    automation_status: {
-                        let s = str_of("Microsoft.VSTS.TCM.AutomationStatus");
-                        if s.is_empty() { "Not Automated".to_string() } else { s }
-                    },
-                    priority: parse_priority(&f["Microsoft.VSTS.Common.Priority"]),
-                    steps_legacy: (legacy != steps).then_some(legacy),
-                    steps,
-                    step_ids: crate::steps_xml::parse_step_ids(&steps_xml),
-                    steps_xml,
-                    module_value: module_ref.map(str_of).unwrap_or_default(),
-                    preconditions,
-                    preconditions_legacy,
-                    preconditions_stored,
-                    attachments_read: false,
-                });
+                cases.push(case_from_row(&w, module_ref, preconditions_ref));
             }
         }
         Ok(cases)
+    }
+
+    /// One test case as it read at `as_of` (`applog::iso_stamp` form), read
+    /// only. `None` when Azure DevOps has nothing for it then.
+    pub async fn get_test_case_as_of(
+        &self,
+        organization: &str,
+        id: i32,
+        as_of: &str,
+        preconditions_ref: Option<&str>,
+    ) -> Result<Option<TestCaseFull>, AdoError> {
+        let url = format!(
+            "{}/{}/_apis/wit/workitems?ids={id}&fields={}&asOf={}&api-version=7.1",
+            self.base_url,
+            percent_encode_segment(organization),
+            full_case_fields(None, preconditions_ref),
+            percent_encode_segment(as_of)
+        );
+        match self.get_json(url).await {
+            Ok(data) => Ok(data["value"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|w| w["id"].as_i64() == Some(i64::from(id))))
+                .map(|w| case_from_row(w, None, preconditions_ref))),
+            Err(AdoError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// The text of each of `ids` and the project it is in, read only. An id
@@ -1938,6 +1920,54 @@ fn query_value(query: &str, key: &str) -> Option<String> {
         let (k, v) = pair.split_once('=')?;
         k.eq_ignore_ascii_case(key).then(|| percent_decode(v))
     })
+}
+
+/// The fields a full test case is read with.
+fn full_case_fields(module_ref: Option<&str>, preconditions_ref: Option<&str>) -> String {
+    [
+        "System.Id",
+        "System.Title",
+        "System.Tags",
+        "Microsoft.VSTS.TCM.AutomationStatus",
+        "Microsoft.VSTS.TCM.Steps",
+        "Microsoft.VSTS.Common.Priority",
+    ]
+    .into_iter()
+    .chain(module_ref)
+    .chain(preconditions_ref)
+    .collect::<Vec<_>>()
+    .join(",")
+}
+
+/// One row of a work items read as a full test case.
+fn case_from_row(w: &serde_json::Value, module_ref: Option<&str>, preconditions_ref: Option<&str>) -> TestCaseFull {
+    let f = &w["fields"];
+    let str_of = |key: &str| f[key].as_str().unwrap_or_default().to_string();
+    let steps_xml = str_of("Microsoft.VSTS.TCM.Steps");
+    // Both readings from one parse of the field.
+    let (steps, legacy) = crate::steps_xml::parse_steps_readings(&steps_xml);
+    let preconditions_stored =
+        preconditions_ref.map(|p| super::StoredText { value: str_of(p), markdown: stores_markdown(w, p) });
+    let (preconditions, preconditions_legacy) = prereq_readings(preconditions_stored.as_ref());
+    TestCaseFull {
+        id: w["id"].as_i64().unwrap_or_default() as i32,
+        title: str_of("System.Title"),
+        tags: str_of("System.Tags"),
+        automation_status: {
+            let s = str_of("Microsoft.VSTS.TCM.AutomationStatus");
+            if s.is_empty() { "Not Automated".to_string() } else { s }
+        },
+        priority: parse_priority(&f["Microsoft.VSTS.Common.Priority"]),
+        steps_legacy: (legacy != steps).then_some(legacy),
+        steps,
+        step_ids: crate::steps_xml::parse_step_ids(&steps_xml),
+        steps_xml,
+        module_value: module_ref.map(str_of).unwrap_or_default(),
+        preconditions,
+        preconditions_legacy,
+        preconditions_stored,
+        attachments_read: false,
+    }
 }
 
 pub(crate) fn percent_encode_segment(s: &str) -> String {

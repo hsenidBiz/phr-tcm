@@ -1,6 +1,7 @@
 //! Scripts and runs on disk, under the app's own data directory.
 
 use super::slots::SlotNo;
+use super::case_change::WrittenFor;
 use super::{unchecked, CaseScript, ClearedDefect, FlakyMark, LocalRun, RunScope, StepScript, SuspectedDefect, Unchecked, UncheckedItem};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -717,14 +718,16 @@ pub fn save_scripts_checked(
 }
 
 /// A token for one version of a script, to tell whether it changed between
-/// a read and a write: its whole content, except the two defect marks,
+/// a read and a write: its whole content, except the hashes of its test case
+/// (filled in after a save, never an edit) and the two defect marks,
 /// which a bundle write re-reads from disk anyway (so a mark set meanwhile
 /// is kept and is no reason to refuse). Not just `saved_at`: that is whole
 /// seconds, and a run's outcome flips `checked` without moving it. In
 /// memory only, never stored: equal only within one build of the app.
 pub fn script_version(script: &CaseScript) -> String {
     use std::hash::{Hash, Hasher};
-    let whole = CaseScript { suspected_defect: None, cleared_defect: None, flaky: None, ..script.clone() };
+    let whole =
+        CaseScript { suspected_defect: None, cleared_defect: None, flaky: None, written_for: None, ..script.clone() };
     let json = serde_json::to_string(&whole).unwrap_or_default();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     json.hash(&mut hasher);
@@ -819,6 +822,9 @@ fn write_scripts_held(
             cleared_defect: cleared_on_disk(root, sc.case_id),
             flaky: flaky_on_disk(root, sc.case_id),
             saved_at: Some(saved_at.clone()),
+            // A script from before the hashes keeps the time it was written,
+            // so a move or a re-save never asks as of the move.
+            written_for: sc.written_for.clone().or_else(|| sc.saved_at.clone().map(WrittenFor::unread)),
             ..sc.clone()
         };
         let json = serde_json::to_string_pretty(&kept).map_err(|e| SaveScriptsError::Io(e.to_string()))?;
@@ -872,6 +878,29 @@ pub fn set_suspected_defect(root: &Path, case_id: i32, mark: Option<SuspectedDef
     }
     script.suspected_defect = mark;
     write_script(root, &script)
+}
+
+/// Change only the hashes a case's script keeps of its test case. With
+/// `fill` (an older script's, read as of when it was written) nothing is
+/// written over hashes that are already known, or when the script on disk was
+/// written at another time than the one asked for. False when nothing was
+/// written, a case with no script included.
+pub fn set_written_for(root: &Path, case_id: i32, written: WrittenFor, fill: bool) -> Result<bool, String> {
+    let _held = scripts_lock();
+    let Some(mut script) = load_script(root, case_id)? else { return Ok(false) };
+    if fill {
+        let on_disk = script.written_for.as_ref();
+        let as_of = on_disk.map(|w| &w.as_of).or(script.saved_at.as_ref());
+        if on_disk.is_some_and(|w| w.known().is_some()) || as_of != Some(&written.as_of) {
+            return Ok(false);
+        }
+    }
+    if script.written_for.as_ref() == Some(&written) {
+        return Ok(false);
+    }
+    script.written_for = Some(written);
+    write_script(root, &script)?;
+    Ok(true)
 }
 
 /// Set or clear the person's flaky mark on a case's script. Touches nothing else, `saved_at` least of all.
