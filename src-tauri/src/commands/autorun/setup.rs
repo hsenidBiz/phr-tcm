@@ -46,7 +46,7 @@ pub async fn auto_run_check_preconditions(
     }
     // Not held over the start, which needs it (`make_way_for_setup`): an
     // environment switch is refused while it prepares.
-    let _preparing = crate::autorun::case_start::Preparing::begin();
+    let preparing = crate::autorun::case_start::Preparing::begin()?;
     drop(slot);
     let secrets = std::sync::Arc::clone(&app.state::<crate::db::DbSecrets>().0);
     let mut browsers = crate::commands::autorun_replay::RealBrowsers::new(
@@ -62,6 +62,7 @@ pub async fn auto_run_check_preconditions(
         &project,
         case_id,
         &timing,
+        preparing.cancel(),
         crate::api_templates::runner::RUN_LIMIT,
         &crate::api_templates::runner::RETRY_PAUSES,
     )
@@ -104,6 +105,7 @@ pub async fn supervised_setup<B: crate::autorun::replay::Browsers, D: crate::api
     project: &str,
     case_id: i32,
     timing: &crate::browser::timing::Timing,
+    cancel: &std::sync::atomic::AtomicBool,
     limit: std::time::Duration,
     retry_pauses: &[std::time::Duration],
 ) -> crate::autorun::preconditions::PreconditionCheck {
@@ -115,6 +117,7 @@ pub async fn supervised_setup<B: crate::autorun::replay::Browsers, D: crate::api
         project,
         case_id,
         timing,
+        cancel,
         &mut |key: String| make_way_for_setup(key, timing),
         limit,
         retry_pauses,

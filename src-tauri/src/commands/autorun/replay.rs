@@ -27,11 +27,12 @@ pub async fn auto_run_replay_to_step(
     let req = crate::autorun::replay_to::ReplayRequest { case_id, step, db_read_access };
     // The person's own replay, as their own step: it may lift an earlier
     // case's guard. The tabs its steps ran in go to the pane beside them.
-    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment)).await?;
+    let mut built = Vec::new();
+    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment), &mut built).await?;
     // The clean-up named as such: noted by this replay's steps.
     let cleanup = crate::autorun::replay_to::cleanup_at();
     let answer = crate::autorun::replay_to::ReplayAnswer::with_tabs(end, tabs, cleanup);
-    Ok(answer.with_built(crate::autorun::replay_to::state(SlotNo::MAIN).built()))
+    Ok(answer.with_built(built))
 }
 
 /// Who asked for a replay to a step, which decides two rules.
@@ -92,7 +93,8 @@ impl ReplayBy {
 /// ended, if any. With the end come the tabs its steps ran in outside
 /// `main` (`replay_to_traced`), and, last, what it made of a browser
 /// already signed in as the case's account (`replay_to_traced`'s `reuse`).
-/// `Err` is a browser that would not open. `holder` is the assistant whose
+/// `built` is filled with what the replay built before its case. `Err` is a
+/// browser that would not open. `holder` is the assistant whose
 /// call it is, if it is one: its binding of slot `n` is kept through ending a
 /// discovery, letting a gone browser go and opening the browser the replay
 /// uses, so no other assistant's call can take the slot in between. The
@@ -106,6 +108,7 @@ pub(crate) async fn replay_supervised(
     by: ReplayBy,
     holder: Option<&crate::autorun::agents::AgentKey>,
     set_up_in: Option<&str>,
+    built: &mut Vec<String>,
 ) -> Result<
     (
         crate::autorun::replay_to::ReplayEnd,
@@ -351,6 +354,8 @@ pub(crate) async fn replay_supervised(
             .await
         }
     };
+    // Read while the claim is held; a replay refused at it leaves this empty.
+    *built = _one.built();
     // An assistant's replay that reached its step leaves its stand, for its
     // next replay of this case to carry on from; any other end leaves none.
     session.replay_stand = match (&end, &saved) {

@@ -5,7 +5,8 @@
 
 use super::needs_build::{MayBuild, MUST_NOT_SAVE};
 use super::CaseScript;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A case that must not save builds nothing: one its script marks
 /// `no_save`, or one started in a browser a no-save guard the start may not
@@ -46,27 +47,54 @@ impl Built {
     }
 }
 
-/// How many watched starts are preparing.
-static PREPARING: AtomicUsize = AtomicUsize::new(0);
+/// Said when a watched start is asked for while an earlier one has not
+/// finished. The pane knows it by these words
+/// (`src/screens/AutoRun/RunPane.tsx`, `STILL_PREPARING`).
+pub const STILL_PREPARING: &str = "the last case is still being prepared - wait a moment and start again";
+
+/// The stop flag of the watched start that is preparing, `None` while none is.
+static PREPARING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+
+fn preparing() -> MutexGuard<'static, Option<Arc<AtomicBool>>> {
+    PREPARING.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Held while a watched start looks for and builds a case's data. It holds
 /// no browser's lock then, so this is what refuses an environment switch
-/// (`commands::environments::refuse_switch`).
-pub struct Preparing(());
+/// (`commands::environments::refuse_switch`), and a second start. Each start
+/// has its own stop flag, so no later start undoes a Stop.
+pub struct Preparing(Arc<AtomicBool>);
 
 impl Preparing {
-    pub fn begin() -> Preparing {
-        PREPARING.fetch_add(1, Ordering::SeqCst);
-        Preparing(())
+    pub fn begin() -> Result<Preparing, String> {
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut going = preparing();
+        if going.is_some() {
+            return Err(STILL_PREPARING.to_string());
+        }
+        *going = Some(flag.clone());
+        Ok(Preparing(flag))
+    }
+
+    /// This start's stop.
+    pub fn cancel(&self) -> &AtomicBool {
+        &self.0
     }
 
     pub fn is_going() -> bool {
-        PREPARING.load(Ordering::SeqCst) > 0
+        preparing().is_some()
     }
 }
 
 impl Drop for Preparing {
     fn drop(&mut self) {
-        PREPARING.fetch_sub(1, Ordering::SeqCst);
+        *preparing() = None;
+    }
+}
+
+/// Asks the watched start that is preparing, if any, to stop.
+pub fn stop_preparing() {
+    if let Some(flag) = preparing().as_ref() {
+        flag.store(true, Ordering::SeqCst);
     }
 }

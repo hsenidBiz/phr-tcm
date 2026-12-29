@@ -1053,9 +1053,10 @@ async fn close_answers_at_once_and_stops_a_running_setup() {
     let mut r = hanging_setup();
     let root = r.root.path().to_path_buf();
     let timing = quick();
+    let preparing = v2_lib::autorun::case_start::Preparing::begin().unwrap();
     let began = Instant::now();
     let (blocked, closed_in) = tokio::join!(
-        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
+        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, preparing.cancel(), SHORT_STEP, &QUICK_PAUSES),
         async {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             let at = Instant::now();
@@ -1067,7 +1068,7 @@ async fn close_answers_at_once_and_stops_a_running_setup() {
         }
     );
     assert!(closed_in < std::time::Duration::from_millis(300), "{closed_in:?}");
-    assert_eq!(blocked.blocked.as_deref(), Some("setup failed: the run was stopped"));
+    assert!(blocked.stopped && blocked.blocked.is_none(), "{blocked:?}");
     assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
     assert_eq!((r.browsers.opened, r.browsers.closed), (1, 1), "the setup's browser is closed");
 }
@@ -1083,8 +1084,9 @@ async fn the_supervised_browser_question_is_answered_during_a_setup() {
     let mut r = hanging_setup();
     let root = r.root.path().to_path_buf();
     let timing = quick();
+    let preparing = v2_lib::autorun::case_start::Preparing::begin().unwrap();
     let (blocked, open) = tokio::join!(
-        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
+        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, preparing.cancel(), SHORT_STEP, &QUICK_PAUSES),
         async {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             tokio::time::timeout(std::time::Duration::from_millis(300), supervised_session_is_open())
@@ -1800,7 +1802,7 @@ async fn each_build_looks_again_once_it_holds_the_slot() {
     let _slot = crate::serial::api_template_run();
     let _act = crate::serial::activity_log();
     for built_elsewhere in [true, false] {
-        let r = build_rig(vec![the_cycle()]);
+        let r = build_rig(vec![the_cycle(), answer(200, json!({ "cycleId": 275, "cycleName": "AUTOTEST cycle" }))]);
         let root = r.root.path().to_path_buf();
         fixture_store::save(&root, ORG, PROJECT, &fixture("zz")).unwrap();
         let mut b = pool(&r, 2);
@@ -2121,4 +2123,78 @@ async fn a_stopped_setup_waiting_for_its_account_keeps_its_sentence() {
     assert_eq!(got.map(|p| p.script).map_err(|not| not.why), Err("setup failed: the run was stopped".to_string()));
     assert_eq!(own_here(&r), Here::Unconfirmed, "a stop says nothing about the fixture");
     drop(held);
+}
+
+/// A shared fixture never built is built by each of the three starts, and
+/// each says so.
+#[tokio::test]
+async fn each_start_builds_a_shared_fixture_and_names_it() {
+    let _claims = crate::serial::autorun();
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let _leases = crate::serial::account_leases();
+    let named = vec!["Fixture shared".to_string()];
+    let ready = |case_id: i32| {
+        let r = build_rig(vec![the_cycle(), answer(200, json!({ "cycleId": 275, "cycleName": "AUTOTEST cycle" }))]);
+        let sc = admin_case(r.root.path(), case_id, json!([
+            { "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}")] },
+            { "step_number": 2, "actions": [check("{{fixture.shared.cycle_id}}")] }
+        ]));
+        store::save_script(r.root.path(), &sc).unwrap();
+        r
+    };
+
+    // Unattended.
+    let r = ready(31);
+    let mut b = pool(&r, 2);
+    let mut run = v2_lib::autorun::LocalRun {
+        video_unavailable: false,
+        changed_cases: vec![],
+        suite: None,
+        id: "run-shared".into(),
+        pbi_id: 42,
+        started_at: "1700000000000".into(),
+        cases: vec![],
+        mode: "unattended".into(),
+        published: None,
+        environment: None,
+        resets: vec![],
+        network_pauses: vec![],
+    };
+    let cases = [(31, "case 31".to_string())];
+    v2_lib::autorun::replay::run_selection(&mut b, r.root.path(), ORG, PROJECT, &mut run, &cases, &quick(), &NO_STOP, &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!(run.cases[0].built, named, "{:?}", run.cases[0]);
+
+    // Watched.
+    let r = ready(32);
+    let mut b = pool(&r, 1);
+    let check = v2_lib::commands::autorun::supervised_setup(
+        &mut b,
+        || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff },
+        r.root.path(),
+        ORG,
+        PROJECT,
+        32,
+        &quick(),
+        &NO_STOP,
+        SHORT_STEP,
+        &QUICK_PAUSES,
+    )
+    .await;
+    assert_eq!(check.built, named, "{check:?}");
+
+    // Replay to a step.
+    let r = ready(33);
+    let mut b = pool(&r, 1);
+    let (mut d, _app) = common::menu_app(&[("link", "Leave", "/hr/leave")], "/hr/home/index", 0);
+    let request = ReplayRequest { case_id: 33, step: 2, db_read_access: false };
+    let (mut account, mut held, mut guarded, state) = (None, Held::supervised(), None, ReplayState::new());
+    let end = replay_to_checked(
+        &mut d, &mut b, r.root.path(), ORG, PROJECT, &request, &mut account, &mut held, &mut guarded, true, &quick(),
+        &state, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, |_, _| {},
+    )
+    .await;
+    assert_eq!(state.built(), named, "{end:?}");
 }

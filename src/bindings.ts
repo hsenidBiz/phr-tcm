@@ -7512,6 +7512,11 @@ export type PreconditionCheck_Deserialize = {
 	 *  ran (`needs_build`), by name.
 	 */
 	built?: string[],
+	/**
+	 *  The watched start was stopped (Close, Release) before it finished:
+	 *  the case is not Blocked, and nothing is said of it.
+	 */
+	stopped?: boolean,
 };
 
 /**  What the check before a case's sign-in decided. */
@@ -7525,6 +7530,11 @@ export type PreconditionCheck_Serialize = {
 	 *  ran (`needs_build`), by name.
 	 */
 	built?: string[],
+	/**
+	 *  The watched start was stopped (Close, Release) before it finished:
+	 *  the case is not Blocked, and nothing is said of it.
+	 */
+	stopped?: boolean,
 };
 
 /**  What a repair's precondition edit does to one precondition. */

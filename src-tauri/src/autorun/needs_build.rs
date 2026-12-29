@@ -218,9 +218,15 @@ pub async fn ready_case<B: Browsers, D: StageDb, W: MakeWay>(
         .await;
         match left {
             Left::Tried(attempt) => {
+                // Whether the setup's actions made the record, stop or no stop.
+                let good = attempt.started && attempt.failed.is_none();
                 let ran = settle(&looking, root, env, script.case_id, saved, attempt, memory, cancel).await;
                 // A stop is nobody's failure: nothing about it is remembered.
+                // What was built is still named.
                 if cancel.load(Ordering::SeqCst) {
+                    if good {
+                        check.built.push(saved.name.clone());
+                    }
                     return block(check, records, STOPPED.to_string());
                 }
                 match ran {

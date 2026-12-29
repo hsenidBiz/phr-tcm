@@ -304,41 +304,6 @@ pub async fn check_case_needs_in<D: StageDb>(
     }
 }
 
-/// A script's preconditions, then its needed records: what the run asks
-/// before the case signs in. The first that blocks decides; the notices of
-/// both are kept.
-pub async fn check_script_case<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    script: &CaseScript,
-) -> PreconditionCheck {
-    check_script_case_in(db, root, org, project, script, &RunMemory::default()).await
-}
-
-/// [`check_script_case`] inside a run, sharing the run's `RunMemory`.
-pub async fn check_script_case_in<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    script: &CaseScript,
-    memory: &RunMemory,
-) -> PreconditionCheck {
-    let mut checked = super::preconditions::check_case(db, root, org, project, &script.preconditions).await;
-    if checked.blocked.is_some() {
-        return checked;
-    }
-    let needs = check_case_needs_in(db, root, org, project, &script.needs_records, memory).await;
-    checked.blocked = needs.blocked;
-    checked.notice = match (checked.notice, needs.notice) {
-        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
-        (a, b) => a.or(b),
-    };
-    checked
-}
-
 /// How many cases a refusal names before it says how many more.
 const CASES_SHOWN: usize = 5;
 

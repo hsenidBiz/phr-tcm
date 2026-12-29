@@ -567,6 +567,20 @@ fn a_case_with_a_notice_shows_it_in_its_section() {
     assert!(!section_of(&html, 201).contains("Notice"));
 }
 
+#[test]
+fn a_case_says_what_was_built_before_it_ran() {
+    let mut run = run_of(SHOT);
+    run.cases[3].built = vec!["Rating scale".into(), "Band <b>".into()];
+    run.cases[0].built = Vec::new();
+    let html = build(&run, &[script_201()], "x", &all_shots);
+    let section = section_of(&html, 204);
+    assert!(
+        section.contains("<p><strong>Built before the run:</strong> Rating scale, Band &lt;b&gt;</p>"),
+        "{section}"
+    );
+    assert!(!section_of(&html, 201).contains("Built before the run"));
+}
+
 /// `run_of`, with case 201's step 1 and step 2 each saving a file, and a
 /// name a page could have made hostile on case 204.
 fn run_with_downloads() -> LocalRun {

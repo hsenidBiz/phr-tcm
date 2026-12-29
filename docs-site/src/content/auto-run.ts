@@ -704,7 +704,7 @@ export const autoRun: Screen = {
       name: "Run step N",
       does:
         "Does that step's actions in the browser and lists what each one did. A failed action is shown in red, with **Screenshot** when the browser took one. Run the steps in order, and look at the browser as they run. " +
-        "Before step 1 the window says **Checking the preconditions** when the script has some, and lists **Going to the area** when the script starts in an area. " +
+        "Before step 1 the window says **Checking and preparing the data this case needs** when the script has preconditions or data to prepare, and Save waits until it is done, and lists **Going to the area** when the script starts in an area. " +
         "When you replay a failed case from Past runs or its review, the window reads **replaying step 2 of 3** with **Stop replay**, then marks the steps the replay ran **replayed** and the one to do next **next**.",
     },
     {

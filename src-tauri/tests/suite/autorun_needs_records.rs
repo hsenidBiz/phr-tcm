@@ -231,7 +231,7 @@ async fn watched(
 ) -> v2_lib::autorun::preconditions::PreconditionCheck {
     let mut browsers = v2_lib::autorun::setup::NoBrowsers::<crate::common::ScriptedDriver>::default();
     v2_lib::commands::autorun::supervised_setup(
-        &mut browsers, db, root, "acme", "Web", 7, &crate::common::quick(), std::time::Duration::from_secs(1), &[],
+        &mut browsers, db, root, "acme", "Web", 7, &crate::common::quick(), &std::sync::atomic::AtomicBool::new(false), std::time::Duration::from_secs(1), &[],
     )
     .await
 }

@@ -259,12 +259,9 @@ impl ReplayAnswer {
         ReplayAnswer { end, sentence, tabs, built: Vec::new() }
     }
 
-    /// With what the replay built. A refused replay built nothing: the names
-    /// the slot holds then are another replay's.
+    /// With what the replay built (`OneReplay::built`), however it ended.
     pub fn with_built(mut self, names: Vec<String>) -> Self {
-        if !matches!(self.end, ReplayEnd::Refused(_)) {
-            self.built = names;
-        }
+        self.built = names;
         self
     }
 }
@@ -487,6 +484,12 @@ pub fn stopped_on_request(case_id: i32, at: i32, action: usize, inside: bool, cl
 pub struct OneReplay(SlotNo);
 
 impl OneReplay {
+    /// What this replay built before its case. Only its own claim can ask:
+    /// once it is let go the slot's list is the next replay's.
+    pub fn built(&self) -> Vec<String> {
+        state(self.0).built()
+    }
+
     /// The person's replay (Replay to step in the pane) takes the main slot.
     pub fn claim() -> Result<OneReplay, String> {
         Self::claim_as(SlotNo::MAIN, PERSON)

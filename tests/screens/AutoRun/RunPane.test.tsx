@@ -678,6 +678,10 @@ test.each([
     "a shared fixture",
     { steps: [{ step_number: 1, actions: [{ kind: "check_text", value: "{{fixture.shared.cycle_id}}" }] }] },
   ],
+  [
+    "a shared fixture written with spaces",
+    { steps: [{ step_number: 1, actions: [{ kind: "check_text", value: "{{ fixture.shared.cycle_id }}" }] }] },
+  ],
 ])("a case with only %s is prepared before its sign-in, so its data can be built", async (_what, script) => {
   const seen: string[] = [];
   mockIPC((cmd) => {
@@ -692,6 +696,111 @@ test.each([
   expect(await screen.findByText("signed in as HR Admin from a saved session")).toBeInTheDocument();
   expect(seen).toContain("auto_run_check_preconditions");
   expect(screen.getByText("Built before the run: Rating scale")).toBeInTheDocument();
+});
+
+/** A case with preconditions whose start answers only when `answer` is
+ * called, or fails with `reject`. */
+function mockHeldStart() {
+  const asked: unknown[] = [];
+  const seen: string[] = [];
+  const saved: { cases: Record<string, unknown>[] }[] = [];
+  let answer: (v: unknown) => void = () => {};
+  let reject: (e: unknown) => void = () => {};
+  mockIPC((cmd, args) => {
+    seen.push(cmd);
+    if (cmd === "auto_run_load_script") {
+      const id = (args as { caseId: number }).caseId;
+      return id === 1
+        ? { case_id: 1, title: "s", steps: STEPS, account: "hr.admin", preconditions: [{ flow: "f", stage: "s", value: 1 }] }
+        : { case_id: id, title: "s", steps: STEPS, account: "hr.admin" };
+    }
+    if (cmd === "auto_run_check_preconditions")
+      return new Promise((ok, no) => {
+        answer = ok;
+        reject = no;
+      });
+    if (cmd === "auto_run_sign_in") {
+      asked.push(args);
+      return OK;
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") {
+      saved.push((args as { run: { cases: Record<string, unknown>[] } }).run);
+      return null;
+    }
+    return null;
+  });
+  return {
+    asked,
+    seen,
+    saved,
+    checking: () => screen.findByText("Checking and preparing the data this case needs"),
+    answer: (v: unknown) => act(async () => answer(v)),
+    reject: (e: unknown) => act(async () => reject(e)),
+  };
+}
+
+const TWO = [
+  { id: 1, title: "Open a published cycle" },
+  { id: 2, title: "Leave request" },
+];
+const STOPPED_START = { blocked: null, notice: null, stopped: true };
+
+test("Save waits while the start is checking and preparing", async () => {
+  const s = mockHeldStart();
+  renderPane(TWO);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await s.checking();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  expect(screen.getByRole("button", { name: /Save and next case/ })).toBeDisabled();
+  await s.answer({ blocked: null, notice: null });
+  await waitFor(() => expect(screen.getByRole("button", { name: /Save and next case/ })).toBeEnabled());
+});
+
+test("a stopped start is not Blocked, signs nobody in and never lands on the next case", async () => {
+  const s = mockHeldStart();
+  renderPane(TWO);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await s.checking();
+  await s.answer({ ...STOPPED_START, built: ["Rating scale"] });
+  expect(screen.queryByText("Checking and preparing the data this case needs")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Blocked before step 1/)).not.toBeInTheDocument();
+  expect(s.asked).toEqual([]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  expect(await screen.findByText("Case 2 of 2")).toBeInTheDocument();
+  expect(screen.queryByText(/Blocked before step 1/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Built before the run/)).not.toBeInTheDocument();
+});
+
+test("closing while the start is checking saves no Blocked, and a late answer is dropped", async () => {
+  const s = mockHeldStart();
+  const onClose = renderPane(TWO);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await s.checking();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(s.saved[0].cases[0]).not.toHaveProperty("proposed");
+  expect(s.saved[0].cases[0]).not.toHaveProperty("reason");
+
+  // The pane is left mounted here: the answer to the start it closed on.
+  await s.answer({ blocked: NOT_MET, notice: null });
+  expect(screen.queryByText(/Blocked before step 1/)).not.toBeInTheDocument();
+  expect(s.asked).toEqual([]);
+});
+
+test("a start refused because the last one is still preparing is not Blocked, and can be started again", async () => {
+  const s = mockHeldStart();
+  renderPane(TWO);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await s.checking();
+  await s.reject("the last case is still being prepared - wait a moment and start again");
+  expect(await screen.findByRole("button", { name: "Open browser" })).toBeInTheDocument();
+  expect(screen.queryByText(/Blocked before step 1/)).not.toBeInTheDocument();
+  expect(s.seen).toContain("auto_run_close_browser");
+  expect(s.asked).toEqual([]);
 });
 
 const NO_GUARD = "the no-save guard could not be set up: Fetch.enable was refused";

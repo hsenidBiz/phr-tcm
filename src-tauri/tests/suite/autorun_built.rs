@@ -7,15 +7,20 @@ use crate::autorun_needs_build::{
 };
 use crate::common::{quick, stateful_app, ScriptedDriver};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use v2_lib::autorun::case_start::{Built, Preparing};
-use v2_lib::autorun::lease::Held;
+use tokio::sync::Notify;
+use v2_lib::api_templates::gate::StageDb;
+use v2_lib::autorun::case_start::{Built, Preparing, STILL_PREPARING};
+use v2_lib::autorun::lease::{Held, Holder};
+use v2_lib::autorun::network::{Network, WaitEnd};
+use v2_lib::autorun::plan::Pause;
 use v2_lib::autorun::needs_build::MUST_NOT_SAVE;
 use v2_lib::autorun::preconditions::{PreconditionCheck, PreconditionDb};
-use v2_lib::autorun::replay::{run_cases_checked, Browsers, CaseToRun, STOPPED_BEFORE_FINISHED};
-use v2_lib::autorun::replay_to::{replay_to_checked, ReplayEnd, ReplayRequest, ReplayState};
+use v2_lib::autorun::replay::{run_cases_checked, run_cases_planned, ResetGate, Browsers, CaseToRun, STOPPED_BEFORE_FINISHED};
+use v2_lib::autorun::replay_to::{replay_to_checked, ReplayAnswer, ReplayEnd, ReplayRequest, ReplayState};
 use v2_lib::autorun::{setup as case_setup, store, CaseRecord, CaseScript, LocalRun};
 use v2_lib::commands::autorun::supervised_setup;
 use v2_lib::commands::environments::{refuse_switch, SWITCH_BUSY};
@@ -335,6 +340,15 @@ async fn a_guarded_replay_that_may_not_lift_the_guard_builds_nothing() {
 // ---- watched ----------------------------------------------------------------
 
 async fn watched(root: &Path, b: &mut Fake, database: PreconditionDb<Seq>) -> PreconditionCheck {
+    watched_stoppable(root, b, database, &AtomicBool::new(false)).await
+}
+
+async fn watched_stoppable<B: Browsers, D: StageDb>(
+    root: &Path,
+    b: &mut B,
+    database: PreconditionDb<D>,
+    cancel: &AtomicBool,
+) -> PreconditionCheck {
     supervised_setup(
         b,
         || database,
@@ -343,6 +357,7 @@ async fn watched(root: &Path, b: &mut Fake, database: PreconditionDb<Seq>) -> Pr
         PROJECT,
         7,
         &quick(),
+        cancel,
         v2_lib::api_templates::runner::RUN_LIMIT,
         &[],
     )
@@ -376,7 +391,7 @@ fn no_environment_switch_while_a_watched_start_prepares() {
     let _slot = crate::serial::api_template_run();
     let _held = crate::serial::held_browsers();
     let _leases = crate::serial::account_leases();
-    let preparing = Preparing::begin();
+    let preparing = Preparing::begin().unwrap();
     assert_eq!(refuse_switch(false), Err(SWITCH_BUSY.to_string()));
     drop(preparing);
     assert_eq!(refuse_switch(false), Ok(()));
@@ -386,12 +401,196 @@ fn no_environment_switch_while_a_watched_start_prepares() {
     assert!(at("Preparing::begin()") < at("drop(slot)"), "the hold is taken under the slot's lock");
 }
 
+// ---- refused, stopped, rerun ------------------------------------------------
+
+#[tokio::test]
+async fn a_replay_that_built_and_is_then_refused_still_names_it() {
+    let _leases = crate::serial::account_leases();
+    let dir = replay_project(json!({}));
+    let root = dir.path();
+    // The case's own account is in use: the replay is refused at its sign-in,
+    // after the record was built as the setup's account.
+    let mut elsewhere = Held::new(Holder::Setup, quick().lease_wait());
+    elsewhere.hold(root, RUNNER).await.unwrap();
+    let (mut d, mut build, state) = (app(), Fake::with(vec![app()]), ReplayState::new());
+    let end = replay(root, &mut d, &mut build, db(&[EMPTY, EMPTY, &found_rows()]), true, &state).await;
+    assert!(matches!(end, ReplayEnd::Refused(_)), "{end:?}");
+    assert_eq!(state.built(), [NAME]);
+    let answer = ReplayAnswer::with_tabs(end, vec![], None).with_built(state.built());
+    assert_eq!(answer.built, [NAME]);
+}
+
 #[test]
-fn a_refused_replay_never_carries_what_another_replay_built() {
-    use v2_lib::autorun::replay_to::{ReplayAnswer, ReplayEnd};
-    let names = vec!["Rating scale".to_string()];
-    let refused = ReplayAnswer::with_tabs(ReplayEnd::Refused("busy".into()), vec![], None);
-    assert!(refused.with_built(names.clone()).built.is_empty());
-    let blocked = ReplayAnswer::with_tabs(ReplayEnd::Blocked("no".into()), vec![], None);
-    assert_eq!(blocked.with_built(names.clone()).built, names);
+fn a_replays_built_names_are_read_while_it_holds_its_claim() {
+    let command = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
+    let body = &command[command.find("pub(crate) async fn replay_supervised").unwrap()..];
+    assert!(body.contains("_one.built()"), "read under the claim");
+    assert!(!command.contains("state(SlotNo::MAIN).built()"), "never read after the claim is let go");
+}
+
+#[tokio::test]
+async fn a_stop_during_a_watched_build_is_a_stop_not_blocked() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut b = StopOnOpen { inner: Fake::with(vec![app()]), cancel: cancel.clone() };
+    let check = watched_stoppable(dir.path(), &mut b, db(&[EMPTY]), &cancel).await;
+    assert!(check.stopped, "{check:?}");
+    assert_eq!((check.blocked, check.notice), (None, None));
+    assert_eq!(b.inner.opened, 1);
+}
+
+/// Stop is pressed as the replay's build browser opens.
+struct StopReplayOnOpen<'a> {
+    inner: Fake,
+    state: &'a ReplayState,
+}
+
+impl Browsers for StopReplayOnOpen<'_> {
+    type D = ScriptedDriver;
+    async fn open(&mut self) -> Result<ScriptedDriver, String> {
+        self.state.stop();
+        self.inner.open().await
+    }
+    async fn close(&mut self, d: ScriptedDriver) {
+        self.inner.close(d).await;
+    }
+}
+
+#[tokio::test]
+async fn a_stop_during_a_replay_build_stops_the_replay() {
+    let _leases = crate::serial::account_leases();
+    let dir = replay_project(json!({}));
+    let (mut d, state) = (app(), ReplayState::new());
+    let mut build = StopReplayOnOpen { inner: Fake::with(vec![app()]), state: &state };
+    let request = ReplayRequest { case_id: 7, step: 2, db_read_access: true };
+    let (mut account, mut guarded) = (None, None);
+    let mut held = Held::supervised();
+    let database = db(&[EMPTY]);
+    let end = replay_to_checked(
+        &mut d, &mut build, dir.path(), ORG, PROJECT, &request, &mut account, &mut held, &mut guarded, true,
+        &quick(), &state, || database, |_, _| {},
+    )
+    .await;
+    assert_eq!(end, ReplayEnd::Stopped { step: 1 });
+    assert!(typed(&d).is_empty());
+}
+
+/// Stop is pressed as the build's browser closes, its record made.
+struct StopOnClose {
+    inner: Fake,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Browsers for StopOnClose {
+    type D = ScriptedDriver;
+    async fn open(&mut self) -> Result<ScriptedDriver, String> {
+        self.inner.open().await
+    }
+    async fn close(&mut self, d: ScriptedDriver) {
+        self.cancel.store(true, Ordering::SeqCst);
+        self.inner.close(d).await;
+    }
+}
+
+#[tokio::test]
+async fn a_stop_just_after_a_good_build_still_names_and_lists_what_was_built() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut b = StopOnClose { inner: Fake::with(vec![app()]), cancel: cancel.clone() };
+    let got = run(dir.path(), &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &[7], false, &cancel).await;
+    assert_eq!(got[0].reason, STOPPED_BEFORE_FINISHED, "{:?}", got[0]);
+    assert_eq!(got[0].built, [NAME]);
+    assert_eq!(v2_lib::autorun::test_made::list(dir.path()).len(), 1);
+}
+
+/// A network that answers from a queue, and ends every wait the same way.
+struct Gate {
+    networks: VecDeque<Network>,
+    wait: WaitEnd,
+}
+
+impl ResetGate for Gate {
+    async fn wait(&mut self, _reset: &Pause, _remaining: &[i32], _cancel: &AtomicBool) -> bool {
+        true
+    }
+    async fn network(&mut self) -> Network {
+        self.networks.pop_front().unwrap_or(Network::Reachable)
+    }
+    async fn wait_for_network(&mut self, _before_case_id: i32, _cancel: &AtomicBool) -> WaitEnd {
+        self.wait
+    }
+}
+
+#[tokio::test]
+async fn a_network_pause_keeps_what_was_built_for_the_case() {
+    let _leases = crate::serial::account_leases();
+    for (wait, opened) in [(WaitEnd::Resumed, 3), (WaitEnd::Stopped, 2)] {
+        let dir = project();
+        let fails = json!({ "kind": "click", "selector": { "css": "#broken" } });
+        save(dir.path(), &case(7, json!({ "steps": [{ "step_number": 1, "actions": [fill_id(), fails] }] })));
+        let broken = || stateful_app(false, Some("#broken")).0;
+        let mut b = Fake::with(vec![app(), broken(), broken()]);
+        let database = db(&[EMPTY, EMPTY, &found_rows()]);
+        let mut gate = Gate { networks: [Network::Reachable, Network::Unreachable].into(), wait };
+        let mut record = new_run();
+        let cases = [CaseToRun { case_id: 7, title: "case 7".into(), module: None }];
+        run_cases_planned(
+            &mut b, dir.path(), ORG, PROJECT, &mut record, &cases, Some(RUNNER), false, &quick(),
+            &AtomicBool::new(false), &database, &[], &mut gate, &mut |_| {},
+        )
+        .await
+        .unwrap();
+        assert_eq!(record.network_pauses.len(), 1, "{:?}", record.cases);
+        assert_eq!(b.opened, opened, "{:?}", record.cases);
+        assert_eq!(record.cases[0].built, [NAME], "{:?}", record.cases[0]);
+    }
+}
+
+// ---- one start at a time ----------------------------------------------------
+
+/// A database whose find rule answers only once it is let.
+struct Slow {
+    entered: Arc<Notify>,
+    release: Arc<Notify>,
+}
+
+impl StageDb for Slow {
+    fn label(&self) -> String {
+        "slow".into()
+    }
+    async fn read(&self, _sql: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    async fn select(&self, _sql: &str) -> Result<String, String> {
+        self.entered.notify_one();
+        self.release.notified().await;
+        Ok(EMPTY.to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_stopped_start_never_builds_and_the_next_waits_for_it() {
+    let _claims = crate::serial::autorun();
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let (entered, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let slow = PreconditionDb::Ready(Slow { entered: entered.clone(), release: release.clone() });
+    let first = Preparing::begin().unwrap();
+    let mut b = Fake::none();
+    let (check, ()) = tokio::join!(watched_stoppable(dir.path(), &mut b, slow, first.cancel()), async {
+        entered.notified().await;
+        case_setup::stop();
+        assert_eq!(Preparing::begin().err().as_deref(), Some(STILL_PREPARING));
+        release.notify_one();
+    });
+    assert!(check.stopped && check.blocked.is_none(), "{check:?}");
+    assert_eq!(b.opened, 0, "nothing was built or signed in");
+    drop(first);
+    let next = Preparing::begin().unwrap();
+    assert!(!next.cancel().load(Ordering::SeqCst), "a new start has its own stop");
 }

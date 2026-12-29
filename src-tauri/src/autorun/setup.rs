@@ -996,13 +996,10 @@ pub async fn make_way<D: crate::browser::cdp::Driver>(
     crate::applog::info(format!("the Auto Test browser let go of {key} for a fixture run"));
 }
 
-/// The stop for a supervised start's setup: set by Close (`stop`), heard
-/// between the setup's template steps. Each start clears it.
-pub static CANCEL: AtomicBool = AtomicBool::new(false);
-
-/// Ask a supervised start's setup that is running, if any, to stop.
+/// Ask a supervised start that is preparing, if any, to stop: set by Close
+/// and Release, heard between template steps and during a build.
 pub fn stop() {
-    CANCEL.store(true, Ordering::SeqCst);
+    case_start::stop_preparing();
 }
 
 /// The supervised start's part: case `case_id`'s preconditions checked, its
@@ -1012,8 +1009,9 @@ pub fn stop() {
 /// first (`forget`). `db` gives the place preconditions are asked, looked at
 /// only when the script has some, or needed records. `way` is where the
 /// supervised browser makes way (`make_way`), only once a build or a fixture
-/// will run. Close stops it (`stop`). A case with no script has nothing to
-/// prepare.
+/// will run. `cancel` is this start's own stop (`case_start::Preparing`): a
+/// stopped start answers `stopped`, never `blocked`. A case with no script
+/// has nothing to prepare.
 #[allow(clippy::too_many_arguments)]
 pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
     browsers: &mut B,
@@ -1023,12 +1021,12 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
     project: &str,
     case_id: i32,
     timing: &Timing,
+    cancel: &AtomicBool,
     way: &mut W,
     limit: Duration,
     retry_pauses: &[Duration],
 ) -> PreconditionCheck {
     forget(case_id);
-    CANCEL.store(false, Ordering::SeqCst);
     let script = match super::store::load_script(root, case_id) {
         Ok(Some(s)) => s,
         Ok(None) => return PreconditionCheck::default(),
@@ -1044,7 +1042,7 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
         let run = format!("start-{case_id}");
         // Boxed: a build holds the sign-in and the step runner.
         let ready = Box::pin(needs_build::ready_case(
-            browsers, None, &db, root, org, project, &script, None, &run, may, &memory, timing, &CANCEL, way,
+            browsers, None, &db, root, org, project, &script, None, &run, may, &memory, timing, cancel, way,
         ))
         .await;
         built.add_records(&ready.check.built);
@@ -1061,7 +1059,7 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
             &script,
             &data,
             timing,
-            &CANCEL,
+            cancel,
             way,
             limit,
             retry_pauses,
@@ -1078,6 +1076,12 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
                 check.blocked = Some(not.why);
             }
         }
+    }
+    if cancel.load(Ordering::SeqCst) {
+        // A stop is nobody's failure: the case is not Blocked, and nothing
+        // of it is kept.
+        forget(case_id);
+        check = PreconditionCheck { stopped: true, ..Default::default() };
     }
     check.built = built.names();
     check

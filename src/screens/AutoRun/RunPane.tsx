@@ -69,6 +69,9 @@ const REPLAY_TONE: Record<ReplayEnd["kind"], string> = {
 const SIGN_IN_STEP = 0;
 const MODULE_STEP = -1;
 
+/** `autorun::case_start::STILL_PREPARING`, as the app says it. */
+const STILL_PREPARING = "the last case is still being prepared - wait a moment and start again";
+
 export default function RunPane({
   org,
   project,
@@ -202,6 +205,11 @@ export default function RunPane({
   useEffect(() => {
     launchRef.current = launches;
   }, [launches]);
+  /** Before this pane closes a browser or moves to another case: whatever
+   * is still in flight for the one it leaves is dropped when it answers. */
+  const leaveLaunch = () => {
+    launchRef.current += 1;
+  };
   const [signIn, setSignIn] = useState<{ state: "idle" | "working" | "done"; account: string; out: SignInOutcome | null }>({
     state: "idle",
     account: "",
@@ -391,7 +399,7 @@ export default function RunPane({
     (script.data?.preconditions?.length ?? 0) > 0 ||
     (script.data?.needs_records?.length ?? 0) > 0 ||
     script.data?.setup != null ||
-    JSON.stringify(script.data?.steps ?? []).includes("{{fixture.");
+    /\{\{\s*fixture\./.test(JSON.stringify(script.data?.steps ?? []));
   useEffect(() => {
     if (!opened || launches === 0 || scriptAccount === null || busy) return;
     if (signedFor.current === launches) return;
@@ -443,12 +451,16 @@ export default function RunPane({
     setPre({ state: "checking", reason: "", notice: "" });
     let blocked: string | null;
     let notice = "";
+    let stopped = false;
+    let tooSoon: string | null = null;
     try {
       const r = await commands.autoRunCheckPreconditions(org, project, caseId, dbReadAccessOn(), setUpIn());
       if (r.status === "error") {
         blocked = `precondition could not be checked: ${r.error}`;
+        if (r.error === STILL_PREPARING) tooSoon = r.error;
       } else {
         blocked = r.data.blocked;
+        stopped = r.data.stopped === true;
         notice = r.data.notice ?? "";
         addBuilt(forCase, r.data.built);
       }
@@ -458,6 +470,21 @@ export default function RunPane({
     // See signInAs: a result for a browser the pane has moved past is
     // dropped, and must not clear a newer launch's busy flag.
     if (launchRef.current !== forLaunch) return;
+    // A stop is nobody's failure, and a start asked for too soon never
+    // began: neither is Blocked, and neither signs in.
+    if (stopped || tooSoon) {
+      setPre({ state: "idle", reason: "", notice: "" });
+      mustSignIn.current = true;
+      setBusy(false);
+      if (tooSoon) {
+        toast.error(`Could not start the case: ${tooSoon}`);
+        // Open browser starts it again.
+        openedRef.current = false;
+        setOpened(false);
+        await commands.autoRunCloseBrowser().catch(() => {});
+      }
+      return;
+    }
     if (blocked) {
       setPre({ state: "blocked", reason: blocked, notice: "" });
       setBusy(false);
@@ -693,6 +720,7 @@ export default function RunPane({
    * fails drops back to the explicit button rather than leaving the
    * person driving a window that is no longer there. */
   const freshBrowser = async () => {
+    leaveLaunch();
     await commands.autoRunCloseBrowser().catch(() => {});
     try {
       const r = await commands.autoRunOpenBrowser(browserName, setUpIn());
@@ -734,6 +762,7 @@ export default function RunPane({
           // A pause before the next batch: the case before has ended, its
           // browser closes, and the next case's opens only once the person
           // says Continue.
+          leaveLaunch();
           await commands.autoRunCloseBrowser().catch(() => {});
           setPausedAt({ reset, since: Date.now(), next: idx + 1 });
           return;
@@ -747,6 +776,7 @@ export default function RunPane({
       closedRef.current = true;
       // Only a browser this pane opened, or took as its own: a refused
       // replay leaves the shared one to whoever holds it.
+      leaveLaunch();
       if (openedRef.current) await commands.autoRunCloseBrowser().catch(() => {});
       onClose();
     } finally {
@@ -794,6 +824,7 @@ export default function RunPane({
       }));
       if (!(await writeRun([...records, ...left], [...resets, resetRecord(pausedAt, "stopped")]))) return;
       closedRef.current = true;
+      leaveLaunch();
       if (openedRef.current) await commands.autoRunCloseBrowser().catch(() => {});
       onClose();
     } finally {
@@ -868,6 +899,7 @@ export default function RunPane({
       closedRef.current = true;
       // Only a browser this pane opened, or took as its own: a refused
       // replay leaves the shared one to whoever holds it.
+      leaveLaunch();
       if (openedRef.current) await commands.autoRunCloseBrowser().catch(() => {});
       onClose();
     } finally {
@@ -997,7 +1029,9 @@ export default function RunPane({
         ) : (
           <div className="space-y-2">
             {pre.state === "checking" && (
-              <p className="rounded border border-border/60 px-2 py-1 text-xs text-muted">Checking the preconditions</p>
+              <p className="rounded border border-border/60 px-2 py-1 text-xs text-muted">
+                Checking and preparing the data this case needs
+              </p>
             )}
             {pre.notice && (
               <p role="status" className="rounded border border-warning/40 px-2 py-1 text-xs text-warning">
@@ -1110,8 +1144,9 @@ export default function RunPane({
             size="sm"
             // Not the whole `busy` flag - Close must stay available while a
             // sign-in runs, the mutex makes that safe. Blocked here so a
-            // verdict is never banked before its own case finished signing in.
-            disabled={!verdict || saving || signIn.state === "working"}
+            // verdict is never banked before its own case finished preparing and
+            // signing in.
+            disabled={!verdict || saving || signIn.state === "working" || pre.state === "checking"}
             onClick={save}
           >
             <IconConfirm aria-hidden />

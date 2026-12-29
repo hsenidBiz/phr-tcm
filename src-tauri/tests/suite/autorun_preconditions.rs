@@ -344,7 +344,7 @@ fn an_environment_with_no_usable_database_is_no_database() {
 async fn watched(root: &Path, id: i32, db: impl FnOnce() -> PreconditionDb<FakeStageDb>) -> PreconditionCheck {
     let mut browsers = v2_lib::autorun::setup::NoBrowsers::<crate::common::ScriptedDriver>::default();
     v2_lib::commands::autorun::supervised_setup(
-        &mut browsers, db, root, "acme", "Web", id, &crate::common::quick(), std::time::Duration::from_secs(1), &[],
+        &mut browsers, db, root, "acme", "Web", id, &crate::common::quick(), &std::sync::atomic::AtomicBool::new(false), std::time::Duration::from_secs(1), &[],
     )
     .await
 }

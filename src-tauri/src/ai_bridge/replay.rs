@@ -36,6 +36,8 @@ pub trait ReplayHost: Send + Sync {
 /// took the browser, if any.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssistantReplay {
+    /// What the replay built before its case, by name.
+    pub built: Vec<String>,
     pub end: crate::autorun::replay_to::ReplayEnd,
     pub discovery: DiscoveryEnded,
     /// The supervised browser the replay leaves open, if it does: its
@@ -523,9 +525,9 @@ pub(crate) async fn run_assistant_replay(
     use crate::autorun::replay_to::{ReplayEnd, ReplayFrom};
     let (case_id, step) = (req.case_id, req.step);
     let replay = crate::autorun::replay_to::state(n);
-    let (end, discovery, left_open, from, reuse, overrides) = match host.replay(n, holder, org.clone(), project.clone(), req).await {
-        Ok(AssistantReplay { end, discovery, left_open, from, reuse, overrides }) => {
-            (end, discovery, left_open, from, reuse, overrides)
+    let (end, discovery, left_open, from, reuse, overrides, built) = match host.replay(n, holder, org.clone(), project.clone(), req).await {
+        Ok(AssistantReplay { end, discovery, left_open, from, reuse, overrides, built }) => {
+            (end, discovery, left_open, from, reuse, overrides, built)
         }
         Err(why) => return (503, why),
     };
@@ -582,6 +584,9 @@ pub(crate) async fn run_assistant_replay(
     if let Some(line) = changed {
         sentence.push('\n');
         sentence.push_str(&line);
+    }
+    if !built.is_empty() {
+        sentence.push_str(&format!("\nBuilt before the run: {}", built.join(", ")));
     }
     // An ended explore session's unrecorded saves are said in the sentence,
     // so no arm of the answer drops them.

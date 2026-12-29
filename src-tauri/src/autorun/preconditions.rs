@@ -361,6 +361,10 @@ pub struct PreconditionCheck {
     /// ran (`needs_build`), by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub built: Vec<String>,
+    /// The watched start was stopped (Close, Release) before it finished:
+    /// the case is not Blocked, and nothing is said of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 impl PreconditionCheck {
@@ -395,6 +399,7 @@ pub async fn check_case<D: StageDb>(
         Err(e) => {
             crate::applog::warn(format!("Auto Test preconditions: the flows could not be read: {e}"));
             return PreconditionCheck {
+                stopped: false,
                 built: Vec::new(),
                 blocked: Some(format!("{COULD_NOT}: the flows could not be read - see Settings, Logs")),
                 notice: None,
