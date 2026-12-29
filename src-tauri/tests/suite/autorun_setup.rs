@@ -23,13 +23,15 @@ use v2_lib::autorun::accounts::{save_accounts, Account};
 use v2_lib::autorun::edits::{check_edits, SETUP_KEPT};
 use v2_lib::autorun::lease::{self, Held};
 use v2_lib::autorun::nav::{check_project_rules, save_nav, ModulePath, NavFile};
+use v2_lib::autorun::needs_records::RecordValues;
+use v2_lib::autorun::setup_find::FoundRecord;
 use v2_lib::autorun::preconditions::{NoDb, PreconditionDb};
 use v2_lib::autorun::replay::{run_cases, Browsers, CaseToRun};
 use v2_lib::autorun::replay_to::{replay_to_checked, ReplayEnd, ReplayRequest, ReplayState};
 use v2_lib::autorun::setup::{
     self, check_saved, not_built, prepare_case, prepare_case_within, resolve, FixtureValues, NOT_WORKED_HERE,
 };
-use v2_lib::autorun::{store, test_made, CaseScript, LocalRun, Setup};
+use v2_lib::autorun::{store, test_made, CaseScript, LocalRun, NeededRecord, Setup};
 use v2_lib::browser::cdp::{CdpError, Driver, Event};
 
 const CLOCK: Clock = Clock { year: 2026, month: 10, day: 6, hour: 14, minute: 30, second: 0 };
@@ -215,7 +217,7 @@ fn fixture_and_setup_values_are_put_into_a_copy() {
         "shared".to_string(),
         FixtureValues { name: "Shared".into(), outputs: Some([("cycle_id".to_string(), json!(100))].into()) },
     )]);
-    let out = resolve(&sc, &fixtures, &[("cycle_id".to_string(), json!(274))].into()).unwrap();
+    let out = resolve(&sc, &fixtures, &[("cycle_id".to_string(), json!(274))].into(), &Default::default()).unwrap();
     let text = serde_json::to_string(&out.steps).unwrap();
     assert!(text.contains("/hr/cycle/100"), "{text}");
     assert!(text.contains("draft 274"), "{text}");
@@ -230,7 +232,7 @@ fn a_fixture_never_built_blocks_with_the_sentence() {
     let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}")] }]));
     let fixtures = BTreeMap::from([("shared".to_string(), FixtureValues { name: "Shared draft".into(), outputs: None })]);
     assert_eq!(
-        resolve(&sc, &fixtures, &BTreeMap::new()),
+        resolve(&sc, &fixtures, &BTreeMap::new(), &Default::default()),
         Err("fixture Shared draft has not been built - run it from API Templates, Fixtures".to_string())
     );
     assert_eq!(not_built("Shared draft"), "fixture Shared draft has not been built - run it from API Templates, Fixtures");
@@ -1265,4 +1267,111 @@ async fn a_plain_setup_run_never_rewrites_the_fixture() {
     let before = std::fs::read(&file).unwrap();
     prepare(&mut r, &setup_script(34)).await.unwrap_err();
     assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+// ---- the record a saved setup finds ------------------------------------------
+
+fn found(setup: &str, id: Option<&str>, name: &str) -> RecordValues {
+    let mut records = RecordValues::default();
+    records.insert(setup, FoundRecord { id: id.map(str::to_string), name: name.to_string() });
+    records
+}
+
+fn needing(mut sc: CaseScript, setup: &str) -> CaseScript {
+    sc.needs_records = vec![NeededRecord { setup: setup.to_string(), why: "the record".to_string() }];
+    sc
+}
+
+#[test]
+fn a_records_id_and_name_are_put_in_wherever_a_step_holds_a_value() {
+    let sc = script(
+        1,
+        None,
+        json!([{ "step_number": 1, "actions": [
+            { "kind": "click", "selector": { "role": "row", "name": "{{record.Rating scale v1.2.name}}" } },
+            { "kind": "click", "selector": { "css": "[data-id=\"{{record.rating  SCALE v1.2.id}}\"]" } },
+            { "kind": "fill", "selector": { "css": "#a" }, "value": "{{ record.Rating scale v1.2.id }}" },
+            { "kind": "expect_database", "sql": "SELECT 1 FROM dbo.Scale WHERE Id = {{record.Rating scale v1.2.id}}", "exists": true }
+        ] }]),
+    );
+    // The name is matched as `find_setup` matches it: case and spacing.
+    let records = found(" rating   Scale V1.2 ", Some("4"), "AUTOTEST Scale");
+    let out = resolve(&sc, &BTreeMap::new(), &BTreeMap::new(), &records).unwrap();
+    let actions = serde_json::to_value(&out.steps[0].actions).unwrap();
+    assert_eq!(actions[0]["selector"]["name"], "AUTOTEST Scale");
+    assert_eq!(actions[1]["selector"]["css"], "[data-id=\"4\"]");
+    assert_eq!(actions[2]["value"], "4");
+    assert_eq!(actions[3]["sql"], "SELECT 1 FROM dbo.Scale WHERE Id = N'4'");
+}
+
+#[test]
+fn a_record_placeholder_with_no_value_blocks_the_case() {
+    let said = |field: &str| Err(format!("the record of setup \"Rating scale\" gave no {field} - check its find rule"));
+    let with_id = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(resolve(&with_id, &BTreeMap::new(), &BTreeMap::new(), &RecordValues::default()), said("id"));
+    // A find rule may answer with no id.
+    let records = found("Rating scale", None, "AUTOTEST Scale");
+    assert_eq!(resolve(&with_id, &BTreeMap::new(), &BTreeMap::new(), &records), said("id"));
+    let with_name = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.name}}")] }]));
+    let records = found("Rating scale", Some("4"), "  ");
+    assert_eq!(resolve(&with_name, &BTreeMap::new(), &BTreeMap::new(), &records), said("name"));
+}
+
+#[tokio::test]
+async fn a_case_with_no_record_value_is_blocked_before_its_setup_runs() {
+    let _slot = crate::serial::api_template_run();
+    let mut r = setup_rig(vec![]);
+    let sc = script(1, Some("own"), json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &quick(), &NO_STOP).await;
+    assert_eq!(
+        got.map(|p| p.script),
+        Err("the record of setup \"Rating scale\" gave no id - check its find rule".to_string())
+    );
+    assert_eq!(r.browsers.opened, 0);
+}
+
+#[test]
+fn a_step_run_by_hand_is_blocked_too_never_typed_as_text() {
+    let r = setup_rig(vec![]);
+    let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(
+        setup::resolve_step(r.root.path(), ORG, PROJECT, 1, &sc.steps[0]),
+        Err("the record of setup \"Rating scale\" gave no id - check its find rule".to_string())
+    );
+}
+
+#[test]
+fn a_record_is_refused_at_save_unless_needs_records_names_its_setup() {
+    let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(
+        check_saved(&sc, &[]),
+        Err(vec![
+            "{{record.Rating scale.id}}: add Rating scale to needs_records, so the run looks for its record".to_string()
+        ])
+    );
+    assert_eq!(check_saved(&needing(sc, "rating  SCALE"), &[]), Ok(()));
+}
+
+#[test]
+fn a_record_gives_only_an_id_or_a_name() {
+    let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.colour}}")] }]));
+    assert_eq!(
+        check_saved(&needing(sc, "Rating scale"), &[]),
+        Err(vec!["{{record.Rating scale.colour}}: a record gives id or name".to_string()])
+    );
+}
+
+/// A record needs no fixture: a project with none saves such a script.
+#[test]
+fn a_record_placeholder_saves_in_a_project_with_no_fixtures() {
+    let dir = tempfile::tempdir().unwrap();
+    let sc = script(5, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(setup::check_saved_all(dir.path(), ORG, PROJECT, &[needing(sc, "Rating scale")]), Ok(()));
+}
+
+#[test]
+fn a_record_placeholder_is_a_data_placeholder_to_the_seen_check() {
+    assert!(v2_lib::autorun::seen_check::is_data_placeholder("record.Rating scale.id"));
+    assert!(v2_lib::autorun::seen_check::is_data_placeholder(" record.X.id "));
+    assert!(!v2_lib::autorun::seen_check::is_data_placeholder("records.X.id"));
 }

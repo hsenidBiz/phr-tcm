@@ -5,9 +5,9 @@
 
 use serde_json::{json, Value};
 use v2_lib::api_templates::gate::StageDb;
-use v2_lib::autorun::needs_records::{check_case_needs, check_declared, check_needed, NeedsOutcome, NOT_CHECKED};
+use v2_lib::autorun::needs_records::{check_case_needs, check_declared, check_needed, NeedsOutcome, RecordValues, NOT_CHECKED};
 use v2_lib::autorun::preconditions::{undeclared_record_note, PreconditionDb, NEED_DB};
-use v2_lib::autorun::setup_find::RowSource;
+use v2_lib::autorun::setup_find::{FoundRecord, RowSource};
 use v2_lib::autorun::setups::SetupFile;
 use v2_lib::autorun::{nav, CaseScript, NeededRecord};
 
@@ -337,4 +337,14 @@ async fn a_database_that_did_not_answer_is_asked_once_per_run() {
     assert!(c.blocked.unwrap().contains("could not be checked"));
     let fine = PreconditionDb::Ready(RunDb(Ok(rows("4\tAUTOTEST Scale"))));
     assert!(check_case_needs_in(&fine, root, "acme", "Web", &needed, &run).await.blocked.is_none());
+}
+
+#[test]
+fn record_values_are_kept_by_the_setups_name_however_it_is_written() {
+    let mut records = RecordValues::default();
+    assert_eq!(records.get("Rating scale"), None);
+    let record = FoundRecord { id: Some("4".into()), name: "AUTOTEST Scale".into() };
+    records.insert(" Rating   Scale ", record.clone());
+    assert_eq!(records.get("rating scale"), Some(&record));
+    assert_eq!(records.values.keys().collect::<Vec<_>>(), vec!["rating scale"]);
 }

@@ -2,8 +2,9 @@
 //! selector and a date are read before they are compared with what the
 //! map has seen. Nothing here reads the map.
 //!
-//! A data placeholder is one the run fills in from a fixture or the setup
-//! (`{{fixture.<id>.<output>}}`, `{{setup.<output>}}`). In a name or a text
+//! A data placeholder is one the run fills in from a fixture, the setup or a
+//! found record (`{{fixture.<id>.<output>}}`, `{{setup.<output>}}`,
+//! `{{record.<setup>.<field>}}`). In a name or a text
 //! it stands for a run of a seen value anywhere. In a css selector it
 //! stands for one in two places only: inside a quoted attribute value
 //! (`[data-cycle-id="{{setup.cycle_id}}"]`), and inside an id or class
@@ -24,11 +25,12 @@ pub fn norm_name(s: &str) -> String {
 }
 
 /// Is `name` (what sits between the braces) a placeholder the run fills in
-/// from data: a fixture's output or the setup's? `{{prefix}}` and
+/// from data: a fixture's output, the setup's or a record's? `{{prefix}}` and
 /// `{{now:...}}` are not: nothing in Auto Test fills them in.
 pub fn is_data_placeholder(name: &str) -> bool {
     let n = name.trim();
-    n.starts_with("fixture.") || n.starts_with("setup.") || crate::seeder::case::is_run_placeholder(n)
+    ["fixture.", "setup.", "record."].iter().any(|kind| n.starts_with(kind))
+        || crate::seeder::case::is_run_placeholder(n)
 }
 
 /// A name or a selector cut where its data placeholders are.

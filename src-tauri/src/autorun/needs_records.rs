@@ -17,10 +17,11 @@
 //! No sentence here carries SQL, a server name or a connection detail.
 
 use super::preconditions::{PreconditionCheck, PreconditionDb};
-use super::setup_find::{find_in_database, DbOutcome, RowSource};
+use super::setup_find::{find_in_database, DbOutcome, FoundRecord, RowSource};
 use super::setups::{self, SetupFile};
 use super::{CaseScript, NeededRecord};
 use crate::api_templates::gate::StageDb;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Said on the case, never blocking, when the Database Access module is off
@@ -32,6 +33,24 @@ pub const NEED_DB: &str = "records need a database chosen on the AI Bridge tab";
 
 /// The Blocked sentence for a database that could not be reached.
 pub const DID_NOT_ANSWER: &str = "the case's needed records could not be checked: the database did not answer";
+
+/// The records found for one case, for its steps' `{{record.<setup>.<field>}}`
+/// placeholders (`setup::resolve`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RecordValues {
+    /// By `nav::module_key` of the setup's name.
+    pub values: BTreeMap<String, FoundRecord>,
+}
+
+impl RecordValues {
+    pub fn insert(&mut self, setup: &str, record: FoundRecord) {
+        self.values.insert(super::nav::module_key(setup), record);
+    }
+
+    pub fn get(&self, setup: &str) -> Option<&FoundRecord> {
+        self.values.get(&super::nav::module_key(setup))
+    }
+}
 
 /// What one run remembers about the database: once a check could not reach
 /// it, every later case that declares needed records is Blocked at once

@@ -212,7 +212,7 @@ fn ctx_at(sql: &str, pos: usize) -> Ctx {
     ctx
 }
 
-/// Every `{{...}}` in `sql` that names a setup, fixture or noted value:
+/// Every `{{...}}` in `sql` that names a setup, fixture, record or noted value:
 /// byte range, the full name (`noted.req`) and where it sits.
 fn located(sql: &str) -> Vec<(usize, usize, String, Ctx)> {
     let mut out = Vec::new();
@@ -223,7 +223,7 @@ fn located(sql: &str) -> Vec<(usize, usize, String, Ctx)> {
         let end = start + 2 + close + 2;
         let name = sql[start + 2..end - 2].trim();
         let named = name.split_once('.').is_some_and(|(kind, rest)| {
-            matches!(kind, "setup" | "fixture" | "noted") && !rest.is_empty()
+            matches!(kind, "setup" | "fixture" | "record" | "noted") && !rest.is_empty()
         });
         if named {
             out.push((start, end, name.to_string(), ctx_at(sql, start)));

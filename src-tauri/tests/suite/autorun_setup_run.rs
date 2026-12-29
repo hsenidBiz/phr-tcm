@@ -103,6 +103,7 @@ fn leave_create() -> SetupCreate {
 
 fn setup_with(find: FindRule, area: Option<&str>, actions: Vec<Value>) -> SavedSetup {
     SavedSetup {
+        account: None,
         name: NAME.into(),
         description: "makes a leave type".into(),
         area: area.map(str::to_string),

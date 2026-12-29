@@ -168,7 +168,7 @@ fn substitute_steps_binds_setup_in_sql_as_literal() {
         ] }]
     }))
     .unwrap();
-    let out = resolve(&sc, &BTreeMap::new(), &BTreeMap::from([("emp".to_string(), json!("O'Brien"))])).unwrap();
+    let out = resolve(&sc, &BTreeMap::new(), &BTreeMap::from([("emp".to_string(), json!("O'Brien"))]), &Default::default()).unwrap();
     let text = serde_json::to_string(&out.steps).unwrap();
     assert!(text.contains("N'O''Brien'"), "{text}");
     // Anything else is filled in as text, as it always was.
@@ -353,7 +353,7 @@ async fn a_secret_setup_value_in_equals_is_marked_and_never_said() {
     }))
     .unwrap();
     let out = v2_lib::browser::actions::with_run_marks(|| {
-        resolve(&sc, &BTreeMap::new(), &BTreeMap::from([("api_token".to_string(), json!("tok-abc123"))])).unwrap()
+        resolve(&sc, &BTreeMap::new(), &BTreeMap::from([("api_token".to_string(), json!("tok-abc123"))]), &Default::default()).unwrap()
     });
     let a = out.steps[0].actions[0].clone();
     let db = Fake::new(vec![status("Pending")]);

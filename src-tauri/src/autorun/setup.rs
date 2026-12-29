@@ -1,11 +1,14 @@
 //! Scripts that use fixtures: the design doc's section 2.
 //!
-//! A step's values may hold two kinds of placeholder:
+//! A step's values may hold three kinds of placeholder:
 //!
 //! - `{{fixture.<id>.<output>}}`: a shared draft, the fixture's current
 //!   output (its newest successful run), read when the case starts;
 //! - `{{setup.<output>}}`: the case's own draft, an output of the run of
-//!   the script's `setup` fixture, made fresh on every run of the case.
+//!   the script's `setup` fixture, made fresh on every run of the case;
+//! - `{{record.<setup>.<id|name>}}`: the record a saved setup's find rule
+//!   found, for a setup the script names in `needs_records`
+//!   (`needs_records::RecordValues`).
 //!
 //! Every save path checks the names (`check_saved`, by way of
 //! `nav::check_project_rules`). When a case starts - unattended,
@@ -18,9 +21,12 @@
 //! nothing of it signs in.
 //!
 //! No sentence here carries a host, a query string or a secret: only
-//! fixture ids and names, output names and the runner's own sentences.
+//! fixture ids and names, output names, setup names and the runner's own
+//! sentences.
 
 use super::kept_browser::{close_kept, KeptBrowser};
+use super::nav::module_key;
+use super::needs_records::RecordValues;
 use super::replay::Browsers;
 use super::replay_to::signed_in_here_why;
 use crate::api_templates::here::{self, Here, HereFailure, TrySource};
@@ -101,11 +107,29 @@ pub fn no_fixture_output(id: &str, output: &str) -> String {
     format!("{{{{fixture.{id}.{output}}}}}: there is no such fixture output")
 }
 
+/// The Blocked sentence for a step still holding a record placeholder: the
+/// setup's find rule gave no such value.
+pub fn no_record_value(setup: &str, field: &str) -> String {
+    format!("the record of setup \"{setup}\" gave no {field} - check its find rule")
+}
+
+/// Save-time: a record placeholder whose setup the script does not declare.
+pub fn record_not_declared(written: &str, setup: &str) -> String {
+    format!("{written}: add {setup} to needs_records, so the run looks for its record")
+}
+
+/// Save-time: a record placeholder asking for something a record does not give.
+pub fn record_field_unknown(written: &str) -> String {
+    format!("{written}: a record gives id or name")
+}
+
 /// One placeholder this module owns, by its parts.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Ref {
     Fixture { id: String, output: String },
     Setup { output: String },
+    /// `setup` and `field` as written, so the name can be put together again.
+    Record { setup: String, field: String },
 }
 
 /// The placeholder `name` (inside the braces, trimmed) as one of ours.
@@ -113,6 +137,11 @@ fn parse(name: &str) -> Option<Ref> {
     if let Some(rest) = name.strip_prefix("fixture.") {
         let (id, output) = rest.split_once('.').unwrap_or((rest, ""));
         return Some(Ref::Fixture { id: id.to_string(), output: output.to_string() });
+    }
+    if let Some(rest) = name.strip_prefix("record.") {
+        // At the LAST dot: a setup's name may hold one.
+        let (setup, field) = rest.rsplit_once('.').unwrap_or((rest, ""));
+        return Some(Ref::Record { setup: setup.to_string(), field: field.to_string() });
     }
     name.strip_prefix("setup.").map(|output| Ref::Setup { output: output.to_string() })
 }
@@ -147,14 +176,44 @@ fn refs(steps: &[StepScript]) -> Vec<Ref> {
         .collect()
 }
 
-/// Whether a script uses a fixture at all: a setup, or a placeholder.
+/// The setup of the first record placeholder in `steps`, if any.
+pub fn record_used(steps: &[StepScript]) -> Option<String> {
+    refs(steps).into_iter().find_map(|r| match r {
+        Ref::Record { setup, .. } => Some(setup.trim().to_string()),
+        _ => None,
+    })
+}
+
+/// The values `records` give for the record placeholders in `steps`, under
+/// each name as the step writes it: the setup is matched as `find_setup`
+/// matches it. A record with no such value gives nothing.
+fn record_vars(steps: &[StepScript], records: &RecordValues) -> BTreeMap<String, Value> {
+    refs(steps)
+        .into_iter()
+        .filter_map(|r| {
+            let Ref::Record { setup, field } = r else { return None };
+            let found = records.get(&setup)?;
+            let value = match field.trim() {
+                "id" => found.id.as_deref()?,
+                "name" => found.name.as_str(),
+                _ => return None,
+            };
+            (!value.trim().is_empty())
+                .then(|| (format!("record.{setup}.{field}"), Value::String(value.to_string())))
+        })
+        .collect()
+}
+
+/// Whether a script uses a fixture or a record at all: a setup, or a
+/// placeholder.
 pub fn uses_fixtures(script: &CaseScript) -> bool {
     script.setup.is_some() || !refs(&script.steps).is_empty()
 }
 
 /// Every problem with one script's fixture names against the project's
-/// fixtures, one sentence each, in order: the setup first, then each
-/// placeholder. `Ok` is fit to save.
+/// fixtures, and with its record names against its own `needs_records`, one
+/// sentence each, in order: the setup first, then each placeholder. `Ok` is
+/// fit to save.
 pub fn check_saved(script: &CaseScript, fixtures: &[Fixture]) -> Result<(), Vec<String>> {
     let mut problems = Vec::new();
     let find = |id: &str| fixtures.iter().find(|f| f.id == id);
@@ -177,6 +236,18 @@ pub fn check_saved(script: &CaseScript, fixtures: &[Fixture]) -> Result<(), Vec<
                 Some(Some(f)) if !f.outputs.contains_key(&output) => problems.push(no_setup_output(&f.name, &output)),
                 Some(Some(_)) => {}
             },
+            Ref::Record { setup, field } => {
+                let written = match field.as_str() {
+                    "" => format!("{{{{record.{setup}}}}}"),
+                    field => format!("{{{{record.{setup}.{field}}}}}"),
+                };
+                if !matches!(field.trim(), "id" | "name") {
+                    problems.push(record_field_unknown(&written));
+                }
+                if !script.needs_records.iter().any(|n| module_key(&n.setup) == module_key(&setup)) {
+                    problems.push(record_not_declared(&written, setup.trim()));
+                }
+            }
         }
     }
     if problems.is_empty() {
@@ -317,7 +388,7 @@ fn fixture_vars(fixtures: &BTreeMap<String, FixtureValues>) -> BTreeMap<String, 
 
 /// The Blocked sentence for the first of our placeholders still in
 /// `steps`, if any. `setup`: the sentence for a `{{setup.` left over;
-/// `None` before the setup has run, when only a `{{fixture.` counts.
+/// `None` before the setup has run, when a `{{setup.` does not count yet.
 fn leftover(
     steps: &[StepScript],
     fixtures: &BTreeMap<String, FixtureValues>,
@@ -326,20 +397,24 @@ fn leftover(
     refs(steps).into_iter().find_map(|r| match r {
         Ref::Fixture { id, .. } => Some(not_built(fixtures.get(&id).map_or(id.as_str(), |f| f.name.as_str()))),
         Ref::Setup { output } => setup.map(|say| say(&output)),
+        Ref::Record { setup, field } => Some(no_record_value(setup.trim(), field.trim())),
     })
 }
 
 /// A copy of `script` with every `{{fixture.<id>.<output>}}` replaced by
-/// that fixture's current output and every `{{setup.<output>}}` by the
-/// setup run's, in every string value its steps carry. `Err` is the
-/// Blocked sentence for a placeholder left with no value: `not_built` for
-/// a fixture, `setup_gave_none` for the setup.
+/// that fixture's current output, every `{{setup.<output>}}` by the setup
+/// run's and every `{{record.<setup>.<field>}}` by what `records` holds for
+/// that setup, in every string value its steps carry. `Err` is the Blocked
+/// sentence for a placeholder left with no value: `not_built` for a
+/// fixture, `setup_gave_none` for the setup, `no_record_value` for a record.
 pub fn resolve(
     script: &CaseScript,
     fixtures: &BTreeMap<String, FixtureValues>,
     setup_outputs: &BTreeMap<String, Value>,
+    records: &RecordValues,
 ) -> Result<CaseScript, String> {
     let mut vars = fixture_vars(fixtures);
+    vars.extend(record_vars(&script.steps, records));
     for (output, v) in setup_outputs {
         vars.insert(format!("setup.{output}"), v.clone());
     }
@@ -570,7 +645,12 @@ where
     };
 
     let fixtures = fixture_values(root, org, project, &script.steps);
-    let shared = substitute_steps(&script.steps, &fixture_vars(&fixtures))?;
+    // No record is looked up here yet: one a step needs blocks the case
+    // before anything is made for it.
+    let records = RecordValues::default();
+    let mut known = fixture_vars(&fixtures);
+    known.extend(record_vars(&script.steps, &records));
+    let shared = substitute_steps(&script.steps, &known)?;
     if let Some(why) = leftover(&shared, &fixtures, None) {
         return Err(why);
     }
@@ -671,7 +751,7 @@ where
         setup_outputs = report.outputs;
     }
 
-    let resolved = resolve(script, &fixtures, &setup_outputs)?;
+    let resolved = resolve(script, &fixtures, &setup_outputs, &records)?;
     check_filled_inputs(root, org, project, script.area_name(), &script.steps, &[], &script.steps, &resolved.steps)?;
     Ok(Prepared { script: resolved, setup_outputs })
 }
