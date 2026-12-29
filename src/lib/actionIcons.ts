@@ -118,6 +118,8 @@ export {
   // Taking a suspected-defect mark off an Auto Test case after looking into it:
   // a bug with a line through it, since the case itself stays untouched.
   BugOff as IconClearDefect,
+  // Saying an edited test case needs no change to its Auto Test script.
+  FileCheck as IconStillFits,
   // Marking an Auto Test case as one that passes and fails on its own (Flaky): a wave, since its results come and go.
   Waves as IconMarkFlaky,
   // Lifting a hold the user has manually verified is safe to lift - an

@@ -57,6 +57,9 @@ export type BackgroundRun = {
   envId: string;
   /** The selection, in run order. */
   cases: RunCase[];
+  /** The project's prerequisites field, so the run also notes a case whose
+   * prerequisites changed. */
+  preconditionsRef?: string | null;
   /** The plan the setup shows: phases and reset points. */
   plan: PlanView | null;
   phase: RunPhase;
@@ -223,6 +226,7 @@ export function openRunSetup(s: {
   scope: Scope;
   cases: RunCase[];
   plan: PlanView | null;
+  preconditionsRef?: string | null;
 }): boolean {
   if (runIsGoing()) return false;
   setState({
@@ -386,7 +390,11 @@ export async function startRun(opts: RunOptions): Promise<void> {
     const res = await commands.autoRunReplay(
       r.org,
       r.project,
-      { scope: toRunScope(r.scope), environment: r.envId },
+      {
+        scope: toRunScope(r.scope),
+        environment: r.envId,
+        ...(r.preconditionsRef ? { preconditions_ref: r.preconditionsRef } : {}),
+      },
       r.cases.map((c) => ({ case_id: c.id, title: c.title, module: c.module?.trim() || null })),
       opts.account,
       opts.browserName,

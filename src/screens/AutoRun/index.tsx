@@ -24,6 +24,8 @@ import { usePersistedStringSet } from "../../lib/collapsedGroups";
 import { Button } from "../../components/ui/button";
 import ActionDock from "../../components/ActionDock";
 import { useFieldRefs } from "../../hooks/useFieldRefs";
+import { loadFieldPrefs } from "../../lib/fieldPrefs";
+import { caseNow, useCaseChanges } from "./CaseChanged";
 import { cn } from "../../lib/cn";
 import { useDiscoveryActive } from "../../lib/discoveryActive";
 import { unwrap, unwrapStr } from "../../lib/ipc";
@@ -72,7 +74,7 @@ import ScriptEditor from "./ScriptEditor";
 import SetupPanel, { useAutoRunSetup } from "./SetupPanel";
 import SetupColumn from "./SetupColumn";
 import PlaywrightNeededDialog, { usePlaywrightNotice } from "./PlaywrightNeededDialog";
-import { HasScriptToggle, ResultToggleRow, SuspectedDefectToggle } from "./ResultFilterRow";
+import { CaseChangedToggle, HasScriptToggle, ResultToggleRow, SuspectedDefectToggle } from "./ResultFilterRow";
 import {
   RESULT_BUCKETS,
   lastRecords,
@@ -188,6 +190,18 @@ export default function AutoRun({
   const scriptsRead = useQueries({
     queries: scriptQueries,
     combine: (results) => results.every((q) => !q.isPending),
+  });
+
+  // Which scripted cases were edited in Azure DevOps since their script was
+  // written. Asked only once the field preferences are known.
+  const caseChanges = useCaseChanges({
+    org,
+    project,
+    scope: sKey,
+    cases: (cases.data ?? []).filter((_, i) => scripts[i]),
+    casesUpdatedAt: cases.dataUpdatedAt,
+    preconditionsRef: prefs.preconditionsRef,
+    ready: scriptsRead && loadFieldPrefs(org, project) !== null,
   });
 
   // Reported divergences: local data that changes under the app (an
@@ -510,6 +524,8 @@ export default function AutoRun({
   const [lastFilter, setLastFilter] = useState<ReadonlySet<LastResult>>(new Set());
   /** Only the cases marked as a suspected defect. Kept like the filter above. */
   const [defectsOnly, setDefectsOnly] = useState(false);
+  /** Only the cases whose test case changed. */
+  const [changedOnly, setChangedOnly] = useState(false);
   /** Only the cases that already have a script. A view choice remembered
    * per project (a project with no scripts yet has nothing to show under
    * it), as the set of "org/project" keys it is on for. */
@@ -604,11 +620,13 @@ export default function AutoRun({
    * Select all, the selection itself) reads this one list. */
   const hasDefect = (i: number) => Boolean(scripts[i]?.suspected_defect);
   const defectCount = rows.filter((_, i) => hasDefect(i)).length;
+  const changedCount = rows.filter((c) => caseChanges.has(c.id)).length;
   const hasScript = (i: number) => Boolean(scripts[i]);
   const scriptedCount = rows.filter((_, i) => hasScript(i)).length;
   const shownIdx = rows.flatMap((c, i) =>
     (activeFilter.size === 0 || activeFilter.has(lastOf(i))) &&
     (!defectsOnly || hasDefect(i)) &&
+    (!changedOnly || caseChanges.has(c.id)) &&
     (!scriptedOnly || hasScript(i)) &&
     matchesSearch(c, search, [scripts[i]?.area])
       ? [i]
@@ -767,7 +785,7 @@ export default function AutoRun({
           .map((id) => rows.find((x) => x.id === id))
           .filter((c): c is (typeof rows)[number] => Boolean(c))
           .map((c) => ({ id: c.id, title: c.title, module: c.module_value, steps: c.steps }));
-        if (picked.length > 0) openRunSetup({ org, project, scope, cases: picked, plan });
+        if (picked.length > 0) openRunSetup({ org, project, scope, cases: picked, plan, preconditionsRef: prefs.preconditionsRef });
       }
     } catch (e) {
       // The raw error goes to the app log; the person gets a sentence.
@@ -826,6 +844,8 @@ export default function AutoRun({
         hideRun={simple}
         confirmingClear={confirmingClear === c.id}
         divergences={divergencesByCase[c.id] ?? EMPTY}
+        change={caseChanges.get(c.id)}
+        preconditionsRef={prefs.preconditionsRef}
         lastRun={lastRunOf.get(c.id)}
         {...cardActions}
       />
@@ -952,6 +972,9 @@ export default function AutoRun({
                       can always be let go of. */}
                   {(defectCount > 0 || defectsOnly) && (
                     <SuspectedDefectToggle on={defectsOnly} count={defectCount} onToggle={() => setDefectsOnly((v) => !v)} />
+                  )}
+                  {(changedCount > 0 || changedOnly) && (
+                    <CaseChangedToggle on={changedOnly} count={changedCount} onToggle={() => setChangedOnly((v) => !v)} />
                   )}
                   {/* Its number once every script has been read, so it never
                       counts up under the person. */}
@@ -1282,6 +1305,9 @@ export default function AutoRun({
               caseId={c.id}
               title={c.title}
               steps={c.steps}
+              change={caseChanges.get(c.id)}
+              testCase={caseNow(c, prefs.preconditionsRef)}
+              preconditionsRef={prefs.preconditionsRef}
               org={org}
               project={project}
               readOnly={simple}
@@ -1305,6 +1331,7 @@ export default function AutoRun({
               pbiId={pbi?.id ?? 0}
               suite={suiteRef}
               cases={picked}
+              preconditionsRef={prefs.preconditionsRef}
               replayTo={replayTo?.step}
               // A replay to a step runs one case and never pauses.
               plan={replayTo ? null : runPlan}
