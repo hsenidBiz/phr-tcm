@@ -30,7 +30,8 @@ Before every save:
   (`#{{setup.x}}`), and any other place in a selector. The save accepts it
   when something seen there fits around it; the value's shape is checked
   once the run has filled it in. When such a locator is still refused,
-  open the fixture's draft by its unique name instead.
+  open the fixture's draft by its unique name instead. A `{{record.*}}`
+  placeholder stands in the same places.
 - `"dry_run": true` checks a save, writing and recording nothing: it runs
   every check a save makes, the seen check included, and answers "Dry
   run: nothing was saved." with what it would save, or the refusal a

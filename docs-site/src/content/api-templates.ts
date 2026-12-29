@@ -354,7 +354,7 @@ export const apiTemplates: Screen = {
       locate: { role: "button", name: "Run User whose session expires" },
       name: "Run",
       does:
-        "Builds a fixture that has never been built. Once it has, the button reads **Rebuild**. One fixture or template runs at a time, and a run that fails says why and leaves the previous outputs in place.",
+        "Builds a fixture that has never been built. An Auto Test run also builds one that was never built, when a case needs it and it is safe to. Once it has, the button reads **Rebuild**. One fixture or template runs at a time, and a run that fails says why and leaves the previous outputs in place.",
     },
     {
       id: "remove-fixture",

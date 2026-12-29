@@ -3034,3 +3034,18 @@ fn guide_says_cleanup_shows_as_cleanup() {
     assert!(g.contains("shows as \"Clean-up\", not Not checked"), "{g}");
     assert!(g.contains("area walk's arrival is covered by `by_auto_run`"), "{g}");
 }
+
+#[test]
+fn guide_says_where_a_cases_data_comes_from() {
+    let g = flat_guide(&autorun_guide());
+    for rule in [
+        "Data the case uses up (it edits, submits or deletes it) comes from the script's own `setup`",
+        "A record it only reads is declared in `needs_records`, and its steps use `{{record.<setup>.id}}` or `{{record.<setup>.name}}`, never a name typed in.",
+        "The run looks first and builds only what is missing, on a test environment.",
+        "Every input of such a setup is `unique`, or a run cannot build it.",
+        "A fixed `preconditions` value is the last choice: it cannot be built.",
+    ] {
+        assert_eq!(g.matches(rule).count(), 1, "the guide states {rule:?} once");
+    }
+    assert!(g.contains("A fixture that never ran is built by the first case that needs it"), "{g}");
+}

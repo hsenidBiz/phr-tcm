@@ -6,9 +6,12 @@ every time (see `get_guide`, topic `api_templates`). A script reaches one in two
 A shared draft: a step's value may hold `{{fixture.<id>.<output>}}`. When
 the case starts it is replaced with that fixture's current output, the one
 its newest successful run gave. Every case that names it uses the same
-draft. A fixture that has never been built Blocks the case until a person
-runs it from API Templates, Fixtures. An unknown fixture or output is
-refused when the script is saved.
+draft. A fixture that never ran is built by the first case that needs it, once
+per run, on a test environment, never for a case that must not save. A run
+builds it only when what it creates carries the test prefix and every creating
+step is listed in its `creates`; otherwise the case is Blocked until a person
+runs it from API Templates, Fixtures. An unknown fixture or output is refused
+when the script is saved.
 
 A case's own draft: a script may declare `"setup": { "fixture": "<id>" }`.
 The setup runs that fixture on every run of the case, after the
@@ -38,6 +41,7 @@ published cycle, and only a cycle the run made may be published. Save what
 you made as a fixture (`save_api_fixture`) so it can be rebuilt, and list
 it in your report. Hold a case back only when its data cannot be made (no
 template and no way in the app), and say why.
+Where the script then gets it: "Preconditions", "Where a case's data comes from".
 
 ## Shared state a case changes
 
