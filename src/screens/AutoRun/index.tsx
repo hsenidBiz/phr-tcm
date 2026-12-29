@@ -1309,7 +1309,8 @@ export default function AutoRun({
               title={c.title}
               steps={c.steps}
               change={caseChanges.get(c.id)}
-              testCase={compared(c.id) ? caseNow(c, prefs.preconditionsRef) : undefined}
+              testCase={fieldsKnown ? caseNow(c, prefs.preconditionsRef) : undefined}
+              compared={compared(c.id)}
               preconditionsRef={prefs.preconditionsRef}
               org={org}
               project={project}

@@ -90,9 +90,12 @@ type ScriptEditorProps = {
   /** Basic mode: the script is shown as text, with nothing to change, save
    * or copy. */
   readOnly?: boolean;
-  /** The case as loaded, sent with a save so the script is marked as written
-   * for what was shown here. */
+  /** The case as loaded. */
   testCase?: CaseNow_Deserialize;
+  /** Whether that case has been compared with the script. Only then is it
+   * sent with a save, which marks the script as written for it: a change
+   * never shown here must not be cleared. */
+  compared?: boolean;
   /** How it differs from the case the script was written for. */
   change?: CaseChange;
   preconditionsRef?: string | null;
@@ -107,6 +110,7 @@ function ScriptEditorBody({
   project,
   readOnly = false,
   testCase,
+  compared = false,
   change,
   preconditionsRef = null,
   onClose,
@@ -334,7 +338,7 @@ function ScriptEditorBody({
       ...(existing.data?.ignore_page_errors?.length ? { ignore_page_errors: existing.data.ignore_page_errors } : {}),
       // Kept records the case needs are the assistant's to declare; the editor carries them through.
       ...(keptNeeds.length ? { needs_records: keptNeeds } : {}),
-    }, testCase ?? null, setUpIn());
+    }, compared && testCase ? testCase : null, setUpIn());
     if (r.status === "error") {
       toast.error(`Could not save the script: ${r.error}`);
       return;
