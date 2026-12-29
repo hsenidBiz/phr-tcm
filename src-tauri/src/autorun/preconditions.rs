@@ -357,6 +357,10 @@ pub struct PreconditionCheck {
     pub blocked: Option<String>,
     /// Said, and the case goes on (`NOT_CHECKED`).
     pub notice: Option<String>,
+    /// The setups whose missing record was built for this case before it
+    /// ran (`needs_build`), by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub built: Vec<String>,
 }
 
 impl PreconditionCheck {
@@ -381,9 +385,9 @@ pub async fn check_case<D: StageDb>(
     }
     let db = match db {
         PreconditionDb::ReadingOff => {
-            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()) }
+            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()), ..Default::default() }
         }
-        PreconditionDb::Missing(why) => return PreconditionCheck { blocked: Some(why.clone()), notice: None },
+        PreconditionDb::Missing(why) => return PreconditionCheck { blocked: Some(why.clone()), notice: None, ..Default::default() },
         PreconditionDb::Ready(db) => db,
     };
     let flows = match flow_store::list(root, org, project) {
@@ -391,12 +395,13 @@ pub async fn check_case<D: StageDb>(
         Err(e) => {
             crate::applog::warn(format!("Auto Test preconditions: the flows could not be read: {e}"));
             return PreconditionCheck {
+                built: Vec::new(),
                 blocked: Some(format!("{COULD_NOT}: the flows could not be read - see Settings, Logs")),
                 notice: None,
             };
         }
     };
-    PreconditionCheck { blocked: check_all(db, &flows, preconditions).await.err(), notice: None }
+    PreconditionCheck { blocked: check_all(db, &flows, preconditions).await.err(), notice: None, ..Default::default() }
 }
 
 /// The supervised run's check for one case, by id, before its sign-in.

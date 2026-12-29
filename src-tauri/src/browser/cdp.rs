@@ -3140,6 +3140,9 @@ pub trait Driver {
     fn capture_mut(&mut self) -> Option<&mut super::net_capture::NetCapture> {
         None
     }
+    /// Keep the page's requests from now on (`Cdp::capture_requests`).
+    /// Nothing for a driver that does not capture.
+    fn start_capture(&mut self) {}
     /// The application's site, from the sign-in's start page: what the
     /// capture keeps is judged against it (`NetCapture::set_app_site`).
     fn set_capture_site(&mut self, url: Option<&str>) {
@@ -3279,6 +3282,9 @@ impl<T: Transport> Driver for Cdp<T> {
     }
     fn capture_mut(&mut self) -> Option<&mut super::net_capture::NetCapture> {
         self.capture.as_mut()
+    }
+    fn start_capture(&mut self) {
+        Cdp::capture_requests(self)
     }
     fn confirm_capture_site(&mut self) {
         Cdp::confirm_capture_site(self)

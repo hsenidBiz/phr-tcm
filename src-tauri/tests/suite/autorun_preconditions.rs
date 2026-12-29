@@ -272,11 +272,11 @@ fn a_flow_or_stage_gone_since_the_save_blocks_the_case_without_asking() {
 }
 
 fn blocked(why: &str) -> PreconditionCheck {
-    PreconditionCheck { blocked: Some(why.to_string()), notice: None }
+    PreconditionCheck { blocked: Some(why.to_string()), notice: None, ..Default::default() }
 }
 
 fn notice() -> PreconditionCheck {
-    PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()) }
+    PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()), ..Default::default() }
 }
 
 #[test]

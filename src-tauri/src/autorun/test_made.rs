@@ -4,8 +4,10 @@
 //! drafts works from, so it is the one list of things the tests may delete.
 //! See the design doc, "The record of test-made drafts" (section 3).
 //!
-//! Two writers add entries, both `pub(crate)`: the fixture runner
-//! (`record`) and an explore session's own verified creates
+//! Three writers add entries, all `pub(crate)`: the fixture runner and a
+//! run's build of a missing record (`record`; `autorun::needs_build`, whose
+//! entries carry the fixture `saved-setup`), and an explore session's own
+//! verified creates
 //! (`record_explore`, called only by `autorun::explore`; its entries carry
 //! the fixture `explore` and the session as the run). Only Clean up - the
 //! person's, or an undo of the assistant's own explore session - changes a
@@ -94,7 +96,7 @@ pub fn list(root: &Path) -> Vec<TestMade> {
 }
 
 /// Adds `entries` after the ones already recorded. Only the fixture runner
-/// calls this; an explore session adds its own through `record_explore`.
+/// and `autorun::needs_build` call this; an explore session adds its own through `record_explore`.
 pub(crate) fn record(root: &Path, entries: &[TestMade]) -> Result<(), String> {
     if entries.is_empty() {
         return Ok(());

@@ -714,7 +714,7 @@ export const commands = {
 	 *  saved, a shared fixture never built or a failed setup run is `blocked` with its
 	 *  sentence, and what the setup gave is kept for the case's steps.
 	 */
-	autoRunCheckPreconditions: (organization: string, project: string, caseId: number, dbReadAccess: boolean, environment: string) => typedError<PreconditionCheck, string>(__TAURI_INVOKE("auto_run_check_preconditions", { organization, project, caseId, dbReadAccess, environment })),
+	autoRunCheckPreconditions: (organization: string, project: string, caseId: number, dbReadAccess: boolean, environment: string) => typedError<PreconditionCheck_Serialize, string>(__TAURI_INVOKE("auto_run_check_preconditions", { organization, project, caseId, dbReadAccess, environment })),
 	/**
 	 *  The editor's view of case `case_id`'s setup: its fixture, account,
 	 *  steps and what it makes. `None` when the saved script has no setup.
@@ -7486,11 +7486,32 @@ export type PrWorkItem = {
 export type Precondition = Precondition_Serialize | Precondition_Deserialize;
 
 /**  What the check before a case's sign-in decided. */
-export type PreconditionCheck = {
+export type PreconditionCheck = PreconditionCheck_Serialize | PreconditionCheck_Deserialize;
+
+/**  What the check before a case's sign-in decided. */
+export type PreconditionCheck_Deserialize = {
 	/**  The Blocked sentence: the case never signs in. */
 	blocked: string | null,
 	/**  Said, and the case goes on (`NOT_CHECKED`). */
 	notice: string | null,
+	/**
+	 *  The setups whose missing record was built for this case before it
+	 *  ran (`needs_build`), by name.
+	 */
+	built?: string[],
+};
+
+/**  What the check before a case's sign-in decided. */
+export type PreconditionCheck_Serialize = {
+	/**  The Blocked sentence: the case never signs in. */
+	blocked: string | null,
+	/**  Said, and the case goes on (`NOT_CHECKED`). */
+	notice: string | null,
+	/**
+	 *  The setups whose missing record was built for this case before it
+	 *  ran (`needs_build`), by name.
+	 */
+	built?: string[],
 };
 
 /**  What a repair's precondition edit does to one precondition. */

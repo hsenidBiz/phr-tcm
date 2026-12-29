@@ -58,13 +58,31 @@ impl RecordValues {
 #[derive(Debug, Default)]
 pub struct RunMemory {
     unanswered: std::sync::atomic::AtomicBool,
+    /// By `nav::module_key` of a setup's name: what this run's one build of
+    /// it came to (`needs_build`). Only ever locked inside `build_of` and
+    /// `note_build`, never across an await.
+    builds: std::sync::Mutex<BTreeMap<String, Build>>,
+}
+
+/// What a run's one build of a setup's record came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Build {
+    Built,
+    /// The Blocked sentence, said again to every later case that needs it.
+    Failed(String),
 }
 
 impl RunMemory {
-    fn is_unanswered(&self) -> bool {
+    pub(crate) fn build_of(&self, key: &str) -> Option<Build> {
+        self.builds.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+    }
+    pub(crate) fn note_build(&self, key: String, build: Build) {
+        self.builds.lock().unwrap_or_else(|e| e.into_inner()).insert(key, build);
+    }
+    pub(crate) fn is_unanswered(&self) -> bool {
         self.unanswered.load(std::sync::atomic::Ordering::SeqCst)
     }
-    fn note_unanswered(&self) {
+    pub(crate) fn note_unanswered(&self) {
         self.unanswered.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
@@ -144,47 +162,71 @@ pub async fn check_needed<S: RowSource>(
         return NeedsOutcome::NotChecked(NOT_CHECKED.to_string());
     }
     for n in needed {
-        // Both can have changed since the script was saved: a setup deleted
-        // or its rule dropped is said, never taken for a record that is there.
-        let Some(setup) = setups::find_setup(setups, &n.setup) else {
-            return NeedsOutcome::Missing(format!(
-                "needs_records could not be checked: setup \"{}\" is not saved in this environment - remove the entry or save the setup",
-                n.setup.trim()
-            ));
-        };
-        let Some(db) = &setup.find.database else {
-            return NeedsOutcome::Missing(format!(
-                "needs_records could not be checked: setup \"{}\" has no database find rule",
-                setup.name
-            ));
-        };
-        match find_in_database(rows, db, prefix).await {
-            DbOutcome::Found(_) => {}
-            DbOutcome::NotFound => {
-                return NeedsOutcome::Missing(format!(
-                    "the case needs {} (setup \"{}\"), which is not there - run_setup {} builds it",
-                    n.why.trim(),
-                    setup.name,
-                    setup.name
-                ));
+        match look(rows, n, setups, prefix).await {
+            Need::Found(_) => {}
+            Need::NotThere => {
+                let name = setups::find_setup(setups, &n.setup).map_or(n.setup.trim(), |s| s.name.as_str());
+                return NeedsOutcome::Missing(not_there(n, name));
             }
-            DbOutcome::CouldNotRun(said) => {
-                crate::applog::warn(format!("Auto Test needs_records: the find rule of setup {} did not run: {said}", setup.name));
-                if crate::api_templates::gate::unreachable(&said) {
-                    return NeedsOutcome::Unanswered(DID_NOT_ANSWER.to_string());
-                }
-                return NeedsOutcome::Missing(format!(
-                    "needs_records could not be checked: the find rule of setup \"{}\" did not run - see Settings, Logs",
-                    setup.name
-                ));
-            }
+            Need::Stop(outcome) => return outcome,
         }
     }
     NeedsOutcome::Met
 }
 
+/// The Blocked sentence for a needed record that is not there.
+pub(crate) fn not_there(needed: &NeededRecord, setup: &str) -> String {
+    format!(
+        "the case needs {} (setup \"{setup}\"), which is not there - run_setup {setup} builds it",
+        needed.why.trim()
+    )
+}
+
+/// What one needed record's find rule answered.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Need {
+    Found(FoundRecord),
+    /// The rule ran and found nothing: the only answer a build may follow.
+    NotThere,
+    /// It could not be looked for; the outcome says why.
+    Stop(NeedsOutcome),
+}
+
+/// Asks one needed record's setup find rule. The one place a find rule is
+/// asked for a needed record.
+pub async fn look<S: RowSource>(rows: &S, needed: &NeededRecord, setups: &SetupFile, prefix: &str) -> Need {
+    // Both can have changed since the script was saved: a setup deleted
+    // or its rule dropped is said, never taken for a record that is there.
+    let Some(setup) = setups::find_setup(setups, &needed.setup) else {
+        return Need::Stop(NeedsOutcome::Missing(format!(
+            "needs_records could not be checked: setup \"{}\" is not saved in this environment - remove the entry or save the setup",
+            needed.setup.trim()
+        )));
+    };
+    let Some(db) = &setup.find.database else {
+        return Need::Stop(NeedsOutcome::Missing(format!(
+            "needs_records could not be checked: setup \"{}\" has no database find rule",
+            setup.name
+        )));
+    };
+    match find_in_database(rows, db, prefix).await {
+        DbOutcome::Found(found) => Need::Found(found),
+        DbOutcome::NotFound => Need::NotThere,
+        DbOutcome::CouldNotRun(said) => {
+            crate::applog::warn(format!("Auto Test needs_records: the find rule of setup {} did not run: {said}", setup.name));
+            if crate::api_templates::gate::unreachable(&said) {
+                return Need::Stop(NeedsOutcome::Unanswered(DID_NOT_ANSWER.to_string()));
+            }
+            Need::Stop(NeedsOutcome::Missing(format!(
+                "needs_records could not be checked: the find rule of setup \"{}\" did not run - see Settings, Logs",
+                setup.name
+            )))
+        }
+    }
+}
+
 /// A run's database as a place a find rule's SELECT is asked.
-struct Via<'a, D>(&'a D);
+pub(crate) struct Via<'a, D>(pub(crate) &'a D);
 
 impl<D: StageDb> RowSource for Via<'_, D> {
     async fn select(&self, sql: &str) -> Result<String, String> {
@@ -221,32 +263,32 @@ pub async fn check_case_needs_in<D: StageDb>(
     }
     let db = match db {
         PreconditionDb::ReadingOff => {
-            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()) }
+            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()), ..Default::default() }
         }
         PreconditionDb::Missing(why) => {
             // The sentence for no database talks about preconditions; this case has none.
             let said = if *why == super::preconditions::NEED_DB { NEED_DB.to_string() } else { why.clone() };
-            return PreconditionCheck { blocked: Some(said), notice: None };
+            return PreconditionCheck { blocked: Some(said), notice: None, ..Default::default() };
         }
         PreconditionDb::Ready(db) => db,
     };
     if memory.is_unanswered() {
-        return PreconditionCheck { blocked: Some(DID_NOT_ANSWER.to_string()), notice: None };
+        return PreconditionCheck { blocked: Some(DID_NOT_ANSWER.to_string()), notice: None, ..Default::default() };
     }
     let file = match setups::load_setups(root, org, project) {
         Ok(f) => f,
-        Err(why) => return PreconditionCheck { blocked: Some(format!("needs_records could not be checked: {why}")), notice: None },
+        Err(why) => return PreconditionCheck { blocked: Some(format!("needs_records could not be checked: {why}")), notice: None, ..Default::default() },
     };
     let prefix = crate::environments::active(root)
         .map(|e| e.test_prefix)
         .unwrap_or_else(|_| crate::environments::default_test_prefix());
     match check_needed(&Via(db), needed, &file, &prefix, true).await {
         NeedsOutcome::Met => PreconditionCheck::default(),
-        NeedsOutcome::Missing(why) => PreconditionCheck { blocked: Some(why), notice: None },
-        NeedsOutcome::NotChecked(said) => PreconditionCheck { blocked: None, notice: Some(said) },
+        NeedsOutcome::Missing(why) => PreconditionCheck { blocked: Some(why), notice: None, ..Default::default() },
+        NeedsOutcome::NotChecked(said) => PreconditionCheck { blocked: None, notice: Some(said), ..Default::default() },
         NeedsOutcome::Unanswered(why) => {
             memory.note_unanswered();
-            PreconditionCheck { blocked: Some(why), notice: None }
+            PreconditionCheck { blocked: Some(why), notice: None, ..Default::default() }
         }
     }
 }

@@ -41,6 +41,10 @@ fn runs_path(root: &Path, org: &str, project: &str, id: &str) -> PathBuf {
 /// would look like an explore session's.
 pub const RESERVED_ID: &str = "explore";
 
+/// Said when a fixture is saved under `cleanup::SETUP_MADE`, the id the
+/// records a run builds are listed under.
+pub const RESERVED_SETUP_REFUSAL: &str = "the fixture id saved-setup is kept for records a run builds - choose another id";
+
 /// Said when a fixture is saved under `RESERVED_ID`.
 pub const RESERVED_ID_REFUSAL: &str = "the fixture id explore is kept for explore sessions - choose another id";
 
@@ -88,6 +92,9 @@ pub fn load(root: &Path, org: &str, project: &str, id: &str) -> Result<Option<Fi
 pub fn save(root: &Path, org: &str, project: &str, f: &Fixture) -> Result<(), Vec<String>> {
     if !valid_id(&f.id) {
         return Err(vec![invalid_id(&f.id)]);
+    }
+    if f.id.trim().eq_ignore_ascii_case(crate::autorun::cleanup::SETUP_MADE) {
+        return Err(vec![RESERVED_SETUP_REFUSAL.to_string()]);
     }
     if f.id.trim().eq_ignore_ascii_case(RESERVED_ID) {
         return Err(vec![RESERVED_ID_REFUSAL.to_string()]);

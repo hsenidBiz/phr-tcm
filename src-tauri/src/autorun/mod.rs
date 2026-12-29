@@ -43,6 +43,7 @@ pub mod mapping_summary;
 pub mod marks;
 pub mod menu_setup;
 pub mod nav;
+pub mod needs_build;
 pub mod needs_records;
 pub mod proven;
 pub mod recommended;

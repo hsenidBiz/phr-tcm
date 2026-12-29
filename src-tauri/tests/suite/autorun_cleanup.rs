@@ -319,8 +319,8 @@ fn every_post_step_of_a_delete_template_uses_id() {
     assert_eq!(v2_lib::api_templates::check(&ok), Vec::<String>::new());
 }
 
-/// Only the fixture runner adds to the record of test-made drafts, and
-/// only Clean up changes a status - a crate-wide scan of every caller. The
+/// Only the fixture runner and a run's build of a missing record add to the
+/// record of test-made drafts, and only Clean up changes a status - a crate-wide scan of every caller. The
 /// prove path marks the entry it deleted through `cleanup::proof_deleted`,
 /// which lives in `autorun/cleanup.rs`, so it is no caller of its own.
 #[test]
@@ -351,7 +351,8 @@ fn only_the_fixture_runner_records_and_only_clean_up_sets_a_status() {
             }
         }
     }
-    assert_eq!(records, vec!["api_templates/fixture_run.rs"]);
+    records.sort();
+    assert_eq!(records, vec!["api_templates/fixture_run.rs", "autorun/needs_build.rs"]);
     assert_eq!(explore_records, vec!["autorun/explore.rs"]);
     assert_eq!(statuses, vec!["autorun/cleanup.rs"]);
 }
