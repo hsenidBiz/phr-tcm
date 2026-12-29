@@ -90,30 +90,60 @@ pub fn answer(body: &str, id: RelayedIdentity, call: BridgeCall) -> Result<Strin
     if let Ok((_, agent)) = mcp::take_agent_arg(&message["params"]["arguments"]) {
         book.tick(agent.as_deref(), now);
     }
-    let going = begin_recording(message, &id.agent_id, now);
+    // The card's record begins on the `/tools` answer the message reads before it runs a tool: the
+    // same answer that decides what is offered, so a held-back tool's name is never taken in.
+    let waiting = std::cell::Cell::new(to_record(message, &id.agent_id));
+    let going = std::cell::RefCell::new(None);
+    let watched = |m: &str, p: &str, b: &str| {
+        let answer = call(m, p, b);
+        if p == "/tools" {
+            if let Some((key, tool)) = waiting.take() {
+                let off = mcp::tool_policy_from(answer.clone()).0;
+                if !off.iter().any(|name| name == tool) {
+                    *going.borrow_mut() = recent_calls::begin(&key, tool, now);
+                }
+            }
+        }
+        answer
+    };
     let text = message.to_string();
-    let reply = mcp::with_relayed_identity(id, || mcp::handle_message_shared(&text, mcp::PROXY_VERSION, call, &book));
+    let reply = mcp::with_relayed_identity(id, || mcp::handle_message_shared(&text, mcp::PROXY_VERSION, &watched, &book));
     let reply = match reply {
         Some(r) => serde_json::from_str::<serde_json::Value>(&r).map_err(|_| ANSWER_NOT_JSON.to_string())?,
         None => serde_json::Value::Null,
     };
-    if let Some(going) = going {
-        let worked = reply.get("error").is_none() && reply["result"]["isError"] != serde_json::Value::Bool(true);
-        going.finish(worked, now_ms());
+    if let Some(going) = going.take() {
+        going.finish(worked(&reply), now_ms());
     }
     Ok(serde_json::json!({ "reply": reply }).to_string())
 }
 
-/// The Assistants card's record of a tool call about to run, filed under the key `agents::note_call`
-/// files its caller under. None for any other message, a notification, a refused `agent` argument or
-/// a name the app offers no tool by. Dropped unfinished, it reads as failed.
-fn begin_recording(message: &serde_json::Value, agent_id: &str, now_ms: u64) -> Option<recent_calls::Going> {
+/// The key `agents::note_call` files this caller under, and the tool it names, for a call the
+/// Assistants card may list. None for any other message, a notification or a refused `agent` argument.
+fn to_record<'a>(message: &'a serde_json::Value, agent_id: &str) -> Option<(AgentKey, &'a str)> {
     if message["method"].as_str() != Some("tools/call") || message["id"].is_null() {
         return None;
     }
     let (_, name) = mcp::take_agent_arg(&message["params"]["arguments"]).ok()?;
-    let key = AgentKey { id: agent_id.to_string(), name };
-    recent_calls::begin(&key, message["params"]["name"].as_str()?, now_ms)
+    Some((AgentKey { id: agent_id.to_string(), name }, message["params"]["name"].as_str()?))
+}
+
+/// Whether a `tools/call` reply reports success: no error, and no text answer that says `"ok": false`
+/// (an action that did not pass still answers 200).
+fn worked(reply: &serde_json::Value) -> bool {
+    reply.get("error").is_none()
+        && reply["result"]["isError"] != serde_json::Value::Bool(true)
+        && !reply["result"]["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).any(says_not_ok)
+}
+
+/// Whether `text` is a JSON object whose own `ok` is `false`. Only that boolean is read, in place.
+fn says_not_ok(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        ok: Option<bool>,
+    }
+    // An array would fill the struct by position, so only an object is read.
+    text.trim_start().starts_with('{') && serde_json::from_str::<Answer>(text).is_ok_and(|a| a.ok == Some(false))
 }
 
 /// 16 lowercase hex digits naming the tool list the app would answer now: a hash of the `result` of a

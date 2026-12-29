@@ -480,9 +480,9 @@ test("each row lists its own recent tool calls, closed to one line", async () =>
     agent({ recent_calls: [{ id: 2, tool: "get_guide", started_ms: 0, duration_ms: 90, outcome: "done" }] }),
     agent({ label: "Assistant 2", slot: 1 }),
   ]);
-  const button = screen.getByRole("button", { name: /Used 1 tool/ });
+  const button = screen.getByRole("button", { name: /Last tool call/ });
   expect(button).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getAllByRole("button", { name: /Use(d|ing) / })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: /tool call|Using / })).toHaveLength(1);
   fireEvent.click(button);
   expect(screen.getByRole("list", { name: "Recent tool calls" })).toHaveTextContent("get_guide");
 });

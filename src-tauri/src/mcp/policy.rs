@@ -200,6 +200,13 @@ pub fn all_tool_names() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// `all_tool_names`, built once: the catalogue is large and its names are
+/// fixed for the build.
+pub(crate) fn tool_names() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(all_tool_names)
+}
+
 /// The tail of the refusal for a skill tool while Experimental features are off or Basic mode is on.
 pub const EXPERIMENTAL_OFF_TAIL: &str = "Experimental features are off in Test Case Manager (Settings → General), or Basic mode is on.";
 

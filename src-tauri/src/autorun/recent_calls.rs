@@ -7,6 +7,8 @@
 //! the connected assistants have just done. It is one `static` mutex that is
 //! never held across an await. Calls are filed by `AgentKey`, never by the
 //! assistant's number, which the next assistant may take.
+//!
+//! Calls a connector answers itself, not relayed to the app, are not listed.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -53,10 +55,11 @@ pub struct Going {
 }
 
 /// Records the start of a call to `tool`. None, and nothing kept, for any
-/// text that is not the name of a tool the app offers: a name is the
-/// assistant's own text until it matches one.
+/// text that is not the name of one of the app's tools: a name is the
+/// assistant's own text until it matches one. Whether that tool is offered
+/// now is the caller's check (`mcp_relay`).
 pub fn begin(key: &AgentKey, tool: &str, now_ms: u64) -> Option<Going> {
-    let tool = crate::mcp::all_tool_names().into_iter().find(|name| name == tool)?;
+    let tool = crate::mcp::tool_names().iter().find(|name| *name == tool)?.clone();
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let call = RecentCall { id, tool, started_ms: now_ms as f64, duration_ms: None, outcome: CallOutcome::Running };
     let mut all = calls();

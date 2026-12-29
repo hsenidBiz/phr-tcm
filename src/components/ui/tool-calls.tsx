@@ -57,12 +57,23 @@ function Row({ call, now }: { call: RecentCall; now: number }) {
 /** `calls` newest first; nothing is drawn for none. `owner` is whose they are,
  * for a screen reader that hears the button on its own. */
 export default function ToolCalls({ owner, calls }: { owner: string; calls: RecentCall[] }) {
-  const [open, setOpen] = useState(false);
+  // The ids of the calls on screen while open. The next assistant can take
+  // the same label, so a list holding none of them starts closed again.
+  const [shown, setShown] = useState<number[] | null>(null);
+  if (shown !== null && (shown.length !== calls.length || calls.some((c, i) => c.id !== shown[i]))) {
+    setShown(calls.some((c) => shown.includes(c.id)) ? calls.map((c) => c.id) : null);
+  }
+  const open = shown !== null;
   const listId = useId();
   const running = calls.find((c) => c.outcome === "running");
   const now = useNow(open && running !== undefined);
   if (calls.length === 0) return null;
-  const summary = running ? `Using ${running.tool}` : `Used ${calls.length} ${calls.length === 1 ? "tool" : "tools"}`;
+  // Only the last few are kept, so the line counts what it lists.
+  const summary = running
+    ? `Using ${running.tool}`
+    : calls.length === 1
+      ? "Last tool call"
+      : `Last ${calls.length} tool calls`;
   const Chevron = open ? IconHideDetails : IconShowDetails;
 
   return (
@@ -71,7 +82,7 @@ export default function ToolCalls({ owner, calls }: { owner: string; calls: Rece
         type="button"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setShown(open ? null : calls.map((c) => c.id))}
         className="flex max-w-full items-center gap-1 rounded text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-accent"
       >
         <Chevron aria-hidden className="size-3.5 shrink-0" />

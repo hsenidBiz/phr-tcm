@@ -4,7 +4,7 @@
 use crate::serial;
 use v2_lib::autorun::agents::{self, AgentHeaders, AgentKey, Sweep};
 use v2_lib::autorun::recent_calls::{self, CallOutcome, KEPT};
-use v2_lib::commands::autorun_slots::{agent_views, on_sweep};
+use v2_lib::commands::autorun_slots::{agent_views, next_views_to_send, on_sweep};
 use v2_lib::mcp::RelayedIdentity;
 use v2_lib::mcp_relay;
 
@@ -257,4 +257,111 @@ fn a_relayed_call_that_panics_is_left_failed() {
     }));
     assert!(caught.is_err());
     assert_eq!(recent_calls::of(&k)[0].outcome, CallOutcome::Failed);
+}
+
+#[test]
+fn an_answer_that_says_ok_false_is_a_failed_call() {
+    let _g = serial::agents();
+    let k = fresh(&key('a', None));
+    let cases = [
+        (r#"{"ok":false,"detail":"no such button","page":"..."}"#, CallOutcome::Failed),
+        (r#"{"ok":true,"detail":"clicked"}"#, CallOutcome::Done),
+        (r#"{"results":[{"ok":false}]}"#, CallOutcome::Done),
+        (r#"{"ok":"no"}"#, CallOutcome::Done),
+        ("[false]", CallOutcome::Done),
+        (r#"{"ok":false} and more"#, CallOutcome::Done),
+        ("ok: false", CallOutcome::Done),
+    ];
+    for (body, expected) in cases {
+        let answering = move |_: &str, path: &str, _: &str| {
+            Ok((200, if path == "/tools" { TOOLS_ON.to_string() } else { body.to_string() }))
+        };
+        let answer = mcp_relay::answer(&relayed(tool_call(TOOL, serde_json::json!({}))), identity(&k), &answering).unwrap();
+        assert_eq!(recent_calls::of(&k)[0].outcome, expected, "{body}");
+        // What the assistant reads is untouched.
+        let reply: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(reply["reply"]["result"]["content"][0]["text"], body);
+        assert!(reply["reply"]["result"]["isError"] != true);
+    }
+}
+
+#[test]
+fn a_tool_that_is_not_offered_now_is_not_listed() {
+    let _g = serial::agents();
+    let k = fresh(&key('a', None));
+    // A module that is off, the person's own switch, and Basic mode each take a tool away.
+    let answers = [
+        (r#"{"disabled":[],"modules":[]}"#, "db_query"),
+        (r#"{"disabled":["db_query"],"modules":["db_access"]}"#, "db_query"),
+    ];
+    for (tools, tool) in answers {
+        let answering = move |_: &str, path: &str, _: &str| {
+            Ok((200, if path == "/tools" { tools.to_string() } else { "ran".to_string() }))
+        };
+        mcp_relay::answer(&relayed(tool_call(tool, serde_json::json!({}))), identity(&k), &answering).unwrap();
+        assert!(recent_calls::of(&k).is_empty(), "{tool} with {tools}");
+    }
+    let hidden = v2_lib::simple_view::SIMPLE_HIDDEN_TOOLS[0];
+    let tools = format!(
+        r#"{{"disabled":[],"modules":["db_access","writing_style","auto_run","api_templates","playwright","crystal_reports"],"unlocked":true,"simple_hidden":["{hidden}"]}}"#
+    );
+    let answering = |_: &str, path: &str, _: &str| Ok((200, if path == "/tools" { tools.clone() } else { "ran".to_string() }));
+    mcp_relay::answer(&relayed(tool_call(hidden, serde_json::json!({}))), identity(&k), &answering).unwrap();
+    assert!(recent_calls::of(&k).is_empty(), "{hidden} hidden by Basic mode");
+}
+
+#[tokio::test]
+async fn an_agent_forgotten_while_its_call_runs_gets_nothing_back() {
+    let _g = serial::agents();
+    agents::clear();
+    let (bye, swept) = (fresh(&key('b', None)), fresh(&key('c', None)));
+    let at_bye = recent_calls::begin(&bye, TOOL, T0).unwrap();
+    let at_sweep = recent_calls::begin(&swept, TOOL, T0).unwrap();
+    recent_calls::forget_session(&bye.id);
+    on_sweep(&Sweep { forgotten: vec![swept.clone()], ..Sweep::default() }).await;
+    at_bye.finish(true, T0 + 1);
+    drop(at_sweep);
+    assert!(recent_calls::of(&bye).is_empty() && recent_calls::of(&swept).is_empty());
+}
+
+#[test]
+fn a_finished_call_sends_nothing_more() {
+    let _g = serial::agents();
+    let _a = serial::autorun();
+    agents::clear();
+    let k = fresh(&key('d', None));
+    register(&k, T0);
+    done(&k, TOOL);
+    let mut last = Vec::new();
+    assert!(next_views_to_send(&mut last, T0).is_some());
+    assert_eq!(next_views_to_send(&mut last, T0 + 1_000), None);
+    agents::clear();
+}
+
+/// Through the app's own listener, so the key the card reads is the one the bridge registers.
+#[test]
+fn the_recorded_key_is_the_one_the_bridge_registers() {
+    let _g = serial::agents();
+    agents::clear();
+    let shared = v2_lib::ai_bridge::BridgeState::new(Default::default(), "0.0.0-test".into());
+    let (port, token) =
+        tauri::async_runtime::block_on(v2_lib::ai_bridge::start_listener(shared, None, None)).unwrap();
+    let main = fresh(&key('e', None));
+    let sub = fresh(&key('e', Some("writer")));
+    for args in [serde_json::json!({}), serde_json::json!({ "agent": " writer " })] {
+        let response = reqwest::blocking::Client::new()
+            .post(format!("http://127.0.0.1:{port}/mcp"))
+            .header("x-bridge-token", &token)
+            .header(v2_lib::mcp::AGENT_HEADER, &main.id)
+            .body(relayed(tool_call(TOOL, args)))
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+    }
+    for k in [&main, &sub] {
+        assert!(agents::info(k).is_some(), "{k:?} registered");
+        assert_eq!(recent_calls::of(k).len(), 1, "{k:?}");
+    }
+    assert_eq!(agents::live().len(), 2);
+    agents::clear();
 }

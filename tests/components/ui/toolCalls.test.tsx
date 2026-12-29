@@ -28,16 +28,16 @@ test("draws nothing with no calls", () => {
   expect(container).toBeEmptyDOMElement();
 });
 
-test("is closed to one line that counts the calls", () => {
+test("is closed to one line that counts the calls it lists", () => {
   show([call(), call(), call()]);
-  const button = screen.getByRole("button", { name: /Used 3 tools/ });
+  const button = screen.getByRole("button", { name: /Last 3 tool calls$/ });
   expect(button).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("list")).toBeNull();
 });
 
-test("says one tool in the singular", () => {
+test("says one call in the singular", () => {
   show([call()]);
-  expect(screen.getByRole("button", { name: /Used 1 tool$/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Last tool call$/ })).toBeInTheDocument();
 });
 
 test("names the tool that is running", () => {
@@ -82,4 +82,45 @@ test("the spinner stops when motion is reduced", () => {
   const { container } = show([running()]);
   open();
   expect(container.querySelector("[data-spinning]")).toHaveClass("motion-reduce:animate-none");
+});
+
+test("a clock behind the app's counts from nothing, never below", () => {
+  show([running({ started_ms: NOW + 60_000 })]);
+  open();
+  expect(rows()[0]).toHaveTextContent("Running0s");
+});
+
+test("a running call with no start time counts from nothing", () => {
+  show([running({ started_ms: null })]);
+  open();
+  expect(rows()[0]).toHaveTextContent("Running0s");
+});
+
+test("stays open while a call it showed is still listed", () => {
+  const first = call();
+  const { rerender } = show([first]);
+  open();
+  const second = call();
+  rerender(<ToolCalls owner="Assistant 1" calls={[second, first]} />);
+  rerender(<ToolCalls owner="Assistant 1" calls={[call(), second]} />);
+  expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+});
+
+test("starts closed for another assistant that takes the same name", () => {
+  const first = call();
+  const { rerender } = show([first]);
+  open();
+  rerender(<ToolCalls owner="Assistant 1" calls={[call()]} />);
+  expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "false");
+  // And does not spring open again if nothing changes.
+  rerender(<ToolCalls owner="Assistant 1" calls={[call()]} />);
+  expect(screen.queryByRole("list")).toBeNull();
+});
+
+test("starts closed for one that arrives after an assistant with no calls", () => {
+  const { rerender } = show([call()]);
+  open();
+  rerender(<ToolCalls owner="Assistant 1" calls={[]} />);
+  rerender(<ToolCalls owner="Assistant 1" calls={[call()]} />);
+  expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "false");
 });
