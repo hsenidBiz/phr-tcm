@@ -53,6 +53,8 @@ const step = (name: string, over: Partial<TimelineTask> = {}): TimelineTask => (
   started: "",
   finished: "",
   issues: [],
+  error_count: 0,
+  warning_count: 0,
   log_id: 1,
   ...over,
 });
@@ -122,7 +124,7 @@ const line = () => screen.getByRole("separator", { name: "Resize the run list" }
 test("opens on the first failed step: its branches open, its errors and log beside the tree", async () => {
   show([
     build(2, [step("Restore")]),
-    build(1, [step("Restore"), step("Run Unit Test", { result: "failed", issues: ["3 tests failed"] })]),
+    build(1, [step("Restore"), step("Run Unit Test", { result: "failed", issues: [{ kind: "error", message: "3 tests failed" }], error_count: 1 })]),
   ]);
   expect(row("Run Unit Test")).toHaveAttribute("aria-selected", "true");
   expect(row("web n1")).toHaveAttribute("aria-expanded", "true");
@@ -455,4 +457,57 @@ test("the last read of a finished log is tried again when it fails", async () =>
   answer = () => "whole";
   await act(() => vi.advanceTimersByTimeAsync(16_000));
   expect(screen.getByText("whole")).toBeInTheDocument();
+});
+
+const issuesPanel = () => screen.getByRole("region", { name: "Issues in this step" });
+
+test("a step's issues sit under its log, titled, with errors and warnings told apart", async () => {
+  show([
+    build(1, [
+      step("Validate", {
+        result: "failed",
+        issues: [
+          { kind: "error", message: "Not in the list" },
+          { kind: "warning", message: "No files in A" },
+        ],
+        error_count: 1,
+        warning_count: 45,
+      }),
+    ]),
+  ]);
+  const panel = issuesPanel();
+  expect(within(panel).getByRole("heading", { name: "Issues in this step" })).toBeInTheDocument();
+  expect(panel).toHaveTextContent("1 error, 45 warnings");
+  expect(panel).toHaveTextContent("Showing 2. The log has them all.");
+  const [error, warning] = within(panel).getAllByRole("listitem");
+  expect(error).toHaveTextContent("Error: Not in the list");
+  expect(error.className).toContain("text-danger");
+  expect(warning).toHaveTextContent("Warning: No files in A");
+  expect(warning.className).toContain("text-warning");
+  const log = screen.getByRole("region", { name: "Step log" });
+  expect(log.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("no issues, no panel; a step without a log still shows its issues", () => {
+  const issues = [{ kind: "warning", message: "Slow" }];
+  const going = { state: "inProgress", result: "" };
+  show([build(1, [step("Fine", going), step("Silent", { ...going, log_id: 0, issues, warning_count: 1 })])]);
+  press(row("Fine"));
+  expect(screen.getByRole("heading", { name: "Job › Fine" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Issues in this step" })).toBeNull();
+  press(row("Silent"));
+  expect(screen.getByText("This step has no log.")).toBeInTheDocument();
+  expect(issuesPanel()).toHaveTextContent("1 warning");
+  expect(issuesPanel()).not.toHaveTextContent("Showing");
+});
+
+test("history saved before errors and warnings were told apart is shown in neither colour", () => {
+  const old = { ...step("Old", { result: "failed" }), issues: ["one", "two"] } as unknown as TimelineTask;
+  delete (old as Partial<TimelineTask>).error_count;
+  delete (old as Partial<TimelineTask>).warning_count;
+  show([build(1, [old])]);
+  expect(issuesPanel()).toHaveTextContent("Issues in this step2");
+  for (const li of within(issuesPanel()).getAllByRole("listitem")) {
+    expect(li.className).not.toMatch(/danger|warning/);
+  }
 });

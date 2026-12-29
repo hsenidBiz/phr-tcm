@@ -777,7 +777,7 @@ test("a step's log opens beside the run tree with coloured lines", async () => {
                   started: "", finished: "",
                   tasks: [
                     { name: "Run Unit Test", state: "completed", result: "failed",
-                      started: "", finished: "", issues: [], log_id: 42 },
+                      started: "", finished: "", issues: [], error_count: 0, warning_count: 0, log_id: 42 },
                   ],
                 },
               ],

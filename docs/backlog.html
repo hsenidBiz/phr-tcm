@@ -115,6 +115,13 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">Pipeline step issues under the log (2.5.3-beta.31)</span><span class="status todo">Built, hand check owed</span></div>
+    <ul>
+      <li>Open the pipeline of a pull request that is still open and pick a step with warnings (such as Validate dep.xml): an amber "Issues in this step" panel sits under the log, with the full number of warnings.</li>
+      <li>Known limits: Azure DevOps attaches only the first 10 errors and 10 warnings to a step; the log has the rest. A closed pull request whose pipeline was saved earlier shows its issues without the error or warning colour.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Pipeline window, Filters button and recent tool calls (2.5.3-beta.30)</span><span class="status todo">Built, hand checks owed</span></div>
     <p>Five affectUI components (MIT), rewritten for the app's own colours and icons. Design: <code>docs/superpowers/specs/2026-12-29-affectui-parts-design.md</code>. Checked in a browser with sample data only.</p>
     <ul>

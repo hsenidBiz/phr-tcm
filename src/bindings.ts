@@ -9725,6 +9725,13 @@ export type StepFileCheck = {
 	refused: string | null,
 };
 
+/**  One message Azure DevOps attached to a step. */
+export type StepIssue = {
+	/**  "error" | "warning". */
+	kind: string,
+	message: string,
+};
+
 export type StepRecord = StepRecord_Serialize | StepRecord_Deserialize;
 
 export type StepRecord_Deserialize = {
@@ -10698,9 +10705,12 @@ export type TimelineTask = {
 	finished: string,
 	/**
 	 *  Error/warning text ADO attached to this step - the summary you get
-	 *  without fetching anything.
+	 *  without fetching anything. Errors first. Azure DevOps attaches at
+	 *  most ten of each; the counts below are of all of them.
 	 */
-	issues: string[],
+	issues: StepIssue[],
+	error_count: number,
+	warning_count: number,
 	/**
 	 *  Timeline log id, when this step produced output. 0 = none yet (a
 	 *  pending step, or one whose logs have been cleaned up).

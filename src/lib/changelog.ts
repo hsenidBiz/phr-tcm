@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.31",
+    date: "2026-12-29",
+    items: [
+      "Pull Requests: in the pipeline window, a step's issues now sit under its log with a title and the number of errors and warnings",
+      "Pull Requests: warnings on a pipeline step show in amber below the errors; before, every issue was red",
+    ],
+  },
+  {
     version: "2.5.3-beta.30",
     date: "2026-12-29",
     items: [

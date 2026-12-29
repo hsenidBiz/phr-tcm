@@ -1,5 +1,4 @@
-// The right-hand side for a picked run, stage or job, and the errors Azure
-// DevOps attached to a picked step.
+// The right-hand side for a picked run, stage or job.
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { PrBuild } from "../../bindings";
@@ -113,20 +112,5 @@ export function RunDetail({ picked }: { picked: Picked }) {
         </button>
       )}
     </section>
-  );
-}
-
-/** The actual reason, without opening Azure DevOps. */
-export function StepIssues({ issues }: { issues: string[] }) {
-  if (issues.length === 0) return null;
-  return (
-    <ul aria-label="Step issues" className="max-h-40 shrink-0 space-y-1 overflow-y-auto border-b border-border p-2">
-      {issues.map((msg, i) => (
-        <li key={i} className="flex items-start gap-1 rounded bg-danger/10 px-1.5 py-1 text-[11px] text-danger">
-          <IconStepIssue aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0" />
-          <span className="break-words">{msg}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
