@@ -82,14 +82,15 @@ export function runningPath(b: PrBuild): string {
   return "";
 }
 
-/** Colour for one log line, ADO-style: its ##[..] markers first, then
- * outcome words. Success is checked before failure words so summary lines
+/** Colour for one log line, ADO-style: its ##[..] markers first, then the
+ * colour the script `printed` it in, then outcome words. Success is checked before failure words so summary lines
  * like "Passed! - Failed: 0" read green. */
-export function logLineTone(line: string): string {
+export function logLineTone(line: string, printed = ""): string {
   const l = line.toLowerCase();
   if (l.includes("##[error]")) return "text-danger";
   if (l.includes("##[warning]")) return "text-warning";
   if (l.includes("##[section]") || l.startsWith("starting:")) return "text-accent";
+  if (printed) return printed;
   if (/\bpassed\b|\bsucceeded\b|\bsuccess\b/.test(l)) return "text-success";
   if (/\berror\b|\bfailed\b|\bexception\b|\bfatal\b/.test(l)) return "text-danger";
   if (/\bwarning\b|\bwarn\b/.test(l)) return "text-warning";
