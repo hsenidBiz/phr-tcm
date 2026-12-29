@@ -74,11 +74,14 @@ pub fn area_routes(root: &Path, organization: &str, project: &str, names: &[&str
     }
     let nav_file = nav::load_nav(root, organization, project);
     let home = recipe::load_effective_recipe_if_any(root, organization, project);
-    routes_from(&nav_file, &home, names)
+    routes_from(root, organization, project, &nav_file, &home, names)
 }
 
 /// `area_routes` from files already read.
 fn routes_from(
+    root: &Path,
+    organization: &str,
+    project: &str,
     nav_file: &Result<nav::NavFile, String>,
     home: &Result<Option<SignInRecipe>, String>,
     names: &[&str],
@@ -90,9 +93,10 @@ fn routes_from(
                 (Err(why), _) | (_, Err(why)) => Err(why.clone()),
                 (Ok(nav_file), Ok(home)) => match nav::find_area(nav_file, name) {
                     None => Err(nav::unrecorded_area(name)),
-                    Some(path) => {
-                        home.as_ref().map(|h| Route::new(h, path.clone())).ok_or_else(|| NO_HOME_FOR_AREA.to_string())
-                    }
+                    Some(path) => home
+                        .as_ref()
+                        .map(|h| Route::new(h, path.clone()).teaching(root, organization, project))
+                        .ok_or_else(|| NO_HOME_FOR_AREA.to_string()),
                 },
             };
             (nav::module_key(name), route)
@@ -159,7 +163,7 @@ fn area_route_named(root: &Path, organization: &str, project: &str, area: &str) 
     let nav_file = nav::load_nav(root, organization, project)?;
     let path = nav::find_area(&nav_file, area).ok_or_else(|| nav::unrecorded_area(area))?;
     let home = recipe::load_effective_recipe_if_any(root, organization, project)?.ok_or(NO_HOME_FOR_AREA)?;
-    Ok(Route::new(&home, path.clone()))
+    Ok(Route::new(&home, path.clone()).teaching(root, organization, project))
 }
 
 /// Where an authored `navigate` may go for this project: everywhere when
@@ -1066,7 +1070,10 @@ pub async fn run_step_in_run<D: Driver>(
     let merged: Option<NamedAreas> = (!missing.is_empty()).then(|| {
         let mut all = run.areas.cloned().unwrap_or_default();
         all.extend(match run.files {
-            Some(f) => routes_from(&f.nav(root, organization, project), &f.recipe(root, organization, project), &missing),
+            Some(f) => {
+                let (nav_file, home) = (f.nav(root, organization, project), f.recipe(root, organization, project));
+                routes_from(root, organization, project, &nav_file, &home, &missing)
+            }
             None => area_routes(root, organization, project, &missing),
         });
         all

@@ -522,7 +522,7 @@ pub(crate) async fn save_discovered_area<B: DiscoveryBrowser>(
         if !went.ok {
             return (409, format!("the area's saved path could not be tried: {}", went.detail));
         }
-        let route = nav::Route::new(&recipe, old.clone());
+        let route = nav::Route::new(&recipe, old.clone()).teaching(root, organization, project);
         let tried = nav::reach_module(d, &route, nav::TripFrom::SignIn, timing, "Auto Test area repair", account.as_deref()).await;
         if tried.ok {
             return (409, area_repair::NOTHING_TO_REPAIR.to_string());

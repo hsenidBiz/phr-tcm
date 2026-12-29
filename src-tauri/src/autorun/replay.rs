@@ -1848,7 +1848,9 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                         Ok((path, ready)) => {
                             // A path but no recipe: the sign-in fails first and
                             // says what to add, so no route is needed.
-                            let route = path.zip(sign_in_recipe.as_ref()).map(|(p, r)| Route::new(r, p.clone()));
+                            let route = path
+                                .zip(sign_in_recipe.as_ref())
+                                .map(|(p, r)| Route::new(r, p.clone()).teaching(root, organization, project));
                             let at = Place { run_id: &run_id, index, total, case_id, title, count };
                             let go = Go { video: &video, root, organization, project, script: &ready, data: &data, account, route: route.as_ref(), timing, cancel, db: &db_source };
                             // Whether the browser the case before kept can be

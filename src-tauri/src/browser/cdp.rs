@@ -3121,6 +3121,10 @@ pub trait Driver {
     fn take_save_blocked(&mut self) -> Option<String> {
         None
     }
+    /// Whether a stopped save is waiting to be taken. It stays waiting.
+    fn has_save_blocked(&self) -> bool {
+        false
+    }
     /// See `Cdp::take_saves_stopped`. A driver with no guard stopped nothing.
     fn take_saves_stopped(&mut self) -> Vec<(String, String)> {
         Vec::new()
@@ -3387,6 +3391,9 @@ impl<T: Transport> Driver for Cdp<T> {
     }
     fn take_save_blocked(&mut self) -> Option<String> {
         Cdp::take_save_blocked(self)
+    }
+    fn has_save_blocked(&self) -> bool {
+        self.blocked_elsewhere.is_some() || self.tabs.iter().any(|t| t.guard.as_ref().is_some_and(|g| g.blocked.is_some()))
     }
     fn take_saves_stopped(&mut self) -> Vec<(String, String)> {
         Cdp::take_saves_stopped(self)

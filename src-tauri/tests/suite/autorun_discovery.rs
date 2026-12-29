@@ -2039,7 +2039,7 @@ async fn a_pin_refusal_is_reported_at_its_click() {
         variants: Vec::new(),
     };
     let recipe = v2_lib::autorun::recipe::load_effective_recipe(dir.path(), ORG, PROJECT).unwrap();
-    let route = Route { home: Home::of(&recipe), path };
+    let route = Route { home: Home::of(&recipe), path, teach: None };
     let failure = go_to_module_pinning(&mut d, &route, &quick()).await.unwrap_err();
     assert!(matches!(failure.at, Where::Click { n: 2, .. }), "{:?}", failure.at);
     assert!(!failure.harness);

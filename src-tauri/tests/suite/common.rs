@@ -679,6 +679,10 @@ impl Driver for ScriptedDriver {
         self.save_blocked.take()
     }
 
+    fn has_save_blocked(&self) -> bool {
+        self.save_blocked.is_some()
+    }
+
     fn take_saves_stopped(&mut self) -> Vec<(String, String)> {
         std::mem::take(&mut self.saves_stopped)
     }

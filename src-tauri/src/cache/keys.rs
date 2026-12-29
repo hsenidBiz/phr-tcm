@@ -17,6 +17,16 @@ pub const TAGS_TTL_MS: u64 = 6 * 60 * 60 * 1000;
 /// scan three times.
 pub const SUITE_TREE_TTL: Duration = Duration::from_secs(10 * 60);
 
+/// How long a search for an area's side and menu setting that found nothing
+/// is not made again (`autorun::area_learning`, session tier only): an
+/// account with no permission for the area must not pay for it every case.
+pub const AREA_SEARCH_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// One area, account and environment (its Auto Test folder).
+pub fn area_search(environment: &str, org: &str, project: &str, area: &str, account: &str) -> String {
+    format!("area-search:{environment}|{org}|{project}|{area}|{account}")
+}
+
 /// A project's tag names, shared by the UI and the AI bridge.
 pub fn tags(org: &str, project: &str) -> String {
     format!("tags:{org}/{project}")

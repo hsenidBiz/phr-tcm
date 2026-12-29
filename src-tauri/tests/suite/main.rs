@@ -83,6 +83,7 @@ mod audio;
 mod auth;
 mod autorun_accounts;
 mod autorun_api_checks;
+mod autorun_area_learning;
 mod autorun_recommended;
 mod simple_mode;
 mod simple_bridge;
