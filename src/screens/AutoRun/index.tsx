@@ -193,7 +193,9 @@ export default function AutoRun({
   });
 
   // Which scripted cases were edited in Azure DevOps since their script was
-  // written. Asked only once the field preferences are known.
+  // written. Asked only once the field preferences are known: until then
+  // there is no telling whether the project has a prerequisites field.
+  const fieldsKnown = loadFieldPrefs(org, project) !== null;
   const caseChanges = useCaseChanges({
     org,
     project,
@@ -201,7 +203,7 @@ export default function AutoRun({
     cases: (cases.data ?? []).filter((_, i) => scripts[i]),
     casesUpdatedAt: cases.dataUpdatedAt,
     preconditionsRef: prefs.preconditionsRef,
-    ready: scriptsRead && loadFieldPrefs(org, project) !== null,
+    ready: scriptsRead && fieldsKnown,
   });
 
   // Reported divergences: local data that changes under the app (an
@@ -1306,7 +1308,7 @@ export default function AutoRun({
               title={c.title}
               steps={c.steps}
               change={caseChanges.get(c.id)}
-              testCase={caseNow(c, prefs.preconditionsRef)}
+              testCase={fieldsKnown ? caseNow(c, prefs.preconditionsRef) : undefined}
               preconditionsRef={prefs.preconditionsRef}
               org={org}
               project={project}
