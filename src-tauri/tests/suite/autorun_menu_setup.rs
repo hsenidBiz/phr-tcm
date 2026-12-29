@@ -4,7 +4,7 @@
 
 use crate::common::{account, quick, ready_probe, ScriptedDriver};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use v2_lib::ai_bridge::{discover_area_in, DiscoveryBrowser, DiscoveryParts};
 use v2_lib::autorun::accounts::save_accounts;
@@ -42,6 +42,20 @@ struct App {
     control_missing: Arc<AtomicBool>,
     /// Two elements answer to the Preferences link.
     link_twice: Arc<AtomicBool>,
+    /// The switch is in the page on the Admin side only.
+    admin_only: Arc<AtomicBool>,
+    /// Changing a switch saves it, and the page then reloads by itself.
+    reloads_on_toggle: Arc<AtomicBool>,
+    /// The dialog's close control is never there.
+    close_missing: Arc<AtomicBool>,
+    /// The switch reads as off until the dialog has been opened.
+    off_until_opened: Arc<AtomicBool>,
+    /// How many more looks find the document not ready: the switch reads as
+    /// off for as long as it is not.
+    loading: Arc<AtomicUsize>,
+    /// The second switch, as saved and as shown.
+    compact_saved: Arc<AtomicBool>,
+    compact_shown: Arc<AtomicBool>,
 }
 
 impl App {
@@ -67,8 +81,27 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
         mode: Arc::new(Mutex::new(String::new())),
         control_missing: Arc::new(AtomicBool::new(false)),
         link_twice: Arc::new(AtomicBool::new(false)),
+        admin_only: Arc::new(AtomicBool::new(false)),
+        reloads_on_toggle: Arc::new(AtomicBool::new(false)),
+        close_missing: Arc::new(AtomicBool::new(false)),
+        off_until_opened: Arc::new(AtomicBool::new(false)),
+        loading: Arc::new(AtomicUsize::new(0)),
+        compact_saved: Arc::new(AtomicBool::new(false)),
+        compact_shown: Arc::new(AtomicBool::new(false)),
     };
     let (control_missing, link_twice) = (app.control_missing.clone(), app.link_twice.clone());
+    let (admin_only, reloads_on_toggle, close_missing, off_until_opened, loading) = (
+        app.admin_only.clone(),
+        app.reloads_on_toggle.clone(),
+        app.close_missing.clone(),
+        app.off_until_opened.clone(),
+        app.loading.clone(),
+    );
+    let (compact_saved, compact_shown) = (app.compact_saved.clone(), app.compact_shown.clone());
+    // What `window` holds: gone with every new document.
+    let mut sentinel = false;
+    // Looks left before a reload that is under way happens.
+    let mut reload_in: Option<u32> = None;
     // The dialog's close button is on the page only while the dialog is.
     let dialog_open = Arc::new(AtomicBool::new(false));
     let (log, saved, shown, probed, link_missing, mode) = (
@@ -86,12 +119,40 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
         let object = params["objectId"].as_str().unwrap_or("").to_string();
         Ok(match method {
             "Page.navigate" => {
+                sentinel = false;
+                if close_missing.load(Ordering::SeqCst) {
+                    log.lock().unwrap().push("load".to_string());
+                }
+                dialog_open.store(false, Ordering::SeqCst);
                 *path.lock().unwrap() = v2_lib::autorun::nav::path_of(params["url"].as_str().unwrap_or(""));
                 json!({ "frameId": "F", "loaderId": "L" })
             }
             "Runtime.evaluate" if params["expression"] == "document" => json!({ "result": { "objectId": "doc" } }),
             "Runtime.evaluate" if params["expression"] == "location.href" => {
                 json!({ "result": { "value": format!("https://hr.example.internal{}", path.lock().unwrap()) } })
+            }
+            "Runtime.evaluate" if params["expression"] == "window.__tcmMenuSetup = true" => {
+                sentinel = true;
+                json!({ "result": { "value": true } })
+            }
+            "Runtime.evaluate" if params["expression"] == "window.__tcmMenuSetup === true" => {
+                if let Some(left) = reload_in {
+                    if left == 0 {
+                        reload_in = None;
+                        sentinel = false;
+                        dialog_open.store(false, Ordering::SeqCst);
+                    } else {
+                        reload_in = Some(left - 1);
+                    }
+                }
+                json!({ "result": { "value": sentinel } })
+            }
+            "Runtime.evaluate" if params["expression"] == "document.readyState" => {
+                let left = loading.load(Ordering::SeqCst);
+                if left > 0 {
+                    loading.store(left - 1, Ordering::SeqCst);
+                }
+                json!({ "result": { "value": if left > 0 { "loading" } else { "complete" } } })
             }
             "Runtime.evaluate" => json!({ "result": { "value": null } }),
             "Accessibility.getFullAXTree" => json!({ "nodes": [] }),
@@ -101,7 +162,14 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
                 json!({ "result": { "value": ready_probe() } })
             }
             "Runtime.callFunctionOn" if f == CONTROL_STATE_JS => {
-                json!({ "result": { "value": shown.load(Ordering::SeqCst) } })
+                let on = if object == "css:#compact" {
+                    compact_shown.load(Ordering::SeqCst)
+                } else {
+                    let not_yet = loading.load(Ordering::SeqCst) > 0
+                        || (off_until_opened.load(Ordering::SeqCst) && !dialog_open.load(Ordering::SeqCst));
+                    !not_yet && shown.load(Ordering::SeqCst)
+                };
+                json!({ "result": { "value": on } })
             }
             "Runtime.callFunctionOn" if f == VISIBLE_JS || f == SHOWN_JS || f == HIGHLIGHT_JS || f == HAS_FOCUS_JS => {
                 json!({ "result": { "value": true } })
@@ -120,7 +188,9 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
                     && !(last_css == "#admin-shown" && now != "Admin")
                     && !(last_css == "#ss-shown" && now != "Self Service")
                     && !(last_css == "#SectionWiseMode" && control_missing.load(Ordering::SeqCst))
-                    && !(last_css == "#closeprefs" && !dialog_open.load(Ordering::SeqCst));
+                    && !(last_css == "#closeprefs"
+                        && (!dialog_open.load(Ordering::SeqCst) || close_missing.load(Ordering::SeqCst)))
+                    && !(last_css == "#SectionWiseMode" && admin_only.load(Ordering::SeqCst) && now != "Admin");
                 let one = |n: &str| json!({ "name": n, "value": { "objectId": format!("css:{last_css}") } });
                 json!({ "result": if !there {
                     vec![]
@@ -143,11 +213,28 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
                     "css:#SectionWiseMode" => {
                         log.lock().unwrap().push("click control".to_string());
                         shown.store(!shown.load(Ordering::SeqCst), Ordering::SeqCst);
+                        if reloads_on_toggle.load(Ordering::SeqCst) {
+                            saved.store(shown.load(Ordering::SeqCst), Ordering::SeqCst);
+                            reload_in = Some(3);
+                        }
+                    }
+                    "css:#compact" => {
+                        log.lock().unwrap().push("click compact".to_string());
+                        compact_shown.store(!compact_shown.load(Ordering::SeqCst), Ordering::SeqCst);
+                        if reloads_on_toggle.load(Ordering::SeqCst) {
+                            compact_saved.store(compact_shown.load(Ordering::SeqCst), Ordering::SeqCst);
+                            reload_in = Some(3);
+                        }
                     }
                     "css:#closeprefs" => {
                         log.lock().unwrap().push("click close".to_string());
                         dialog_open.store(false, Ordering::SeqCst);
                         saved.store(shown.load(Ordering::SeqCst), Ordering::SeqCst);
+                        compact_saved.store(compact_shown.load(Ordering::SeqCst), Ordering::SeqCst);
+                        // A page that saves when the dialog is closed reloads then.
+                        if !reloads_on_toggle.load(Ordering::SeqCst) {
+                            sentinel = false;
+                        }
                     }
                     "css:#toggle" => log.lock().unwrap().push("click toggle".to_string()),
                     "css:#go" => *path.lock().unwrap() = "/hr/home/index".to_string(),
@@ -925,4 +1012,135 @@ async fn a_control_that_is_not_there_keeps_what_the_area_already_held() {
     assert_eq!(status, 200, "{said}");
     let nav = load_nav(dir.path(), ORG, PROJECT).unwrap();
     assert_eq!(find_area(&nav, "leave apply").unwrap().preferences.get(GROUP), Some(&false), "{said}");
+}
+
+// ------------------------------------------ the application as it really is
+
+fn closed_with_second_setting() -> SignInRecipe {
+    let mut v = serde_json::to_value(closed_recipe()).unwrap();
+    v["menu_preferences"]["settings"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "name": "Compact", "control": { "css": "#compact" }, "on": false }));
+    serde_json::from_value(v).unwrap()
+}
+
+#[tokio::test]
+async fn the_side_is_switched_before_the_preferences_are_matched() {
+    let (mut d, app) = app(false);
+    app.admin_only.store(true, Ordering::SeqCst);
+    *app.mode.lock().unwrap() = "Self Service".to_string();
+    let mut path = leave(json!({ GROUP: true }));
+    path.mode = Some("Admin".to_string());
+    let route = Route::new(&closed_recipe(), path);
+    let mut notes = Vec::new();
+    let out = go_to_module_noted(&mut d, &route, TripFrom::SignIn, &quick(), &mut notes).await;
+    assert_eq!(out.map_err(|f| f.for_dialog()), Ok("/hr/leave".to_string()));
+    assert_eq!(notes, vec!["switched from Self Service to Admin mode".to_string(), format!("{GROUP} turned on")]);
+    assert!(app.saved.load(Ordering::SeqCst), "the grouping was changed");
+}
+
+#[tokio::test]
+async fn a_page_that_reloads_on_the_switch_needs_no_close() {
+    let (mut d, app) = app(false);
+    app.reloads_on_toggle.store(true, Ordering::SeqCst);
+    let began = std::time::Instant::now();
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: true })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert_eq!(notes, vec![format!("{GROUP} turned on")]);
+    assert_eq!(app.log(), vec!["open userimg", "open prefslink", "click control", "click toggle", "click leave"]);
+    assert_eq!(d.holds, vec![true, false]);
+    assert!(began.elapsed() < std::time::Duration::from_secs(2), "{:?}", began.elapsed());
+}
+
+#[tokio::test]
+async fn a_reload_after_the_first_setting_does_not_lose_the_second() {
+    let (mut d, app) = app(false);
+    app.reloads_on_toggle.store(true, Ordering::SeqCst);
+    let route = Route::new(&closed_with_second_setting(), leave(json!({ GROUP: true, "Compact": true })));
+    let mut notes = Vec::new();
+    let out = go_to_module_noted(&mut d, &route, TripFrom::SignIn, &quick(), &mut notes).await;
+    assert_eq!(out.map_err(|f| f.for_dialog()), Ok("/hr/leave".to_string()));
+    assert_eq!(notes, vec![format!("{GROUP} turned on"), "Compact turned on".to_string()]);
+    assert_eq!(
+        app.log(),
+        vec![
+            "open userimg", "open prefslink", "click control", "click toggle",
+            "open userimg", "open prefslink", "click compact", "click toggle", "click leave",
+        ]
+    );
+    assert!(app.saved.load(Ordering::SeqCst) && app.compact_saved.load(Ordering::SeqCst));
+    assert_eq!(d.holds, vec![true, false]);
+}
+
+#[tokio::test]
+async fn a_control_already_right_once_the_dialog_is_open_is_not_clicked() {
+    let (mut d, app) = app(true);
+    app.off_until_opened.store(true, Ordering::SeqCst);
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: true })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(app.log(), vec!["open userimg", "open prefslink", "click close", "click leave"]);
+    assert!(app.saved.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn a_control_is_read_only_once_the_document_is_ready() {
+    use v2_lib::autorun::menu_setup::read_preferences;
+    let (mut d, app) = app(true);
+    app.loading.store(3, Ordering::SeqCst);
+    let (_, notes) = closed_trip(&mut d, json!({ GROUP: false })).await;
+    assert_eq!(notes, vec![format!("{GROUP} turned off")]);
+    app.loading.store(3, Ordering::SeqCst);
+    let got = read_preferences(&mut d, &closed_recipe().menu_preferences.unwrap(), &quick()).await.unwrap();
+    assert_eq!(got.get(GROUP), Some(&false));
+    app.saved.store(true, Ordering::SeqCst);
+    let (mut d, app) = app_at(true, "/");
+    app.loading.store(3, Ordering::SeqCst);
+    let got = read_preferences(&mut d, &closed_recipe().menu_preferences.unwrap(), &quick()).await.unwrap();
+    assert_eq!(got.get(GROUP), Some(&true), "read once ready, not while it is drawn unset");
+}
+
+#[tokio::test]
+async fn a_dialog_that_will_not_close_is_cleared_by_loading_home() {
+    let (mut d, app) = app(false);
+    app.close_missing.store(true, Ordering::SeqCst);
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: true })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()), "the trip goes on");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("menu preferences could not be checked: the preferences dialog would not close"), "{notes:?}");
+    let log = app.log();
+    let changed = log.iter().position(|l| l == "click control").expect("changed");
+    let loaded = log.iter().position(|l| l == "load").expect("home was loaded afresh");
+    let walked = log.iter().position(|l| l == "click leave").expect("walked");
+    assert!(changed < loaded && loaded < walked, "{log:?}");
+    assert_eq!(d.holds, vec![true, false]);
+}
+
+// --------------------------------------------- a side the built-in filled in
+
+#[tokio::test]
+async fn a_mode_unknown_to_the_filled_in_modes_is_as_no_mode() {
+    use v2_lib::autorun::menu_setup::match_mode;
+    use v2_lib::autorun::nav::Home;
+    use v2_lib::autorun::recipe::{builtin_recipe, load_effective_recipe};
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = serde_json::to_value(recipe()).unwrap();
+    v["signed_in"] = serde_json::to_value(builtin_recipe().signed_in).unwrap();
+    v.as_object_mut().unwrap().remove("modes");
+    save_recipe(dir.path(), ORG, PROJECT, &serde_json::from_value(v).unwrap()).unwrap();
+    let (mut d, _app) = app(false);
+
+    // Modes the saved recipe lacked.
+    let filled = load_effective_recipe(dir.path(), ORG, PROJECT).unwrap();
+    assert!(!filled.modes.is_empty());
+    assert_eq!(match_mode(&mut d, &Home::of(&filled), Some("Manager"), &quick()).await, Ok(None));
+
+    // The same with no saved recipe at all.
+    let mut env = v2_lib::environments::active(dir.path()).unwrap();
+    env.start_url = "https://hr.example.internal/".into();
+    let known = vec![env.db_id.clone()];
+    v2_lib::environments::save_env(dir.path(), env, &known).unwrap();
+    let built = load_effective_recipe(dir.path(), ORG, "Other").unwrap();
+    assert_eq!(match_mode(&mut d, &Home::of(&built), Some("Manager"), &quick()).await, Ok(None));
 }

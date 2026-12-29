@@ -238,7 +238,7 @@ pub struct MenuPreference {
 
 /// One of the application's modes (Admin, Self Service): the same screens
 /// drawn for a different role, switched between by a control.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(deny_unknown_fields)]
 pub struct MenuMode {
     /// How areas and answers name it: "Admin", "Self Service".
@@ -247,6 +247,17 @@ pub struct MenuMode {
     pub shown: Target,
     /// Clicked, from another mode, to switch to this one.
     pub switch: Target,
+    /// Set for the built-in's own modes, never read from or written to a
+    /// file: a recipe that named none of them is not held to their names.
+    #[serde(skip)]
+    pub built_in: bool,
+}
+
+/// Where a mode came from is not part of what it is.
+impl PartialEq for MenuMode {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.name, &self.shown, &self.switch) == (&other.name, &other.shown, &other.switch)
+    }
 }
 
 /// Why a recipe's modes cannot be used, or `Ok`.
@@ -1045,7 +1056,11 @@ pub const NO_SITE_ADDRESS: &str = "set the site address first - Auto Test, Setup
 pub fn builtin_recipe() -> SignInRecipe {
     let mut v: serde_json::Value = serde_json::from_str(BUILTIN_RECIPE_JSON).expect("the built-in recipe is JSON");
     v["start_url"] = serde_json::Value::String(String::new());
-    serde_json::from_value(v).expect("the built-in recipe is a recipe")
+    let mut recipe: SignInRecipe = serde_json::from_value(v).expect("the built-in recipe is a recipe");
+    for mode in &mut recipe.modes {
+        mode.built_in = true;
+    }
+    recipe
 }
 
 /// The project's recipe as it runs in the active environment, or None when

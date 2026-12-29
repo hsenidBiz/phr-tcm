@@ -16,6 +16,7 @@
 use super::recipe::{ClosePopup, SignInRecipe};
 use crate::browser::actions::{execute_in, shown_now, Action, ActionOutcome, Policy};
 use crate::browser::cdp::Driver;
+use crate::browser::locator::{resolve, Target};
 use crate::browser::timing::Timing;
 
 /// The longest the close click waits for its control to be usable. The
@@ -44,6 +45,28 @@ pub fn not_closed(name: &str, why: &str) -> String {
     format!("the {name} was showing and could not be closed: {why}")
 }
 
+/// What closes `p` right now. The application's error message can be up more
+/// than once, one over another: the last of them in the page is on top, so
+/// that one's control is taken.
+async fn close_target<D: Driver>(d: &mut D, p: &ClosePopup) -> Target {
+    if p.error {
+        let found = resolve(d, &p.close).await.map_or(0, |f| f.len());
+        let mut links = p.close.links();
+        if let Some(last) = links.last_mut().filter(|l| l.nth.is_none() && found > 1) {
+            last.nth = i32::try_from(found - 1).ok();
+            return Target::Chain(links);
+        }
+    }
+    p.close.clone()
+}
+
+/// Click `p`'s close control once.
+async fn close_one<D: Driver>(d: &mut D, p: &ClosePopup, timing: &Timing, policy: &Policy) -> ActionOutcome {
+    let short = Timing { action_ms: timing.action_ms.min(CLOSE_MS), ..timing.clone() };
+    let selector = close_target(d, p).await;
+    execute_in(d, &Action::Click { selector }, &short, &policy.as_runner()).await
+}
+
 /// Before `action`: each listed pop-up that is up right now is closed. The
 /// notes to add to the action's outcome, in order - none when nothing was
 /// up. A pop-up whose close control the action itself aims at is left to
@@ -70,8 +93,7 @@ pub async fn close_shown<D: Driver>(
             continue;
         }
         let name = p.name.trim();
-        let short = Timing { action_ms: timing.action_ms.min(CLOSE_MS), ..timing.clone() };
-        let out = execute_in(d, &Action::Click { selector: p.close.clone() }, &short, &policy.as_runner()).await;
+        let out = close_one(d, p, timing, policy).await;
         if out.ok {
             crate::applog::info(format!("Auto Test: closed the {name} before {}", action.kind()));
             notes.push(closed(name));
@@ -96,14 +118,13 @@ pub fn add_notes(out: &mut ActionOutcome, notes: &[String]) {
 /// never covered. Looks at the timing's `poll_ms` rhythm; one look at least,
 /// so `0` is a single look. Only a listed `close` selector is ever clicked,
 /// each pop-up at most once. How many it closed. Returns early once every
-/// listed pop-up has been closed.
+/// listed pop-up that is not an error message has been closed.
 pub async fn close_shown_within<D: Driver>(d: &mut D, recipe: &SignInRecipe, within_ms: u64, timing: &Timing) -> usize {
     let popups = &recipe.close_when_shown;
     if popups.is_empty() {
         return 0;
     }
     let policy = Policy::only(recipe.origins());
-    let short = Timing { action_ms: timing.action_ms.min(CLOSE_MS), ..timing.clone() };
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(within_ms);
     let mut done = vec![false; popups.len()];
     let mut closed = 0;
@@ -113,7 +134,7 @@ pub async fn close_shown_within<D: Driver>(d: &mut D, recipe: &SignInRecipe, wit
                 continue;
             }
             let name = p.name.trim();
-            let out = execute_in(d, &Action::Click { selector: p.close.clone() }, &short, &policy.as_runner()).await;
+            let out = close_one(d, p, timing, &policy).await;
             // Tried once either way: a close that did not work is not retried.
             done[i] = true;
             if out.ok {
@@ -123,7 +144,8 @@ pub async fn close_shown_within<D: Driver>(d: &mut D, recipe: &SignInRecipe, wit
                 crate::applog::warn(format!("Auto Test: the {name} was showing and could not be closed: {}", out.detail));
             }
         }
-        if done.iter().all(|x| *x) || std::time::Instant::now() >= deadline {
+        // An error message is not expected, so it is not waited for.
+        if popups.iter().zip(&done).all(|(p, done)| p.error || *done) || std::time::Instant::now() >= deadline {
             break;
         }
         d.idle(std::time::Duration::from_millis(timing.poll_ms.max(1))).await;

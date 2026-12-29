@@ -1277,14 +1277,10 @@ async fn walk_primary<D: Driver>(
     timing: &Timing,
     notes: &mut Vec<String>,
 ) -> Result<String, PathFailure> {
-    if from == TripFrom::SignIn && route.home.menu_preferences.is_some() {
-        match super::menu_setup::match_preferences(d, &route.home, &route.path.preferences, timing).await {
-            Ok(done) => notes.extend(done),
-            Err(why) => notes.push(format!("menu preferences could not be checked: {why}")),
-        }
-    }
-    // The mode the area was recorded in, on every trip. A switch changes the
-    // page, so the walk starts as if from elsewhere.
+    // The mode the area was recorded in, on every trip, and first: a setting's
+    // control may be on one side only. A switch changes the page, so the walk
+    // starts as if from elsewhere.
+    let just_signed_in = from == TripFrom::SignIn;
     let mut from = from;
     match super::menu_setup::match_mode(d, &route.home, route.path.mode.as_deref(), timing).await {
         Ok(Some(note)) => {
@@ -1293,6 +1289,12 @@ async fn walk_primary<D: Driver>(
         }
         Ok(None) => {}
         Err(reason) => return Err(PathFailure { at: Where::Home, reason, harness: false }),
+    }
+    if just_signed_in && route.home.menu_preferences.is_some() {
+        match super::menu_setup::match_preferences(d, &route.home, &route.path.preferences, timing).await {
+            Ok(done) => notes.extend(done),
+            Err(why) => notes.push(format!("menu preferences could not be checked: {why}")),
+        }
     }
     if from == TripFrom::Elsewhere && page_on_home_origin(d, route).await.is_some() {
         let quick = Timing {

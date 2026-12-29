@@ -6,12 +6,13 @@
 //! saved (`ModulePath::preferences`); here the dialog is read and, only
 //! where an account differs, changed.
 
-use super::nav::Home;
+use super::nav::{load_home, Home};
 use super::recipe::{MenuMode, MenuPreferences};
 use super::signin;
 use crate::browser::actions::{execute_in, Action, ActionOutcome, Policy};
 use crate::browser::cdp::Driver;
 use crate::browser::expect::{expect, Check};
+use crate::browser::input::clickable_now;
 use crate::browser::locator::{resolve, Target};
 use crate::browser::page;
 use crate::browser::timing::Timing;
@@ -32,6 +33,27 @@ const RELOAD_SENTINEL_KEPT_JS: &str = "window.__tcmMenuSetup === true";
 /// marker is waited for anyway: a page that updates its menu without a
 /// reload never lets go of the sentinel.
 const RELOAD_WAIT_MS: u64 = 5_000;
+
+/// How long a page that saves on the change itself is given to start its
+/// reload before the dialog is taken to be one that waits to be closed.
+const RELOAD_GRACE_MS: u64 = 1_500;
+
+const DOCUMENT_STATE_JS: &str = "document.readyState";
+
+/// The longest a document is waited for before a control is read in it.
+const READY_WAIT_MS: u64 = 5_000;
+
+/// Wait, briefly at most, for the document to be ready: a `read_closed`
+/// control is drawn unset and given its value once it is.
+async fn document_ready(d: &mut impl Driver, timing: &Timing) {
+    let limit = Instant::now() + Duration::from_millis(timing.nav_ms.min(READY_WAIT_MS));
+    while Instant::now() < limit {
+        match page::eval_value(d, DOCUMENT_STATE_JS).await {
+            Ok(v) if !matches!(v.as_str(), Some("loading" | "interactive")) => return,
+            _ => d.idle(Duration::from_millis(timing.poll_ms)).await,
+        }
+    }
+}
 
 async fn click(d: &mut impl Driver, target: &Target, timing: &Timing) -> ActionOutcome {
     execute_in(d, &Action::Click { selector: target.clone() }, timing, &Policy::open().as_runner()).await
@@ -89,6 +111,7 @@ pub async fn read_preferences<D: Driver>(
     timing: &Timing,
 ) -> Result<BTreeMap<String, bool>, String> {
     if prefs.read_closed {
+        document_ready(d, timing).await;
         let mut got = BTreeMap::new();
         for s in &prefs.settings {
             if let Some(on) = control_state(d, &s.name, &s.control).await? {
@@ -130,9 +153,10 @@ pub async fn read_preferences<D: Driver>(
 /// lets the page reload, and gives it back after. A trip with nothing to
 /// change never lets anything through.
 ///
-/// A change reloads the page: the sign-in marker is waited for and
-/// `after_sign_in` run again, so the side menu is opened the way the
-/// scripts expect.
+/// A change reloads the page, by itself or once the dialog is closed: the
+/// sign-in marker is waited for and `after_sign_in` run again, so the side
+/// menu is opened the way the scripts expect. A dialog that will not close,
+/// on a page that did not reload, is left behind by loading the home page.
 ///
 /// A `read_closed` dialog is opened only when something has to change, and
 /// a setting the area recorded no value for is left as the account has it
@@ -164,15 +188,33 @@ pub async fn match_preferences<D: Driver>(
         }
     }
     if let Some(e) = failed {
-        let _ = close_dialog(d, prefs, timing).await;
+        let _ = close_or_load_home(d, home, prefs, timing).await;
         return Err(e);
     }
     if differ.is_empty() {
-        close_dialog(d, prefs, timing).await?;
+        close_or_load_home(d, home, prefs, timing).await?;
         return Ok(Vec::new());
     }
 
     change_held(d, home, prefs, &differ, timing).await
+}
+
+/// Close the dialog. One that will not close would sit over the menu: the
+/// home page is loaded afresh, and the refusal is still the answer.
+async fn close_or_load_home<D: Driver>(
+    d: &mut D,
+    home: &Home,
+    prefs: &MenuPreferences,
+    timing: &Timing,
+) -> Result<(), String> {
+    let closed = close_dialog(d, prefs, timing).await;
+    if closed.is_err() {
+        let loaded = load_home(d, home, timing).await;
+        if !loaded.ok {
+            crate::applog::warn(format!("menu preferences: {}", loaded.detail));
+        }
+    }
+    closed
 }
 
 /// `match_preferences` for a dialog whose controls are read while it is
@@ -185,9 +227,13 @@ async fn match_closed<D: Driver>(
     wanted: &BTreeMap<String, bool>,
     timing: &Timing,
 ) -> Result<Vec<String>, String> {
+    let asked: Vec<_> = prefs.settings.iter().filter_map(|s| wanted.get(&s.name).map(|&want| (s, want))).collect();
+    if asked.is_empty() {
+        return Ok(Vec::new());
+    }
+    document_ready(d, timing).await;
     let mut differ = Vec::new();
-    for s in &prefs.settings {
-        let Some(&want) = wanted.get(&s.name) else { continue };
+    for (s, want) in asked {
         if control_state(d, &s.name, &s.control).await?.is_some_and(|now| now != want) {
             differ.push((s, want));
         }
@@ -195,6 +241,12 @@ async fn match_closed<D: Driver>(
     if differ.is_empty() {
         return Ok(Vec::new());
     }
+    open_or_put_away(d, prefs, timing).await?;
+    change_held(d, home, prefs, &differ, timing).await
+}
+
+/// `open_dialog` that does not leave a half-opened one over the page.
+async fn open_or_put_away<D: Driver>(d: &mut D, prefs: &MenuPreferences, timing: &Timing) -> Result<(), String> {
     for (i, target) in prefs.open.iter().enumerate() {
         let out = click(d, target, timing).await;
         if !out.ok {
@@ -204,7 +256,7 @@ async fn match_closed<D: Driver>(
             return Err(format!("the preferences dialog would not open (click {}: {})", i + 1, out.detail));
         }
     }
-    change_held(d, home, prefs, &differ, timing).await
+    Ok(())
 }
 
 /// After a dialog opened only part of the way: close the dialog if it shows,
@@ -231,6 +283,9 @@ async fn change_held<D: Driver>(
     out
 }
 
+/// Change each of `differ`, the dialog open on entry. A page that reloads
+/// by itself on a change takes the dialog with it: it is opened again for the
+/// next one, and nothing is closed after the last.
 async fn change_and_close<D: Driver>(
     d: &mut D,
     home: &Home,
@@ -240,29 +295,92 @@ async fn change_and_close<D: Driver>(
 ) -> Result<Vec<String>, String> {
     let mut notes = Vec::new();
     let mut failed = None;
+    let mut open = true;
+    // A change the page has not reloaded for yet.
+    let mut unloaded = false;
     for (s, want) in differ {
+        if !open {
+            document_ready(d, timing).await;
+            open_or_put_away(d, prefs, timing).await?;
+            open = true;
+        }
+        // Read again now the dialog is open: it may already be right.
+        match control_is_on(d, &s.name, &s.control).await {
+            Ok(now) if now == *want => continue,
+            Ok(_) => {}
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        }
+        // Set before the click: a reload may follow it at once.
+        let _ = page::eval_value(d, RELOAD_SENTINEL_SET_JS).await;
         let out = click(d, &s.control, timing).await;
         if !out.ok {
             failed = Some(format!("the \"{}\" setting could not be changed ({})", s.name, out.detail));
             break;
         }
         notes.push(format!("{} turned {}", s.name, if *want { "on" } else { "off" }));
+        if reloads_by_itself(d, prefs, timing).await {
+            open = false;
+            unloaded = false;
+            settle_after_reload(d, home, timing).await?;
+        } else {
+            unloaded = true;
+        }
     }
-    let _ = page::eval_value(d, RELOAD_SENTINEL_SET_JS).await;
-    let closed = close_dialog(d, prefs, timing).await;
+
+    if open {
+        if let Err(e) = close_dialog(d, prefs, timing).await {
+            if !(unloaded && reloaded(d).await) {
+                let loaded = load_home(d, home, timing).await;
+                if !loaded.ok {
+                    crate::applog::warn(format!("menu preferences: {}", loaded.detail));
+                }
+                return Err(failed.unwrap_or(e));
+            }
+        }
+    }
     if let Some(e) = failed {
         return Err(e);
     }
-
-    // The page reloads: wait for it to let go of the sentinel, then for the
-    // signed-in page and the recipe's own steps.
-    let limit = Instant::now() + Duration::from_millis(timing.nav_ms.min(RELOAD_WAIT_MS));
-    while Instant::now() < limit {
-        match page::eval_value(d, RELOAD_SENTINEL_KEPT_JS).await {
-            Ok(v) if v.as_bool() == Some(true) => d.idle(Duration::from_millis(timing.poll_ms)).await,
-            _ => break,
+    if unloaded {
+        // The page reloads: wait for it to let go of the sentinel.
+        let limit = Instant::now() + Duration::from_millis(timing.nav_ms.min(RELOAD_WAIT_MS));
+        while Instant::now() < limit && !reloaded(d).await {
+            d.idle(Duration::from_millis(timing.poll_ms)).await;
         }
+        settle_after_reload(d, home, timing).await?;
     }
+    Ok(notes)
+}
+
+/// Whether the document the sentinel was set on is gone. A look that fails
+/// says nothing either way.
+async fn reloaded(d: &mut impl Driver) -> bool {
+    matches!(page::eval_value(d, RELOAD_SENTINEL_KEPT_JS).await, Ok(v) if v.as_bool() != Some(true))
+}
+
+/// After a change: whether the page reloads without the dialog being closed.
+/// Waits until it does, or until its close control can be used and the grace
+/// for a reload is over.
+async fn reloads_by_itself<D: Driver>(d: &mut D, prefs: &MenuPreferences, timing: &Timing) -> bool {
+    let began = Instant::now();
+    let limit = Duration::from_millis(timing.nav_ms.min(RELOAD_WAIT_MS));
+    let grace = Duration::from_millis(RELOAD_GRACE_MS).min(limit);
+    loop {
+        if reloaded(d).await {
+            return true;
+        }
+        if began.elapsed() >= limit || (began.elapsed() >= grace && clickable_now(d, &prefs.close).await) {
+            return false;
+        }
+        d.idle(Duration::from_millis(timing.poll_ms)).await;
+    }
+}
+
+/// The new page: signed in, and the recipe's own steps run on it.
+async fn settle_after_reload<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> Result<(), String> {
     let marker = expect(d, &home.signed_in, home.signed_in_check(), timing.nav_ms, timing.poll_ms).await;
     if !marker.ok {
         return Err("the page did not show it was signed in after the preferences were changed".to_string());
@@ -275,8 +393,7 @@ async fn change_and_close<D: Driver>(
             return Err(format!("after_sign_in step {n} stopped after the preferences were changed"));
         }
     }
-    closed?;
-    Ok(notes)
+    Ok(())
 }
 
 /// The longest `read_mode` looks for a mode's marker.
@@ -318,6 +435,10 @@ pub async fn match_mode<D: Driver>(
         return Ok(None);
     }
     let Some(target) = home.modes.iter().find(|m| m.name.eq_ignore_ascii_case(w)) else {
+        // Modes the saved recipe never named are not held against an area.
+        if home.modes.iter().all(|m| m.built_in) {
+            return Ok(None);
+        }
         return Err(format!("the area's mode {w} is not one the recipe names"));
     };
     let Some(from) = read_mode(d, &home.modes, timing).await else { return Ok(None) };

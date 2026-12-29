@@ -114,7 +114,7 @@ fn the_built_in_recipe_closes_the_peopleshr_cookie_banner() {
     let r = builtin_recipe();
     assert_eq!(serde_json::to_value(&r.close_when_shown[0]).unwrap(), cookie_banner());
     let all = serde_json::to_string(&r).unwrap();
-    assert!(!all.contains("AcceptAll"), "{all}");
+    assert!(!all.contains("Accept"), "{all}");
 }
 
 /// The one other thing it closes is PeoplesHR's own error message, told apart
@@ -189,7 +189,7 @@ fn banner_page(banner_up: bool, close_works: bool) -> (ScriptedDriver, Seen) {
                 let there = match last.as_str() {
                     "#cookieBanner.show" => up,
                     "#btnCookieClose" => up && close_works,
-                    "#missing" => false,
+                    "#missing" | ".bootbox.bootbox-alert" => false,
                     _ => true,
                 };
                 json!({ "result": if there { vec![json!({ "name": "0", "value": { "objectId": "el" } })] } else { vec![] } })
@@ -483,4 +483,137 @@ async fn with_no_banner_up_nothing_is_clicked_and_a_zero_wait_is_one_look() {
     assert_eq!(close_shown_within(&mut d, &r, 150, &quick()).await, 0);
     assert!(seen.looks_for("#cookieBanner.show") > 2);
     assert!(seen.clicks().is_empty());
+}
+
+// ------------------------------------------------------------ message boxes
+
+/// A page with message boxes, last on top: each is `(text, up)`, has its own
+/// `.bootbox-accept`, and covers what is under it.
+fn boxes_page(texts: &[&'static str]) -> (ScriptedDriver, Arc<Mutex<Vec<(&'static str, bool)>>>, Arc<Mutex<Vec<String>>>) {
+    let boxes = Arc::new(Mutex::new(texts.iter().map(|t| (*t, true)).collect::<Vec<_>>()));
+    let clicks = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (b, c) = (boxes.clone(), clicks.clone());
+    let mut probed = String::new();
+    let d = ScriptedDriver::new(move |method, params| {
+        let f = params["functionDeclaration"].as_str().unwrap_or("");
+        let object = params["objectId"].as_str().unwrap_or("").to_string();
+        let boxes = b.lock().unwrap().clone();
+        let index = |id: &str| id.split(':').nth(1).and_then(|n| n.parse::<usize>().ok());
+        Ok(match method {
+            "Runtime.evaluate" if params["expression"] == "document" => json!({ "result": { "objectId": "doc" } }),
+            "Runtime.evaluate" => json!({ "result": { "value": { "origin": "https://hr.example.internal", "entries": [] } } }),
+            "DOM.describeNode" => json!({ "node": { "backendNodeId": index(&object).unwrap_or(0) as i64 + 1 } }),
+            "Runtime.callFunctionOn" if f == v2_lib::browser::input::PROBE_JS => {
+                probed = object.clone();
+                let mut probe = common::ready_probe();
+                let above = index(&object).map_or(0, |i| i + 1);
+                if boxes.iter().skip(above).any(|x| x.1) {
+                    probe["hit"] = json!(false);
+                    probe["covered_by"] = json!("div.bootbox.modal");
+                }
+                json!({ "result": { "value": probe } })
+            }
+            "Runtime.callFunctionOn" if f == v2_lib::browser::locator::HAS_TEXT_JS => {
+                let want = params["arguments"][0]["value"].as_str().unwrap_or("");
+                json!({ "result": { "value": index(&object).is_some_and(|i| boxes[i].0.contains(want)) } })
+            }
+            "Runtime.callFunctionOn"
+                if f == v2_lib::browser::locator::VISIBLE_JS || f == v2_lib::browser::input::SHOWN_JS || f == v2_lib::browser::input::HAS_FOCUS_JS =>
+            {
+                json!({ "result": { "value": true } })
+            }
+            "Runtime.callFunctionOn" if params["arguments"][0]["value"].is_string() => {
+                json!({ "result": { "objectId": format!("{}|{object}", params["arguments"][0]["value"].as_str().unwrap()) } })
+            }
+            "Runtime.getProperties" => {
+                let (css, root) = object.split_once('|').unwrap_or(("", ""));
+                let found: Vec<String> = match css {
+                    ".bootbox.bootbox-alert" => (0..boxes.len()).filter(|i| boxes[*i].1).map(|i| format!("box:{i}")).collect(),
+                    ".bootbox-accept" => match index(root) {
+                        Some(i) => vec![format!("ok:{i}")],
+                        None => (0..boxes.len()).filter(|i| boxes[*i].1).map(|i| format!("ok:{i}")).collect(),
+                    },
+                    "#save" => vec!["save".to_string()],
+                    _ => vec![],
+                };
+                let list: Vec<serde_json::Value> =
+                    found.iter().enumerate().map(|(n, id)| json!({ "name": n.to_string(), "value": { "objectId": id } })).collect();
+                json!({ "result": list })
+            }
+            "Runtime.callFunctionOn" => json!({ "result": { "value": "text" } }),
+            "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
+                c.lock().unwrap().push(probed.clone());
+                if let Some(i) = probed.strip_prefix("ok:").and_then(|n| n.parse::<usize>().ok()) {
+                    b.lock().unwrap()[i].1 = false;
+                }
+                json!({})
+            }
+            _ => json!({}),
+        })
+    });
+    (d, boxes, clicks)
+}
+
+const LOAD_ERROR: &str = "Something went wrong while loading the page.";
+const OTHER: &str = "Delete this record?";
+
+fn project_with_the_built_ins_error_popup() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = serde_json::to_value(&builtin_recipe().close_when_shown[1]).unwrap();
+    save_recipe(dir.path(), "Acme", "Web", &recipe(with_popups(json!([entry])))).unwrap();
+    dir
+}
+
+/// `n` steps of one click on `#save` each: a step stops at its first failure.
+async fn save_clicks(d: &mut ScriptedDriver, dir: &std::path::Path, n: usize) -> Vec<v2_lib::browser::actions::ActionOutcome> {
+    let save = action(json!({ "kind": "click", "selector": { "css": "#save" } }));
+    let mut acc: Option<String> = None;
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.extend(run_step(d, dir, "Acme", "Web", &step(vec![save.clone()]), &quick(), &mut acc).await.unwrap());
+    }
+    out
+}
+
+#[tokio::test]
+async fn two_error_messages_are_closed_the_topmost_first() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, boxes, clicks) = boxes_page(&[LOAD_ERROR, LOAD_ERROR]);
+    let out = save_clicks(&mut d, dir.path(), 2).await;
+    assert!(out.iter().all(|o| !o.detail.contains("could not be closed")), "{out:?}");
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:1", "ok:0", "save"], "{out:?}");
+    assert!(boxes.lock().unwrap().iter().all(|b| !b.1));
+    assert!(out[1].ok, "{out:?}");
+}
+
+#[tokio::test]
+async fn another_message_beside_the_error_one_is_left_alone() {
+    let dir = project_with_the_built_ins_error_popup();
+    // The other one underneath.
+    let (mut d, boxes, clicks) = boxes_page(&[OTHER, LOAD_ERROR]);
+    let out = save_clicks(&mut d, dir.path(), 1).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:1"], "{out:?}");
+    assert_eq!(*boxes.lock().unwrap(), vec![(OTHER, true), (LOAD_ERROR, false)]);
+    // Two errors with another under them: still only the errors.
+    let (mut d, boxes, clicks) = boxes_page(&[OTHER, LOAD_ERROR, LOAD_ERROR]);
+    save_clicks(&mut d, dir.path(), 2).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:2", "ok:1"]);
+    assert_eq!(boxes.lock().unwrap()[0], (OTHER, true));
+    // Alone, another message is not touched at all.
+    let (mut d, _, clicks) = boxes_page(&[OTHER]);
+    save_clicks(&mut d, dir.path(), 1).await;
+    assert!(clicks.lock().unwrap().is_empty());
+}
+
+/// A landing that closed the consent banner does not then wait out its whole
+/// look for an error message that, rightly, never comes.
+#[tokio::test]
+async fn an_error_popup_is_not_waited_for_at_a_landing() {
+    let entry = serde_json::to_value(&builtin_recipe().close_when_shown[1]).unwrap();
+    let r = recipe(with_popups(json!([cookie_banner(), entry])));
+    let (mut d, _seen) = banner_page(true, true);
+    let began = std::time::Instant::now();
+    let closed = v2_lib::autorun::popups::close_shown_within(&mut d, &r, 5_000, &quick()).await;
+    assert_eq!(closed, 1);
+    assert!(began.elapsed() < std::time::Duration::from_secs(1), "{:?}", began.elapsed());
 }
