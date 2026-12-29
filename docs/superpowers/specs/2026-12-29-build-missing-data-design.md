@@ -2,7 +2,7 @@
 
 **Why (owner, 2026-12-29):** "the data needs to be built before a case is done since we are not testing that the data is there but a certain thing involving the data." A case that stops as Blocked because a record is missing tells the tester nothing about the product.
 
-**Status:** waiting for the owner's approval.
+**Status:** approved by the owner, 2026-12-29 ("build this and release 33").
 
 ## Today
 - A script's `setup` runs a fixture before every run of the case and passes its outputs to the steps. This already does what the owner wants and does not change.
