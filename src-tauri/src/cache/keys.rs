@@ -25,6 +25,20 @@ pub const AREA_SEARCH_TTL: Duration = Duration::from_secs(30 * 60);
 /// not load, the time limit): it may well work a little later.
 pub const AREA_SEARCH_SHORT_TTL: Duration = Duration::from_secs(10 * 60);
 
+/// How long a side an account proved for an area is kept for it
+/// (`autorun::area_memory`, session tier only).
+pub const AREA_SIDE_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// The side one account found an area on; the parts are `area_search`'s.
+pub fn area_side(environment: &str, org: &str, project: &str, area: &str, account: &str, way: u64) -> String {
+    format!("area-side:{environment}|{org}|{project}|{area}|{account}|{way:x}")
+}
+
+/// Which accounts proved which side for an area.
+pub fn area_side_proofs(environment: &str, org: &str, project: &str, area: &str, way: u64) -> String {
+    format!("area-side-proofs:{environment}|{org}|{project}|{area}|{way:x}")
+}
+
 /// One area, account and environment (its Auto Test folder); `way` is a hash
 /// of the way in and the recipe's menu, so a changed one is searched again.
 pub fn area_search(environment: &str, org: &str, project: &str, area: &str, account: &str, way: u64) -> String {

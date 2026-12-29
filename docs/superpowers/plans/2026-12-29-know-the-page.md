@@ -23,27 +23,34 @@
 ### 3. An area learns its side and its menu shape
 An area with no recorded `mode` (while the recipe names modes), or no recorded value for a preference, is "not known yet". An area recorded in October has `start` and no `mode`. For such an area only:
 
+A menu item can also be missing because the account has no right to it (the menu is built from the user's rights) or because the page was slow, and the other side may hold an item of the same name.
+
 The application this is for loads every menu item inside its home page (the address is the home path before and after a trip), draws the menu closed on every load (`after_sign_in` opens it), and shows the link to the other side to nearly everyone, sending an account that may not use it back to the same side.
 
 **The search**
 - The first go is made as the account stands (the recorded values are always applied and never tried the other way).
-- When a go fails because a click found nothing or ended on another address, the go after the home reload is made with the unknown setting the other way round; then the other side; then both. At most four goes, each different, none after a harness failure or a Stop. An area with everything known keeps today's two goes.
+- After a failed go, the home page is loaded and the same go is repeated (today's one retry, nothing changed). Only when both failed because a click found nothing or ended on another address does the search follow: the unknown setting the other way round; then the other side; then the other side with the setting the other way. None after a harness failure or a Stop. When nothing new can be tried it is exactly today's two goes.
+- A go on a trip whose home content wait timed out is not a miss: it proves nothing and no other menu is tried.
+- A setting's control is on one side only. An area with a recorded or proved setting is on that side: the side is saved with the setting, the other side is never searched, and with a setting recorded and no side the trip goes to the side that shows the control.
 - After a switch of sides the home page is loaded again with `after_sign_in` before the walk. An ordinary trip that switches does the same (a changed preference already runs `after_sign_in` on its reload).
 - No new go starts after 90 s of searching. Putting the account back is not cut by that limit; each of its waits is bounded as on any trip.
 
-**A refused switch** (ordinary trips too): when the page has loaded afresh, is signed in and still shows the old side after about 2 s, it is a typed refusal, said at once. In a search it means the account has one side: it is not counted as tried, not asked again in the trip, and remembered with the search. "The other side was tried" is said only when a switch succeeded.
+**A refused switch** (ordinary trips too): when the page has loaded afresh, is signed in and still shows the old side after about 2 s, it is a typed refusal, said at once. It may be temporary (a user limit). In a search it is not counted as tried, not asked again in the trip, and remembered 10 min. "The other side was tried" is said only when a switch succeeded.
 
 **What may be saved**
-- The address proves the screen when `arrived` is not empty, not the home path (the noted home path, the start address's path or the area's `start`), and the page was not already there before the path's first click. Then what was in force before the clicks is saved where the area has no value.
+- The address proves the screen when `arrived` is not empty, not the home path (the noted home path, the start address's path or the area's `start`), and the page was not already there before the path's first click; a starting address that could not be read proves nothing. Then what was in force before the clicks is saved where the area has no value.
 - Otherwise a value is saved only when a contrast proved it: an earlier go of the trip failed because a click found nothing, and the arriving go differs from that go in that one value alone. The side and each setting are judged separately against all such goes. A value a go's page did not show (the grouping control on Self Service) is not a difference. A first go that arrives saves and says nothing.
+- A setting that could not be read on the side that shows its control is unknown: no value is proved past it.
+- A side found by a search, where the address proves nothing and no setting fixes it, is not saved from one account. It is kept for that account (session, 12 h; environment, project, area, way-hash, account), and its next trip goes straight there. It is saved with the area when a second account proves the same side; accounts that prove opposite sides save nothing; a trip with no account never counts. A remembered side that fails (both goes missed, or refused) is forgotten and the ordinary rule applies.
+- A passing trip that went to a side found by a search or remembered says so on the case: `Opened on the Self Service side: its menu item was not found on the Admin side. If this is the wrong screen, record the area again.`
 - A search that arrives and saves nothing says what the account was switched to for the trip.
 - Saved once, under the nav file's own write path, only where the area still has no value and its way in is unchanged; never when loading the file left an area out. Any run, watched run, replay or discovery trip may teach. Saving fails quietly into the log.
 
-**Memory** (session): per environment, area, account and a hash of clicks, `start`, variants and the recipe's modes and preferences. A full search or a refused switch: 30 min. An early end (covered item, failed load, time limit): 10 min. A Stop or a harness failure: never.
+**Search memory** (session): per environment, area, account and a hash of clicks, `start`, variants and the recipe's modes and preferences. A full search: 30 min. An early end (covered item, failed load, time limit) or a refused switch: 10 min. A Stop or a harness failure: never.
 
-**When no go arrives** the account is put back as it was, and the failure is the first go's. After a harness failure nothing is reloaded. What could not be put back is said in the outcome (`Group Menu Items could not be put back to on for this account.`).
+**When no go arrives** the account is put back as it was, and the failure is the first go's. A browser that stops answering, during a switch of sides or a preference change too, is a harness end: nothing more is asked of it, nothing is remembered, and a switch that was clicked counts as possibly made. What could not be put back is said in the outcome (`Group Menu Items could not be put back to on for this account.`).
 
-**The failure says what was used.** A failed trip to an area with a recorded side or setting (click found nothing, wrong address, or a refused switch) ends with `It was opened on the Admin side with Group Menu Items off, as saved with the area. If that is wrong, record the area again.`, or for a refusal `This account could not be switched to the Admin side, which is saved with the area. ...`. Once, never for a harness failure, a Stop or a signed-out page. No address, no account name.
+**The failure says what was used.** A failed trip to an area with a recorded side or setting (click found nothing, wrong address, or a refused switch) ends with `It was opened on the Admin side with Group Menu Items off, as saved with the area. If that is wrong, record the area again.`, naming only what was really in force, or for a refusal `This account could not be switched to the Admin side, which is saved with the area. It may have no access to that side.` Once, never for a harness failure, a Stop or a signed-out page. No address, no account name.
 
 ### 4. Pop-ups
 - `ClosePopup.error: bool` (default false): PeoplesHR's own error message. While it shows it is closed again until none is left, at most 5 times. Others keep "once, never twice".

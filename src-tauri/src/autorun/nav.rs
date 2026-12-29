@@ -1286,6 +1286,11 @@ pub async fn go_to_module_stoppable<D: Driver>(
     go_within(d, route, from, timing, &mut Trip::new(cancel), notes).await
 }
 
+/// Has the browser stopped answering? For a failure that does not say.
+pub(super) async fn dead<D: Driver>(d: &mut D) -> bool {
+    matches!(page::eval_value(d, "true").await, Err(e) if !e.is_transient())
+}
+
 /// What one trip carries through its goes.
 pub(super) struct Trip<'a> {
     /// The run's Stop.
@@ -1335,9 +1340,15 @@ impl<'a> Trip<'a> {
         self.wrong_menu && !f.harness && matches!(f.at, Where::Click { .. })
     }
 
-    /// Whether it failed so because a click found nothing.
+    /// Whether it failed so because a click found nothing. A home page whose
+    /// content never came proves nothing by that.
     pub(super) fn found_nothing(&self, f: &PathFailure) -> bool {
-        self.found_nothing && self.wrong_menu(f)
+        self.found_nothing && self.wrong_menu(f) && !self.timed_out()
+    }
+
+    /// Whether the home page's content was waited for in vain on this trip.
+    pub(super) fn timed_out(&self) -> bool {
+        self.gave_up
     }
 }
 
@@ -1506,7 +1517,12 @@ async fn walk_primary<D: Driver>(
         Ok(None) => {}
         Err(why) => {
             trip.refused = matches!(why, super::menu_setup::ModeError::Refused { .. });
-            return Err(PathFailure { at: Where::Home, reason: why.to_string(), harness: false });
+            let harness = !trip.refused && dead(d).await;
+            let reason = match harness {
+                true => "the browser did not answer while the side was being switched".to_string(),
+                false => why.to_string(),
+            };
+            return Err(PathFailure { at: Where::Home, reason, harness });
         }
     }
     let switched_side = switched;
@@ -1667,7 +1683,8 @@ async fn click_path<D: Driver>(
     let mut before = None;
     if trip.looking {
         trip.seen = super::area_learning::look(d, &route.home, timing).await;
-        before = page::eval_value(d, "location.href").await.ok().map(|v| path_of(v.as_str().unwrap_or("")));
+        let href = page::eval_value(d, "location.href").await.ok().and_then(|v| v.as_str().map(str::to_string));
+        before = href.filter(|h| !h.is_empty()).map(|h| path_of(&h));
     }
     let stuck = &mut trip.stuck;
     let policy = Policy::only(route.home.origins.clone());
@@ -1749,7 +1766,7 @@ async fn click_path<D: Driver>(
             Ok(v) => {
                 last = path_of(v.as_str().unwrap_or(""));
                 if last == route.path.arrived {
-                    trip.landed = trip.looking.then(|| (last.clone(), before.as_deref() == Some(last.as_str())));
+                    trip.landed = trip.looking.then(|| (last.clone(), before.as_deref().is_none_or(|b| b == last)));
                     return Ok(last);
                 }
             }
@@ -1896,14 +1913,15 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
     account: Option<&str>,
 ) -> (ActionOutcome, Vec<String>) {
     // An area that does not know its side or its menu shape may be searched
-    // for, and learns from the go that arrives.
-    let (route, mut lesson) = super::area_learning::open(d, route, account, timing).await;
-    let route = &route;
-    let module = route.path.name();
+    // for, and learns from the go that arrives. `route` is the way the goes
+    // are walked, which may name a side the area has not.
+    let (mut route, mut lesson) = super::area_learning::open(d, route, account, timing).await;
+    let module = route.path.name().to_string();
+    let module = module.as_str();
     let mut notes = Vec::new();
     let mut trip = Trip::new(cancel);
     trip.looking = lesson.is_some();
-    let went = go_within(d, route, from, timing, &mut trip, &mut notes).await;
+    let went = go_within(d, &route, from, timing, &mut trip, &mut notes).await;
     if stopped(&went) {
         return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
     }
@@ -1913,36 +1931,48 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
             lesson.arrived(&trip, d.home_path(), &mut notes);
         }
     }
-    let wrong_menu = matches!(&went, Err(f) if trip.wrong_menu(f));
+    let first_wrong = matches!(&went, Err(f) if trip.wrong_menu(f));
     let first = reached_noted(module, went, &notes, account);
     if first.ok || first.harness {
         log_notes(&notes);
         return (first, notes);
     }
+    // A side this account may no longer use is not asked for again.
+    if let Some(recorded) = lesson.as_mut().filter(|_| trip.refused).and_then(|l| l.forget_side()) {
+        route = recorded;
+    }
     log_page(d, &format!("{who}, first try"), &first.detail);
     let reload = load_home_said(d, &route.home, timing, &mut notes).await;
-    if let Some(lesson) = lesson.as_mut().filter(|_| reload.ok && wrong_menu) {
-        if let Some(mut out) = lesson.search(d, &mut trip, timing, &first, &mut notes).await {
-            if !stopped_outcome(&out) {
-                super::area_learning::say_used(d, route, timing, &mut out, false).await;
-            }
-            log_notes(&notes);
-            return (out, notes);
-        }
-    }
     // Whether the failure is one the area's recorded values may explain.
     let mut explain = false;
     let mut second = if reload.ok {
         // Right after a fresh load the browser sits where a sign-in leaves
         // it: on the path's own first page, there is no going home again.
-        let went = go_within(d, route, TripFrom::SignIn, timing, &mut trip, &mut notes).await;
+        let went = go_within(d, &route, TripFrom::SignIn, timing, &mut trip, &mut notes).await;
         if stopped(&went) {
             return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
         }
-        if let Some(lesson) = lesson.as_ref().filter(|_| went.is_ok()) {
-            lesson.arrived(&trip, d.home_path(), &mut notes);
+        if let Some(lesson) = lesson.as_mut() {
+            lesson.went(&trip, &went);
+            if went.is_ok() {
+                lesson.arrived(&trip, d.home_path(), &mut notes);
+            }
         }
-        explain = matches!(&went, Err(f) if trip.wrong_menu(f) || trip.refused);
+        let wrong = matches!(&went, Err(f) if trip.wrong_menu(f));
+        explain = wrong || trip.refused;
+        if let Some(lesson) = lesson.as_mut().filter(|_| wrong) {
+            lesson.forget_side();
+            // The same way failed twice: now the other ways are tried.
+            if first_wrong {
+                if let Some(mut out) = lesson.search(d, &mut trip, timing, &first, &mut notes).await {
+                    if !stopped_outcome(&out) {
+                        super::area_learning::say_used(d, lesson.recorded(), timing, &mut out, false, lesson.first_seen()).await;
+                    }
+                    log_notes(&notes);
+                    return (out, notes);
+                }
+            }
+        }
         reached_noted(module, went, &notes, account)
     } else {
         reached(module, Err(PathFailure { at: Where::Home, reason: reload.detail, harness: reload.harness }))
@@ -1951,7 +1981,9 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
         second.detail.push_str(TRIED_TWICE);
     }
     if explain {
-        super::area_learning::say_used(d, route, timing, &mut second, trip.refused).await;
+        // A refused side is named from the way walked.
+        let used = lesson.as_ref().filter(|_| !trip.refused).map_or(&route, |l| l.recorded());
+        super::area_learning::say_used(d, used, timing, &mut second, trip.refused, None).await;
     }
     log_notes(&notes);
     (second, notes)

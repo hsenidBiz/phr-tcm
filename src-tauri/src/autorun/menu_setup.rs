@@ -512,8 +512,13 @@ async fn switch_and_wait<D: Driver>(
     let limit = Instant::now() + Duration::from_millis(timing.nav_ms);
     let mut back_since = None;
     loop {
-        if expect(d, &target.shown, Check::Visible, 0, timing.poll_ms).await.ok {
+        let shown = expect(d, &target.shown, Check::Visible, 0, timing.poll_ms).await;
+        if shown.ok {
             return Ok(());
+        }
+        // A browser that stopped answering is not waited on.
+        if shown.harness {
+            return Err(ModeError::Failed(format!("the browser did not answer while switching to {} mode", target.name)));
         }
         let back = match was {
             Some(was) => {

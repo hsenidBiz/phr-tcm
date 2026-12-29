@@ -13,6 +13,7 @@ pub mod action_help;
 pub mod agents;
 pub mod api_checks;
 pub mod area_learning;
+pub mod area_memory;
 pub mod area_repair;
 pub mod capture_redact;
 pub mod capture_tools;

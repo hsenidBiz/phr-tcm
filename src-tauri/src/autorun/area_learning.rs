@@ -11,6 +11,12 @@
 //! click found nothing, and the go that arrived differs from it in that one
 //! value alone.
 //!
+//! A menu item can also be missing because the account has no right to it,
+//! and the other side may have one of the same name. So a side found by a
+//! search, off the address, is kept for that account only until a second
+//! account proves it (`area_memory`). A setting's control is on one side, so
+//! an area with a setting is on that side.
+//!
 //! An area with everything known is none of this module's business: its
 //! trip is made as it always was. So is a route that teaches nothing
 //! (`Route::teach`): a Try, the sign-in check, a recording.
@@ -18,15 +24,14 @@
 //! Each environment has its own folder and its own areas file, so a lesson
 //! is for the environment its route was read in and no other.
 
+use super::area_memory::Place;
 use super::menu_setup::{match_mode, match_preferences, read_mode, read_preferences, ModeError};
 use super::nav::{self, Home, ModulePath, PathFailure, Route, Trip, TripFrom};
 use crate::browser::actions::ActionOutcome;
 use crate::browser::cdp::Driver;
 use crate::browser::expect::expect;
 use crate::browser::timing::Timing;
-use crate::cache::keys;
 use std::collections::BTreeMap;
-use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -50,6 +55,8 @@ pub struct TeachAt {
 pub(super) struct InForce {
     side: Option<String>,
     settings: BTreeMap<String, bool>,
+    /// A control that is on the page did not say: nothing is proved past it.
+    unread: bool,
 }
 
 impl InForce {
@@ -85,14 +92,16 @@ impl InForce {
 pub(super) async fn look<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> InForce {
     let once = Timing { expect_ms: 0, ..timing.clone() };
     let side = read_mode(d, &home.modes, &once).await;
+    let mut unread = false;
     let settings = match home.menu_preferences.as_ref().filter(|p| p.read_closed) {
         Some(prefs) => read_preferences(d, prefs, timing).await.unwrap_or_else(|why| {
             crate::applog::warn(format!("Auto Test: the menu preferences could not be read: {why}"));
+            unread = true;
             BTreeMap::new()
         }),
         None => BTreeMap::new(),
     };
-    InForce { side, settings }
+    InForce { side, settings, unread }
 }
 
 /// Whether the area has no side while the recipe names sides.
@@ -162,63 +171,80 @@ pub(super) struct Lesson {
     start: InForce,
     /// What was in force at each go that failed because a click found nothing.
     missed: Vec<InForce>,
+    /// What was in force at the first go, whose failure a search answers with.
+    first: Option<InForce>,
+    /// The side this trip is made to that the area does not record.
+    chosen: Option<Chosen>,
 }
 
-/// A hash of what a search depends on besides the account.
-fn way(home: &Home, path: &ModulePath) -> u64 {
-    let said = serde_json::to_string(&(&path.clicks, &path.start, &path.variants, &home.modes, &home.menu_preferences));
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    said.unwrap_or_default().hash(&mut hash);
-    hash.finish()
+struct Chosen {
+    side: String,
+    /// Kept for this account from an earlier search; otherwise it is the side
+    /// that has a recorded setting's control.
+    remembered: bool,
 }
 
-fn search_key(at: &TeachAt, home: &Home, path: &ModulePath, account: &str) -> String {
-    keys::area_search(
-        &at.root.to_string_lossy(),
-        &at.org,
-        &at.project,
-        &nav::module_key(path.name()),
-        account,
-        way(home, path),
-    )
+/// The recipe's mode that is not `side`.
+fn other_side(home: &Home, side: &str) -> Option<String> {
+    home.modes.iter().find(|m| !m.name.eq_ignore_ascii_case(side)).map(|m| m.name.clone())
 }
 
-/// How long a search for this area as `account` stays remembered as not worth
-/// making again: `None` when it is not remembered.
-pub fn remembered_for(route: &Route, account: &str) -> Option<Duration> {
-    let at = route.teach.as_ref()?;
-    let key = search_key(at, &route.home, &route.path, account);
-    let full = crate::cache::session_fresh::<bool>(&key, keys::AREA_SEARCH_TTL)?;
-    if full {
-        return Some(keys::AREA_SEARCH_TTL);
-    }
-    crate::cache::session_fresh::<bool>(&key, keys::AREA_SEARCH_SHORT_TTL).map(|_| keys::AREA_SEARCH_SHORT_TTL)
+/// Said on a case whose trip went to a side the area does not record.
+fn found_on(home: &Home, side: &str) -> Option<String> {
+    let missed = other_side(home, side)?;
+    Some(format!(
+        "Opened on the {side} side: its menu item was not found on the {missed} side. If this is the wrong screen, record the area again."
+    ))
 }
 
 /// What a failed trip to an area with recorded values ends with: what was
-/// used, so a wrong record can be found. Nothing for a page that is not
-/// signed in.
-pub(super) async fn say_used<D: Driver>(d: &mut D, route: &Route, timing: &Timing, out: &mut ActionOutcome, refused: bool) {
+/// really in force, so a wrong record can be found. Nothing for a page that
+/// is not signed in. `seen` is what was in force at the go being answered,
+/// where the account has been changed since; otherwise the page is read.
+pub(super) async fn say_used<D: Driver>(
+    d: &mut D,
+    route: &Route,
+    timing: &Timing,
+    out: &mut ActionOutcome,
+    refused: bool,
+    seen: Option<&InForce>,
+) {
     if out.ok || out.harness {
         return;
     }
-    let side = route.path.mode.as_deref().and_then(|w| route.home.modes.iter().find(|m| m.name.eq_ignore_ascii_case(w)));
-    let settings: Vec<String> = match route.home.menu_preferences {
-        Some(_) => route.path.preferences.iter().map(|(n, on)| format!("{n} {}", on_off(*on))).collect(),
-        None => Vec::new(),
-    };
-    let settings = settings.join(" and ");
-    let used = match (side, settings.is_empty()) {
-        (Some(side), _) if refused => format!("This account could not be switched to the {} side, which is saved with the area.", side.name),
-        (Some(side), true) => format!("It was opened on the {} side, as saved with the area.", side.name),
-        (Some(side), false) => format!("It was opened on the {} side with {settings}, as saved with the area.", side.name),
-        (None, false) => format!("It was opened with {settings}, as saved with the area."),
-        (None, true) => return,
-    };
-    if !refused && !expect(d, &route.home.signed_in, route.home.signed_in_check(), 0, timing.poll_ms).await.ok {
+    let recorded = route.path.mode.as_deref().and_then(|w| route.home.modes.iter().find(|m| m.name.eq_ignore_ascii_case(w)));
+    if refused {
+        if let Some(side) = recorded {
+            say(out, &format!(
+                "This account could not be switched to the {} side, which is saved with the area. It may have no access to that side.",
+                side.name
+            ));
+        }
         return;
     }
-    say(out, &format!("{used} If that is wrong, record the area again."));
+    if !expect(d, &route.home.signed_in, route.home.signed_in_check(), 0, timing.poll_ms).await.ok {
+        return;
+    }
+    let now = match seen {
+        Some(seen) => seen.clone(),
+        None => look(d, &route.home, timing).await,
+    };
+    let side = recorded.filter(|m| now.side.as_deref() == Some(m.name.as_str()));
+    let settings: Vec<String> = route
+        .path
+        .preferences
+        .iter()
+        .filter(|(n, on)| now.settings.get(*n) == Some(*on))
+        .map(|(n, on)| format!("{n} {}", on_off(*on)))
+        .collect();
+    let settings = settings.join(" and ");
+    let used = match (side, settings.is_empty()) {
+        (Some(side), true) => format!("on the {} side", side.name),
+        (Some(side), false) => format!("on the {} side with {settings}", side.name),
+        (None, false) => format!("with {settings}"),
+        (None, true) => return,
+    };
+    say(out, &format!("It was opened {used}, as saved with the area. If that is wrong, record the area again."));
 }
 
 fn say(out: &mut ActionOutcome, sentence: &str) {
@@ -238,8 +264,8 @@ fn on_off(on: bool) -> &'static str {
 }
 
 /// The route to travel, and the lesson when the area does not know
-/// everything. An account that shows no side and no control leaves the
-/// lesson with nothing to try and nothing to save.
+/// everything. The route may name a side the area does not: the one that has
+/// a recorded setting's control, or the one this account found it on before.
 pub(super) async fn open<D: Driver>(
     d: &mut D,
     route: &Route,
@@ -253,23 +279,77 @@ pub(super) async fn open<D: Driver>(
     if !open(&route) {
         return (route, None);
     }
-    // The first go sets what the area has recorded, so the account is looked
-    // at before it. An area with nothing recorded changes nothing, and the
-    // look before its first click is the same one.
-    let start = match route.path.mode.is_some() || !route.path.preferences.is_empty() {
+    let account = account.unwrap_or("").to_string();
+    let recorded: Vec<&String> = route
+        .home
+        .menu_preferences
+        .iter()
+        .filter(|p| p.read_closed)
+        .flat_map(|p| &p.settings)
+        .filter_map(|s| route.path.preferences.get_key_value(&s.name).map(|(n, _)| n))
+        .collect();
+    let sideless = side_open(&route.home, &route.path);
+    let remembered = match sideless && route.path.preferences.is_empty() {
+        true => Place::of(&at, &route.home, &route.path).side_of(&account),
+        false => None,
+    };
+    // The first go sets what is recorded or remembered, so the account is
+    // looked at before it. Otherwise nothing changes, and the look before the
+    // first click is the same one.
+    let start = match route.path.mode.is_some() || !route.path.preferences.is_empty() || remembered.is_some() {
         true => look(d, &route.home, timing).await,
         false => InForce::default(),
     };
-    let account = account.unwrap_or("").to_string();
-    let lesson = Lesson { route: route.clone(), at, account, start, missed: Vec::new() };
-    (route, Some(lesson))
+    let chosen = match remembered {
+        Some(side) => Some(Chosen { side, remembered: true }),
+        // A setting's control is on one side only: not here, so on the other.
+        None => start
+            .side
+            .as_deref()
+            .filter(|_| sideless && !recorded.is_empty() && !start.unread)
+            .filter(|_| recorded.iter().all(|n| !start.settings.contains_key(*n)))
+            .and_then(|here| other_side(&route.home, here))
+            .map(|side| Chosen { side, remembered: false }),
+    };
+    let mut walked = route.clone();
+    if let Some(chosen) = &chosen {
+        walked.path.mode = Some(chosen.side.clone());
+    }
+    let lesson = Lesson { route, at, account, start, missed: Vec::new(), first: None, chosen };
+    (walked, Some(lesson))
 }
 
 impl Lesson {
+    /// The route with only what the area records.
+    pub(super) fn recorded(&self) -> &Route {
+        &self.route
+    }
+
+    pub(super) fn first_seen(&self) -> Option<&InForce> {
+        self.first.as_ref()
+    }
+
+    fn place(&self) -> Place {
+        Place::of(&self.at, &self.route.home, &self.route.path)
+    }
+
+    /// A remembered side that failed: forgotten, and the route to walk on is
+    /// the area's own.
+    pub(super) fn forget_side(&mut self) -> Option<Route> {
+        if !self.chosen.as_ref().is_some_and(|c| c.remembered) {
+            return None;
+        }
+        self.place().forget_side(&self.account);
+        self.chosen = None;
+        Some(self.route.clone())
+    }
+
     /// Takes what the go just made read before its clicks.
     pub(super) fn went(&mut self, trip: &Trip<'_>, went: &Result<String, PathFailure>) {
         self.start.fill(&trip.seen);
-        if matches!(went, Err(f) if trip.found_nothing(f)) {
+        self.first.get_or_insert_with(|| trip.seen.clone());
+        // A go past a setting that did not say proves nothing.
+        if !trip.seen.unread && matches!(went, Err(f) if trip.found_nothing(f)) {
             self.missed.push(trip.seen.clone());
         }
     }
@@ -287,29 +367,39 @@ impl Lesson {
 
     /// A go arrived: saves what was in force before its clicks that the area
     /// needs - everything it lacks where the address proves the screen,
-    /// otherwise only what a contrast proves. Whether anything was saved.
+    /// otherwise only what a contrast proves. Says when the trip went to a
+    /// side this account had found before. Whether anything was saved.
     pub(super) fn arrived(&self, trip: &Trip<'_>, home_path: Option<String>, notes: &mut Vec<String>) -> bool {
+        if let Some(chosen) = self.chosen.as_ref().filter(|c| c.remembered) {
+            notes.extend(found_on(&self.route.home, &chosen.side));
+        }
         let path = &self.route.path;
         let proved = self.address_proves(trip, home_path);
         let now = &trip.seen;
-        let side = now.side.clone().filter(|side| {
-            path.mode.is_none()
-                && (proved
-                    || self.missed.iter().any(|f| f.side.as_ref().is_some_and(|s| s != side) && f.agrees(now, None, false)))
-        });
+        let contrast = !now.unread && !trip.timed_out();
         let settings: BTreeMap<String, bool> = now
             .settings
             .iter()
             .filter(|(name, on)| {
                 !path.preferences.contains_key(*name)
                     && (proved
-                        || self
-                            .missed
-                            .iter()
-                            .any(|f| f.settings.get(*name).is_some_and(|was| was != *on) && f.agrees(now, Some(name), true)))
+                        || contrast
+                            && self
+                                .missed
+                                .iter()
+                                .any(|f| f.settings.get(*name).is_some_and(|was| was != *on) && f.agrees(now, Some(name), true)))
             })
             .map(|(name, on)| (name.clone(), *on))
             .collect();
+        // A setting's control is on one side only: that is the area's side.
+        let by_control = !settings.is_empty() || path.preferences.keys().any(|n| now.settings.contains_key(n));
+        let side = now.side.clone().filter(|_| path.mode.is_none()).filter(|side| {
+            proved
+                || by_control
+                || contrast
+                    && self.missed.iter().any(|f| f.side.as_ref().is_some_and(|s| s != side) && f.agrees(now, None, false))
+                    && self.place().proved_side(&self.account, side)
+        });
         match save(&self.at, path, side, settings) {
             Ok(Some(note)) => {
                 notes.push(note);
@@ -323,27 +413,24 @@ impl Lesson {
         }
     }
 
-    /// What the account was switched to for the go that arrived, when the
-    /// area could not be told it: `None` when nothing differs.
+    /// The settings the account was switched to for the go that arrived, when
+    /// the area could not be told them: `None` when nothing differs.
     fn switched_to(&self, now: &InForce) -> Option<String> {
-        let mut said = Vec::new();
-        if let Some(side) = now.side.as_ref().filter(|s| self.start.side.as_ref().is_some_and(|was| was != *s)) {
-            said.push(format!("the account was switched to the {side} side"));
-        }
-        for (name, on) in &now.settings {
-            if self.start.settings.get(name).is_some_and(|was| was != on) {
-                said.push(format!("{name} was turned {}", on_off(*on)));
-            }
-        }
+        let said: Vec<String> = now
+            .settings
+            .iter()
+            .filter(|(name, on)| self.start.settings.get(*name).is_some_and(|was| was != *on))
+            .map(|(name, on)| format!("{name} was turned {}", on_off(*on)))
+            .collect();
         (!said.is_empty()).then(|| format!("for this trip {}", said.join(" and ")))
     }
 
-    /// The first go failed as a wrong menu fails, and the home page has been
-    /// loaded afresh: tries the other combinations, each once, in order - the
+    /// The first go and its repeat failed as a wrong menu fails: tries the
+    /// other combinations, each once, from a fresh home page, in order - the
     /// menu setting the other way round, the other side, the other side with
     /// the setting the other way (where its control is there).
     ///
-    /// `None`: there is nothing new to try, so the caller makes its one retry.
+    /// `None`: there is nothing new to try, and the repeat is the answer.
     /// `Some`: the trip's outcome. One that did not arrive puts the account
     /// back and answers `first`, the first go's failure.
     pub(super) async fn search<D: Driver>(
@@ -355,8 +442,9 @@ impl Lesson {
         notes: &mut Vec<String>,
     ) -> Option<ActionOutcome> {
         let home = self.route.home.clone();
-        let key = search_key(&self.at, &home, &self.route.path, &self.account);
-        if remembered_for(&self.route, &self.account).is_some()
+        let place = self.place();
+        if trip.timed_out()
+            || place.search_remembered(&self.account).is_some()
             || d.has_save_blocked()
             || trip.stop_asked()
             || !signed_in(d, &home, timing).await
@@ -375,15 +463,14 @@ impl Lesson {
                 .filter_map(|n| start.settings.get(n).map(|&on| (n.clone(), !on)))
                 .collect()
         };
-        // A side is tried only for an area that has none, on an account whose
-        // page offered another.
-        let mut other = self
-            .start
+        // The other of the side the account stands on, only for an area with
+        // no side and no setting (a setting says the side).
+        let mut other = here
             .side
             .as_ref()
-            .filter(|_| self.route.path.mode.is_none())
-            .and_then(|s| home.modes.iter().find(|m| !m.name.eq_ignore_ascii_case(s)))
-            .map(|m| m.name.clone());
+            .or(self.start.side.as_ref())
+            .filter(|_| self.route.path.mode.is_none() && self.route.path.preferences.is_empty())
+            .and_then(|s| other_side(&home, s));
         let flip_here = flipped(&self.start, &here);
         if flip_here.is_empty() && other.is_none() {
             return None;
@@ -393,7 +480,6 @@ impl Lesson {
         let mut control_side = here.side.clone().filter(|_| !here.settings.is_empty());
         let mut changed: Vec<String> = Vec::new();
         let (mut tried_side, mut tried_setting, mut switched, mut refused) = (false, false, false, false);
-        let mut fresh = true;
         let mut scratch = Vec::new();
         let mut ended = Ended::SearchedAll;
         let began = Instant::now();
@@ -429,8 +515,7 @@ impl Lesson {
                 .collect();
             changed.extend(flips.iter().filter(|n| !changed.contains(n)).cloned().collect::<Vec<_>>());
             let mut switched_now = false;
-            let went = self.go(d, &next, fresh, &mut switched_now, trip, timing, &mut scratch).await;
-            fresh = false;
+            let went = self.go(d, &next, &mut switched_now, trip, timing, &mut scratch).await;
             switched |= switched_now;
             tried_side |= switched_now;
             let went = match went {
@@ -457,6 +542,7 @@ impl Lesson {
                     if !self.arrived(trip, d.home_path(), notes) {
                         notes.extend(self.switched_to(&trip.seen));
                     }
+                    notes.extend(next.side.as_deref().and_then(|side| found_on(&home, side)));
                     return Some(nav::reached_noted(self.route.path.name(), Ok(String::new()), notes, None));
                 }
                 Err(f) => {
@@ -464,7 +550,7 @@ impl Lesson {
                         ended = Ended::Stopped;
                     } else if f.harness {
                         ended = Ended::Harness;
-                    } else if d.has_save_blocked() || !trip.wrong_menu(&f) {
+                    } else if d.has_save_blocked() || !trip.wrong_menu(&f) || trip.timed_out() {
                         ended = Ended::CutShort;
                     } else {
                         continue;
@@ -476,7 +562,7 @@ impl Lesson {
             }
         }
         keep_close_failures(&mut scratch, notes);
-        let changes = Changes { side: switched, settings: changed, control_side };
+        let changes = Changes { side: switched || self.chosen.is_some(), settings: changed, control_side };
         // A browser that stopped answering is not asked for anything more.
         let lost = match ended {
             Ended::Harness => changes.all_lost(&self.start),
@@ -485,9 +571,13 @@ impl Lesson {
         let mut out = first.clone();
         match ended {
             Ended::Stopped => out = ActionOutcome::failed(super::runner::AFTER_STOP),
-            Ended::Harness => out.harness = true,
-            Ended::SearchedAll | Ended::Refused => crate::cache::session_put(&key, true),
-            Ended::CutShort => crate::cache::session_put(&key, refused),
+            Ended::Harness => {
+                out.harness = true;
+                say(&mut out, "The browser stopped answering.");
+            }
+            // A refusal may pass (a user limit), so it is not kept as long.
+            Ended::SearchedAll | Ended::Refused => place.searched(&self.account, !refused),
+            Ended::CutShort => place.searched(&self.account, false),
         }
         if !matches!(ended, Ended::Stopped) {
             out.detail.push_str(match (tried_side, tried_setting) {
@@ -503,24 +593,20 @@ impl Lesson {
         Some(out)
     }
 
-    /// One go of the search, from a freshly loaded home page (`fresh`: it is
-    /// there already). `switched` is set once the side has been changed.
+    /// One go of the search, from a freshly loaded home page. `switched` is set once the side has been changed.
     /// `Err`: the go could not be made.
     #[allow(clippy::too_many_arguments)]
     async fn go<D: Driver>(
         &self,
         d: &mut D,
         next: &Combination,
-        fresh: bool,
         switched: &mut bool,
         trip: &mut Trip<'_>,
         timing: &Timing,
         notes: &mut Vec<String>,
     ) -> Result<Result<String, PathFailure>, Ended> {
         let home = &self.route.home;
-        if !fresh {
-            load(d, home, timing, notes).await?;
-        }
+        load(d, home, timing, notes).await?;
         let mut route = self.route.clone();
         route.path.mode = next.side.clone().or(route.path.mode);
         route.path.preferences.extend(next.settings.clone());
@@ -533,7 +619,11 @@ impl Lesson {
                 crate::applog::warn(format!("area {name}: {why}"));
                 Ended::CutShort
             };
-            notes.extend(match_preferences(d, home, &route.path.preferences, timing).await.map_err(cut_short)?);
+            match match_preferences(d, home, &route.path.preferences, timing).await {
+                Ok(done) => notes.extend(done),
+                Err(_) if nav::dead(d).await => return Err(Ended::Harness),
+                Err(why) => return Err(cut_short(why)),
+            }
             match match_mode(d, home, route.path.mode.as_deref(), timing).await {
                 Ok(None) => {}
                 Ok(Some(note)) => {
@@ -547,6 +637,11 @@ impl Lesson {
                 Err(why @ ModeError::Refused { .. }) => {
                     crate::applog::info(format!("area {name}: {why}"));
                     return Err(Ended::Refused);
+                }
+                // It may have gone through before the browser stopped.
+                Err(_) if nav::dead(d).await => {
+                    *switched = true;
+                    return Err(Ended::Harness);
                 }
                 Err(why) => return Err(cut_short(why.to_string())),
             }
