@@ -78,6 +78,7 @@ export default function RunPane({
   plan = null,
   onClose,
   browserBlocked,
+  preconditionsRef = null,
 }: {
   org: string;
   project: string;
@@ -101,6 +102,8 @@ export default function RunPane({
   /** Why Open browser waits, when it does: a discovery holds the Auto Test
    * browser, and opening one would end it. */
   browserBlocked?: string;
+  /** The project's prerequisites field, when one is set. */
+  preconditionsRef?: string | null;
 }) {
   const queryClient = useQueryClient();
 
@@ -108,6 +111,20 @@ export default function RunPane({
   // environment it ran in: close without saving.
   useCloseOnEnvironmentChange(onClose);
   const setUpIn = useSetUpEnvironment();
+
+  // Which of these cases were edited since their scripts were written, asked
+  // as the run starts and kept with it. Never waited for: a run saved first,
+  // or a failed read, simply carries no marks.
+  const changedCases = useRef<number[]>([]);
+  useEffect(() => {
+    commands
+      .autoRunChangedCases(org, project, cases.map((c) => c.id), preconditionsRef, setUpIn())
+      .then((r) => {
+        if (r.status === "ok") changedCases.current = r.data ?? [];
+      })
+      .catch(() => {});
+    // Once, at the start: later edits are not what this run ran against.
+  }, []);
   // Where we are in the selection.
   const [idx, setIdx] = useState(0);
   const current = cases[idx] ?? cases[0];
@@ -770,6 +787,7 @@ export default function RunPane({
    * callers can leave the pane open rather than closing over a failure. */
   const writeRun = async (all: CaseRecord[], resetsToKeep: ResetRecord_Serialize[] = resets): Promise<boolean> => {
     if (all.length === 0) return true;
+    const changed = changedCases.current.filter((n) => all.some((c) => c.case_id === n));
     let id: string;
     try {
       id = await commands.autoRunNewId();
@@ -784,6 +802,7 @@ export default function RunPane({
         ...(suite ? { suite } : {}),
         started_at: startedAt,
         cases: all,
+        ...(changed.length > 0 ? { changed_cases: changed } : {}),
         // Written only when the run paused at a reset point.
         ...(resetsToKeep.length > 0 ? { resets: resetsToKeep } : {}),
       }, setUpIn());

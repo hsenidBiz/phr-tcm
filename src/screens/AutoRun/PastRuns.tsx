@@ -32,6 +32,7 @@ import RetriedBadge from "./RetriedBadge";
 import RunDownloads from "./RunDownloads";
 import CaseVideo, { VideoUnavailableNote } from "./CaseVideo";
 import { caseTimeline } from "./videoTimeline";
+import { CaseChangedBadge } from "./CaseChanged";
 import NoticeBadge from "./NoticeBadge";
 import ProductBugBadge from "./ProductBugBadge";
 import { useAutoRunMode } from "./useAutoRunMode";
@@ -345,6 +346,7 @@ export default function PastRuns({
                             {c.title}
                           </span>
                           <RetriedBadge first={c.retried} />
+                          {run.changed_cases?.includes(c.case_id) && <CaseChangedBadge ran />}
                           <NoticeBadge notice={c.notice} />
                           <ProductBugBadge bugs={c.product_bugs} />
                           <PageErrorsBadge seen={c.page_errors_seen} />

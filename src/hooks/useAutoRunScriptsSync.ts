@@ -22,6 +22,8 @@ export function useAutoRunScriptsSync(): void {
     const un = events.autorunScriptsChanged.listen((e) => {
       // A save closes a divergence awaiting its repair; the card shows it.
       void qc.invalidateQueries({ queryKey: ["autorun-divergences"] });
+      // A repair or a new script can clear a "Case changed" mark.
+      void qc.invalidateQueries({ queryKey: ["autorun-case-changes"] });
       const ids = e.payload.case_ids;
       // No case named: every script is read again rather than none.
       if (ids.length === 0) {

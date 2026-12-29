@@ -9,7 +9,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { memo, useId, useState, type CSSProperties, type ReactNode } from "react";
-import type { Action, CaseScript, Divergence } from "../../bindings";
+import type { Action, CaseChange, CaseScript, Divergence, Step } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import SharedStepLabel from "../../components/SharedStepLabel";
@@ -32,6 +32,7 @@ import { cn } from "../../lib/cn";
 import { caseTextLine } from "../../lib/markdown";
 import { plural } from "../../lib/plural";
 import { doneByAutoRun } from "./byAutoRun";
+import { CaseChangedBadge, CaseChangeList, caseNow } from "./CaseChanged";
 import { badgeText, DivergenceRow, needsAttention } from "./DivergenceMark";
 import RunDownloads from "./RunDownloads";
 import { loadSetupView, setupViewKey } from "./setupView";
@@ -233,8 +234,10 @@ function CaseCard({
   onClearDone,
   lastRun,
   highlighted = false,
+  change,
+  preconditionsRef = null,
 }: {
-  c: { id: number; title: string; steps: { action: string; expected: string; shared?: number | null }[] };
+  c: { id: number; title: string; steps: Step[]; preconditions?: string | null };
   org: string;
   /** The project the setup is read for. */
   project: string;
@@ -262,6 +265,10 @@ function CaseCard({
   lastRun?: { runId: string; steps?: ReadonlyArray<{ downloads?: string[] }> };
   /** Ringed for a moment: a Waiting for you row or a bell notice opened it. */
   highlighted?: boolean;
+  /** How the test case differs from the one the script was written for. */
+  change?: CaseChange;
+  /** The project's prerequisites field, when one is set. */
+  preconditionsRef?: string | null;
 }) {
   const bodyId = useId();
   const stepsId = useId();
@@ -425,6 +432,7 @@ function CaseCard({
             <IconWarning aria-hidden className="size-3.5" />
           </span>
         )}
+        {!open && change && <CaseChangedBadge />}
         <span className={cn("shrink-0 text-xs font-medium", bucketTone[result])}>
           <span className="sr-only">Last result: </span>
           {result}
@@ -450,6 +458,16 @@ function CaseCard({
                 <DivergenceRow key={d.id} org={org} project={project} caseId={c.id} divergence={d} compact />
               ))}
             </div>
+          )}
+          {script && change && (
+            <CaseChangeList
+              org={org}
+              project={project}
+              testCase={caseNow(c, preconditionsRef)}
+              preconditionsRef={preconditionsRef}
+              change={change}
+              accept={!hideRun}
+            />
           )}
           {!script ? (
             <p className="text-xs text-muted">No script yet. An assistant writes it.</p>
