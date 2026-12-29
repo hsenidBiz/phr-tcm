@@ -202,6 +202,9 @@ export {
   AlertCircle as IconStepIssue,
   ScrollText as IconStepLog,
 
+  // The one button that opens a list screen's filters.
+  ListFilter as IconFilter,
+
   // Everything else
   // Opening the calendar to choose a date (DateField).
   CalendarDays as IconPickDate,

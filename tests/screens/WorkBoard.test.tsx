@@ -541,18 +541,17 @@ test("area boards get an assignee filter built from the items; My work does not"
   renderBoard();
   await screen.findByTestId("col-To Do");
   // My work: no assignee filter offered.
-  expect(screen.queryByLabelText("Filter assignee")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+  expect(screen.queryByRole("button", { name: /^Assignee/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
 
   fireEvent.click(screen.getByLabelText("Board scope"));
   fireEvent.click(await screen.findByText("Area: HRM\\Gamma Guardians"));
   // The scope switch refetches (new query key) - wait for the area board's
   // items before opening the picker, or its options are still empty.
   await screen.findByText("Kim's task");
-  const picker = await screen.findByLabelText("Filter assignee");
-  fireEvent.click(picker);
-  // "Kim" also appears on the board card - target the dropdown's option row.
-  const optionFor = (name: string) =>
-    screen.getAllByText(name).find((el) => el.closest("label"))!;
+  fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+  const optionFor = (name: string) => screen.getByRole("checkbox", { name });
   fireEvent.click(optionFor("Kim"));
 
   // Only Kim's card stays; Avin's and the unassigned one filter out.
@@ -565,6 +564,28 @@ test("area boards get an assignee filter built from the items; My work does not"
   fireEvent.click(optionFor("Unassigned"));
   expect(screen.getByText("Nobody's task")).toBeInTheDocument();
   expect(screen.queryByText("Kim's task")).not.toBeInTheDocument();
+});
+
+test("a remembered type the board does not hold still has a chip, and Clear all drops it", async () => {
+  localStorage.setItem("tcm-v2-type-filter", '["Epic"]');
+  mockIPC((cmd) => {
+    if (cmd === "fetch_board") return boardData;
+    if (cmd === "classification_paths") return [];
+  });
+  renderBoard();
+  await screen.findByTestId("col-To Do");
+  expect(screen.queryByText("Write docs")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Remove Type: Epic" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+  expect(screen.getByText("Write docs")).toBeInTheDocument();
+  expect(localStorage.getItem("tcm-v2-type-filter")).toBe("[]");
+
+  fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Bug" }));
+  expect(localStorage.getItem("tcm-v2-type-filter")).toBe('["Bug"]');
+  expect(screen.queryByText("Write docs")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Remove Type: Bug" }));
+  expect(screen.getByText("Write docs")).toBeInTheDocument();
 });
 
 test("a move blocked by required fields opens the item with those fields named", async () => {
