@@ -77,7 +77,7 @@ describe("color system", () => {
       "lib/pbiGlow.ts", // glow effect color math
       "components/CommentsPanel.tsx", // avatar initials: hashed color palette
       "screens/Settings.tsx", // accent swatches + system-theme preview
-      "screens/PrPanel.tsx", // DevOps work-item type colors (match the board)
+      "components/PrSide.tsx", // DevOps work-item type colors (match the board)
       "screens/WorkBoard.tsx", // DevOps state/type colors from the API
       "components/WorkItemDrawer.tsx", // DevOps state colors from the API
       "screens/SignIn.tsx", // flask/branding animation

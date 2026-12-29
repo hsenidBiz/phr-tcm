@@ -203,7 +203,7 @@ export const pullRequests: Screen = {
       group: "read",
       locate: { text: "1 unresolved of 2" },
       name: "Comments",
-      does: "How many comment threads are still open. The open ones come first; resolved ones stay below them as a record.",
+      does: "How many comment threads are still open. The open ones come first; resolved ones stay below them as a record. The first two show; **View more** opens the rest.",
     },
     {
       id: "thread",
@@ -254,7 +254,7 @@ export const pullRequests: Screen = {
       name: "Last Run Pipeline",
       does:
         "The latest build: its result, name and number, whether it is the PR validation build or CI, its stages and the environments it was deployed to. " +
-        "A failed one names the step it failed at. The arrow button opens the build in Azure DevOps. Above it, the reviewers are listed with their votes.",
+        "A failed one names the step it failed at. The arrow button opens the build in Azure DevOps.",
     },
     {
       id: "work-item",
@@ -262,7 +262,7 @@ export const pullRequests: Screen = {
       group: "read",
       locate: { role: "button", nameRe: "^2005 " },
       name: "Work items",
-      does: "The work items linked to the pull request, with their state. Click one to open it in your browser.",
+      does: "The work items linked to the pull request, with their state. Click one to open it in your browser. Above them, the reviewers are listed with their votes. Both stay in view while you scroll a long pull request.",
     },
 
     // --- What to show ------------------------------------------------------------------

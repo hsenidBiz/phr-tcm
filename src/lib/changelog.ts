@@ -31,6 +31,8 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-29",
     items: [
       "Pull Requests: a pipeline log no longer shows colour codes such as [92m; those lines now appear in the colour the script gave them, and Copy log leaves the codes out",
+      "Pull Requests: a pull request shows its first two comment threads, unresolved ones first, with a View more button for the rest",
+      "Pull Requests: reviewers moved to the side, above the work items, and both stay in view while you scroll",
     ],
   },
   {

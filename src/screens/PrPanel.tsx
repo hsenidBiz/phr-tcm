@@ -13,7 +13,6 @@ import {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { copyText } from "../lib/clipboard";
 import {
-  Bug,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -32,12 +31,12 @@ import {
   type PrOverview,
   type PrOverviewAll,
   type PullRequest,
-  type PrWorkItem,
   type RepoRef,
 } from "../bindings";
 import PipelineDialog, { duration, failurePath, label, tone } from "../components/PipelineDialog";
 import { keepStages, settled, stillMoving } from "../components/pipeline/status";
 import PrThreads from "../components/PrThreads";
+import PrSide, { voteDot } from "../components/PrSide";
 import ProjectChip from "../components/ProjectChip";
 import { scopeSegment, seedCombinedKey, spansProjects } from "../lib/projectScope";
 import { tourRunningSnapshot } from "../tour/tourState";
@@ -60,61 +59,6 @@ const PR_PAGE = 25;
  * which row to claim. `project` is the notification's own: together, two
  * projects can each have a repository of that name. */
 type PrFocus = { repo: string; id: number; project?: string };
-
-/** ADO reviewer votes: 10 approved, 5 approved w/ suggestions, 0 waiting,
- * -5 waiting for author, -10 rejected. */
-function voteDot(vote: number): { cls: string; label: string } {
-  if (vote >= 5) return { cls: "bg-success", label: "approved" };
-  if (vote === -5) return { cls: "bg-warning", label: "waiting for author" };
-  if (vote <= -10) return { cls: "bg-danger", label: "rejected" };
-  return { cls: "bg-border-strong", label: "no vote yet" };
-}
-
-/** Work-item type colour, matching the board's swatches. */
-const wiTypeColor: Record<string, string> = {
-  Bug: "#e15b64",
-  Task: "#d99e2b",
-  "Product Backlog Item": "#2aa5e0",
-  "User Story": "#2aa5e0",
-  Feature: "#9a74d8",
-  Epic: "#e0873c",
-};
-
-/** One linked work item as a DevOps-style chip: type-coloured icon, id,
- * title, and a state dot. Opens the work item in the browser. */
-function WorkItemChip({ wi }: { wi: PrWorkItem }) {
-  const color = wiTypeColor[wi.work_item_type] ?? "#9ca3af";
-  return (
-    // items-start, not center: the title wraps to as many lines as it
-    // needs (the side column is 16rem, and "Participants - ..." told the
-    // reader nothing), while the icon, id and state pin to the first line
-    // like a DevOps chip. mt-px keeps the small marks on the text's
-    // baseline once the row is taller than one line.
-    <button
-      className="flex w-full items-start gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5 text-left transition-colors hover:border-border-strong hover:bg-surface-2"
-      title={`Open ${wi.work_item_type} ${wi.id} in Azure DevOps`}
-      onClick={() => openUrl(wi.url).catch(() => toast.error("Could not open the browser."))}
-    >
-      {wi.work_item_type === "Bug" ? (
-        <Bug size={13} className="mt-px shrink-0" style={{ color }} />
-      ) : (
-        <span
-          className="mt-1 inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
-          style={{ backgroundColor: color }}
-        />
-      )}
-      <span className="id-mono shrink-0 text-faint">{wi.id}</span>
-      <span className="min-w-0 flex-1 break-words text-text">{wi.title}</span>
-      <span className="ml-auto flex shrink-0 items-center gap-1 text-muted">
-        <span
-          className="inline-block h-2 w-2 rounded-full"
-          style={{ backgroundColor: wi.state_color ? `#${wi.state_color}` : "#9ca3af" }}
-        />
-        {wi.state}
-      </span>
-    </button>
-  );
-}
 
 /** Azure DevOps truncates `description` in the pull request LIST response
  * around 400 characters, mid-word, with nothing marking it - so "was this
@@ -623,9 +567,9 @@ function PrRow({
       <Collapse open={open}>
         <div className="border-t border-border/60 px-9 py-2 text-xs">
           {/* Two columns once there's room, Azure DevOps' own layout: the
-              description/threads/reviewers/pipeline stack on the left, work
-              items as a side panel on the right. Below `lg` there isn't
-              room for both, so it goes back to one stack, work items last -
+              description/threads/pipeline stack on the left, reviewers and
+              work items as a side panel on the right. Below `lg` there isn't
+              room for both, so it goes back to one stack, the side last -
               a squeezed two-column layout is worse than a stack on a
               narrow window. */}
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -642,19 +586,6 @@ function PrRow({
                 enabled={open}
                 finalized={finalized}
               />
-              <div className="space-y-1">
-                {pr.reviewers.length === 0 && <p className="text-faint">No reviewers assigned.</p>}
-                {pr.reviewers.map((r, i) => {
-                  const d = voteDot(r.vote);
-                  return (
-                    <p key={i} className="flex items-center gap-2 text-muted">
-                      <span className={cn("inline-block h-2 w-2 rounded-full", d.cls)} />
-                      {r.display_name}
-                      <span className="text-faint">— {d.label}</span>
-                    </p>
-                  );
-                })}
-              </div>
               {/* Pipeline: which builds ran for this PR and where they got
                   deployed. Best-effort - a PR with no pipeline just says so. */}
               <div className="space-y-1 pt-1">
@@ -686,20 +617,7 @@ function PrRow({
                 {closed && <p>Closed {closed}</p>}
               </div>
             </div>
-            {/* Related work items, rendered as DevOps-style chips (icon + id
-                + title + state) from the PR's real linkage, not the
-                description. No add/remove affordances: this panel never
-                writes, and those are Azure DevOps' own UI's, not ours. */}
-            {(workItems.data?.length ?? 0) > 0 && (
-              <div className="w-full shrink-0 space-y-1 lg:w-64">
-                <p className="font-semibold text-muted">Work items</p>
-                <div className="space-y-1">
-                  {workItems.data!.map((wi) => (
-                    <WorkItemChip key={wi.id} wi={wi} />
-                  ))}
-                </div>
-              </div>
-            )}
+            <PrSide reviewers={pr.reviewers} workItems={workItems.data ?? []} />
           </div>
         </div>
       </Collapse>
