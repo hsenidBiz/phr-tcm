@@ -33,7 +33,7 @@ fn failed_case(case_id: i32, step_number: i32, detail: &str) -> CaseRecord {
         duration_ms: None,
         account: None,
         retried: None,
-        notice: None, built: Vec::new(),
+        notice: None, built: Vec::new(), not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: None,
     }

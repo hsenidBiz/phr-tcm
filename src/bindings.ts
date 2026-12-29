@@ -4296,6 +4296,13 @@ export type CaseRecord_Deserialize = {
 	 */
 	built?: string[],
 	/**
+	 *  The setups and shared fixtures whose build for this case may have left
+	 *  a record that is not on the Clean up list, though the build did not
+	 *  Block the case (a failed one says so in its sentence). Not a `notice`:
+	 *  nothing went unchecked.
+	 */
+	not_listed?: string[],
+	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
 	 */
@@ -4383,6 +4390,13 @@ export type CaseRecord_Serialize = {
 	 *  run files read the same.
 	 */
 	built?: string[],
+	/**
+	 *  The setups and shared fixtures whose build for this case may have left
+	 *  a record that is not on the Clean up list, though the build did not
+	 *  Block the case (a failed one says so in its sentence). Not a `notice`:
+	 *  nothing went unchecked.
+	 */
+	not_listed?: string[],
 	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
@@ -7513,6 +7527,11 @@ export type PreconditionCheck_Deserialize = {
 	 */
 	built?: string[],
 	/**
+	 *  Those whose build may have left a record that is not on the Clean up
+	 *  list (`CaseRecord::not_listed`), by name.
+	 */
+	not_listed?: string[],
+	/**
 	 *  The watched start was stopped (Close, Release) before it finished:
 	 *  the case is not Blocked, and nothing is said of it.
 	 */
@@ -7530,6 +7549,11 @@ export type PreconditionCheck_Serialize = {
 	 *  ran (`needs_build`), by name.
 	 */
 	built?: string[],
+	/**
+	 *  Those whose build may have left a record that is not on the Clean up
+	 *  list (`CaseRecord::not_listed`), by name.
+	 */
+	not_listed?: string[],
 	/**
 	 *  The watched start was stopped (Close, Release) before it finished:
 	 *  the case is not Blocked, and nothing is said of it.
@@ -8418,6 +8442,11 @@ export type ReplayAnswer_Deserialize = {
 	 *  pane saves.
 	 */
 	built: string[],
+	/**
+	 *  Those whose build may have left a record off the Clean up list
+	 *  (`CaseRecord::not_listed`).
+	 */
+	not_listed: string[],
 };
 
 /**
@@ -8434,6 +8463,11 @@ export type ReplayAnswer_Serialize = {
 	 *  pane saves.
 	 */
 	built?: string[],
+	/**
+	 *  Those whose build may have left a record off the Clean up list
+	 *  (`CaseRecord::not_listed`).
+	 */
+	not_listed?: string[],
 };
 
 /**

@@ -2198,3 +2198,50 @@ async fn each_start_builds_a_shared_fixture_and_names_it() {
     .await;
     assert_eq!(state.built(), named, "{end:?}");
 }
+
+/// After a wait for the network, a sign-in that failed is tried again; a
+/// build that sent a request is not.
+#[tokio::test]
+async fn a_network_wait_forgets_only_a_build_that_sent_nothing() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![]);
+    with_sharer(r.root.path(), Some("wrong"));
+    shared_as(r.root.path(), SHARER);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    memory.network_back();
+    start_case(&mut b, &r, &shared_script(2), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert_eq!(b.opened, 2, "it signs in again");
+
+    let r = build_rig(vec![answer(500, json!({ "error": "no" })), the_cycle()]);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    let first = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    memory.network_back();
+    let second = start_case(&mut b, &r, &shared_script(2), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert_eq!(second, first);
+    assert_eq!(b.opened, 1);
+}
+
+/// What a shared build made and could not list is said on the case.
+#[tokio::test]
+async fn a_shared_build_that_cannot_list_what_it_made_says_so() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle()]);
+    std::fs::create_dir_all(test_made::path(r.root.path())).unwrap();
+    let mut b = pool(&r, 1);
+    let records = RecordValues::default();
+    let memory = RunMemory::default();
+    let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
+    let mut way = nothing_to_make_way;
+    let got = prepare_case_within(
+        &mut b, r.root.path(), ORG, PROJECT, &shared_script(1), &data, &quick(), &NO_STOP, &mut way, RUN_LIMIT,
+        &QUICK_PAUSES, CLOCK,
+    )
+    .await
+    .expect("the case still starts");
+    assert_eq!(got.not_listed, vec!["Fixture shared".to_string()]);
+}

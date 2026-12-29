@@ -38,6 +38,8 @@ pub trait ReplayHost: Send + Sync {
 pub struct AssistantReplay {
     /// What the replay built before its case, by name.
     pub built: Vec<String>,
+    /// Those whose build may have left a record off the Clean up list.
+    pub not_listed: Vec<String>,
     pub end: crate::autorun::replay_to::ReplayEnd,
     pub discovery: DiscoveryEnded,
     /// The supervised browser the replay leaves open, if it does: its
@@ -525,9 +527,9 @@ pub(crate) async fn run_assistant_replay(
     use crate::autorun::replay_to::{ReplayEnd, ReplayFrom};
     let (case_id, step) = (req.case_id, req.step);
     let replay = crate::autorun::replay_to::state(n);
-    let (end, discovery, left_open, from, reuse, overrides, built) = match host.replay(n, holder, org.clone(), project.clone(), req).await {
-        Ok(AssistantReplay { end, discovery, left_open, from, reuse, overrides, built }) => {
-            (end, discovery, left_open, from, reuse, overrides, built)
+    let (end, discovery, left_open, from, reuse, overrides, built, not_listed) = match host.replay(n, holder, org.clone(), project.clone(), req).await {
+        Ok(AssistantReplay { end, discovery, left_open, from, reuse, overrides, built, not_listed }) => {
+            (end, discovery, left_open, from, reuse, overrides, built, not_listed)
         }
         Err(why) => return (503, why),
     };
@@ -587,6 +589,10 @@ pub(crate) async fn run_assistant_replay(
     }
     if !built.is_empty() {
         sentence.push_str(&format!("\nBuilt before the run: {}", built.join(", ")));
+    }
+    if !not_listed.is_empty() {
+        sentence.push('\n');
+        sentence.push_str(&crate::autorun::case_start::not_listed_line(&not_listed));
     }
     // An ended explore session's unrecorded saves are said in the sentence,
     // so no arm of the answer drops them.

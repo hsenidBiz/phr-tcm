@@ -2463,7 +2463,7 @@ async fn protected_shots_survive_the_end_of_run_prune() {
         duration_ms: None,
         account: None,
         retried: None,
-        notice: None, built: Vec::new(),
+        notice: None, built: Vec::new(), not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0,
         phases: None,

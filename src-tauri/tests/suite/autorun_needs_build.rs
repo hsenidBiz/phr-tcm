@@ -33,7 +33,7 @@ const RUN: &str = "run-1";
 const SUFFIX: &str = " - what it made may still be there and is not on the Clean up list";
 pub(crate) const EMPTY: &str = "Id\tName\n--\t----\n\n(0 rows affected)\n";
 
-fn row(id: &str, name: &str) -> String {
+pub(crate) fn row(id: &str, name: &str) -> String {
     format!("Id\tName\n--\t----\n{id}\t{name}\n\n(1 rows affected)\n")
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn db(answers: &[&str]) -> PreconditionDb<Seq> {
     db_of(answers.iter().map(|a| Ok(a.to_string())).collect())
 }
 
-fn db_of(answers: Vec<Result<String, String>>) -> PreconditionDb<Seq> {
+pub(crate) fn db_of(answers: Vec<Result<String, String>>) -> PreconditionDb<Seq> {
     PreconditionDb::Ready(Seq { answers: Mutex::new(answers.into()), asked: AtomicUsize::new(0) })
 }
 
@@ -470,8 +470,8 @@ async fn an_action_that_fails_after_the_save_leaves_the_record_listed_and_is_not
     let s = script(json!({}));
     let r = ready(root, &mut b, &db, &s, &memory).await;
     let said = blocked(&r).to_string();
-    let base = "the record could not be built: setup \"Rating scale\" stopped at action 2 (click): ";
-    assert!(said.starts_with(base) && said.len() > base.len(), "{said}");
+    // By number and kind only: the action's own words can quote a value.
+    assert_eq!(said, "the record could not be built: setup \"Rating scale\" stopped at action 2 (click)");
     assert!(!said.contains("://") && !said.contains(SUFFIX), "{said}");
     assert_eq!(b.closed.len(), 1);
     assert!(free(root, BUILDER));
@@ -720,6 +720,7 @@ async fn the_find_never_lists_a_record_the_build_did_not_make() {
         // The steps still use it.
         assert_eq!(r.check.blocked, None);
         assert_eq!(r.check.built, vec!["Rating scale".to_string()]);
+        assert_eq!(r.check.not_listed, vec!["Rating scale".to_string()], "{found}");
         assert!(r.records.get("Rating scale").is_some());
         assert!(listed(root).is_empty(), "{found}: {:?}", listed(root));
     }
@@ -819,7 +820,7 @@ async fn a_failed_sign_in_is_not_tried_again() {
     let mut b = Fake::with(vec![stateful_app(false, Some("#user")).0, app()]);
     let r = ready(root, &mut b, &db(&[EMPTY]), &s, &memory).await;
     let said = blocked(&r).to_string();
-    assert!(said.starts_with("the record could not be built: setup \"Rating scale\" could not sign in as build-builder"), "{said}");
+    assert_eq!(said, "the record could not be built: setup \"Rating scale\" could not sign in as build-builder");
     assert!(!said.contains("://") && !said.contains(SUFFIX), "{said}");
     let r = ready(root, &mut b, &db(&[&found_rows()]), &s, &memory).await;
     assert_eq!(blocked(&r), said);
@@ -896,4 +897,85 @@ async fn a_setup_whose_area_is_gone_is_refused_before_anything_opens() {
         format!("the record could not be built: {}", v2_lib::autorun::nav::unrecorded_area("Payroll"))
     );
     assert_eq!(b.opened, 0);
+}
+
+/// A second create no save answered an id for is not on the Clean up list,
+/// and the case says so.
+#[tokio::test]
+async fn another_create_with_no_captured_id_is_said_on_the_case() {
+    let _leases = crate::serial::account_leases();
+    for (creates, expect) in [(1, vec![]), (2, vec!["Rating scale".to_string()])] {
+        let dir = project();
+        let root = dir.path();
+        let mut s = setup("Rating scale", Some(BUILDER), json!([{ "kind": "click", "selector": { "css": "#save" } }]));
+        if creates == 2 {
+            s["creates"].as_array_mut().unwrap().push(
+                json!({ "kind": "band", "name": "AUTOTEST Band", "request": "POST /hr/band/save", "id_at": "/data/Id" }),
+            );
+        }
+        save_setups(root, &[s]);
+        let cap = capture_with_save("/hr/scale/save", r#"{"data":{"Id":301}}"#);
+        let mut b = Fake::with(vec![app().with_capture(cap)]);
+        let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+        assert_eq!(r.check.blocked, None);
+        assert_eq!(r.check.not_listed, expect);
+        assert_eq!(listed(root), vec!["301"]);
+    }
+}
+
+/// A list that cannot be written is said on the case, built or failed.
+#[tokio::test]
+async fn a_list_that_cannot_be_written_is_said_on_the_case() {
+    let _leases = crate::serial::account_leases();
+    let failing = json!([
+        { "kind": "click", "selector": { "css": "#save" } },
+        { "kind": "click", "selector": { "css": "#missing" } }
+    ]);
+    for fails in [false, true] {
+        let dir = project();
+        let root = dir.path();
+        if fails {
+            save_setups(root, &[setup("Rating scale", Some(BUILDER), failing.clone())]);
+        }
+        // A folder where the list's file goes: it can be neither read nor written.
+        std::fs::create_dir_all(test_made::path(root)).unwrap();
+        let cap = capture_with_save("/hr/scale/save", r#"{"data":{"Id":301}}"#);
+        let driver = if fails { stateful_app(false, Some("#missing")).0 } else { app() };
+        let mut b = Fake::with(vec![driver.with_capture(cap)]);
+        let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+        if fails {
+            assert!(blocked(&r).ends_with(SUFFIX), "{}", blocked(&r));
+            assert!(r.check.not_listed.is_empty());
+        } else {
+            assert_eq!(r.check.blocked, None);
+            assert_eq!(r.check.not_listed, vec!["Rating scale".to_string()]);
+        }
+    }
+}
+
+/// The actions ran clean and only the second look got no answer: the case is
+/// Blocked for that, and the next look decides.
+#[tokio::test]
+async fn a_second_look_with_no_answer_leaves_the_next_look_to_decide() {
+    let _leases = crate::serial::account_leases();
+    let silent = || Err("TCP Provider: No connection could be made".to_string());
+    for there in [true, false] {
+        let dir = project();
+        let root = dir.path();
+        let mut b = Fake::with(vec![app()]);
+        let next = if there { found_rows() } else { EMPTY.to_string() };
+        let db = db_of(vec![Ok(EMPTY.into()), Ok(EMPTY.into()), silent(), Ok(next)]);
+        let memory = RunMemory::default();
+        let r = ready(root, &mut b, &db, &script(json!({})), &memory).await;
+        assert_eq!(blocked(&r), format!("{DID_NOT_ANSWER}{SUFFIX}"));
+        assert_eq!(r.check.built, vec!["Rating scale".to_string()]);
+        memory.network_back();
+        let r = ready(root, &mut b, &db, &script(json!({})), &memory).await;
+        if there {
+            assert_eq!(r.check.blocked, None, "{:?}", r.check);
+        } else {
+            assert!(blocked(&r).contains("which this run built and which is no longer there"), "{}", blocked(&r));
+        }
+        assert_eq!(b.opened, 1);
+    }
 }

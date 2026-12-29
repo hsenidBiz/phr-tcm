@@ -579,6 +579,10 @@ fn case_notes(
     if !case.built.is_empty() {
         h.push_str(&format!("<p><strong>Built before the run:</strong> {}</p>", esc_attr(&case.built.join(", "))));
     }
+    if !case.not_listed.is_empty() {
+        let said = super::case_start::not_listed_line(&case.not_listed);
+        h.push_str(&format!("<p><strong>Clean up:</strong> {}</p>", esc_attr(&said)));
+    }
     for bug in &case.product_bugs {
         h.push_str(&format!("<p><strong>Product bug:</strong> {}</p>", esc_attr(bug)));
     }

@@ -56,29 +56,14 @@ pub(super) enum Left {
 
 /// A build that reached the application.
 pub(super) struct Attempt {
-    /// Why it did not run clean.
-    pub failed: Option<Why>,
+    /// Why it did not run clean, as the case says it.
+    pub failed: Option<String>,
     /// At least one of the setup's actions ran.
     pub started: bool,
     /// The returned record, as (kind, name), when no save's answer listed it.
     pub unlisted: Option<(String, String)>,
-}
-
-/// Why a build did not run clean.
-pub(super) struct Why {
-    pub said: String,
-    /// What the failed outcome said, when it names no address.
-    pub detail: Option<String>,
-}
-
-impl Why {
-    fn new(said: String, outcome: Option<&ActionOutcome>) -> Self {
-        let detail = outcome
-            .map(|o| o.detail.trim())
-            .filter(|d| !d.is_empty() && !d.contains("://"))
-            .map(str::to_string);
-        Why { said, detail }
-    }
+    /// Something else it may have made is not on the test-made list.
+    pub others_left: bool,
 }
 
 async fn stop_asked(cancel: &AtomicBool) {
@@ -238,8 +223,9 @@ async fn run_actions<D: Driver>(
     let name = &saved.name;
     let returned = saved.creates.get(saved.returns);
     let unlisted = returned.map(|c| (c.kind.clone(), setup_run::filled(&c.name, values)));
-    let not_started = |why: Why| Attempt { failed: Some(why), started: false, unlisted: unlisted.clone() };
-    let stopped = || not_started(Why::new(STOPPED.to_string(), None));
+    let not_started =
+        |why: String| Attempt { failed: Some(why), started: false, unlisted: unlisted.clone(), others_left: false };
+    let stopped = || not_started(STOPPED.to_string());
     if cancel.load(Ordering::SeqCst) {
         return stopped();
     }
@@ -248,24 +234,21 @@ async fn run_actions<D: Driver>(
         return stopped();
     }
     if !signed.ok {
-        let outcome = runner::as_action_outcome(&signed);
-        let first = signed.steps.iter().chain(std::iter::once(&outcome)).find(|o| !o.ok);
-        return not_started(Why::new(could_not(format!("setup \"{name}\" could not sign in as {account}")), first));
+        return not_started(could_not(format!("setup \"{name}\" could not sign in as {account}")));
     }
 
     let mut current = Some(account.to_string());
     match saved.area.clone() {
         None => {
             if !crate::ai_bridge::went_home(d, root, org, project, timing).await {
-                return not_started(Why::new(could_not("the browser could not go to the home page"), None));
+                return not_started(could_not("the browser could not go to the home page"));
             }
         }
         Some(area) => {
             let trip = vec![Action::ReturnToArea { area: Some(area) }];
             let outcomes = run_step(d, root, org, project, trip, &mut current, lease, timing, cancel).await;
-            if let Some(failed) = outcomes.iter().find(|o| !o.ok) {
-                let said = could_not(format!("the browser could not reach the area of setup \"{name}\""));
-                return not_started(Why::new(said, Some(failed)));
+            if outcomes.iter().any(|o| !o.ok) {
+                return not_started(could_not(format!("the browser could not reach the area of setup \"{name}\"")));
             }
         }
     }
@@ -274,14 +257,16 @@ async fn run_actions<D: Driver>(
     let kinds: Vec<String> = actions.iter().map(Action::kind).collect();
     let outcomes = run_step(d, root, org, project, actions, &mut current, lease, timing, cancel).await;
     let started = outcomes.first().is_some_and(|o| o.detail != runner::AFTER_STOP);
-    let listed = started
-        && list_captured(d, root, env, script.case_id, saved, values, floor, timing, cancel).await;
+    let (listed, others_left) = if started {
+        list_captured(d, root, env, script.case_id, saved, values, floor, timing, cancel).await
+    } else {
+        (false, false)
+    };
     let failed = outcomes.iter().position(|o| !o.ok).map(|at| {
         let kind = kinds.get(at).map(String::as_str).unwrap_or_default();
-        let said = could_not(format!("setup \"{name}\" stopped at action {} ({kind})", at + 1));
-        Why::new(said, outcomes.get(at))
+        could_not(format!("setup \"{name}\" stopped at action {} ({kind})", at + 1))
     });
-    Attempt { failed, started, unlisted: unlisted.filter(|_| !listed) }
+    Attempt { failed, started, unlisted: unlisted.filter(|_| !listed), others_left }
 }
 
 /// One step of the build, run as a case's step is. A step that could not run
@@ -320,7 +305,8 @@ async fn run_step<D: Driver>(
 }
 
 /// Puts every create the capture holds an id for on the test-made list, and
-/// says whether the one the setup returns was among them. A save's answer can
+/// says whether the one the setup returns is on it, and whether another may
+/// be missing from it (no id captured, or the list not written). A save's answer can
 /// land just after the click that sent it, so a browser that captures is
 /// given a short while, a stopped one too.
 #[allow(clippy::too_many_arguments)]
@@ -334,7 +320,7 @@ async fn list_captured<D: Driver>(
     floor_ms: u64,
     timing: &Timing,
     cancel: &AtomicBool,
-) -> bool {
+) -> (bool, bool) {
     let mut deadline = Instant::now() + Duration::from_millis(timing.expect_ms);
     let mut stopping = false;
     let ids = loop {
@@ -355,18 +341,28 @@ async fn list_captured<D: Driver>(
     if without > 0 {
         applog::warn(format!("Auto Test setup {}: no save answered an id for {without} of its creates", saved.name));
     }
-    let made = saved
+    let other_without =
+        (0..saved.creates.len()).any(|i| i != saved.returns && !ids.get(i).is_some_and(Option::is_some));
+    let made: Vec<(String, String, String)> = saved
         .creates
         .iter()
         .zip(ids)
         .filter_map(|(c, id)| Some((c.kind.clone(), id?, setup_run::filled(&c.name, values))))
         .collect();
-    list_made(root, env, case_id, made);
-    returned
+    let others = made.len() > usize::from(returned);
+    match list_made(root, env, case_id, made) {
+        Ok(()) => (returned, other_without),
+        Err(()) => (false, other_without || others),
+    }
 }
 
 /// Records what a build made, as (kind, id, name), for Clean up.
-pub(super) fn list_made(root: &Path, env: &crate::environments::Environment, case_id: i32, made: Vec<(String, String, String)>) {
+pub(super) fn list_made(
+    root: &Path,
+    env: &crate::environments::Environment,
+    case_id: i32,
+    made: Vec<(String, String, String)>,
+) -> Result<(), ()> {
     let created_at = applog::iso_stamp();
     let run_id = super::store::new_run_id();
     let entries: Vec<TestMade> = made
@@ -383,7 +379,7 @@ pub(super) fn list_made(root: &Path, env: &crate::environments::Environment, cas
             status: test_made::PRESENT.to_string(),
         })
         .collect();
-    if let Err(e) = test_made::record(root, &entries) {
+    test_made::record(root, &entries).map_err(|e| {
         applog::warn(format!("Auto Test: what a build made could not be put on the Clean up list: {e}"));
-    }
+    })
 }

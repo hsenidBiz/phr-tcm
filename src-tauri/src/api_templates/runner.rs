@@ -128,8 +128,8 @@ pub fn run_limit_for(limit: Duration, step_limit: Option<Duration>) -> Duration 
 }
 /// Names for the parts of a run that are not a template step, as a
 /// `StepReport` and `RunReport::failed` show them.
-const SIGN_IN: &str = "Sign in";
-const TOKEN_PAGE: &str = "Anti-forgery token";
+pub(crate) const SIGN_IN: &str = "Sign in";
+pub(crate) const TOKEN_PAGE: &str = "Anti-forgery token";
 const BROWSER: &str = "Browser";
 /// How a run that reused a held browser's sign-in says it signed in.
 pub const REUSED: &str = "Signed in earlier, reused";

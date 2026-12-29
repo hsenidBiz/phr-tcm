@@ -57,7 +57,7 @@ const BLOCKED_BY_SETUP =
 const MISSING_DATA =
   "**Missing data is built first.** When a record or a fixture the case needs is not there, the run builds it before the case signs in, once in a run. The case then says **Built before the run** with what was built, and carries the label **Built data** in the run's review and in **Past runs**. " +
   "Data is built only on an environment marked as a test environment, and never for a **Must not save** case. Records are looked for and built only while the Database Access module is on; a case whose steps use such a record is **Blocked** while it is off. " +
-  "A case whose data could not be built is **Blocked** with the reason, and the build is not tried again in that run. Some fixtures cannot be built safely by a run: run those yourself on the API Templates tab, under **Fixtures**. What a run builds is listed under **Clean up drafts** on that tab.";
+  "A case whose data could not be built is **Blocked** with the reason. Once a build has reached the application, it is not tried again in that run. Some fixtures cannot be built safely by a run: run those yourself on the API Templates tab, under **Fixtures**. What a run builds is listed under **Clean up drafts** on that tab; when something it made may be missing from that list, the case says so.";
 const READY: Step = { waitFor: { role: "checkbox", name: "Select #5001" } };
 /** Switches to Basic and waits until the switch shows it: every shot starts
  * in Advanced, because the sample app keeps the mode in memory. */

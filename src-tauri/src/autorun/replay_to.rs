@@ -249,6 +249,10 @@ pub struct ReplayAnswer {
     /// pane saves.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub built: Vec<String>,
+    /// Those whose build may have left a record off the Clean up list
+    /// (`CaseRecord::not_listed`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_listed: Vec<String>,
 }
 
 impl ReplayAnswer {
@@ -256,12 +260,18 @@ impl ReplayAnswer {
     /// whose clean-up is step `cleanup` (`ReplayEnd::sentence_in`).
     pub fn with_tabs(end: ReplayEnd, tabs: Vec<ReplayedTab>, cleanup: Option<i32>) -> Self {
         let sentence = end.sentence_in(cleanup);
-        ReplayAnswer { end, sentence, tabs, built: Vec::new() }
+        ReplayAnswer { end, sentence, tabs, built: Vec::new(), not_listed: Vec::new() }
     }
 
     /// With what the replay built (`OneReplay::built`), however it ended.
     pub fn with_built(mut self, names: Vec<String>) -> Self {
         self.built = names;
+        self
+    }
+
+    /// With what it may not have listed (`OneReplay::not_listed`).
+    pub fn with_not_listed(mut self, names: Vec<String>) -> Self {
+        self.not_listed = names;
         self
     }
 }
@@ -318,7 +328,7 @@ pub struct ReplayState {
     pub actions: runner::StepProgress,
     /// What the slot's last replay built before its case, by name, for its
     /// answer. Cleared by a claim.
-    built: std::sync::Mutex<Vec<String>>,
+    built: std::sync::Mutex<Built>,
 }
 
 impl ReplayState {
@@ -330,7 +340,7 @@ impl ReplayState {
             progress: std::sync::atomic::AtomicU64::new(0),
             cleanup_at: std::sync::atomic::AtomicI32::new(0),
             seeder: std::sync::Mutex::new(None),
-            built: std::sync::Mutex::new(Vec::new()),
+            built: std::sync::Mutex::new(Built::new()),
             actions: runner::StepProgress::new(),
         }
     }
@@ -340,13 +350,18 @@ impl ReplayState {
         *self.seeder.lock().unwrap_or_else(|e| e.into_inner()) = cx;
     }
 
-    fn note_built(&self, names: Vec<String>) {
-        *self.built.lock().unwrap_or_else(|e| e.into_inner()) = names;
+    fn note_built(&self, built: Built) {
+        *self.built.lock().unwrap_or_else(|e| e.into_inner()) = built;
     }
 
     /// What the slot's last replay built before its case.
     pub fn built(&self) -> Vec<String> {
-        self.built.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.built.lock().unwrap_or_else(|e| e.into_inner()).names()
+    }
+
+    /// Those it may not have put on the Clean up list.
+    pub fn not_listed(&self) -> Vec<String> {
+        self.built.lock().unwrap_or_else(|e| e.into_inner()).not_listed()
     }
 
     fn seeder(&self) -> Option<crate::seeder::session::SeederCx> {
@@ -490,6 +505,11 @@ impl OneReplay {
         state(self.0).built()
     }
 
+    /// Those it may not have put on the Clean up list, as `built` is asked.
+    pub fn not_listed(&self) -> Vec<String> {
+        state(self.0).not_listed()
+    }
+
     /// The person's replay (Replay to step in the pane) takes the main slot.
     pub fn claim() -> Result<OneReplay, String> {
         Self::claim_as(SlotNo::MAIN, PERSON)
@@ -521,7 +541,7 @@ impl OneReplay {
         s.on_request.store(false, Ordering::SeqCst);
         s.progress.store(0, Ordering::SeqCst);
         s.cleanup_at.store(0, Ordering::SeqCst);
-        s.note_built(Vec::new());
+        s.note_built(Built::new());
         s.actions.reset();
         Ok(OneReplay(n))
     }
@@ -809,7 +829,8 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
         },
     };
     built.add_records(&ready.check.built);
-    replay.note_built(built.names());
+    built.add_not_listed(&ready.check.not_listed);
+    replay.note_built(built.clone());
     if stopped() {
         return ReplayEnd::Stopped { step: 1 };
     }
@@ -828,10 +849,16 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
         setup::prepare_case_hooked(setup_browsers, root, organization, project, &script, &data, timing, &replay.cancel, &mut way)
             .await;
     match &prepared {
-        Ok(p) => built.add_fixtures(&p.built),
-        Err(not) => built.add_fixtures(&not.built),
+        Ok(p) => {
+            built.add_fixtures(&p.built);
+            built.add_not_listed(&p.not_listed);
+        }
+        Err(not) => {
+            built.add_fixtures(&not.built);
+            built.add_not_listed(&not.not_listed);
+        }
     }
-    replay.note_built(built.names());
+    replay.note_built(built);
     // A Stop is a stop, whatever the preparation made of it.
     if stopped() {
         return ReplayEnd::Stopped { step: 1 };

@@ -16,3 +16,18 @@ export default function BuiltBadge({ built }: { built?: string[] | null }) {
     </Badge>
   );
 }
+
+/** What is said of a build that may have left a record off the Clean up list,
+ * as the report says it (`autorun::case_start::not_listed_line`). */
+export const notListedLine = (names: string[]) =>
+  `What ${names.join(", ")} made may still be there and is not on the Clean up list`;
+
+/** Beside BuiltBadge. A warning, but not "Not checked": nothing was skipped. */
+export function NotListedBadge({ names }: { names?: string[] | null }) {
+  if (!names?.length) return null;
+  return (
+    <Badge className="shrink-0 bg-warning/15 text-warning" title={notListedLine(names)}>
+      Not on Clean up list
+    </Badge>
+  );
+}

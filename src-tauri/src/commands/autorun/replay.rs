@@ -27,12 +27,12 @@ pub async fn auto_run_replay_to_step(
     let req = crate::autorun::replay_to::ReplayRequest { case_id, step, db_read_access };
     // The person's own replay, as their own step: it may lift an earlier
     // case's guard. The tabs its steps ran in go to the pane beside them.
-    let mut built = Vec::new();
-    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment), &mut built).await?;
+    let (mut built, mut not_listed) = (Vec::new(), Vec::new());
+    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment), &mut built, &mut not_listed).await?;
     // The clean-up named as such: noted by this replay's steps.
     let cleanup = crate::autorun::replay_to::cleanup_at();
     let answer = crate::autorun::replay_to::ReplayAnswer::with_tabs(end, tabs, cleanup);
-    Ok(answer.with_built(built))
+    Ok(answer.with_built(built).with_not_listed(not_listed))
 }
 
 /// Who asked for a replay to a step, which decides two rules.
@@ -109,6 +109,7 @@ pub(crate) async fn replay_supervised(
     holder: Option<&crate::autorun::agents::AgentKey>,
     set_up_in: Option<&str>,
     built: &mut Vec<String>,
+    not_listed: &mut Vec<String>,
 ) -> Result<
     (
         crate::autorun::replay_to::ReplayEnd,
@@ -356,6 +357,7 @@ pub(crate) async fn replay_supervised(
     };
     // Read while the claim is held; a replay refused at it leaves this empty.
     *built = _one.built();
+    *not_listed = _one.not_listed();
     // An assistant's replay that reached its step leaves its stand, for its
     // next replay of this case to carry on from; any other end leaves none.
     session.replay_stand = match (&end, &saved) {

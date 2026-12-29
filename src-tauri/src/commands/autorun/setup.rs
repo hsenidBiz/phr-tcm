@@ -69,15 +69,36 @@ pub async fn auto_run_check_preconditions(
     .await)
 }
 
+/// `lock`, unless `cancel` is set first.
+pub async fn lock_unless_stopped<'a, T>(
+    lock: &'a tokio::sync::Mutex<T>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Option<tokio::sync::MutexGuard<'a, T>> {
+    let stopped = async {
+        while !cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    };
+    tokio::select! {
+        biased;
+        () = stopped => None,
+        guard = lock.lock() => Some(guard),
+    }
+}
+
 /// The supervised browser making way for a fixture run that signs in as `key`
 /// (`setup::make_way`). The main browser always makes way, as it always did
 /// (it only lets go of an account it holds); an extra browser does only when
 /// it holds `key` - the account is held by one browser at a time, so that is
 /// where the setup's sign-in would meet it. Each slot's lock is held for that
 /// alone, one after the other, never while the setup runs.
-pub async fn make_way_for_setup(key: String, timing: &crate::browser::timing::Timing) {
+///
+/// A Stop is heard while a slot is waited for and between slots. Ending one
+/// session is not dropped midway: that would leave a browser half signed out
+/// with its account still held.
+pub async fn make_way_for_setup(key: String, timing: &crate::browser::timing::Timing, cancel: &std::sync::atomic::AtomicBool) {
     for n in SlotNo::all() {
-        let mut slot = session_slot(n).lock().await;
+        let Some(mut slot) = lock_unless_stopped(session_slot(n), cancel).await else { return };
         let Some(s) = slot.as_mut() else { continue };
         let holds = s.lease.account() == Some(key.as_str()) || s.account.as_deref() == Some(key.as_str());
         if !n.is_main() && !holds {
@@ -118,7 +139,7 @@ pub async fn supervised_setup<B: crate::autorun::replay::Browsers, D: crate::api
         case_id,
         timing,
         cancel,
-        &mut |key: String| make_way_for_setup(key, timing),
+        &mut |key: String| make_way_for_setup(key, timing, cancel),
         limit,
         retry_pauses,
     )

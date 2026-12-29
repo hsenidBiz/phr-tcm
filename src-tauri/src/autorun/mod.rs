@@ -711,6 +711,12 @@ pub struct CaseRecord {
     /// run files read the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub built: Vec<String>,
+    /// The setups and shared fixtures whose build for this case may have left
+    /// a record that is not on the Clean up list, though the build did not
+    /// Block the case (a failed one says so in its sentence). Not a `notice`:
+    /// nothing went unchecked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_listed: Vec<String>,
     /// The product bugs (quirks of that class) this case works around, each
     /// `id: text`, copied from the project's quirks when the case was run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

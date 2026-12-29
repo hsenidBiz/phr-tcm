@@ -67,6 +67,9 @@ impl FixtureReport {
     }
 }
 
+/// The warning of a run whose made things are not on the test-made list.
+pub const NOT_RECORDED: &str = "what this run made could not be recorded as test-made - see Settings, Logs";
+
 /// The warning for a made thing whose name does not start with the test
 /// prefix: it is recorded all the same.
 pub fn prefix_warning(kind: &str, name: &str) -> String {
@@ -788,7 +791,7 @@ fn record_run(
     }
     if let Err(e) = test_made::record(root, &made) {
         applog::warn(format!("fixture {}: run {run_id}: what it made could not be recorded as test-made: {e}", f.id));
-        warnings.push("what this run made could not be recorded as test-made - see Settings, Logs".to_string());
+        warnings.push(NOT_RECORDED.to_string());
     }
 
     let (refused, templates) = (ran.refused, ran.templates);

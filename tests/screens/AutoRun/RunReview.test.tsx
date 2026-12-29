@@ -1451,3 +1451,15 @@ test("an empty list of built data shows nothing", async () => {
   await waitFor(() => expect(caseCard(202)).toBeInTheDocument());
   expect(screen.queryByText("Built data")).not.toBeInTheDocument();
 });
+
+test("a case whose build may not be on the Clean up list says so beside what was built", async () => {
+  renderReview({
+    ...RUN,
+    cases: RUN.cases.map((c) => (c.case_id === 202 ? { ...c, built: ["Rating scale"], not_listed: ["Rating scale"] } : c)),
+  });
+
+  const label = (await waitFor(() => within(caseCard(202)).getByText("Not on Clean up list"))).parentElement!;
+  expect(label).toHaveAttribute("title", "What Rating scale made may still be there and is not on the Clean up list");
+  expect(within(caseCard(202)).queryByText("Not checked")).not.toBeInTheDocument();
+  expect(within(caseCard(201)).queryByText("Not on Clean up list")).not.toBeInTheDocument();
+});

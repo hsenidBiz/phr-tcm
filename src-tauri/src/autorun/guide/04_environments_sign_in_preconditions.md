@@ -371,8 +371,8 @@ not there and is not built makes the case Blocked, not failed halfway:
 
     the case needs the AUTOTEST rating scale (setup "Rating scale"), which is not there - run_setup Rating scale builds it; it is built only on an environment marked as a test environment
 
-A build that fails Blocks every case that needs it, with why, and is not
-tried again in that run.
+A build that fails Blocks every case that needs it, with why. Once it has
+reached the application it is not tried again in that run.
 
 While the Database Access module is off nothing is asked or built and the case
 goes on, saying `records not checked: database read access is off`; a case

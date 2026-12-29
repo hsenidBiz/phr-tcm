@@ -16,7 +16,6 @@
 //!
 //! No sentence here carries SQL, a server name or a connection detail.
 
-use super::preconditions::{PreconditionCheck, PreconditionDb};
 use super::setup_find::{find_in_database, DbOutcome, FoundRecord, RowSource};
 use super::setups::{self, SetupFile};
 use super::{CaseScript, NeededRecord};
@@ -73,8 +72,10 @@ pub struct RunMemory {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Build {
     Built,
-    /// The Blocked sentence, said again to every later case that needs it.
-    Failed(String),
+    /// `why` is the Blocked sentence, said again to every later case that
+    /// needs it. `acted`: the build's own actions had started, so it may
+    /// have left a half-made record.
+    Failed { why: String, acted: bool },
 }
 
 impl RunMemory {
@@ -90,6 +91,18 @@ impl RunMemory {
     pub(crate) fn note_fixture_build(&self, id: String, build: Build) {
         self.fixtures.lock().unwrap_or_else(|e| e.into_inner()).insert(id, build);
     }
+    /// A wait for the network ended with it back: the database is asked
+    /// again, and a build that failed before any of its actions started may
+    /// be tried again. One that had started stays remembered.
+    pub fn network_back(&self) {
+        self.unanswered.store(false, std::sync::atomic::Ordering::SeqCst);
+        for builds in [&self.builds, &self.fixtures] {
+            builds
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|_, b| !matches!(b, Build::Failed { acted: false, .. }));
+        }
+    }
     pub(crate) fn is_unanswered(&self) -> bool {
         self.unanswered.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -98,15 +111,11 @@ impl RunMemory {
     }
 }
 
-/// What asking for a case's needed records decided.
+/// Why a needed record could not be looked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NeedsOutcome {
-    /// Every record is there.
-    Met,
     /// The Blocked sentence: a record is not there, or could not be looked for.
     Missing(String),
-    /// Nothing was asked (`NOT_CHECKED`); the case goes on.
-    NotChecked(String),
     /// The database could not be reached (`DID_NOT_ANSWER`): blocks the case,
     /// and the rest of the run does not ask again (`RunMemory`).
     Unanswered(String),
@@ -154,35 +163,6 @@ pub fn check_saved(root: &Path, org: &str, project: &str, scripts: &[CaseScript]
     } else {
         Err(refused.join("; "))
     }
-}
-
-/// Asks each needed record's setup find rule, in order, and stops at the
-/// first that is not there. `database_ready` is whether the database may be
-/// read at all; when it may not, nothing is asked.
-pub async fn check_needed<S: RowSource>(
-    rows: &S,
-    needed: &[NeededRecord],
-    setups: &SetupFile,
-    prefix: &str,
-    database_ready: bool,
-) -> NeedsOutcome {
-    if needed.is_empty() {
-        return NeedsOutcome::Met;
-    }
-    if !database_ready {
-        return NeedsOutcome::NotChecked(NOT_CHECKED.to_string());
-    }
-    for n in needed {
-        match look(rows, n, setups, prefix).await {
-            Need::Found(_) => {}
-            Need::NotThere => {
-                let name = setups::find_setup(setups, &n.setup).map_or(n.setup.trim(), |s| s.name.as_str());
-                return NeedsOutcome::Missing(not_there(n, name));
-            }
-            Need::Stop(outcome) => return outcome,
-        }
-    }
-    NeedsOutcome::Met
 }
 
 /// The Blocked sentence for a needed record that is not there.
@@ -242,65 +222,6 @@ pub(crate) struct Via<'a, D>(pub(crate) &'a D);
 impl<D: StageDb> RowSource for Via<'_, D> {
     async fn select(&self, sql: &str) -> Result<String, String> {
         self.0.select(sql).await
-    }
-}
-
-/// One case's needed records, as the run checks them before its sign-in.
-/// Nothing is asked, the database is never looked at, and nothing is said,
-/// when the case declares none. While reading is off nothing is asked and
-/// the case goes on with `NOT_CHECKED`.
-pub async fn check_case_needs<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    needed: &[NeededRecord],
-) -> PreconditionCheck {
-    check_case_needs_in(db, root, org, project, needed, &RunMemory::default()).await
-}
-
-/// [`check_case_needs`] inside a run: a database that did not answer is
-/// remembered in `memory`, and the cases after it are Blocked at once.
-pub async fn check_case_needs_in<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    needed: &[NeededRecord],
-    memory: &RunMemory,
-) -> PreconditionCheck {
-    if needed.is_empty() {
-        return PreconditionCheck::default();
-    }
-    let db = match db {
-        PreconditionDb::ReadingOff => {
-            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()), ..Default::default() }
-        }
-        PreconditionDb::Missing(why) => {
-            // The sentence for no database talks about preconditions; this case has none.
-            let said = if *why == super::preconditions::NEED_DB { NEED_DB.to_string() } else { why.clone() };
-            return PreconditionCheck { blocked: Some(said), notice: None, ..Default::default() };
-        }
-        PreconditionDb::Ready(db) => db,
-    };
-    if memory.is_unanswered() {
-        return PreconditionCheck { blocked: Some(DID_NOT_ANSWER.to_string()), notice: None, ..Default::default() };
-    }
-    let file = match setups::load_setups(root, org, project) {
-        Ok(f) => f,
-        Err(why) => return PreconditionCheck { blocked: Some(format!("needs_records could not be checked: {why}")), notice: None, ..Default::default() },
-    };
-    let prefix = crate::environments::active(root)
-        .map(|e| e.test_prefix)
-        .unwrap_or_else(|_| crate::environments::default_test_prefix());
-    match check_needed(&Via(db), needed, &file, &prefix, true).await {
-        NeedsOutcome::Met => PreconditionCheck::default(),
-        NeedsOutcome::Missing(why) => PreconditionCheck { blocked: Some(why), notice: None, ..Default::default() },
-        NeedsOutcome::NotChecked(said) => PreconditionCheck { blocked: None, notice: Some(said), ..Default::default() },
-        NeedsOutcome::Unanswered(why) => {
-            memory.note_unanswered();
-            PreconditionCheck { blocked: Some(why), notice: None, ..Default::default() }
-        }
     }
 }
 

@@ -5,8 +5,9 @@
 
 use serde_json::{json, Value};
 use v2_lib::api_templates::gate::StageDb;
-use v2_lib::autorun::needs_records::{check_case_needs, check_declared, check_needed, NeedsOutcome, RecordValues, NOT_CHECKED};
-use v2_lib::autorun::preconditions::{undeclared_record_note, PreconditionDb, NEED_DB};
+use v2_lib::autorun::needs_build::{ready_case, MayBuild};
+use v2_lib::autorun::needs_records::{check_declared, RecordValues, RunMemory, DID_NOT_ANSWER, NOT_CHECKED};
+use v2_lib::autorun::preconditions::{undeclared_record_note, PreconditionCheck, PreconditionDb, NEED_DB};
 use v2_lib::autorun::setup_find::{FoundRecord, RowSource};
 use v2_lib::autorun::setups::SetupFile;
 use v2_lib::autorun::{nav, CaseScript, NeededRecord};
@@ -35,14 +36,6 @@ fn rows(text: &str) -> String {
 }
 
 const EMPTY: &str = "Id\tName\n--\t----\n\n(0 rows affected)\n";
-
-struct Rows(Result<String, String>);
-
-impl RowSource for Rows {
-    async fn select(&self, _sql: &str) -> Result<String, String> {
-        self.0.clone()
-    }
-}
 
 /// A run database whose reads answer with rows and whose stage checks
 /// are never used.
@@ -93,47 +86,78 @@ fn save_refuses_setup_without_database_rule() {
     assert!(check_declared(&[needs("rating scale", "x")], &good).is_empty());
 }
 
+/// What a run's check of case 7 says, where nothing may be built.
+async fn checked<D: StageDb>(
+    db: &PreconditionDb<D>,
+    root: &std::path::Path,
+    needed: &[NeededRecord],
+    memory: &RunMemory,
+) -> PreconditionCheck {
+    let mut s = script(json!({}));
+    s.needs_records = needed.to_vec();
+    let mut browsers = v2_lib::autorun::setup::NoBrowsers::<crate::common::ScriptedDriver>::default();
+    let mut way = |_: String| std::future::ready(());
+    ready_case(
+        &mut browsers, None, db, root, "acme", "Web", &s, None, "run", MayBuild::No(NOT_HERE), memory,
+        &crate::common::quick(), &std::sync::atomic::AtomicBool::new(false), &mut way,
+    )
+    .await
+    .check
+}
+
+const NOT_HERE: &str = "nothing is built here";
+
+/// A project holding one setup, "Rating scale", with a database find rule.
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    save_setups(dir.path(), &setup_file(json!([setup("Rating scale", db_find())])));
+    dir
+}
+
 #[tokio::test]
 async fn missing_record_blocks_with_sentence() {
-    let file = setup_file(json!([setup("Rating scale", db_find())]));
-    let out = check_needed(&Rows(Ok(EMPTY.into())), &[needs("Rating scale", "the AUTOTEST rating scale")], &file, "AUTOTEST", true).await;
+    let dir = project();
+    let db = PreconditionDb::Ready(RunDb(Ok(EMPTY.into())));
+    let c = checked(&db, dir.path(), &[needs("Rating scale", "the AUTOTEST rating scale")], &RunMemory::default()).await;
     assert_eq!(
-        out,
-        NeedsOutcome::Missing(
-            "the case needs the AUTOTEST rating scale (setup \"Rating scale\"), which is not there - run_setup Rating scale builds it".into()
-        )
+        c.blocked,
+        Some(format!(
+            "the case needs the AUTOTEST rating scale (setup \"Rating scale\"), which is not there - run_setup Rating scale builds it; {NOT_HERE}"
+        ))
     );
 }
 
 #[tokio::test]
 async fn found_record_lets_case_run() {
-    let file = setup_file(json!([setup("Rating scale", db_find())]));
-    let out = check_needed(&Rows(Ok(rows("4\tAUTOTEST Scale"))), &[needs("Rating scale", "x")], &file, "AUTOTEST", true).await;
-    assert_eq!(out, NeedsOutcome::Met);
+    let dir = project();
+    let needed = [needs("Rating scale", "x")];
+    let there = PreconditionDb::Ready(RunDb(Ok(rows("4\tAUTOTEST Scale"))));
+    let c = checked(&there, dir.path(), &needed, &RunMemory::default()).await;
+    assert!(c.blocked.is_none() && c.notice.is_none(), "{c:?}");
     // A row that is not a test record is not the record.
-    let out = check_needed(&Rows(Ok(rows("4\tOther Scale"))), &[needs("Rating scale", "x")], &file, "AUTOTEST", true).await;
-    assert!(matches!(out, NeedsOutcome::Missing(_)));
+    let other = PreconditionDb::Ready(RunDb(Ok(rows("4\tOther Scale"))));
+    let c = checked(&other, dir.path(), &needed, &RunMemory::default()).await;
+    assert!(c.blocked.unwrap().contains("which is not there"));
 }
 
 #[tokio::test]
 async fn database_off_is_said_not_blocked() {
-    let file = setup_file(json!([setup("Rating scale", db_find())]));
-    let out = check_needed(&Rows(Ok(EMPTY.into())), &[needs("Rating scale", "x")], &file, "AUTOTEST", false).await;
-    assert_eq!(out, NeedsOutcome::NotChecked("records not checked: database read access is off".into()));
+    let dir = project();
+    let off: PreconditionDb<RunDb> = PreconditionDb::ReadingOff;
+    let c = checked(&off, dir.path(), &[needs("Rating scale", "x")], &RunMemory::default()).await;
+    assert_eq!(c.blocked, None);
+    assert_eq!(c.notice.as_deref(), Some(NOT_CHECKED));
     assert_eq!(NOT_CHECKED, "records not checked: database read access is off");
 }
 
 #[tokio::test]
 async fn a_find_rule_that_cannot_run_blocks_without_sql_in_the_sentence() {
-    let file = setup_file(json!([setup("Rating scale", db_find())]));
-    let out = check_needed(&Rows(Err("the database is not reachable right now".into())), &[needs("Rating scale", "x")], &file, "AUTOTEST", true).await;
-    match out {
-        NeedsOutcome::Missing(s) => {
-            assert!(s.contains("could not be checked") && s.contains("Rating scale"), "{s}");
-            assert!(!s.to_lowercase().contains("select"), "{s}");
-        }
-        other => panic!("{other:?}"),
-    }
+    let dir = project();
+    let db = PreconditionDb::Ready(RunDb(Err("Invalid column name".into())));
+    let c = checked(&db, dir.path(), &[needs("Rating scale", "x")], &RunMemory::default()).await;
+    let s = c.blocked.expect("blocked");
+    assert!(s.contains("could not be checked") && s.contains("Rating scale"), "{s}");
+    assert!(!s.to_lowercase().contains("select"), "{s}");
 }
 
 fn save_setups(root: &std::path::Path, file: &SetupFile) {
@@ -147,30 +171,16 @@ fn save_setups(root: &std::path::Path, file: &SetupFile) {
 
 #[tokio::test]
 async fn the_run_check_follows_the_database_choice() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = project();
     let root = dir.path();
-    save_setups(root, &setup_file(json!([setup("Rating scale", db_find())])));
     let needed = [needs("Rating scale", "the AUTOTEST rating scale")];
 
-    let missing = PreconditionDb::Ready(RunDb(Ok(EMPTY.into())));
-    let c = check_case_needs(&missing, root, "acme", "Web", &needed).await;
-    assert!(c.blocked.as_deref().unwrap().starts_with("the case needs the AUTOTEST rating scale"));
-
-    let there = PreconditionDb::Ready(RunDb(Ok(rows("4\tAUTOTEST Scale"))));
-    let c = check_case_needs(&there, root, "acme", "Web", &needed).await;
-    assert!(c.blocked.is_none() && c.notice.is_none());
-
-    let off: PreconditionDb<RunDb> = PreconditionDb::ReadingOff;
-    let c = check_case_needs(&off, root, "acme", "Web", &needed).await;
-    assert_eq!(c.blocked, None);
-    assert_eq!(c.notice.as_deref(), Some(NOT_CHECKED));
-
     let none: PreconditionDb<RunDb> = PreconditionDb::Missing(NEED_DB.into());
-    let c = check_case_needs(&none, root, "acme", "Web", &needed).await;
+    let c = checked(&none, root, &needed, &RunMemory::default()).await;
     assert_eq!(c.blocked.as_deref(), Some("records need a database chosen on the AI Bridge tab"));
 
     // Nothing declared: nothing asked, whatever the database is.
-    let c = check_case_needs(&none, root, "acme", "Web", &[]).await;
+    let c = checked(&none, root, &[], &RunMemory::default()).await;
     assert!(c.blocked.is_none() && c.notice.is_none());
 }
 
@@ -281,7 +291,7 @@ async fn a_stale_entry_blocks_a_run_with_a_sentence_that_says_what_to_do() {
     let root = dir.path();
     save_setups(root, &setup_file(json!([])));
     let there = PreconditionDb::Ready(RunDb(Ok(rows("4\tAUTOTEST Scale"))));
-    let c = check_case_needs(&there, root, "acme", "Web", &[needs("Rating scale", "x")]).await;
+    let c = checked(&there, root, &[needs("Rating scale", "x")], &RunMemory::default()).await;
     assert_eq!(
         c.blocked.as_deref(),
         Some("needs_records could not be checked: setup \"Rating scale\" is not saved in this environment - remove the entry or save the setup")
@@ -325,7 +335,6 @@ impl StageDb for NoConnection {
 
 #[tokio::test]
 async fn a_database_that_did_not_answer_is_asked_once_per_run() {
-    use v2_lib::autorun::needs_records::{check_case_needs_in, RunMemory, DID_NOT_ANSWER};
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     save_setups(root, &setup_file(json!([setup("Rating scale", db_find())])));
@@ -334,20 +343,20 @@ async fn a_database_that_did_not_answer_is_asked_once_per_run() {
     let PreconditionDb::Ready(inner) = &db else { unreachable!() };
     let run = RunMemory::default();
     for _ in 0..3 {
-        let c = check_case_needs_in(&db, root, "acme", "Web", &needed, &run).await;
+        let c = checked(&db, root, &needed, &run).await;
         assert_eq!(c.blocked.as_deref(), Some(DID_NOT_ANSWER));
     }
     assert_eq!(inner.0.load(std::sync::atomic::Ordering::SeqCst), 1, "only the first case asked");
     // A new run asks again.
-    check_case_needs_in(&db, root, "acme", "Web", &needed, &RunMemory::default()).await;
+    checked(&db, root, &needed, &RunMemory::default()).await;
     assert_eq!(inner.0.load(std::sync::atomic::Ordering::SeqCst), 2);
     // A query error is not a connection failure: it is not remembered.
     let broken = PreconditionDb::Ready(RunDb(Err("Invalid column name".into())));
     let run = RunMemory::default();
-    let c = check_case_needs_in(&broken, root, "acme", "Web", &needed, &run).await;
+    let c = checked(&broken, root, &needed, &run).await;
     assert!(c.blocked.unwrap().contains("could not be checked"));
     let fine = PreconditionDb::Ready(RunDb(Ok(rows("4\tAUTOTEST Scale"))));
-    assert!(check_case_needs_in(&fine, root, "acme", "Web", &needed, &run).await.blocked.is_none());
+    assert!(checked(&fine, root, &needed, &run).await.blocked.is_none());
 }
 
 #[test]

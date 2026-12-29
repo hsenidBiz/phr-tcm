@@ -180,6 +180,7 @@ impl ReplayHost for FakeHost {
                     reuse: self.reuse.clone(),
                     overrides: self.overrides.clone(),
                     built: self.built.clone(),
+                    not_listed: vec![],
                 });
             }
             if let Some(release) = &self.release {
@@ -201,6 +202,7 @@ impl ReplayHost for FakeHost {
                 reuse: self.reuse.clone(),
                 overrides: self.overrides.clone(),
                 built: self.built.clone(),
+                not_listed: vec![],
             })
         })
     }

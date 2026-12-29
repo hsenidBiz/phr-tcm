@@ -3,7 +3,8 @@
 //! The project, database and browsers are `autorun_needs_build`'s.
 
 use crate::autorun_needs_build::{
-    actions, app, db, found_rows, project, save_setups, setup, typed, Fake, Seq, BUILDER, EMPTY, ORG, PROJECT, RUNNER,
+    actions, app, db, db_of, found_rows, project, row, save_setups, setup, typed, Fake, Seq, BUILDER, EMPTY, ORG,
+    PROJECT, RUNNER,
 };
 use crate::common::{quick, stateful_app, ScriptedDriver};
 use serde_json::{json, Value};
@@ -593,4 +594,115 @@ async fn a_stopped_start_never_builds_and_the_next_waits_for_it() {
     drop(first);
     let next = Preparing::begin().unwrap();
     assert!(!next.cancel().load(Ordering::SeqCst), "a new start has its own stop");
+}
+
+// ---- a network that dropped --------------------------------------------------
+
+/// Runs `ids` against a network that answers `networks` in turn (reachable
+/// after that) and comes back from every wait.
+async fn run_with_network(root: &Path, b: &mut Fake, db: &PreconditionDb<Seq>, ids: &[i32], networks: &[Network]) -> Vec<CaseRecord> {
+    let mut gate = Gate { networks: networks.iter().copied().collect(), wait: WaitEnd::Resumed };
+    let mut record = new_run();
+    let cases: Vec<CaseToRun> =
+        ids.iter().map(|id| CaseToRun { case_id: *id, title: format!("case {id}"), module: None }).collect();
+    run_cases_planned(
+        b, root, ORG, PROJECT, &mut record, &cases, Some(RUNNER), false, &quick(),
+        &AtomicBool::new(false), db, &[], &mut gate, &mut |_| {},
+    )
+    .await
+    .unwrap();
+    record.cases
+}
+
+/// A sign-in that fails: none of the build's own actions started.
+fn no_sign_in() -> ScriptedDriver {
+    stateful_app(false, Some("#user")).0
+}
+
+#[tokio::test]
+async fn a_build_the_network_stopped_before_its_actions_is_tried_again() {
+    use Network::{Reachable, Unreachable};
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    save(dir.path(), &case(8, json!({})));
+    let mut b = Fake::with(vec![no_sign_in(), app(), app(), app()]);
+    let db = db(&[EMPTY, EMPTY, EMPTY, EMPTY, &found_rows()]);
+    let got = run_with_network(dir.path(), &mut b, &db, &[7, 8], &[Reachable, Unreachable]).await;
+    assert_eq!(got[0].built, [NAME], "{:?}", got[0]);
+    assert!(was_typed(&b.closed[2], "12"), "{:?}", got[0]);
+    assert_eq!(b.opened, 4);
+}
+
+#[tokio::test]
+async fn a_wait_before_a_later_case_forgets_the_sign_in_that_failed() {
+    use Network::{Reachable, Unreachable};
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    save(dir.path(), &case(8, json!({})));
+    let mut b = Fake::with(vec![no_sign_in(), app(), app()]);
+    let db = db(&[EMPTY, EMPTY, EMPTY, EMPTY, &found_rows()]);
+    let got = run_with_network(dir.path(), &mut b, &db, &[7, 8], &[Reachable, Reachable, Unreachable]).await;
+    assert_eq!(got[0].proposed, "Blocked", "{:?}", got[0]);
+    assert_eq!(got[1].built, [NAME], "{:?}", got[1]);
+}
+
+#[tokio::test]
+async fn a_build_that_had_started_is_still_not_tried_again_after_a_wait() {
+    use Network::{Reachable, Unreachable};
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let mut b = Fake::with(vec![broken_save(), app(), app()]);
+    let got = run_with_network(dir.path(), &mut b, &db(&[EMPTY]), &[7], &[Reachable, Unreachable]).await;
+    assert_eq!(got[0].proposed, "Blocked", "{:?}", got[0]);
+    assert!(got[0].reason.starts_with("the record could not be built: "), "{}", got[0].reason);
+    assert_eq!(b.opened, 1);
+}
+
+#[tokio::test]
+async fn a_database_the_network_silenced_is_asked_again_after_the_wait() {
+    use Network::{Reachable, Unreachable};
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let mut b = Fake::with(vec![app()]);
+    let db = db_of(vec![Err("TCP Provider: No connection could be made".into()), Ok(found_rows())]);
+    let got = run_with_network(dir.path(), &mut b, &db, &[7], &[Reachable, Unreachable]).await;
+    assert!(was_typed(b.closed.last().expect("the case ran"), "12"), "{:?}", got[0]);
+}
+
+// ---- an id that is no value --------------------------------------------------
+
+#[tokio::test]
+async fn an_empty_or_null_id_is_never_typed() {
+    let _leases = crate::serial::account_leases();
+    for found in [row("NULL", "AUTOTEST Rating"), row("null", "AUTOTEST Rating"), row(" ", "AUTOTEST Rating")] {
+        let dir = project();
+        save(dir.path(), &case(7, json!({})));
+        let mut b = Fake::with(vec![app()]);
+        let got = run_plain(dir.path(), &mut b, &db(&[&found]), &[7], false).await;
+        assert_eq!(got[0].proposed, "Blocked", "{found}: {:?}", got[0]);
+        assert_eq!(b.opened, 0, "{found}: nothing signs in");
+    }
+}
+
+// ---- what is not on the Clean up list ----------------------------------------
+
+#[tokio::test]
+async fn a_case_says_what_was_built_and_not_listed() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let other = row("77", "AUTOTEST Somebody else's");
+    let mut b = Fake::with(vec![app(), app()]);
+    let got = run_plain(dir.path(), &mut b, &db(&[EMPTY, EMPTY, &other]), &[7], false).await;
+    assert_eq!(got[0].not_listed, [NAME], "{:?}", got[0]);
+    assert!(got[0].notice.is_none(), "not the Not checked label: {:?}", got[0]);
+
+    // The watched start says it too.
+    let mut b = Fake::with(vec![app()]);
+    let check = watched(dir.path(), &mut b, db(&[EMPTY, EMPTY, &other])).await;
+    assert_eq!(check.not_listed, [NAME], "{check:?}");
 }

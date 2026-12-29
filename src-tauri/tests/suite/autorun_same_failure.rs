@@ -37,7 +37,7 @@ fn case_failing(step: i32, action: usize, words: &str) -> CaseRecord {
         duration_ms: None,
         account: None,
         retried: None,
-        notice: None, built: Vec::new(),
+        notice: None, built: Vec::new(), not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0,
         phases: None,

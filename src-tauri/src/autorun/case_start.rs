@@ -25,15 +25,34 @@ pub fn may_build(script: &CaseScript, guarded: bool) -> MayBuild {
 pub struct Built {
     records: Vec<String>,
     fixtures: Vec<String>,
+    /// Those whose build may have left a record off the Clean up list.
+    not_listed: Vec<String>,
 }
 
 impl Built {
+    /// Nothing built, as a `const`.
+    pub const fn new() -> Built {
+        Built { records: Vec::new(), fixtures: Vec::new(), not_listed: Vec::new() }
+    }
+
     pub fn add_records(&mut self, names: &[String]) {
         self.records.extend_from_slice(names);
     }
 
     pub fn add_fixtures(&mut self, names: &[String]) {
         self.fixtures.extend_from_slice(names);
+    }
+
+    pub fn add_not_listed(&mut self, names: &[String]) {
+        for name in names {
+            if !self.not_listed.contains(name) {
+                self.not_listed.push(name.clone());
+            }
+        }
+    }
+
+    pub fn not_listed(&self) -> Vec<String> {
+        self.not_listed.clone()
     }
 
     pub fn names(&self) -> Vec<String> {
@@ -45,6 +64,12 @@ impl Built {
         }
         out
     }
+}
+
+/// What is said of `names`, whose build may have left a record that is not
+/// on the Clean up list (`CaseRecord::not_listed`).
+pub fn not_listed_line(names: &[String]) -> String {
+    format!("What {} made may still be there and is not on the Clean up list", names.join(", "))
 }
 
 /// Said when a watched start is asked for while an earlier one has not

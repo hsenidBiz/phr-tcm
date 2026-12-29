@@ -13,15 +13,20 @@
 //! test environment. A build that reached the application and failed is
 //! remembered (`RunMemory`): every later case that needs it is Blocked with
 //! the same sentence, without looking. A refusal before that (the account
-//! busy, no browser) and a stop are not remembered.
+//! busy, no browser) and a stop are not remembered, and a wait for the
+//! network forgets a failure before the setup's first action.
 //!
 //! Only what the build made goes on the test-made list: the ids its saves
 //! answered with, or, when the returned record's was not among them, the
 //! find rule's record if it is named exactly as the setup names it.
 //!
+//! A record that may have been made and is not on that list is said on the
+//! case: in the Blocked sentence of a build that failed, otherwise in the
+//! check's `not_listed`.
+//!
 //! No sentence, log line or test-made entry here carries SQL, a server name,
-//! an address, a login or a password. A failed action's own words are said
-//! on the case, never logged.
+//! an address, a login or a password. A failed action is said by its number
+//! and kind only: its own words can quote a step's value.
 
 use super::kept_browser::KeptBrowser;
 use super::needs_build_run::{build, list_made, Attempt, Left, Looking};
@@ -54,7 +59,7 @@ pub const MUST_NOT_SAVE: &str = "this case must not save, so nothing was built";
 pub const STOPPED: &str = "the run was stopped while a record was being built";
 
 /// Added to a failed build's sentence when what it made could not be listed.
-const MAY_BE_LEFT: &str = " - what it made may still be there and is not on the Clean up list";
+pub(super) const MAY_BE_LEFT: &str = " - what it made may still be there and is not on the Clean up list";
 
 /// Added to a fixed `preconditions` value that is not met.
 const CANNOT_BUILD_A_VALUE: &str =
@@ -153,7 +158,7 @@ pub async fn ready_case<B: Browsers, D: StageDb, W: MakeWay>(
         let key = saved.map(|s| nav::module_key(&s.name));
         // A failed build answers before the find rule is asked: what it
         // half made must not let a later case through.
-        if let Some(Build::Failed(why)) = key.as_deref().and_then(|k| memory.build_of(k)) {
+        if let Some(Build::Failed { why, .. }) = key.as_deref().and_then(|k| memory.build_of(k)) {
             return block(check, records, why);
         }
         match needs_records::look(&rows, needed, &file, &prefix).await {
@@ -219,28 +224,41 @@ pub async fn ready_case<B: Browsers, D: StageDb, W: MakeWay>(
         match left {
             Left::Tried(attempt) => {
                 // Whether the setup's actions made the record, stop or no stop.
-                let good = attempt.started && attempt.failed.is_none();
-                let ran = settle(&looking, root, env, script.case_id, saved, attempt, memory, cancel).await;
+                let acted = attempt.started;
+                let good = acted && attempt.failed.is_none();
+                let (ran, left) = settle(&looking, root, env, script.case_id, saved, attempt, memory, cancel).await;
                 // A stop is nobody's failure: nothing about it is remembered.
                 // What was built is still named.
                 if cancel.load(Ordering::SeqCst) {
                     if good {
                         check.built.push(saved.name.clone());
                     }
+                    if left {
+                        check.not_listed.push(saved.name.clone());
+                    }
                     return block(check, records, STOPPED.to_string());
                 }
                 match ran {
-                    Ok(found) => {
+                    Settled::Built(found) => {
                         records.insert(&needed.setup, found);
                         check.built.push(saved.name.clone());
+                        if left {
+                            check.not_listed.push(saved.name.clone());
+                        }
                         memory.note_build(key, Build::Built);
                         applog::info(format!("Auto Test setup {}: built the record", saved.name));
                     }
-                    Err(failure) => {
-                        // The action's own words are said on the case, not logged.
-                        applog::warn(format!("Auto Test setup {}: {}", saved.name, failure.logged));
-                        memory.note_build(key, Build::Failed(failure.said.clone()));
-                        return block(check, records, failure.said);
+                    // The actions ran clean: the next look decides.
+                    Settled::Unconfirmed(said) => {
+                        applog::warn(format!("Auto Test setup {}: {said}", saved.name));
+                        check.built.push(saved.name.clone());
+                        memory.note_build(key, Build::Built);
+                        return block(check, records, said);
+                    }
+                    Settled::Failed(said) => {
+                        applog::warn(format!("Auto Test setup {}: {said}", saved.name));
+                        memory.note_build(key, Build::Failed { why: said.clone(), acted });
+                        return block(check, records, said);
                     }
                 }
             }
@@ -258,19 +276,21 @@ pub async fn ready_case<B: Browsers, D: StageDb, W: MakeWay>(
     Ready { check, records }
 }
 
-/// A build that did not give its record.
-struct Failed {
+/// What a build that reached the application came to.
+enum Settled {
+    Built(FoundRecord),
     /// The case's sentence.
-    said: String,
-    /// The same without the action's own words, for the app log.
-    logged: String,
+    Failed(String),
+    /// The actions ran clean and the second look got no answer from the
+    /// database: the case's sentence.
+    Unconfirmed(String),
 }
 
-/// What a build that reached the application came to. When its actions
-/// started and the returned record was not listed from a save's answer, the
-/// find rule is asked once more so that it can be: only a record named
-/// exactly as the setup names it is listed. After a clean run that same
-/// answer decides.
+/// Settles a build, and says whether a record it may have made is not on the
+/// test-made list. When its actions started and the returned record was not
+/// listed from a save's answer, the find rule is asked once more so that it
+/// can be: only a record named exactly as the setup names it is listed.
+/// After a clean run that same answer decides.
 #[allow(clippy::too_many_arguments)]
 async fn settle<S: RowSource>(
     looking: &Looking<'_, S>,
@@ -281,45 +301,44 @@ async fn settle<S: RowSource>(
     attempt: Attempt,
     memory: &RunMemory,
     cancel: &AtomicBool,
-) -> Result<FoundRecord, Failed> {
+) -> (Settled, bool) {
     let unlisted = attempt.started && attempt.unlisted.is_some();
     let decides = attempt.failed.is_none() && !cancel.load(Ordering::SeqCst);
     let answer = if unlisted || decides { Some(looking.ask().await) } else { None };
-    let mut left_behind = false;
+    let mut left = attempt.others_left;
     if let (true, Some((kind, name))) = (unlisted, &attempt.unlisted) {
         let id = match &answer {
             Some(Need::Found(found)) => id_of_what_was_made(found, name),
             _ => None,
         };
-        match id {
-            Some(id) => list_made(root, env, case_id, vec![(kind.clone(), id, name.clone())]),
-            None => {
-                left_behind = true;
-                applog::warn(format!(
-                    "Auto Test setup {}: what the build made could not be put on the Clean up list",
-                    saved.name
-                ));
-            }
+        let listed = id.is_some_and(|id| list_made(root, env, case_id, vec![(kind.clone(), id, name.clone())]).is_ok());
+        if !listed {
+            left = true;
+            applog::warn(format!(
+                "Auto Test setup {}: what the build made could not be put on the Clean up list",
+                saved.name
+            ));
         }
     }
-    let failed = |logged: String, detail: Option<String>| {
-        let mut said = logged.clone();
-        if let Some(detail) = detail {
-            said = format!("{said}: {detail}");
+    let say = |mut why: String| {
+        if left {
+            why.push_str(MAY_BE_LEFT);
         }
-        if left_behind {
-            said.push_str(MAY_BE_LEFT);
-        }
-        Failed { said, logged }
+        why
     };
     if let Some(why) = attempt.failed {
-        return Err(failed(why.said, why.detail));
+        return (Settled::Failed(say(why)), left);
     }
-    match answer {
-        Some(Need::Found(found)) => Ok(found),
-        Some(Need::Stop(outcome)) => Err(failed(could_not(said_of(outcome, memory)), None)),
-        _ => Err(failed(could_not(format!("setup \"{}\" ran, but its record is still not there", saved.name)), None)),
-    }
+    let settled = match answer {
+        Some(Need::Found(found)) => Settled::Built(found),
+        Some(Need::Stop(outcome @ NeedsOutcome::Unanswered(_))) => Settled::Unconfirmed(say(said_of(outcome, memory))),
+        Some(Need::Stop(outcome)) => Settled::Failed(say(could_not(said_of(outcome, memory)))),
+        _ => Settled::Failed(say(could_not(format!(
+            "setup \"{}\" ran, but its record is still not there",
+            saved.name
+        )))),
+    };
+    (settled, left)
 }
 
 /// The id of `found` when it is the record the build named `name`.
@@ -336,8 +355,7 @@ fn said_of(outcome: NeedsOutcome, memory: &RunMemory) -> String {
             memory.note_unanswered();
             why
         }
-        NeedsOutcome::Missing(why) | NeedsOutcome::NotChecked(why) => why,
-        NeedsOutcome::Met => String::new(),
+        NeedsOutcome::Missing(why) => why,
     }
 }
 

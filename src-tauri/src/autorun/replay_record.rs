@@ -180,6 +180,7 @@ pub fn as_run(r: &ReplayRecord) -> LocalRun {
             retried: None,
             notice: None,
             built: Vec::new(),
+            not_listed: Vec::new(),
             product_bugs: Vec::new(),
             page_errors_seen: 0,
             phases: None,

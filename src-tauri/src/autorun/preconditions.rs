@@ -361,6 +361,10 @@ pub struct PreconditionCheck {
     /// ran (`needs_build`), by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub built: Vec<String>,
+    /// Those whose build may have left a record that is not on the Clean up
+    /// list (`CaseRecord::not_listed`), by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_listed: Vec<String>,
     /// The watched start was stopped (Close, Release) before it finished:
     /// the case is not Blocked, and nothing is said of it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -401,6 +405,7 @@ pub async fn check_case<D: StageDb>(
             return PreconditionCheck {
                 stopped: false,
                 built: Vec::new(),
+                not_listed: Vec::new(),
                 blocked: Some(format!("{COULD_NOT}: the flows could not be read - see Settings, Logs")),
                 notice: None,
             };

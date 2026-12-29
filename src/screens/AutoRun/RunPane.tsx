@@ -7,7 +7,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { builtLine } from "./BuiltBadge";
+import { builtLine, notListedLine } from "./BuiltBadge";
 import { invalidateRuns } from "./flaky";
 import { toast } from "../../lib/toast";
 import {
@@ -181,6 +181,12 @@ export default function RunPane({
    * can collide on one filename and the shorter list wins. */
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
+  /** A case's start is asking whether it needs a ruling: moving on would
+   * drop the answer. */
+  const [asking, setAsking] = useState(false);
+  /** The browser is being reopened after a pause: nothing may run in it,
+   * and Close stays available. */
+  const [reopening, setReopening] = useState(false);
   const [results, setResults] = useState<Record<number, ActionOutcome[]>>({});
   /** The tab a step ran in, for a step that ran outside `main`. */
   const [stepTabs, setStepTabs] = useState<Record<number, string>>({});
@@ -233,6 +239,13 @@ export default function RunPane({
     setBuiltFor((prev) => ({ ...prev, [id]: [...new Set([...(prev[id] ?? []), ...names])] }));
   };
   const built = builtFor[caseId] ?? [];
+  /** Beside it, what of that may not be on the Clean up list. */
+  const [notListedFor, setNotListedFor] = useState<Record<number, string[]>>({});
+  const addNotListed = (id: number, names: string[] | undefined) => {
+    if (!names?.length) return;
+    setNotListedFor((prev) => ({ ...prev, [id]: [...new Set([...(prev[id] ?? []), ...names])] }));
+  };
+  const notListed = notListedFor[caseId] ?? [];
 
   // The failure screenshot on show, as a data URL, or null.
   const [shot, setShot] = useState<string | null>(null);
@@ -415,6 +428,7 @@ export default function RunPane({
   const beginCase = async (account: string) => {
     const forLaunch = launches;
     setBusy(true);
+    setAsking(true);
     let sentence: string | null = null;
     try {
       const r = await commands.autoRunNeedsRuling(org, project, caseId);
@@ -423,6 +437,7 @@ export default function RunPane({
       // Rust logs it; the run goes on.
     }
     if (launchRef.current !== forLaunch) return;
+    setAsking(false);
     if (sentence) {
       setPre({ state: "blocked", reason: sentence, notice: "" });
       setBusy(false);
@@ -463,6 +478,7 @@ export default function RunPane({
         stopped = r.data.stopped === true;
         notice = r.data.notice ?? "";
         addBuilt(forCase, r.data.built);
+        addNotListed(forCase, r.data.not_listed);
       }
     } catch (e) {
       blocked = `precondition could not be checked: ${e instanceof Error ? e.message : String(e)}`;
@@ -538,6 +554,7 @@ export default function RunPane({
       }
       const { end, sentence } = r.data;
       addBuilt(forCase, r.data.built);
+      addNotListed(forCase, r.data.not_listed);
       setReplay({ state: "ended", kind: end.kind, sentence });
       // A refusal never touched the browser this pane would close: whatever
       // is open belongs to someone else, and the pane leaves it alone.
@@ -709,6 +726,7 @@ export default function RunPane({
     // too, as an unattended run says it.
     ...(pre.notice ? { notice: pre.notice } : {}),
     ...(built.length ? { built } : {}),
+    ...(notListed.length ? { not_listed: notListed } : {}),
     // Page errors a flagging script met, as an unattended run counts them.
     ...(pageErrorsSeen ? { page_errors_seen: pageErrorsSeen } : {}),
   });
@@ -722,9 +740,15 @@ export default function RunPane({
   const freshBrowser = async () => {
     leaveLaunch();
     await commands.autoRunCloseBrowser().catch(() => {});
+    if (closedRef.current) return;
     try {
       const r = await commands.autoRunOpenBrowser(browserName, setUpIn());
       if (r.status === "error") throw new Error(r.error);
+      // The pane closed while this one opened: nobody is left to close it.
+      if (closedRef.current) {
+        await commands.autoRunCloseBrowser().catch(() => {});
+        return;
+      }
       setLaunches((n) => n + 1);
     } catch (e) {
       setOpened(false);
@@ -733,6 +757,12 @@ export default function RunPane({
           e instanceof Error ? e.message : String(e)
         }`,
       );
+    } finally {
+      // An answer for the browser left behind was dropped without clearing
+      // these: the new one (or none) starts clean.
+      setBusy(false);
+      setAsking(false);
+      setSignIn({ state: "idle", account: "", out: null });
     }
   };
 
@@ -804,7 +834,12 @@ export default function RunPane({
     setPausedAt(null);
     if (pausedAt.next === 0) return;
     setIdx(pausedAt.next);
-    await freshBrowser();
+    setReopening(true);
+    try {
+      await freshBrowser();
+    } finally {
+      setReopening(false);
+    }
   };
 
   /** Stop at a reset point: the run ends there, as Close ends it, with every
@@ -1043,6 +1078,11 @@ export default function RunPane({
                 {builtLine(built)}
               </p>
             )}
+            {notListed.length > 0 && (
+              <p role="status" className="rounded border border-warning/40 px-2 py-1 text-xs text-warning">
+                {notListedLine(notListed)}
+              </p>
+            )}
             {pre.state === "blocked" && (
               <p role="status" className="rounded border border-border/60 px-2 py-1 text-xs text-danger">
                 Blocked before step 1: {pre.reason}
@@ -1056,7 +1096,7 @@ export default function RunPane({
                   <>
                     <div className="flex items-center justify-between gap-2">
                       <span className={signIn.out?.ok ? "text-success" : "text-danger"}>{signIn.out?.detail}</span>
-                      <Button size="sm" variant="ghost" disabled={busy} onClick={() => signInAs(signIn.account, true)}>
+                      <Button size="sm" variant="ghost" disabled={busy || reopening} onClick={() => signInAs(signIn.account, true)}>
                         Sign in again
                       </Button>
                     </div>
@@ -1107,7 +1147,7 @@ export default function RunPane({
                         className="ml-auto"
                         size="sm"
                         variant="outline"
-                        disabled={busy || pre.state !== "idle"}
+                        disabled={busy || reopening || pre.state !== "idle"}
                         onClick={() => runStep(s.step_number)}
                       >
                         {s.cleanup === true ? "Run clean-up" : `Run step ${s.step_number}`}
@@ -1146,7 +1186,9 @@ export default function RunPane({
             // sign-in runs, the mutex makes that safe. Blocked here so a
             // verdict is never banked before its own case finished preparing and
             // signing in.
-            disabled={!verdict || saving || signIn.state === "working" || pre.state === "checking"}
+            disabled={
+              !verdict || saving || asking || reopening || signIn.state === "working" || pre.state === "checking"
+            }
             onClick={save}
           >
             <IconConfirm aria-hidden />

@@ -70,6 +70,12 @@ function renderPane(cases: { id: number; title: string }[], onClose = vi.fn()) {
   return onClose;
 }
 
+/** Presses Save once it can be pressed: it waits out the case's start. */
+async function pressSave(name: RegExp) {
+  await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
 // The panel was re-laid out: its progress line now reads "Case N of M"
 // (capital C) at the right of the header, which these tests find by text.
 test("two cases are one run: the browser opens once and one file is written", async () => {
@@ -84,7 +90,7 @@ test("two cases are one run: the browser opens once and one file is written", as
 
   // Case 1: mark, then advance. Nothing may reach disk yet.
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   expect(await screen.findByText("Case 2 of 2")).toBeInTheDocument();
   expect(s.saved).toHaveLength(0);
 
@@ -93,7 +99,7 @@ test("two cases are one run: the browser opens once and one file is written", as
   expect(screen.getByRole("button", { name: /Save result/ })).toBeDisabled();
 
   fireEvent.click(screen.getByRole("button", { name: "Failed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
 
   await waitFor(() => expect(s.saved).toHaveLength(1));
   expect(s.saved[0].cases.map((c) => [c.case_id, c.verdict])).toEqual([
@@ -112,7 +118,7 @@ test("closing part-way keeps the verdicts already marked", async () => {
 
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   await screen.findByText("Case 2 of 2");
 
   // Walking away with case 2 unmarked must not throw away case 1.
@@ -151,7 +157,7 @@ test("a single case shows no progress counter and saves on the first verdict", a
   expect(screen.queryByText(/Case 1 of/)).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(s.saved).toHaveLength(1));
   expect(s.saved[0].cases).toHaveLength(1);
 });
@@ -167,7 +173,7 @@ test("each case in a selection gets a fresh browser, so none inherits the last o
   await waitFor(() => expect(s.launched).toHaveLength(1));
 
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   await screen.findByText("Case 2 of 2");
 
   // Case 1 signed in; case 2 must not start signed in. The old window is
@@ -186,7 +192,7 @@ test("a failed write keeps the pane open instead of closing over lost verdicts",
 
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   await screen.findByText("Case 2 of 2");
   // Case 2 gets a fresh browser, and Close is unavailable while that is
   // being opened: wait for it, or the click below does nothing at all and
@@ -384,7 +390,7 @@ test("the next case signs its own account into its own fresh browser", async () 
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   expect(await screen.findByText("signed in as employee")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   expect(await screen.findByText("signed in as supervisor")).toBeInTheDocument();
   expect(s.asked.map((a) => a.accountKey)).toEqual(["employee", "supervisor"]);
 });
@@ -524,7 +530,7 @@ test("a saved run is counted toward the project's quirks once", async () => {
   const onClose = renderPane([{ id: 1, title: "Valid login" }]);
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   fireEvent.click(await screen.findByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(s.saved).toHaveLength(1);
   expect(s.counted).toEqual([{ organization: "acme", project: "Web", runId: "run-1" }]);
@@ -577,7 +583,7 @@ test("a case whose precondition is not met is Blocked before its sign-in and run
 
   // The verdict is still the person's; the record carries the reason.
   fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(s.saved).toHaveLength(1));
   expect(s.saved[0].cases[0]).toMatchObject({ verdict: "Blocked", proposed: "Blocked", reason: NOT_MET });
 });
@@ -628,7 +634,7 @@ test("with the Database Access module off the case says its preconditions were n
 
   // The record carries it, as an unattended run's does.
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(s.saved).toHaveLength(1));
   expect(s.saved[0].cases[0]).toMatchObject({ verdict: "Passed", notice: NOT_CHECKED });
   expect(s.saved[0].cases[0]).not.toHaveProperty("proposed");
@@ -643,7 +649,7 @@ test("what the start built is said in the pane and kept on the saved case", asyn
   const line = await screen.findByText("Built before the run: Rating scale, Grade band");
   expect(line).not.toHaveClass("text-warning");
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(s.saved).toHaveLength(1));
   expect(s.saved[0].cases[0]).toMatchObject({ built: ["Rating scale", "Grade band"] });
 });
@@ -655,7 +661,7 @@ test("a case Blocked after a build still says what was built", async () => {
 
   expect(await screen.findByText("Built before the run: Rating scale")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(s.saved).toHaveLength(1));
   expect(s.saved[0].cases[0]).toMatchObject({ proposed: "Blocked", built: ["Rating scale"] });
 });
@@ -667,7 +673,7 @@ test("a start that built nothing says nothing and saves no list", async () => {
   expect(await screen.findByText("signed in as HR Admin from a saved session")).toBeInTheDocument();
   expect(screen.queryByText(/Built before the run/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(s.saved).toHaveLength(1));
   expect(s.saved[0].cases[0]).not.toHaveProperty("built");
 });
@@ -768,7 +774,7 @@ test("a stopped start is not Blocked, signs nobody in and never lands on the nex
   expect(s.asked).toEqual([]);
 
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   expect(await screen.findByText("Case 2 of 2")).toBeInTheDocument();
   expect(screen.queryByText(/Blocked before step 1/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Built before the run/)).not.toBeInTheDocument();
@@ -825,7 +831,7 @@ test("a no-save case whose guard cannot start is Blocked with the sentence, as a
   expect(screen.getByRole("button", { name: /Run step 1/ })).toBeDisabled();
 
   fireEvent.click(screen.getByRole("button", { name: "Blocked" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0].cases[0]).toMatchObject({ verdict: "Blocked", proposed: "Blocked", reason: NO_GUARD });
 });
@@ -1134,7 +1140,7 @@ test("saving after a replay keeps each replayed step with one outcome, never an 
   await stepRow(3);
 
   fireEvent.click(screen.getByRole("button", { name: "Failed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
 
   await waitFor(() => expect(r.named("auto_run_save_run")).toHaveLength(1));
   const run = (r.named("auto_run_save_run")[0].args as {
@@ -1150,7 +1156,7 @@ test("saving after a replay keeps each replayed step with one outcome, never an 
 /** The steps the pane hands to `auto_run_save_run`, after Failed and Save. */
 async function saveFailed(r: ReturnType<typeof mockReplay>) {
   fireEvent.click(screen.getByRole("button", { name: "Failed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(r.named("auto_run_save_run")).toHaveLength(1));
   return (r.named("auto_run_save_run")[0].args as {
     run: { cases: { proposed?: string; reason?: string; steps: { step_number: number; outcomes: unknown[] }[] }[] };
@@ -1426,7 +1432,7 @@ async function reachTheReset(s: ReturnType<typeof mockSession>) {
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   await waitFor(() => expect(s.launched).toEqual(["edge"]));
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   // The pause heading is sentence case now ("Before batch N"); the region is named by it.
   return screen.findByRole("region", { name: "Before batch 2" });
 }
@@ -1465,10 +1471,10 @@ test("Continue at a reset point opens a fresh browser for the next case and the 
 
   // Case 2 and 3, then the one write.
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   expect(await screen.findByText("Case 3 of 3")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save result" }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
 
   expect(s.saved).toHaveLength(1);
@@ -1507,7 +1513,7 @@ test("without a plan the supervised pane never pauses", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   await waitFor(() => expect(s.launched).toEqual(["edge"]));
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   expect(await screen.findByText("Case 2 of 3")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Before batch 2" })).not.toBeInTheDocument();
 });
@@ -1622,7 +1628,7 @@ async function reachTheResetNamed(s: ReturnType<typeof mockSession>, name: strin
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   await waitFor(() => expect(s.launched).toEqual(["edge"]));
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save and next case/ }));
+  await pressSave(/Save and next case/);
   return screen.findByRole("region", { name });
 }
 
@@ -1656,7 +1662,7 @@ test("a clean-up step is run as the Clean-up and saved apart from the case's ste
   expect(await screen.findByText("deleted")).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Passed" }));
-  fireEvent.click(screen.getByRole("button", { name: /Save result/ }));
+  await pressSave(/Save result/);
   await waitFor(() => expect(saved).toHaveLength(1));
   const c = saved[0].cases[0];
   expect(c.steps.map((s) => s.step_number)).toEqual([1]);
@@ -1820,4 +1826,107 @@ test("a saved session that could not be dropped is said, and nothing signs in", 
   fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
   expect(await screen.findByText(said)).toBeInTheDocument();
   expect(signIns).toBe(1);
+});
+
+// An answer the pane drops must not leave it stuck, and the buttons that
+// would cause one wait; Close never does.
+test("Save waits while the case's start is still asking, and Close does not", async () => {
+  let answer: (v: null) => void = () => {};
+  mockIPC((cmd) => {
+    if (cmd === "auto_run_load_script") return { case_id: 1, title: "s", steps: STEPS };
+    if (cmd === "auto_run_needs_ruling") return new Promise((resolve) => (answer = resolve));
+    return null;
+  });
+  renderPane([
+    { id: 1, title: "Valid login" },
+    { id: 2, title: "Locked account" },
+  ]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run step 1" })).toBeDisabled());
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  expect(screen.getByRole("button", { name: /Save and next case/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Close/ })).toBeEnabled();
+  await act(async () => answer(null));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Save and next case/ })).toBeEnabled());
+});
+
+/** A planned run whose second browser opens only when the test says. */
+function slowReopen() {
+  const calls: string[] = [];
+  let opens = 0;
+  let opened: (v: null) => void = () => {};
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "auto_run_load_script") return { case_id: 1, title: "s", steps: STEPS, account: "admin" };
+    if (cmd === "auto_run_open_browser") {
+      opens += 1;
+      return opens === 1 ? null : new Promise((resolve) => (opened = resolve));
+    }
+    if (cmd === "auto_run_sign_in") return { ok: true, detail: "signed in", used_saved_session: false, steps: [] };
+    if (cmd === "auto_run_new_id") return "run-1";
+    return null;
+  });
+  return { calls, open: () => act(async () => opened(null)) };
+}
+
+async function continueIntoTheReopen() {
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await screen.findByText("signed in");
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save and next case/);
+  fireEvent.click(await screen.findByRole("button", { name: "Continue the run" }));
+}
+
+test("no step runs while the browser reopens after a pause, and the case then starts", async () => {
+  const s = slowReopen();
+  renderPlanned();
+  await continueIntoTheReopen();
+  await waitFor(() => expect(s.calls.filter((c) => c === "auto_run_open_browser")).toHaveLength(2));
+
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  expect(screen.getByRole("button", { name: "Run step 1" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Save and next case/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Close/ })).toBeEnabled();
+
+  await s.open();
+  await screen.findByText("signed in");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run step 1" })).toBeEnabled());
+});
+
+test("a pane closed while its browser reopens closes that browser once it opens", async () => {
+  const s = slowReopen();
+  const onClose = renderPlanned();
+  await continueIntoTheReopen();
+  await waitFor(() => expect(s.calls.filter((c) => c === "auto_run_open_browser")).toHaveLength(2));
+
+  fireEvent.click(screen.getByRole("button", { name: /Close/ }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  const closed = s.calls.filter((c) => c === "auto_run_close_browser").length;
+  await s.open();
+  await waitFor(() => expect(s.calls.filter((c) => c === "auto_run_close_browser")).toHaveLength(closed + 1));
+});
+
+test("what was built and not listed is said in the pane and kept on the record", async () => {
+  const saved: { cases: { not_listed?: string[]; notice?: string }[] }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "auto_run_load_script") {
+      return { case_id: 1, title: "s", steps: STEPS, needs_records: [{ setup: "Rating scale", why: "x" }] };
+    }
+    if (cmd === "auto_run_check_preconditions") {
+      return { blocked: null, notice: null, built: ["Rating scale"], not_listed: ["Rating scale"] };
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") saved.push((args as { run: (typeof saved)[number] }).run);
+    return null;
+  });
+  renderPane([{ id: 1, title: "Valid login" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  expect(
+    await screen.findByText("What Rating scale made may still be there and is not on the Clean up list"),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save result/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].cases[0].not_listed).toEqual(["Rating scale"]);
+  expect(saved[0].cases[0].notice).toBeUndefined();
 });

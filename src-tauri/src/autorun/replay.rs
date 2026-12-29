@@ -934,6 +934,7 @@ async fn run_case_in<D: Driver>(
         retried: None,
         notice: None,
         built: Vec::new(),
+        not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen,
         phases: Some(CasePhases { sign_in_ms: sign_in_took, area_ms: area_took, steps_ms: steps_took, total_ms: ms(took), ..Default::default() }),
@@ -1015,6 +1016,7 @@ fn unrun(case_id: i32, title: &str, proposed: &str, reason: String) -> CaseRecor
         retried: None,
         notice: None,
         built: Vec::new(),
+        not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: None,
     }
@@ -1076,14 +1078,17 @@ fn leave_for_network(
     why: &str,
     run: &mut LocalRun,
     total: u32,
-    mut built: Vec<String>,
+    built: Built,
     progress: &mut (dyn FnMut(ReplayProgress) + Send),
 ) -> Option<String> {
     let run_id = run.id.clone();
     for (k, rest) in cases.iter().enumerate().skip(from) {
         let mut record = left_unrun(root, rest, why.to_string(), format!("not run: {why}"));
         // What was already built for the case the run stopped on.
-        record.built = std::mem::take(&mut built);
+        if k == from {
+            record.built = built.names();
+            record.not_listed = built.not_listed();
+        }
         let count = record.steps.len() as u32;
         run.cases.push(record);
         progress(tell(&run_id, k as u32, total, rest.case_id, &rest.title, "done", 0, count, ""));
@@ -1109,6 +1114,7 @@ fn blocked_before_start(script: &CaseScript, account: Option<&str>, reason: Stri
         retried: None,
         notice: None,
         built: Vec::new(),
+        not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: script.cleanup_step().map(|s| not_run(s, &why)),
     }
@@ -1289,11 +1295,13 @@ async fn one_go<B: Browsers>(
         match setup::prepare_case(browsers, go.root, go.organization, go.project, saved, go.data, go.timing, go.cancel).await {
             Ok(prepared) => {
                 built.add_fixtures(&prepared.built);
+                built.add_not_listed(&prepared.not_listed);
                 rerun = prepared.script;
                 Go { script: &rerun, ..*go }
             }
             Err(not) => {
                 built.add_fixtures(&not.built);
+                built.add_not_listed(&not.not_listed);
                 return Ok(transient::retry_not_started(first, &not.why));
             }
         }
@@ -1715,11 +1723,12 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
             paused = true;
             let end = pause_for_network(gate, run, case.case_id, cancel).await;
             if let Some(why) = network_end_reason(end) {
-                if let Some(e) = leave_for_network(root, cases, i, why, run, total, Vec::new(), &mut *progress) {
+                if let Some(e) = leave_for_network(root, cases, i, why, run, total, Built::default(), &mut *progress) {
                     save_error.get_or_insert(e);
                 }
                 break 'cases;
             }
+            needs_memory.network_back();
             if let Err(e) = store::save_run(root, run) {
                 save_error.get_or_insert(e);
             }
@@ -1777,6 +1786,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                             ))
                             .await;
                             built.add_records(&got.check.built);
+                            built.add_not_listed(&got.check.not_listed);
                             notice = got.check.notice;
                             records = got.records;
                             match got.check.blocked {
@@ -1795,10 +1805,12 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                     {
                                         Ok(prepared) => {
                                             built.add_fixtures(&prepared.built);
+                                            built.add_not_listed(&prepared.not_listed);
                                             Ok((path, prepared.script))
                                         }
                                         Err(not) => {
                                             built.add_fixtures(&not.built);
+                                            built.add_not_listed(&not.not_listed);
                                             Err(not.why)
                                         }
                                     }
@@ -1851,10 +1863,12 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                     match setup::prepare_case(browsers, root, organization, project, &script, &data, timing, cancel).await {
                                         Err(not) => {
                                             built.add_fixtures(&not.built);
+                                            built.add_not_listed(&not.not_listed);
                                             transient::retry_not_started(first, &not.why)
                                         }
                                         Ok(again) => {
                                             built.add_fixtures(&again.built);
+                                            built.add_not_listed(&again.not_listed);
                                             let go = Go { script: &again.script, ..go };
                                             match one_go(browsers, &go, &script, &at, progress, &mut kept, false, &mut built).await {
                                                 Ok(second) => {
@@ -1882,6 +1896,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     // review and the report show the checks were skipped.
                     record.notice = notice;
                     record.built = built.names();
+                    record.not_listed = built.not_listed();
                     record.product_bugs = quirks::product_bugs_for(&quirks, case.case_id);
                     record
                 }
@@ -1903,11 +1918,12 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     paused = true;
                     let end = pause_for_network(gate, run, case_id, cancel).await;
                     if let Some(why) = network_end_reason(end) {
-                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, built.names(), &mut *progress) {
+                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, built.clone(), &mut *progress) {
                             save_error.get_or_insert(e);
                         }
                         break 'cases;
                     }
+                    needs_memory.network_back();
                     if let Err(e) = store::save_run(root, run) {
                         save_error.get_or_insert(e);
                     }

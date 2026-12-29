@@ -200,7 +200,8 @@ fn record_vars(steps: &[StepScript], records: &RecordValues) -> BTreeMap<String,
             let Ref::Record { setup, field } = r else { return None };
             let found = records.get(&setup)?;
             let value = match field.trim() {
-                "id" => found.id.as_deref()?,
+                // An empty or NULL cell is no id.
+                "id" => found.id.as_deref().filter(|id| !id.trim().eq_ignore_ascii_case("NULL"))?,
                 "name" => found.name.as_str(),
                 _ => return None,
             };
@@ -471,6 +472,8 @@ pub struct Prepared {
     pub setup_outputs: BTreeMap<String, Value>,
     /// The names of the shared fixtures this start built.
     pub built: Vec<String>,
+    /// Those whose build may have left a record off the Clean up list.
+    pub not_listed: Vec<String>,
 }
 
 /// A start that was not prepared: the Blocked sentence, and the shared
@@ -479,16 +482,19 @@ pub struct Prepared {
 pub struct NotPrepared {
     pub why: String,
     pub built: Vec<String>,
+    /// Those whose build may have left a record off the Clean up list.
+    pub not_listed: Vec<String>,
 }
 
 /// `prepare_case_inside`'s answer as a start hands it on.
 fn prepared(
     inside: Result<(CaseScript, BTreeMap<String, Value>), String>,
     built: Vec<String>,
+    not_listed: Vec<String>,
 ) -> Result<Prepared, NotPrepared> {
     match inside {
-        Ok((script, setup_outputs)) => Ok(Prepared { script, setup_outputs, built }),
-        Err(why) => Err(NotPrepared { why, built }),
+        Ok((script, setup_outputs)) => Ok(Prepared { script, setup_outputs, built, not_listed }),
+        Err(why) => Err(NotPrepared { why, built, not_listed }),
     }
 }
 
@@ -590,7 +596,7 @@ pub async fn prepare_case_kept<B: Browsers>(
     cancel: &AtomicBool,
 ) -> Result<Prepared, NotPrepared> {
     let mut way = |_: String| std::future::ready(());
-    let mut built = Vec::new();
+    let (mut built, mut not_listed) = (Vec::new(), Vec::new());
     let inside = prepare_case_inside(
         browsers,
         Some(kept),
@@ -606,9 +612,10 @@ pub async fn prepare_case_kept<B: Browsers>(
         &RETRY_PAUSES,
         Clock::now_local(),
         &mut built,
+        &mut not_listed,
     )
     .await;
-    prepared(inside, built)
+    prepared(inside, built, not_listed)
 }
 
 /// `prepare_case_inside` with no kept browser.
@@ -627,12 +634,13 @@ pub async fn prepare_case_within<B: Browsers>(
     retry_pauses: &[Duration],
     clock: Clock,
 ) -> Result<Prepared, NotPrepared> {
-    let mut built = Vec::new();
+    let (mut built, mut not_listed) = (Vec::new(), Vec::new());
     let inside = prepare_case_inside(
         browsers, None, root, org, project, script, data, timing, cancel, way, limit, retry_pauses, clock, &mut built,
+        &mut not_listed,
     )
     .await;
-    prepared(inside, built)
+    prepared(inside, built, not_listed)
 }
 
 /// Everything a case needs from fixtures before it signs in, in order:
@@ -678,6 +686,7 @@ async fn prepare_case_inside<B: Browsers>(
     retry_pauses: &[Duration],
     clock: Clock,
     built: &mut Vec<String>,
+    not_listed: &mut Vec<String>,
 ) -> Result<(CaseScript, BTreeMap<String, Value>), String> {
     if !uses_fixtures(script) {
         return Ok((script.clone(), BTreeMap::new()));
@@ -733,6 +742,7 @@ async fn prepare_case_inside<B: Browsers>(
             retry_pauses,
             clock,
             built,
+            not_listed,
         )
         .await?;
         fixtures = fixture_values(root, org, project, &script.steps);
@@ -1046,6 +1056,7 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
         ))
         .await;
         built.add_records(&ready.check.built);
+        built.add_not_listed(&ready.check.not_listed);
         check = ready.check;
         records = ready.records;
     }
@@ -1069,10 +1080,12 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
         match prepared {
             Ok(prepared) => {
                 built.add_fixtures(&prepared.built);
+                built.add_not_listed(&prepared.not_listed);
                 remember(case_id, prepared.setup_outputs, records);
             }
             Err(not) => {
                 built.add_fixtures(&not.built);
+                built.add_not_listed(&not.not_listed);
                 check.blocked = Some(not.why);
             }
         }
@@ -1084,5 +1097,6 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
         check = PreconditionCheck { stopped: true, ..Default::default() };
     }
     check.built = built.names();
+    check.not_listed = built.not_listed();
     check
 }

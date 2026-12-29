@@ -2527,7 +2527,7 @@ fn failed_run(id: &str, case_id: i32) -> LocalRun {
             duration_ms: None,
             account: None,
             retried: None,
-            notice: None, built: Vec::new(),
+            notice: None, built: Vec::new(), not_listed: Vec::new(),
             product_bugs: Vec::new(),
             page_errors_seen: 0, phases: None, cleanup: None,
         }],

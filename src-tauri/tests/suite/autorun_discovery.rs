@@ -4247,14 +4247,14 @@ async fn the_person_open_browser_is_still_refused_while_discovering() {
     let person = &person[..person.find("
 }
 ").unwrap()];
-    assert!(person.contains("replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment), &mut built)"), "{person}");
+    assert!(person.contains("replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment), &mut built, &mut not_listed)"), "{person}");
     let replay = &source[source.find("pub(crate) async fn replay_supervised").unwrap()..];
     let replay = &replay[..replay.find("open_if_none(").unwrap()];
     assert!(replay.contains("if by.ends_discovery() {"), "{replay}");
     assert!(replay.contains("} else if let Err(why) = crate::ai_bridge::refuse_while_discovering(&mut slot) {"));
     // And the assistant's host is the only caller that ends a discovery.
     let host = include_str!("../../src/commands/ai_bridge.rs");
-    assert!(host.contains("replay_supervised(&self.0, slot, &organization, &project, req, ReplayBy::Assistant, holder.as_ref(), None, &mut built)"));
+    assert!(host.contains("replay_supervised(&self.0, slot, &organization, &project, req, ReplayBy::Assistant, holder.as_ref(), None, &mut built, &mut not_listed)"));
     assert_eq!(source.matches("ReplayBy::Assistant)").count(), 0, "a person's path replays as the assistant");
     // Every call of `replay_supervised` in this file (not its head) is a
     // person's path, and none names the assistant between its name and its

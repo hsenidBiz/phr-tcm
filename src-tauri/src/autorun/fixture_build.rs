@@ -9,16 +9,16 @@
 //! about a build carries no captured value, no response and no address.
 
 use super::kept_browser::{close_kept, KeptBrowser};
-use super::needs_build::{MakeWay, STOPPED};
+use super::needs_build::{MakeWay, MAY_BE_LEFT, STOPPED};
 use super::needs_records::{Build, RunMemory};
 use super::replay::Browsers;
 use super::replay_to::signed_in_here_why;
 use super::setup::{not_built, with_templates, Current, FixtureValues};
 use crate::api_templates::fixture::{naming_problems, unlisted_creating_step};
-use crate::api_templates::fixture_run::{self, run_fixture_for, run_fixture_in, Clock, FixtureReport};
+use crate::api_templates::fixture_run::{self, run_fixture_for, run_fixture_in, Clock, FixtureReport, NOT_RECORDED};
 use crate::api_templates::fixture_store;
 use crate::api_templates::here::{self, Here, HereFailure, TrySource};
-use crate::api_templates::runner::{claim, API_TEMPLATE_BUSY};
+use crate::api_templates::runner::{claim, API_TEMPLATE_BUSY, SIGN_IN, TOKEN_PAGE};
 use crate::browser::timing::Timing;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -176,6 +176,9 @@ pub(super) async fn run_before_case<B: Browsers>(
         }
         None => {
             way.make_way(f.account.clone()).await;
+            if cancel.load(Ordering::SeqCst) {
+                return BeforeCase::Stopped;
+            }
             Box::pin(run_fixture_for(
                 browsers,
                 root,
@@ -306,9 +309,10 @@ pub(super) async fn build_shared<B: Browsers>(
     retry_pauses: &[Duration],
     clock: Clock,
     built: &mut Vec<String>,
+    not_listed: &mut Vec<String>,
 ) -> Result<(), String> {
     let failed_before = to_build.iter().find_map(|now| match memory.fixture_build_of(&now.fixture.id) {
-        Some(Build::Failed(why)) => Some(why),
+        Some(Build::Failed { why, .. }) => Some(why),
         _ => None,
     });
     if let Some(why) = failed_before.or_else(|| super::divergences::needs_ruling(root, org, project, id)) {
@@ -349,6 +353,16 @@ pub(super) async fn build_shared<B: Browsers>(
             memory.note_fixture_build(f.id.clone(), Build::Built);
             built.push(f.name.clone());
         }
+        // A record it may have made that is not on the Clean up list: one
+        // with no id captured, or the list not written.
+        let left = matches!(&ran, BeforeCase::Ran { report, .. }
+            if report.warnings.iter().any(|w| w == NOT_RECORDED)
+                || (report.ok && report.made.len() < f.creates.len()));
+        // A failed build says it in its sentence.
+        let worked = matches!(&ran, BeforeCase::Ran { report, .. } if report.ok);
+        if left && (worked || cancel.load(Ordering::SeqCst)) {
+            not_listed.push(f.name.clone());
+        }
         // A stop is nobody's failure: nothing about it is remembered.
         if cancel.load(Ordering::SeqCst) {
             return Err(STOPPED.to_string());
@@ -361,11 +375,17 @@ pub(super) async fn build_shared<B: Browsers>(
             BeforeCase::Stopped => return Err(STOPPED.to_string()),
             BeforeCase::Ran { report, .. } if report.ok => {}
             BeforeCase::Ran { report, .. } => {
-                let why = not_built_because(&f.name, &why_in_short(&report));
+                let mut why = not_built_because(&f.name, &why_in_short(&report));
+                if left {
+                    why.push_str(MAY_BE_LEFT);
+                }
                 // One refused before the application was touched (the
                 // account busy, no browser) is tried again.
                 if report.steps.first().is_some_and(|step| !step.unreached) {
-                    memory.note_fixture_build(f.id.clone(), Build::Failed(why.clone()));
+                    // Stopped at its sign-in or token page, it sent nothing.
+                    let acted = report.steps.len() > 1
+                        || !matches!(report.steps[0].failed.as_deref(), Some(SIGN_IN | TOKEN_PAGE));
+                    memory.note_fixture_build(f.id.clone(), Build::Failed { why: why.clone(), acted });
                 }
                 return Err(why);
             }
