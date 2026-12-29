@@ -56,7 +56,10 @@ async fn pr_builds_collects_validation_ci_stages_and_environments() {
                   "state": "completed", "result": "failed", "order": 2,
                   "startTime": "2026-07-24T09:03:00Z", "finishTime": "2026-07-24T09:04:00Z",
                   "log": { "id": 42, "url": "https://x/logs/42" },
-                  "issues": [{ "type": "error", "message": "3 tests failed" }] },
+                  "errorCount": 1, "warningCount": 45,
+                  "issues": [{ "type": "warning", "message": "No files in A" },
+                             { "type": "error", "message": "3 tests failed" },
+                             { "type": "warning", "message": "No files in B" }] },
                 { "id": "j1", "parentId": "ph1", "type": "Job", "name": "Build_solution",
                   "state": "completed", "result": "failed", "order": 1 },
                 { "id": "ph1", "parentId": "st1", "type": "Phase", "name": "Phase 1", "order": 1 },
@@ -127,7 +130,14 @@ async fn pr_builds_collects_validation_ci_stages_and_environments() {
         vec!["Restore The Solution", "Run Unit Test"]
     );
     assert_eq!(jobs[0].tasks[1].result, "failed");
-    assert_eq!(jobs[0].tasks[1].issues, vec!["3 tests failed"]);
+    let bad = &jobs[0].tasks[1];
+    assert_eq!(
+        bad.issues.iter().map(|i| (i.kind.as_str(), i.message.as_str())).collect::<Vec<_>>(),
+        vec![("error", "3 tests failed"), ("warning", "No files in A"), ("warning", "No files in B")],
+        "errors lead, and each kind keeps its order"
+    );
+    assert_eq!((bad.error_count, bad.warning_count), (1, 45), "all of them, not the ones attached");
+    assert_eq!((jobs[0].tasks[0].error_count, jobs[0].tasks[0].warning_count), (0, 0));
     assert_eq!(jobs[0].tasks[1].log_id, 42, "the step's log is fetchable on demand");
     assert_eq!(jobs[0].tasks[0].log_id, 0, "no log record -> 0, not a panic");
     assert!(ci.stages[1].jobs.is_empty(), "the in-progress stage has no jobs yet");

@@ -17,6 +17,14 @@
 use crate::ado::{AdoClient, AdoError};
 use serde::Serialize;
 
+/// One message Azure DevOps attached to a step.
+#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
+pub struct StepIssue {
+    /// "error" | "warning".
+    pub kind: String,
+    pub message: String,
+}
+
 /// A single step inside a job - the level ADO's log view shows, and the
 /// level a failure is actually pinned to.
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -29,8 +37,11 @@ pub struct TimelineTask {
     pub started: String,
     pub finished: String,
     /// Error/warning text ADO attached to this step - the summary you get
-    /// without fetching anything.
-    pub issues: Vec<String>,
+    /// without fetching anything. Errors first. Azure DevOps attaches at
+    /// most ten of each; the counts below are of all of them.
+    pub issues: Vec<StepIssue>,
+    pub error_count: i32,
+    pub warning_count: i32,
     /// Timeline log id, when this step produced output. 0 = none yet (a
     /// pending step, or one whose logs have been cleaned up).
     pub log_id: i32,
@@ -466,20 +477,34 @@ pub fn build_stage_tree(data: &serde_json::Value) -> Vec<BuildStage> {
     };
 
     let order_of = |r: &serde_json::Value| r["order"].as_i64().unwrap_or(0);
-    let issues_of = |r: &serde_json::Value| -> Vec<String> {
-        r["issues"]
+    let issues_of = |r: &serde_json::Value| -> Vec<StepIssue> {
+        let mut issues: Vec<StepIssue> = r["issues"]
             .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|i| i["message"].as_str().map(str::to_string))
-            .collect()
+            .into_iter()
+            .flatten()
+            .filter_map(|i| {
+                let warning = i["type"].as_str().is_some_and(|t| t.eq_ignore_ascii_case("warning"));
+                Some(StepIssue {
+                    kind: if warning { "warning" } else { "error" }.to_string(),
+                    message: i["message"].as_str()?.to_string(),
+                })
+            })
+            .collect();
+        // Stable, so each kind keeps the order it was reported in.
+        issues.sort_by_key(|i| i.kind != "error");
+        issues
+    };
+    // The record's own total, never less than what is listed.
+    let count_of = |r: &serde_json::Value, field: &str, issues: &[StepIssue], kind: &str| -> i32 {
+        let listed = issues.iter().filter(|i| i.kind == kind).count() as i64;
+        r[field].as_i64().unwrap_or(0).max(listed) as i32
     };
 
     // Tasks grouped under their job id.
     let mut tasks_by_job: HashMap<String, Vec<(i64, TimelineTask)>> = HashMap::new();
     for r in records.iter().filter(|r| r["type"].as_str() == Some("Task")) {
         let Some(job_id) = r["parentId"].as_str() else { continue };
+        let issues = issues_of(r);
         tasks_by_job.entry(job_id.to_string()).or_default().push((
             order_of(r),
             TimelineTask {
@@ -488,7 +513,9 @@ pub fn build_stage_tree(data: &serde_json::Value) -> Vec<BuildStage> {
                 result: s(&r["result"]),
                 started: s(&r["startTime"]),
                 finished: s(&r["finishTime"]),
-                issues: issues_of(r),
+                error_count: count_of(r, "errorCount", &issues, "error"),
+                warning_count: count_of(r, "warningCount", &issues, "warning"),
+                issues,
                 log_id: r["log"]["id"].as_i64().unwrap_or(0) as i32,
             },
         ));

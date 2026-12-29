@@ -346,7 +346,7 @@ export const pullRequests: Screen = {
       locate: { role: "treeitem", name: "Run Unit Test" },
       name: "Step",
       does:
-        "A step of the run. Pick one to read its errors and its log on the right. " +
+        "A step of the run. Pick one to read its log on the right, with any errors and warnings it reported listed under the log. " +
         "The window opens in the newest run that is failing or still going, on its first failed step, else on the one running now.",
     },
     {

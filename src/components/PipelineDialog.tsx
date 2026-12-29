@@ -11,8 +11,9 @@ import { IconCancel } from "../lib/actionIcons";
 import { cn } from "../lib/cn";
 import { LogPane } from "./pipeline/LogPane";
 import { firstPick, pickedNode, pipelineTree, withAncestors, type Picked } from "./pipeline/pipelineTree";
-import { RunDetail, StepIssues } from "./pipeline/RunDetail";
+import { RunDetail } from "./pipeline/RunDetail";
 import { failurePath, furthest, isRunning } from "./pipeline/status";
+import { StepIssues } from "./pipeline/StepIssues";
 import { Modal } from "./ui/modal";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./ui/resizable";
 import { SearchInput } from "./ui/search-input";
@@ -46,7 +47,6 @@ function Detail({ picked, org, project }: { picked: Picked | null; org: string; 
   const title = `${job.name} › ${step.name}`;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <StepIssues issues={step.issues} />
       {step.log_id > 0 ? (
         <LogPane
           key={`${build.id}/${step.log_id}`}
@@ -59,11 +59,12 @@ function Detail({ picked, org, project }: { picked: Picked | null; org: string; 
           finished={step.state === "completed"}
         />
       ) : (
-        <div className="space-y-2 p-4">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
           <h3 className="break-words text-sm font-semibold text-text">{title}</h3>
           <p className="text-sm text-faint">This step has no log.</p>
         </div>
       )}
+      <StepIssues step={step} />
     </div>
   );
 }
@@ -158,7 +159,7 @@ function History({ builds, org, project }: { builds: PrBuild[]; org: string; pro
       </ResizablePanel>
       <ResizableHandle aria-label="Resize the run list" />
       <ResizablePanel className="flex flex-col">
-        <Detail picked={pickedNode(builds, picked)} org={org} project={project} />
+        <Detail key={picked} picked={pickedNode(builds, picked)} org={org} project={project} />
       </ResizablePanel>
     </ResizablePanelGroup>
   );
