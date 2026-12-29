@@ -228,9 +228,20 @@ export function FilterMenu({
     const onDown = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
+    // A refresh can remove the option that had the focus: it drops to the
+    // page, where the box's own Escape never hears it.
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || document.activeElement !== document.body) return;
+      setOpen(false);
+      button.current?.focus();
+    };
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [open]);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, button]);
 
   return (
     <div

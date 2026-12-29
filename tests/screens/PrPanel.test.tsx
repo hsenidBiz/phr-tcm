@@ -1505,3 +1505,45 @@ test.each([
     vi.useRealTimers();
   }
 });
+
+test("a poll that could not read the stages keeps them, and polling goes on until they are read", async () => {
+  const stage = (state: string) => [{ name: "Package", state, result: state === "completed" ? "succeeded" : "", started: "", finished: "", jobs: [] }];
+  const answers = [
+    { status: "inProgress", stages: stage("inProgress") },
+    { status: "inProgress", stages: [] },
+    { status: "completed", stages: [] },
+    { status: "completed", stages: stage("completed") },
+  ];
+  let asked = 0;
+  mockIPC((cmd) => {
+    if (cmd === "pr_overview") return { awaiting: [pr(42)], mine: [] };
+    if (cmd === "list_repos") return [];
+    if (cmd === "pr_work_items") return [];
+    if (cmd === "pr_pipeline") {
+      const a = answers[Math.min(asked, answers.length - 1)];
+      asked += 1;
+      return [
+        { id: 901, name: "HRM", number: "1", result: a.status === "completed" ? "succeeded" : "", is_validation: false, started: "", finished: "", web_url: "", deployments: [], ...a },
+      ];
+    }
+  });
+  renderPanel();
+  fireEvent.click((await screen.findByText("!42")).closest("[aria-expanded]")!);
+  const history = await screen.findByRole("button", { name: "View history" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(history);
+    const has = () => screen.getAllByRole("treeitem").some((r) => r.getAttribute("aria-expanded") !== null);
+    expect(has()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(15_500));
+    expect(asked).toBe(2);
+    expect(has()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(asked).toBe(3);
+    expect(has()).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(asked).toBe(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -48,7 +48,9 @@ export const LogPane = memo(function LogPane({
     queryKey: ["build-log", org, project, buildId, logId],
     // `final`: asked for after the step had ended, so it is the whole log.
     queryFn: async () => ({ final: finished, text: await unwrap(commands.buildLog(org, project, buildId, logId)) }),
-    refetchInterval: live ? 5000 : false,
+    // A last read that failed is tried again; the pane still shows half a log.
+    refetchInterval: ({ state }) =>
+      live ? 5000 : state.status === "error" && state.data?.final === false ? 15_000 : false,
     staleTime: (query) => (query.state.data?.final ? Infinity : 0),
     retry: false,
   });

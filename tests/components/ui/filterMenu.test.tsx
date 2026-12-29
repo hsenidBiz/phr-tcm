@@ -131,3 +131,13 @@ test("Escape in the search box closes and returns to the button", () => {
   expect(button()).toHaveAttribute("aria-expanded", "false");
   expect(document.activeElement).toBe(button());
 });
+
+test("Escape still closes when the focused option was taken away by a refresh", () => {
+  render(<Host />);
+  fireEvent.click(button());
+  (document.activeElement as HTMLElement).blur();
+  expect(document.body).toHaveFocus();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(button()).toHaveAttribute("aria-expanded", "false");
+  expect(button()).toHaveFocus();
+});

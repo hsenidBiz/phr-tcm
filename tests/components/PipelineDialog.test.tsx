@@ -439,3 +439,20 @@ test("a double-click returns to 32 percent whatever was remembered", () => {
   expect(line()).toHaveAttribute("aria-valuenow", "32");
   expect(localStorage.getItem(SPLIT_KEY)).toBe("32");
 });
+
+test("the last read of a finished log is tried again when it fails", async () => {
+  vi.useFakeTimers();
+  let answer: () => string = () => "half";
+  const { refresh } = show(going(), () => answer());
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText("half")).toBeInTheDocument();
+  answer = () => {
+    throw { kind: "Http", detail: { status: 500, body: "" } };
+  };
+  refresh(done());
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(screen.getByText("The log could not be refreshed.")).toBeInTheDocument();
+  answer = () => "whole";
+  await act(() => vi.advanceTimersByTimeAsync(16_000));
+  expect(screen.getByText("whole")).toBeInTheDocument();
+});

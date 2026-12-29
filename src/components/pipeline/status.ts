@@ -108,3 +108,21 @@ export function splitStamp(line: string): [string, string] {
   if (/[\n\r\u2028\u2029]/.test(text)) return ["", line];
   return [m[0], text];
 }
+
+/** The new runs, with the stages known before for a run whose stages were not
+ * read this time: a failed read comes back as none, and must not empty the
+ * window someone is reading. */
+export function keepStages(before: PrBuild[] | undefined, now: PrBuild[]): PrBuild[] {
+  const known = new Map(before?.map((b) => [b.id, b.stages]));
+  return now.map((b) => (b.stages.length === 0 && known.get(b.id)?.length ? { ...b, stages: known.get(b.id)! } : b));
+}
+
+/** True while a run is going, or has ended with stages kept from when it was. */
+export function stillMoving(b: PrBuild): boolean {
+  return b.status !== "completed" || b.stages.some((s) => s.state === "inProgress");
+}
+
+/** True when every run is over and its stages were read, so nothing changes. */
+export function settled(builds: PrBuild[]): boolean {
+  return builds.length > 0 && builds.every((b) => b.status === "completed" && (b.stages.length > 0 || b.result === "canceled"));
+}
