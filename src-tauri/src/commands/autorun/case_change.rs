@@ -9,19 +9,27 @@ use futures::stream::{self, StreamExt};
 
 use super::*;
 use crate::ado::{AdoClient, READ_CONCURRENCY};
-use crate::autorun::case_change::{self, CaseChange, CaseNow, WrittenFor};
+use crate::autorun::case_change::{self, CaseChange, CaseChanges, CaseNow, WrittenFor};
+use crate::autorun::seen_check::legacy_scripts_count;
 use crate::autorun::{store, CaseScript};
 use crate::commands::run_environment::{change_shown, environment_shown};
 
 /// How long a read the person or a run is waiting on may take.
 const READ_WITHIN: Duration = Duration::from_secs(10);
+/// How long one ask for the list's changes goes on reading older scripts.
+const FILL_WITHIN: Duration = Duration::from_secs(10);
 
-/// The case's saved script, unless it cannot be read or is another
-/// organization's (its work item ids are not this one's).
-pub(crate) fn script_here(root: &Path, organization: &str, case_id: i32) -> Option<CaseScript> {
+/// The case's saved script, unless it cannot be read or is not this
+/// organization's (its work item ids would not be this one's). One saved
+/// before scripts were stamped is this one's only when `legacy` says such
+/// scripts count here (`seen_check::legacy_scripts_count`).
+pub(crate) fn script_here(root: &Path, organization: &str, legacy: bool, case_id: i32) -> Option<CaseScript> {
     let script = store::load_script(root, case_id).ok().flatten()?;
-    let elsewhere = script.organization.as_deref().is_some_and(|o| !o.eq_ignore_ascii_case(organization.trim()));
-    (!elsewhere).then_some(script)
+    let here = match &script.organization {
+        Some(o) => o.eq_ignore_ascii_case(organization.trim()),
+        None => legacy,
+    };
+    here.then_some(script)
 }
 
 /// What a script written at `as_of` was written for: the case as it read
@@ -53,13 +61,29 @@ pub async fn case_changes_at(
     client: Option<&AdoClient>,
     root: &Path,
     organization: &str,
+    project: &str,
     cases: &[CaseNow],
     preconditions_ref: Option<&str>,
-) -> Vec<CaseChange> {
+) -> CaseChanges {
+    case_changes_within(client, root, organization, project, cases, preconditions_ref, FILL_WITHIN).await
+}
+
+/// [`case_changes_at`], reading older scripts for no longer than `within`.
+pub async fn case_changes_within(
+    client: Option<&AdoClient>,
+    root: &Path,
+    organization: &str,
+    project: &str,
+    cases: &[CaseNow],
+    preconditions_ref: Option<&str>,
+    within: Duration,
+) -> CaseChanges {
+    let legacy = legacy_scripts_count(root, organization, project);
+    let mut more = false;
     let mut written: Vec<(&CaseNow, Option<WrittenFor>)> = Vec::new();
     let mut unread: Vec<(usize, i32, String)> = Vec::new();
     for case in cases {
-        let Some(script) = script_here(root, organization, case.id) else { continue };
+        let Some(script) = script_here(root, organization, legacy, case.id) else { continue };
         let known = script.written_for.as_ref().is_some_and(|w| w.known().is_some());
         if !known {
             if let Some(as_of) = script.written_for.as_ref().map(|w| w.as_of.clone()).or(script.saved_at) {
@@ -76,20 +100,38 @@ pub async fn case_changes_at(
                 (at, id, written_as_of(client, organization, id, as_of, preconditions_ref).await)
             })
             .collect();
-        let mut reads = stream::iter(reads).buffered(READ_CONCURRENCY);
-        while let Some((at, id, filled)) = reads.next().await {
+        let mut left = reads.len();
+        let mut filled_any = false;
+        let deadline = tokio::time::Instant::now() + within;
+        // Unordered, so a read that answered is not lost behind a slow one.
+        let mut reads = stream::iter(reads).buffer_unordered(READ_CONCURRENCY);
+        while let Ok(Some((at, id, filled))) = tokio::time::timeout_at(deadline, reads.next()).await {
+            left -= 1;
             let Some(filled) = filled else { continue };
             // Refused once another environment is active.
             match store::set_written_for(root, id, filled.clone(), true) {
-                Ok(true) => written[at].1 = Some(filled),
+                Ok(true) => {
+                    written[at].1 = Some(filled);
+                    filled_any = true;
+                }
                 Ok(false) => {}
                 Err(e) => crate::applog::warn(format!(
                     "Auto Test: case {id}'s script could not be told what it was written for: {e}"
                 )),
             }
         }
+        // Only when this pass filled something: reads that keep failing must
+        // never be asked for round and round.
+        more = left > 0 && filled_any;
     }
-    written.into_iter().filter_map(|(case, w)| case_change::change(&w?, case)).collect()
+    let mut found = CaseChanges { more, ..Default::default() };
+    for (case, w) in written {
+        match w.filter(|w| w.known().is_some()) {
+            Some(w) => found.changes.extend(case_change::change(&w, case)),
+            None => found.unread.push(case.id),
+        }
+    }
+    found
 }
 
 /// `change` with the old wording, read as of when the script was written and
@@ -120,10 +162,12 @@ pub async fn old_words_at(
     client: Option<&AdoClient>,
     root: &Path,
     organization: &str,
+    project: &str,
     case: &CaseNow,
     preconditions_ref: Option<&str>,
 ) -> Option<CaseChange> {
-    let written = script_here(root, organization, case.id)?.written_for?;
+    let legacy = legacy_scripts_count(root, organization, project);
+    let written = script_here(root, organization, legacy, case.id)?.written_for?;
     let change = case_change::change(&written, case)?;
     Some(match client {
         Some(client) => with_words_from_then(client, organization, &written, change, preconditions_ref).await,
@@ -149,12 +193,14 @@ pub async fn changed_cases_at(
     client: &AdoClient,
     root: &Path,
     organization: &str,
+    project: &str,
     case_ids: &[i32],
     preconditions_ref: Option<&str>,
 ) -> Vec<i32> {
+    let legacy = legacy_scripts_count(root, organization, project);
     let written: Vec<(i32, WrittenFor)> = case_ids
         .iter()
-        .filter_map(|&id| Some((id, script_here(root, organization, id)?.written_for?)))
+        .filter_map(|&id| Some((id, script_here(root, organization, legacy, id)?.written_for?)))
         .filter(|(_, w)| w.known().is_some())
         .collect();
     let ids: Vec<i32> = written.iter().map(|(id, _)| *id).collect();
@@ -200,12 +246,12 @@ pub async fn auto_run_case_changes(
     cases: Vec<CaseNow>,
     preconditions_ref: Option<String>,
     environment: String,
-) -> Result<Vec<CaseChange>, String> {
-    let _ = project;
+) -> Result<CaseChanges, String> {
     let root = root(&app)?;
     environment_shown(&root, &environment)?;
     let client = client(&app).await;
-    Ok(case_changes_at(client.as_ref(), &root, &organization, &cases, preconditions_ref.as_deref()).await)
+    let preconditions_ref = preconditions_ref.as_deref();
+    Ok(case_changes_at(client.as_ref(), &root, &organization, &project, &cases, preconditions_ref).await)
 }
 
 /// One case's change with its old wording, asked for when a person opens it.
@@ -220,11 +266,11 @@ pub async fn auto_run_case_old_words(
     preconditions_ref: Option<String>,
     environment: String,
 ) -> Result<Option<CaseChange>, String> {
-    let _ = project;
     let root = root(&app)?;
     environment_shown(&root, &environment)?;
     let client = client(&app).await;
-    Ok(old_words_at(client.as_ref(), &root, &organization, &test_case, preconditions_ref.as_deref()).await)
+    let preconditions_ref = preconditions_ref.as_deref();
+    Ok(old_words_at(client.as_ref(), &root, &organization, &project, &test_case, preconditions_ref).await)
 }
 
 #[tauri::command(async)]
@@ -252,9 +298,8 @@ pub async fn auto_run_changed_cases(
     preconditions_ref: Option<String>,
     environment: String,
 ) -> Result<Vec<i32>, String> {
-    let _ = project;
     let root = root(&app)?;
     environment_shown(&root, &environment)?;
     let Some(client) = client(&app).await else { return Ok(Vec::new()) };
-    Ok(changed_cases_at(&client, &root, &organization, &case_ids, preconditions_ref.as_deref()).await)
+    Ok(changed_cases_at(&client, &root, &organization, &project, &case_ids, preconditions_ref.as_deref()).await)
 }

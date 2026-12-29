@@ -355,6 +355,7 @@ pub async fn auto_run_replay(
             &client,
             &root,
             &organization,
+            &project,
             &selected,
             preconditions_ref.as_deref(),
         )

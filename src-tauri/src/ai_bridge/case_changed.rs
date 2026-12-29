@@ -10,6 +10,7 @@ use futures::stream::{self, StreamExt};
 use super::*;
 use crate::ado::{AdoClient, TestCaseFull, READ_CONCURRENCY};
 use crate::autorun::case_change::{self, CaseChange, CaseNow, WrittenFor};
+use crate::autorun::seen_check::legacy_scripts_count;
 use crate::commands::autorun::{script_here, with_words_from_then};
 
 /// How long an answer may wait on each read made for this.
@@ -17,16 +18,17 @@ const READ_WITHIN: Duration = Duration::from_secs(10);
 
 /// What `case_id`'s script keeps of its case, when there is something to
 /// compare with.
-fn known_record(root: &Path, organization: &str, case_id: i32) -> Option<WrittenFor> {
-    script_here(root, organization, case_id)?.written_for.filter(|w| w.known().is_some())
+fn known_record(root: &Path, ctx: &BridgeContext, legacy: bool, case_id: i32) -> Option<WrittenFor> {
+    script_here(root, &ctx.org, legacy, case_id)?.written_for.filter(|w| w.known().is_some())
 }
 
 /// What changed in each of `case_ids` since its script was written, with the
 /// old wording where it can be read. Nothing when signed out.
 async fn changes(ctx: &BridgeContext, client: Option<&AdoClient>, root: &Path, case_ids: &[i32]) -> Vec<CaseChange> {
     let Some(client) = client else { return Vec::new() };
+    let legacy = legacy_scripts_count(root, &ctx.org, &ctx.project);
     let written: Vec<(i32, WrittenFor)> =
-        case_ids.iter().filter_map(|&id| Some((id, known_record(root, &ctx.org, id)?))).collect();
+        case_ids.iter().filter_map(|&id| Some((id, known_record(root, ctx, legacy, id)?))).collect();
     if written.is_empty() {
         return Vec::new();
     }
@@ -95,9 +97,10 @@ pub(crate) fn mark_changed_records(ctx: &BridgeContext, cases: &[TestCaseFull], 
         return;
     }
     let (Ok(root), Some(records)) = (autorun_root(), page["test_cases"].as_array_mut()) else { return };
+    let legacy = legacy_scripts_count(&root, &ctx.org, &ctx.project);
     for record in records {
         let Some(case) = cases.iter().find(|c| record["id"].as_i64() == Some(i64::from(c.id))) else { continue };
-        let Some(written) = known_record(&root, &ctx.org, case.id) else { continue };
+        let Some(written) = known_record(&root, ctx, legacy, case.id) else { continue };
         let now = CaseNow::from_case(case, ctx.preconditions_ref.is_some());
         if let Some(change) = case_change::change(&written, &now) {
             record["script_case_changed"] = serde_json::json!(case_change::names(&change));

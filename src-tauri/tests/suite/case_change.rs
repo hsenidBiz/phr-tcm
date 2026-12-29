@@ -10,7 +10,7 @@ use v2_lib::autorun::store::{load_script, save_script, save_scripts_atomically, 
 use v2_lib::autorun::{env_copy, store, CaseScript};
 use v2_lib::environments::{self, Environment};
 use v2_lib::commands::autorun::{
-    case_changes_at, changed_cases_at, old_words_at, save_script_from_editor, save_script_from_editor_for,
+    case_changes_at, case_changes_within, changed_cases_at, old_words_at, save_script_from_editor, save_script_from_editor_for,
     still_fits_at,
 };
 use v2_lib::steps_xml::Step;
@@ -498,15 +498,15 @@ async fn an_older_script_is_asked_for_once_as_of_its_save() {
     let cases = [now_case(7, "After")];
     let c = client(&server);
     for _ in 0..2 {
-        let found = case_changes_at(Some(&c), dir.path(), "org", &cases, None).await;
+        let found = case_changes_at(Some(&c), dir.path(), "org", "proj", &cases, None).await.changes;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].steps[0].was, None, "the list never fetches old wording");
     }
     assert_eq!(as_of_reads(&server).await, 1);
     // Signed out, what is known is still compared.
-    assert_eq!(case_changes_at(None, dir.path(), "org", &cases, None).await.len(), 1);
+    assert_eq!(case_changes_at(None, dir.path(), "org", "proj", &cases, None).await.changes.len(), 1);
     // Another organization's script is left alone.
-    assert!(case_changes_at(None, dir.path(), "elsewhere", &cases, None).await.is_empty());
+    assert!(case_changes_at(None, dir.path(), "elsewhere", "proj", &cases, None).await.changes.is_empty());
 }
 
 #[tokio::test]
@@ -516,8 +516,8 @@ async fn another_hash_version_is_filled_again() {
     let dir = tempfile::tempdir().unwrap();
     let stale = WrittenFor { version: HASH_VERSION + 1, ..written(&abc()) };
     save_script(dir.path(), &CaseScript { written_for: Some(stale), saved_at: Some(LATER.into()), ..older(7) }).unwrap();
-    let found = case_changes_at(Some(&client(&server)), dir.path(), "org", &[now_case(7, "Before")], None).await;
-    assert!(found.is_empty());
+    let found = case_changes_at(Some(&client(&server)), dir.path(), "org", "proj", &[now_case(7, "Before")], None).await;
+    assert!(found.changes.is_empty());
     let kept = on_disk(dir.path(), 7).written_for.unwrap();
     assert_eq!((kept.version, kept.as_of.as_str()), (HASH_VERSION, THEN));
 }
@@ -533,8 +533,10 @@ async fn one_unreadable_case_leaves_the_others_filled() {
         save_script(dir.path(), &older(id)).unwrap();
     }
     let cases = [now_case(7, "After"), now_case(8, "After"), now_case(9, "After")];
-    let found = case_changes_at(Some(&client(&server)), dir.path(), "org", &cases, None).await;
-    assert_eq!(found.iter().map(|c| c.case_id).collect::<Vec<_>>(), [7, 9]);
+    let found = case_changes_at(Some(&client(&server)), dir.path(), "org", "proj", &cases, None).await;
+    assert_eq!(found.unread, [8]);
+    assert!(!found.more);
+    assert_eq!(found.changes.iter().map(|c| c.case_id).collect::<Vec<_>>(), [7, 9]);
     assert_eq!(on_disk(dir.path(), 8).written_for, None);
 }
 
@@ -551,8 +553,8 @@ async fn a_failed_read_is_tried_again_next_time() {
     save_script(dir.path(), &older(7)).unwrap();
     let c = client(&server);
     let cases = [now_case(7, "After")];
-    assert!(case_changes_at(Some(&c), dir.path(), "org", &cases, None).await.is_empty());
-    assert_eq!(case_changes_at(Some(&c), dir.path(), "org", &cases, None).await.len(), 1);
+    assert!(case_changes_at(Some(&c), dir.path(), "org", "proj", &cases, None).await.changes.is_empty());
+    assert_eq!(case_changes_at(Some(&c), dir.path(), "org", "proj", &cases, None).await.changes.len(), 1);
 }
 
 #[tokio::test]
@@ -567,15 +569,15 @@ async fn old_words_are_read_as_of_the_save_and_left_out_when_the_read_fails() {
     save_script(dir.path(), &s).unwrap();
     let now = CaseNow { preconditions: Some("Signed in".into()), ..now_case(7, "After") };
     let c = client(&server);
-    let found = old_words_at(Some(&c), dir.path(), "org", &now, Some(PREC)).await.unwrap();
+    let found = old_words_at(Some(&c), dir.path(), "org", "proj", &now, Some(PREC)).await.unwrap();
     assert_eq!(found.steps[0].was.as_ref().unwrap().expected, "Before");
     assert_eq!(found.preconditions.unwrap().was.as_deref(), Some("Signed out"));
-    let without = old_words_at(None, dir.path(), "org", &now, Some(PREC)).await.unwrap();
+    let without = old_words_at(None, dir.path(), "org", "proj", &now, Some(PREC)).await.unwrap();
     assert_eq!(without.steps[0].was, None);
     let gone = MockServer::start().await;
-    let failed = old_words_at(Some(&client(&gone)), dir.path(), "org", &now, Some(PREC)).await.unwrap();
+    let failed = old_words_at(Some(&client(&gone)), dir.path(), "org", "proj", &now, Some(PREC)).await.unwrap();
     assert_eq!(failed, without);
-    assert_eq!(old_words_at(Some(&c), dir.path(), "org", &then, Some(PREC)).await, None);
+    assert_eq!(old_words_at(Some(&c), dir.path(), "org", "proj", &then, Some(PREC)).await, None);
 }
 
 #[tokio::test]
@@ -587,7 +589,7 @@ async fn changed_cases_answers_empty_when_the_read_fails() {
     }
     let failing = MockServer::start().await;
     Mock::given(method("GET")).respond_with(ResponseTemplate::new(403)).mount(&failing).await;
-    assert!(changed_cases_at(&client(&failing), dir.path(), "org", &[7, 8, 9], None).await.is_empty());
+    assert!(changed_cases_at(&client(&failing), dir.path(), "org", "proj", &[7, 8, 9], None).await.is_empty());
 
     let server = MockServer::start().await;
     let mut body = row(7, "After");
@@ -598,7 +600,7 @@ async fn changed_cases_answers_empty_when_the_read_fails() {
         .respond_with(ResponseTemplate::new(200).set_body_json(body))
         .mount(&server)
         .await;
-    assert_eq!(changed_cases_at(&client(&server), dir.path(), "org", &[7, 8, 9], None).await, [7]);
+    assert_eq!(changed_cases_at(&client(&server), dir.path(), "org", "proj", &[7, 8, 9], None).await, [7]);
 }
 
 #[test]
@@ -654,4 +656,77 @@ async fn an_old_reading_without_a_format_or_tags_is_read_as_markdown() {
         assert_eq!(read(row_with(value, None)).await.preconditions, shown, "{value}");
     }
     assert_eq!(read(row_with("Q&A; R&D\n**bold**", None)).await.preconditions, "Q&A; R&D\n**bold**");
+}
+
+#[tokio::test]
+async fn cases_that_could_not_be_compared_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    // Unread and signed out; no time to read from; compared.
+    save_script(dir.path(), &older(7)).unwrap();
+    save_script(dir.path(), &CaseScript { saved_at: None, ..older(8) }).unwrap();
+    save_script(dir.path(), &CaseScript { written_for: Some(written(&abc())), ..older(9) }).unwrap();
+    let cases = [now_case(7, "A"), now_case(8, "A"), now_case(9, "A"), now_case(10, "A")];
+    let found = case_changes_at(None, dir.path(), "org", "proj", &cases, None).await;
+    assert_eq!(found.unread, [7, 8], "a case with no script is not one that could not be compared");
+    assert_eq!(found.changes.iter().map(|c| c.case_id).collect::<Vec<_>>(), [9]);
+    assert!(!found.more);
+}
+
+#[tokio::test]
+async fn older_scripts_are_read_for_a_while_and_the_rest_left_for_the_next_ask() {
+    let server = MockServer::start().await;
+    answer_as_of(&server, 7, ResponseTemplate::new(200).set_body_json(row(7, "Before"))).await;
+    let slow = ResponseTemplate::new(200).set_body_json(row(8, "Before")).set_delay(std::time::Duration::from_secs(30));
+    answer_as_of(&server, 8, slow).await;
+    let dir = tempfile::tempdir().unwrap();
+    for id in [8, 7] {
+        save_script(dir.path(), &older(id)).unwrap();
+    }
+    let cases = [now_case(8, "After"), now_case(7, "After")];
+    let c = client(&server);
+    let ask = || case_changes_within(Some(&c), dir.path(), "org", "proj", &cases, None, std::time::Duration::from_secs(2));
+    // The one that answered is kept though it was asked for after the slow one.
+    let first = ask().await;
+    assert_eq!(first.changes.iter().map(|c| c.case_id).collect::<Vec<_>>(), [7]);
+    assert_eq!((first.unread, first.more), (vec![8], true));
+    // Nothing more was filled, so there is no asking again.
+    let second = ask().await;
+    assert_eq!((second.unread, second.more), (vec![8], false));
+}
+
+#[tokio::test]
+async fn an_unstamped_script_of_another_organization_is_left_alone() {
+    let server = MockServer::start().await;
+    answer_as_of(&server, 7, ResponseTemplate::new(200).set_body_json(row(7, "Before"))).await;
+    let dir = tempfile::tempdir().unwrap();
+    let unstamped = CaseScript { organization: None, project: None, ..older(7) };
+    save_script(dir.path(), &unstamped).unwrap();
+    let cases = [now_case(7, "After")];
+    let c = client(&server);
+    let found = case_changes_at(Some(&c), dir.path(), "org", "proj", &cases, None).await;
+    assert_eq!(found, Default::default());
+    assert!(changed_cases_at(&c, dir.path(), "org", "proj", &[7], None).await.is_empty());
+    assert_eq!(as_of_reads(&server).await, 0);
+    assert_eq!(on_disk(dir.path(), 7), unstamped);
+    // Known hashes make no claim either.
+    save_script(dir.path(), &CaseScript { written_for: Some(written(&abc())), ..unstamped.clone() }).unwrap();
+    assert!(case_changes_at(None, dir.path(), "org", "proj", &cases, None).await.changes.is_empty());
+    assert_eq!(old_words_at(None, dir.path(), "org", "proj", &cases[0], None).await, None);
+    // With this the only project that has areas, it can belong to no other.
+    let link = v2_lib::browser::locator::LocatorStep { text: Some("Cycles".into()), ..Default::default() };
+    let area = v2_lib::autorun::nav::ModulePath {
+        area: "Cycles".into(),
+        module: "Cycles".into(),
+        clicks: vec![v2_lib::browser::locator::Target::One(link)],
+        arrived: "/cycles".into(),
+        recorded: THEN.into(),
+        start: String::new(),
+        made_by: v2_lib::autorun::nav::MadeBy::Person,
+        repaired_by_assistant: None,
+        preferences: Default::default(),
+        mode: None,
+        variants: Vec::new(),
+    };
+    v2_lib::autorun::nav::put_path(dir.path(), "org", "proj", area).unwrap();
+    assert_eq!(case_changes_at(None, dir.path(), "org", "proj", &cases, None).await.changes.len(), 1);
 }

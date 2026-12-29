@@ -7,7 +7,7 @@ use v2_lib::ai_bridge::BridgeContext;
 use v2_lib::autorun::case_change::{CaseNow, WrittenFor};
 use v2_lib::autorun::store::{load_script, save_run, save_script, set_root};
 use v2_lib::autorun::{CaseScript, LocalRun};
-use v2_lib::commands::autorun::case_changes_at;
+use v2_lib::commands::autorun::{case_changes_at, still_fits_at};
 use v2_lib::steps_xml::{build_steps_xml, Step};
 use wiremock::matchers::{method, path, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -245,7 +245,7 @@ async fn a_repair_of_an_older_script_is_judged_against_the_case_it_was_written_f
     let written = kept(dir.path());
     assert_eq!(written.as_of, OLD_SAVE);
     let now = case_now(&[2, 5], "Signed out");
-    let found = case_changes_at(None, dir.path(), "acme", &[now], Some(PREC)).await;
+    let found = case_changes_at(None, dir.path(), "acme", "Web", &[now], Some(PREC)).await.changes;
     assert_eq!(found[0].steps.iter().map(|s| s.step).collect::<Vec<_>>(), [5]);
 }
 
@@ -312,6 +312,45 @@ async fn a_script_sent_back_with_case_changed_is_saved_without_it() {
     let file = std::fs::read_to_string(dir.path().join("scripts").join("case-7.json")).unwrap();
     assert!(!file.contains("case_changed"), "{file}");
     assert_eq!(kept(dir.path()), before);
+}
+
+/// Azure DevOps answering today's case with `reworded`, after the person has
+/// pressed Script still fits on the script: a press that lands mid-save.
+async fn press_still_fits_during_the_next_read(server: &MockServer, root: &std::path::Path, reworded: &'static [usize]) {
+    server.reset().await;
+    let root = root.to_path_buf();
+    Mock::given(method("GET"))
+        .respond_with(move |_: &wiremock::Request| {
+            still_fits_at(&root, &case_now(reworded, "Signed out")).unwrap();
+            answer(reworded, "Signed out")
+        })
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn a_script_still_fits_pressed_during_a_save_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let _root = crate::serial::autorun();
+    let (server, client) = written_then_edited(dir.path(), &[2], "Signed out").await;
+    press_still_fits_during_the_next_read(&server, dir.path(), &[2]).await;
+    save(dir.path(), &client, &new_body()).await;
+    assert!(is_for(&kept(dir.path()), &[2], "Signed out"), "an unchanged re-send put the old record back");
+}
+
+#[tokio::test]
+async fn a_repair_is_refused_when_the_record_moved_while_it_was_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let _root = crate::serial::autorun();
+    let (server, client) = written_then_edited(dir.path(), &[2], "Signed out").await;
+    press_still_fits_during_the_next_read(&server, dir.path(), &[2]).await;
+    let body = repair(&[3]).to_string();
+    see_scripts(dir.path(), "acme", "Web", &body);
+    let (status, out) = route(&ctx(), Some(&client), "POST", "/autorun-script", &body, "1.0.0").await;
+    assert_eq!(status, 409, "{out}");
+    assert!(out.starts_with("case 7 changed while this save was checked"), "{out}");
+    assert_eq!(stored(dir.path()).repairs, 0, "nothing was written");
+    assert!(is_for(&kept(dir.path()), &[2], "Signed out"));
 }
 
 fn failed_run() -> LocalRun {

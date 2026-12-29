@@ -196,14 +196,15 @@ export default function AutoRun({
   // written. Asked only once the field preferences are known: until then
   // there is no telling whether the project has a prerequisites field.
   const fieldsKnown = loadFieldPrefs(org, project) !== null;
-  const caseChanges = useCaseChanges({
+  const { changes: caseChanges, compared } = useCaseChanges({
     org,
     project,
     scope: sKey,
     cases: (cases.data ?? []).filter((_, i) => scripts[i]),
     casesUpdatedAt: cases.dataUpdatedAt,
     preconditionsRef: prefs.preconditionsRef,
-    ready: scriptsRead && fieldsKnown,
+    // Never against cases about to be replaced, or a reading that failed.
+    ready: scriptsRead && fieldsKnown && !cases.isFetching && !cases.isError,
   });
 
   // Reported divergences: local data that changes under the app (an
@@ -1308,7 +1309,7 @@ export default function AutoRun({
               title={c.title}
               steps={c.steps}
               change={caseChanges.get(c.id)}
-              testCase={fieldsKnown ? caseNow(c, prefs.preconditionsRef) : undefined}
+              testCase={compared(c.id) ? caseNow(c, prefs.preconditionsRef) : undefined}
               preconditionsRef={prefs.preconditionsRef}
               org={org}
               project={project}

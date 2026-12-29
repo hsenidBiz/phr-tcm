@@ -6,8 +6,8 @@
 // text is untrusted and only ever drawn as text.
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useState, type ReactNode } from "react";
-import { commands, type CaseChange, type CaseNow_Deserialize, type Step, type StepChange, type WrittenStep } from "../../bindings";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { commands, type CaseChange, type CaseChanges, type CaseNow_Deserialize, type Step, type StepChange, type WrittenStep } from "../../bindings";
 import SharedStepLabel from "../../components/SharedStepLabel";
 import { Button } from "../../components/ui/button";
 import { IconStillFits } from "../../lib/actionIcons";
@@ -30,7 +30,9 @@ export function caseNow(
 
 /** What differs, by case id, for the listed cases that have a script. Empty
  * until the answer is in: the first one can take a while on older scripts,
- * and the list never waits for it. */
+ * and the list never waits for it. `compared` says whether the answer is in
+ * for this case as it is loaded now: only then may a save send it as what the
+ * script was written for, or a change the person never saw would be lost. */
 export function useCaseChanges({
   org,
   project,
@@ -47,9 +49,10 @@ export function useCaseChanges({
   cases: { id: number; steps: Step[]; preconditions?: string | null }[];
   casesUpdatedAt: number;
   preconditionsRef: string | null;
-  /** Preferences loaded and every script read. */
+  /** Preferences loaded, every script read, and the cases not being read
+   * again (nor their last reading failed). */
   ready: boolean;
-}): ReadonlyMap<number, CaseChange> {
+}): { changes: ReadonlyMap<number, CaseChange>; compared: (caseId: number) => boolean } {
   // The environment is not in the key: a switch resets every "autorun-" query
   // (lib/environments), which drops the old answer and the cases it came from.
   const changes = useQuery({
@@ -73,19 +76,31 @@ export function useCaseChanges({
         ? previous.state.data
         : undefined,
   });
+  // Older scripts are read a few seconds at a time: ask again while there are
+  // more. Each answer is asked about once, and a failed ask ends it.
+  const settled = changes.isSuccess && !changes.isFetching && !changes.isPlaceholderData;
+  const more = ready && settled && changes.data?.more === true;
+  const { refetch, dataUpdatedAt } = changes;
+  useEffect(() => {
+    if (more) void refetch();
+  }, [more, dataUpdatedAt, refetch]);
   // Only for cases that still have a script: a kept answer can name one whose
   // script has just been cleared.
   const scripted = cases.map((c) => c.id).join();
-  return useMemo(() => {
+  const found = useMemo(() => {
     const ids = new Set(scripted.split(",").map(Number));
-    return new Map((changes.data ?? []).filter((c) => ids.has(c.case_id)).map((c) => [c.case_id, c]));
+    return new Map((changes.data?.changes ?? []).filter((c) => ids.has(c.case_id)).map((c) => [c.case_id, c]));
   }, [changes.data, scripted]);
+  const answered = ready && settled ? changes.data : undefined;
+  return { changes: found, compared: (id) => !!answered && !answered.unread.includes(id) };
 }
 
 /** Takes one case's mark down at once, then asks again. */
 export async function forgetCaseChange(qc: QueryClient, caseId: number): Promise<void> {
   await qc.cancelQueries({ queryKey: [CHANGES_KEY] });
-  qc.setQueriesData<CaseChange[]>({ queryKey: [CHANGES_KEY] }, (old) => old?.filter((c) => c.case_id !== caseId));
+  qc.setQueriesData<CaseChanges>({ queryKey: [CHANGES_KEY] }, (old) =>
+    old && { ...old, changes: old.changes.filter((c) => c.case_id !== caseId) },
+  );
   void qc.invalidateQueries({ queryKey: [CHANGES_KEY] });
 }
 
@@ -232,7 +247,7 @@ export function CaseChangeList({
   return (
     <div role="group" aria-label={`Changes to the test case of #${testCase.id}`} className="space-y-1.5 text-xs">
       <p className="font-medium text-warning">{HEADING}</p>
-      <ul className="space-y-1">
+      <ul className="space-y-2">
         {list.map((e) => (
           <li key={e.title} className="min-w-0">
             <p className="text-text">{e.title}</p>

@@ -2,10 +2,12 @@
 // was written says so, lists what differs, and can be told the script still
 // fits. Rust does the comparing; here its answers are mocked.
 
+import { emit } from "@tauri-apps/api/event";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useAutoRunScriptsSync } from "../../../src/hooks/useAutoRunScriptsSync";
 import { setActiveEnvId } from "../../../src/lib/activeEnv";
 import { openRunSetup, resetBackgroundRun, startRun } from "../../../src/lib/backgroundRun";
 import { forgetEnvironmentData } from "../../../src/lib/environments";
@@ -61,6 +63,8 @@ const EDITED = {
   steps: [{ kind: "Changed", step: 2, was_step: null, was: null, now: step("Press Save", "Saved successfully is shown") }],
   preconditions: null,
 };
+/** What the list command answers. */
+const found = (changes: unknown[] = [EDITED], unread: number[] = [], more = false) => ({ changes, unread, more });
 /** The same, as the old words command answers it. */
 const EDITED_WITH_WORDS = {
   ...EDITED,
@@ -71,6 +75,7 @@ type Mock = {
   changes?: () => unknown;
   oldWords?: () => unknown;
   stillFits?: () => unknown;
+  cases?: () => unknown;
   mode?: "simple";
 };
 
@@ -78,16 +83,17 @@ function mockScreen(opts: Mock = {}) {
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
+    if (cmd === "pbi_test_cases_full" && opts.cases) return opts.cases();
     if (cmd === "get_app_settings" && opts.mode) return { autorun_mode: opts.mode };
     if (cmd === "list_test_case_fields") return [];
     if (cmd === "pbi_test_cases_full") return [caseRow(1, "Save a draft"), caseRow(2, "Discard a draft")];
     if (cmd === "auto_run_load_script") return { case_id: (args as { caseId: number }).caseId, title: "s", steps: STEPS };
     if (cmd === "auto_run_list_runs" || cmd === "auto_run_list_accounts") return [];
-    if (cmd === "auto_run_case_changes") return opts.changes ? opts.changes() : [EDITED];
+    if (cmd === "auto_run_case_changes") return opts.changes ? opts.changes() : found();
     if (cmd === "auto_run_case_old_words") return opts.oldWords ? opts.oldWords() : EDITED_WITH_WORDS;
     if (cmd === "auto_run_case_still_fits") return opts.stillFits ? opts.stillFits() : null;
     return null;
-  });
+  }, { shouldMockEvents: true });
   return { calls, named: (cmd: string) => calls.filter((c) => c.cmd === cmd) };
 }
 
@@ -170,7 +176,7 @@ test("added_removed_moved_and_prerequisites_read_plainly", async () => {
     ],
     preconditions: { was: null, now: "Signed in as an admin" },
   };
-  mockScreen({ changes: () => [change], oldWords: () => null });
+  mockScreen({ changes: () => found([change]), oldWords: () => null });
   renderScreen();
   await screen.findByTitle(HEADING);
   openCard(1);
@@ -199,7 +205,7 @@ test("script_still_fits_clears_the_badge", async () => {
   setActiveEnvId("qa");
   let changed: unknown[] = [EDITED];
   const m = mockScreen({
-    changes: () => changed,
+    changes: () => found(changed),
     stillFits: () => {
       changed = [];
       return null;
@@ -279,10 +285,123 @@ test("the_editor_lists_the_changes_and_sends_the_shown_case_on_save", async () =
   });
 });
 
+/** The two cases with step 1 of the first reading `action`. */
+const casesWith = (action: string) => [
+  { ...caseRow(1, "Save a draft"), steps: [{ action, expected: "Saved successfully is shown" }] },
+  caseRow(2, "Discard a draft"),
+];
+
+/** Opens case 1's script, saves it unchanged and answers what was sent as the case. */
+async function saveFromTheEditor(m: ReturnType<typeof mockScreen>) {
+  openCard(1);
+  fireEvent.click(await screen.findByRole("button", { name: "View script for #1" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save script" }));
+  await waitFor(() => expect(m.named("auto_run_save_script")).toHaveLength(1));
+  return m.named("auto_run_save_script")[0].args.testCase;
+}
+
+test("an_assistants_save_is_compared_with_the_case_read_again", async () => {
+  let action = "Open the page";
+  let release: (v: unknown) => void = () => {};
+  let hold = false;
+  const m = mockScreen({
+    cases: () => (hold ? new Promise((r) => (release = r)) : casesWith(action)),
+  });
+  const qc = renderScreen();
+  renderHook(() => useAutoRunScriptsSync(), {
+    wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+  });
+  await screen.findByTitle(HEADING);
+  openCard(1);
+  await changesGroup();
+  const before = m.named("auto_run_case_changes").length;
+
+  hold = true;
+  action = "Open the new page";
+  await act(async () => {
+    await emit("autorun-scripts-changed", { case_ids: [1] });
+  });
+  await waitFor(() => expect(m.named("pbi_test_cases_full")).toHaveLength(2));
+  // Nothing is compared while the cases are being read, and the badge stays.
+  expect(m.named("auto_run_case_changes")).toHaveLength(before);
+  expect(screen.getByRole("group", { name: "Changes to the test case of #1" })).toBeInTheDocument();
+
+  await act(async () => release(casesWith(action)));
+  await waitFor(() => expect(m.named("auto_run_case_changes").length).toBeGreaterThan(before));
+  for (const call of m.named("auto_run_case_changes").slice(before)) {
+    expect(call.args.cases[0].steps[0].action).toBe("Open the new page");
+  }
+  // The card stayed open.
+  expect(screen.getByRole("button", { name: "Hide details for #1" })).toBeInTheDocument();
+});
+
+test("a_failed_reading_of_the_cases_keeps_the_list_and_compares_nothing", async () => {
+  let fail = false;
+  const m = mockScreen({
+    cases: () => {
+      if (fail) throw { kind: "Network", message: "offline" };
+      return casesWith("Open the page");
+    },
+  });
+  const qc = renderScreen();
+  renderHook(() => useAutoRunScriptsSync(), {
+    wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+  });
+  await screen.findByTitle(HEADING);
+  const before = m.named("auto_run_case_changes").length;
+
+  fail = true;
+  await act(async () => {
+    await emit("autorun-scripts-changed", { case_ids: [] });
+  });
+  await waitFor(() => expect(m.named("pbi_test_cases_full")).toHaveLength(2));
+  await act(async () => {});
+  expect(screen.getByText("Save a draft")).toBeInTheDocument();
+  expect(screen.getByTitle(HEADING)).toBeInTheDocument();
+  expect(m.named("auto_run_case_changes")).toHaveLength(before);
+});
+
+test("a_save_before_the_comparison_answers_sends_no_case", async () => {
+  const m = mockScreen({ changes: () => new Promise(() => {}) });
+  renderScreen();
+  await waitFor(() => expect(m.named("auto_run_case_changes")).toHaveLength(1));
+  expect(await saveFromTheEditor(m)).toBeNull();
+});
+
+test("a_case_that_could_not_be_compared_sends_no_case", async () => {
+  const m = mockScreen({ changes: () => found([], [1]) });
+  renderScreen();
+  await waitFor(() => expect(m.named("auto_run_case_changes")).toHaveLength(1));
+  await act(async () => {});
+  expect(await saveFromTheEditor(m)).toBeNull();
+});
+
+test("more_older_scripts_are_asked_for_until_done", async () => {
+  let asked = 0;
+  let last: (v: unknown) => void = () => {};
+  const m = mockScreen({
+    changes: () => {
+      asked += 1;
+      if (asked === 1) return found([EDITED], [2], true);
+      return new Promise((r) => (last = r));
+    },
+  });
+  renderScreen();
+  await waitFor(() => expect(m.named("auto_run_case_changes")).toHaveLength(2));
+  // What was found so far stays up.
+  expect(screen.getByTitle(HEADING)).toBeInTheDocument();
+
+  await act(async () => last(found([EDITED, { ...EDITED, case_id: 2 }])));
+  await waitFor(() => expect(screen.getAllByTitle(HEADING)).toHaveLength(2));
+  await act(async () => {});
+  expect(m.named("auto_run_case_changes")).toHaveLength(2);
+});
+
 test("an_environment_switch_drops_the_old_answer", async () => {
   setActiveEnvId("qa");
   let first = true;
-  mockScreen({ changes: () => (first ? [EDITED] : new Promise(() => {})) });
+  mockScreen({ changes: () => (first ? found() : new Promise(() => {})) });
   const qc = renderScreen();
   await screen.findByTitle(HEADING);
 

@@ -82,6 +82,18 @@ pub struct CaseChange {
     pub preconditions: Option<TextChange>,
 }
 
+/// What comparing a list of cases with their scripts found.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, specta::Type)]
+pub struct CaseChanges {
+    pub changes: Vec<CaseChange>,
+    /// Cases with a script here that could not be compared: nothing is known
+    /// of them, changed or not.
+    pub unread: Vec<i32>,
+    /// Older scripts are still to be read and reading them is getting
+    /// somewhere: ask again.
+    pub more: bool,
+}
+
 /// A step's words through `steps_xml::plain_texts`' route. Bold, italic and
 /// underline are taken out first: that route turns every tag into a space,
 /// which would make bolding the word before a full stop look like an edit.

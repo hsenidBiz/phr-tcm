@@ -929,7 +929,7 @@ export const commands = {
 	preconditions: string | null,
 } | null, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_script", { organization, project, script, testCase, environment })),
 	/**  What the case list shows as changed. Older scripts are filled on the way. */
-	autoRunCaseChanges: (organization: string, project: string, cases: CaseNow_Deserialize[], preconditionsRef: string | null, environment: string) => typedError<CaseChange[], string>(__TAURI_INVOKE("auto_run_case_changes", { organization, project, cases, preconditionsRef, environment })),
+	autoRunCaseChanges: (organization: string, project: string, cases: CaseNow_Deserialize[], preconditionsRef: string | null, environment: string) => typedError<CaseChanges, string>(__TAURI_INVOKE("auto_run_case_changes", { organization, project, cases, preconditionsRef, environment })),
 	/**  One case's change with its old wording, asked for when a person opens it. */
 	autoRunCaseOldWords: (organization: string, project: string, testCase: CaseNow_Deserialize, preconditionsRef: string | null, environment: string) => typedError<{
 	case_id: number,
@@ -4083,6 +4083,21 @@ export type CaseChange = {
 	case_id: number,
 	steps: StepChange[],
 	preconditions: TextChange | null,
+};
+
+/**  What comparing a list of cases with their scripts found. */
+export type CaseChanges = {
+	changes: CaseChange[],
+	/**
+	 *  Cases with a script here that could not be compared: nothing is known
+	 *  of them, changed or not.
+	 */
+	unread: number[],
+	/**
+	 *  Older scripts are still to be read and reading them is getting
+	 *  somewhere: ask again.
+	 */
+	more: boolean,
 };
 
 /**

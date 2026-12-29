@@ -707,6 +707,27 @@ pub fn save_scripts_checked(
     scripts: &[CaseScript],
     read: &[(i32, Option<String>)],
 ) -> Result<(), SaveScriptsError> {
+    save_scripts_settled(root, scripts, read, &[])
+}
+
+/// What a bundle save does with what a script on disk keeps of its case,
+/// which [`script_version`] leaves out and may have moved since the gates read
+/// it: "Script still fits", or a fill.
+#[derive(Debug, Clone)]
+pub enum RecordRule {
+    /// Nothing of the script changes: what is on disk now stays.
+    Keep,
+    /// A repair worked from this record: refused when it is no longer there.
+    Unmoved(Option<WrittenFor>),
+}
+
+/// [`save_scripts_checked`], settling each named case's record under the same lock.
+pub fn save_scripts_settled(
+    root: &Path,
+    scripts: &[CaseScript],
+    read: &[(i32, Option<String>)],
+    records: &[(i32, RecordRule)],
+) -> Result<(), SaveScriptsError> {
     let held = scripts_lock();
     for (case_id, was) in read {
         let now = load_script(root, *case_id).map_err(|_| SaveScriptsError::Unreadable { case_id: *case_id })?;
@@ -714,7 +735,20 @@ pub fn save_scripts_checked(
             return Err(SaveScriptsError::Changed { case_id: *case_id, saved_at: now.and_then(|s| s.saved_at) });
         }
     }
-    write_scripts_held(&held, root, scripts)
+    let mut settled = scripts.to_vec();
+    for (case_id, rule) in records {
+        let Some(script) = settled.iter_mut().find(|s| s.case_id == *case_id) else { continue };
+        let now = load_script(root, *case_id).map_err(|_| SaveScriptsError::Unreadable { case_id: *case_id })?;
+        let Some(now) = now else { continue };
+        match rule {
+            RecordRule::Keep => script.written_for = now.written_for.or(script.written_for.take()),
+            RecordRule::Unmoved(was) if now.written_for != *was => {
+                return Err(SaveScriptsError::Changed { case_id: *case_id, saved_at: now.saved_at })
+            }
+            RecordRule::Unmoved(_) => {}
+        }
+    }
+    write_scripts_held(&held, root, &settled)
 }
 
 /// A token for one version of a script, to tell whether it changed between
