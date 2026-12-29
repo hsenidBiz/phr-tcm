@@ -2,12 +2,30 @@
 // here they are clutter around the text, so they go and the colour is kept.
 
 const ESC = String.fromCharCode(27);
+const BEL = String.fromCharCode(7);
 
-/** Any terminal control sequence, colour or not. */
-const SEQUENCE = new RegExp(`${ESC}\\[([0-9;:?<=>]*)[ -/]*([@-~])`, "g");
-/** A colour code whose escape character was lost on the way. */
-const BARE = /\[(\d{0,3}(?:;\d{1,3})*)(m)/g;
-const BARE_RESET = /\[0?m/;
+/** Any terminal sequence: a control one (its colour is read), a character
+ * set, or a title or link. */
+const SEQUENCE = new RegExp(
+  `${ESC}(?:\\[([0-9;:?<=>]*)([@-~])|[()][0-9A-Z]|\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\))`,
+  "g",
+);
+/** A colour code whose escape character was lost on the way. "[30m]" and
+ * "[30ms]" are a time in brackets, not a code. */
+const BARE = /\[(\d{1,3}(?:;\d{1,3})*)(m)(?![a-z]{0,4}\])/g;
+const COLOUR = /(?:^|;)(?:3[0-7]|9[0-7])$/;
+const RESET = /^(?:0|39)$/;
+
+/** Without the escape a code could be the text itself, so a line has to
+ * turn a colour on and later off again before any of it is removed. */
+function hasBareCodes(line: string): boolean {
+  let on = false;
+  for (const [, codes] of line.matchAll(BARE)) {
+    if (COLOUR.test(codes)) on = true;
+    else if (on && RESET.test(codes)) return true;
+  }
+  return false;
+}
 
 /** The app's colour for each terminal one; the greys keep the line's own. */
 const TONES: Record<number, string> = {
@@ -22,12 +40,15 @@ const TONES: Record<number, string> = {
 /** The colour after a code, given the one before it. */
 function toneAfter(codes: string, before: string): string {
   let tone = before;
-  for (const part of codes.split(/[;:]/)) {
-    const n = Number(part);
-    // A colour from the 256 or the full palette: no match among the app's.
-    if (n === 38) return "";
-    if (n === 48) return tone;
-    if (n === 0 || n === 39) tone = "";
+  const parts = codes.split(/[;:]/).map(Number);
+  for (let i = 0; i < parts.length; i++) {
+    const n = parts[i];
+    if (n === 38 || n === 48) {
+      // From the 256 or the full palette, whose numbers follow: no match
+      // among the app's colours, and a background is not the text's.
+      if (n === 38) tone = "";
+      i += parts[i + 1] === 5 ? 2 : 4;
+    } else if (n === 0 || n === 39) tone = "";
     else if ((n >= 30 && n <= 37) || (n >= 90 && n <= 97)) tone = TONES[n % 10] ?? "";
   }
   return tone;
@@ -37,9 +58,7 @@ function toneAfter(codes: string, before: string): string {
  * of its text had the same one. */
 export function readTerminalLine(line: string): { text: string; tone: string } {
   const escaped = line.includes(ESC);
-  // Without the escape, "[30m" could be the text itself; a reset on the
-  // same line says it is not.
-  if (!escaped && !BARE_RESET.test(line)) return { text: line, tone: "" };
+  if (!escaped && !hasBareCodes(line)) return { text: line, tone: "" };
   let text = "";
   let tone = "";
   let at = 0;
