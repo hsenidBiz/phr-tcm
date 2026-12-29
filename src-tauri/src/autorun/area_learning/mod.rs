@@ -24,19 +24,22 @@
 //! Each environment has its own folder and its own areas file, so a lesson
 //! is for the environment its route was read in and no other.
 
+mod put_back;
+mod search;
+mod walk;
+
+pub(super) use walk::walk;
+
 use super::area_memory::Place;
-use super::menu_setup::{
-    match_mode, match_mode_noting, match_preferences, match_preferences_noting, read_mode, read_preferences, ModeError,
-    Touched,
-};
-use super::nav::{self, Home, ModulePath, PathFailure, Route, Trip, TripFrom};
+use crate::autorun::menu_setup::{read_mode, read_preferences};
+use crate::autorun::nav::{self, Home, ModulePath, PathFailure, Route, Trip};
 use crate::browser::actions::ActionOutcome;
 use crate::browser::cdp::Driver;
 use crate::browser::expect::expect;
 use crate::browser::timing::Timing;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// No new go of a search starts after this long.
 pub const SEARCH_LIMIT: Duration = Duration::from_secs(90);
@@ -168,23 +171,6 @@ fn as_taught(at: &TeachAt, path: &ModulePath) -> ModulePath {
         }
     }
     path
-}
-
-/// What one go of the search sets the account to, over what the area has
-/// recorded (which is always applied, and never tried the other way).
-struct Combination {
-    side: Option<String>,
-    settings: BTreeMap<String, bool>,
-}
-
-/// Why the search ended without arriving.
-enum Ended {
-    /// Every combination there was failed as a wrong menu fails.
-    SearchedAll,
-    /// A go failed some other way: the search says nothing about the area.
-    CutShort,
-    Harness,
-    Stopped,
 }
 
 /// A trip to an area that does not know everything about itself.
@@ -490,39 +476,6 @@ impl Lesson {
         saved
     }
 
-    /// A trip to an area that does not know everything, and that did not
-    /// arrive, puts back whatever it changed of the account, however it went.
-    /// What cannot be put back is added to its outcome.
-    pub(super) async fn put_back_changed<D: Driver>(
-        &self,
-        d: &mut D,
-        trip: &Trip<'_>,
-        timing: &Timing,
-        out: &mut ActionOutcome,
-    ) {
-        let touched = &trip.touched;
-        if out.ok || (touched.side.is_none() && touched.settings.is_empty()) {
-            return;
-        }
-        // A setting's control is on the side it was seen on, or the one the
-        // account was found on with it.
-        let control_side = trip
-            .control_side
-            .as_deref()
-            .or(self.start.side.as_deref().filter(|_| !self.start.settings.is_empty()));
-        // A browser that stopped answering is not asked for anything more.
-        let lost = match out.harness && nav::dead(d).await {
-            true => {
-                let all: Vec<&String> = touched.settings.keys().collect();
-                lost_sentences(&touched.settings, &all, touched.side.as_deref())
-            }
-            false => put_back(d, &self.route.home, touched, control_side, timing).await,
-        };
-        for sentence in lost {
-            say(out, &sentence);
-        }
-    }
-
     /// The settings the account was switched to for the go that arrived, when
     /// the area could not be told them: `None` when nothing differs.
     fn switched_to(&self, now: &InForce) -> Option<String> {
@@ -534,303 +487,6 @@ impl Lesson {
             .collect();
         (!said.is_empty()).then(|| format!("for this trip {}", said.join(" and ")))
     }
-
-    /// The first go and its repeat failed as a wrong menu fails: tries the
-    /// other combinations, each once, from a fresh home page, in order - the
-    /// menu setting the other way round, the other side, the other side with
-    /// the setting the other way (where its control is there).
-    ///
-    /// `None`: there is nothing new to try, and the repeat is the answer.
-    /// `Some`: the trip's outcome. One that did not arrive answers `first`,
-    /// the first go's failure.
-    pub(super) async fn search<D: Driver>(
-        &mut self,
-        d: &mut D,
-        trip: &mut Trip<'_>,
-        timing: &Timing,
-        first: &ActionOutcome,
-        notes: &mut Vec<String>,
-    ) -> Option<ActionOutcome> {
-        let home = self.route.home.clone();
-        let place = self.place();
-        if trip.timed_out()
-            || place.search_remembered(&self.account).is_some()
-            || d.has_save_blocked()
-            || trip.stop_asked()
-            || !signed_in(d, &home, timing).await
-        {
-            return None;
-        }
-        let here = look(d, &home, timing).await;
-        self.start.fill(&here);
-        let open = open_settings(&home, &self.route.path);
-        let as_found = |start: &InForce| -> BTreeMap<String, bool> {
-            open.iter().filter_map(|n| start.settings.get(n).map(|&on| (n.clone(), on))).collect()
-        };
-        let flipped = |start: &InForce, there: &InForce| -> BTreeMap<String, bool> {
-            open.iter()
-                .filter(|n| there.settings.contains_key(*n))
-                .filter_map(|n| start.settings.get(n).map(|&on| (n.clone(), !on)))
-                .collect()
-        };
-        if trip.control_side.is_none() && !here.settings.is_empty() {
-            trip.control_side = here.side.clone();
-        }
-        // The other of the side the account stands on, only for an area with
-        // no side and no setting (a setting says the side).
-        let mut other = here
-            .side
-            .as_ref()
-            .or(self.start.side.as_ref())
-            .filter(|_| self.route.path.mode.is_none() && self.route.path.preferences.is_empty())
-            .and_then(|s| other_side(&home, s));
-        let flip_here = flipped(&self.start, &here);
-        if flip_here.is_empty() && other.is_none() {
-            return None;
-        }
-
-        let (mut tried_side, mut tried_setting, mut refused) = (false, false, false);
-        let mut scratch = Vec::new();
-        let mut ended = Ended::SearchedAll;
-        let began = Instant::now();
-        for step in 0..3 {
-            let next = match step {
-                0 if !flip_here.is_empty() => Combination { side: None, settings: flip_here.clone() },
-                1 if other.is_some() => Combination { side: other.clone(), settings: as_found(&self.start) },
-                2 if other.is_some() => {
-                    // Read before the go just made, on the other side.
-                    let there = trip.seen.clone();
-                    let flip = flipped(&self.start, &there);
-                    if flip.is_empty() {
-                        continue;
-                    }
-                    Combination { side: other.clone(), settings: flip }
-                }
-                _ => continue,
-            };
-            if trip.stop_asked() {
-                ended = Ended::Stopped;
-                break;
-            }
-            if began.elapsed() >= self.at.search_for {
-                crate::applog::info(format!("area {}: the search ran out of time", self.route.path.name()));
-                ended = Ended::CutShort;
-                break;
-            }
-            let flips: Vec<String> = next
-                .settings
-                .iter()
-                .filter(|(n, on)| self.start.settings.get(*n) != Some(*on))
-                .map(|(n, _)| n.clone())
-                .collect();
-            let mut switched_now = false;
-            let went = self.go(d, &next, &mut switched_now, trip, timing, &mut scratch).await;
-            tried_side |= switched_now;
-            let went = match went {
-                Ok(Some(went)) => went,
-                // One side only: the other is not asked for again.
-                Ok(None) => {
-                    refused = true;
-                    other = None;
-                    continue;
-                }
-                Err(end) => {
-                    ended = end;
-                    break;
-                }
-            };
-            tried_setting |= !flips.is_empty();
-            self.went(trip, &went);
-            if trip.control_side.is_none() && !trip.seen.settings.is_empty() {
-                trip.control_side = trip.seen.side.clone();
-            }
-            match went {
-                Ok(_) => {
-                    keep_close_failures(&mut scratch, notes);
-                    if !self.arrived(trip, d.home_path(), notes, next.side.as_deref()) {
-                        notes.extend(self.switched_to(&trip.seen));
-                    }
-                    return Some(nav::reached_noted(self.route.path.name(), Ok(String::new()), notes, None));
-                }
-                Err(f) => {
-                    if f.reason == super::runner::AFTER_STOP || trip.stop_asked() {
-                        ended = Ended::Stopped;
-                    } else if f.harness {
-                        ended = Ended::Harness;
-                    } else if d.has_save_blocked() || !trip.wrong_menu(&f) || trip.timed_out() {
-                        ended = Ended::CutShort;
-                    } else {
-                        continue;
-                    }
-                    // A failure's own words can name an address: not logged here.
-                    crate::applog::info(format!("area {}: the search ended early", self.route.path.name()));
-                    break;
-                }
-            }
-        }
-        keep_close_failures(&mut scratch, notes);
-        let mut out = first.clone();
-        match ended {
-            Ended::Stopped => out = ActionOutcome::failed(super::runner::AFTER_STOP),
-            Ended::Harness => {
-                out.harness = true;
-                say(&mut out, "The browser stopped answering.");
-            }
-            // A refusal may pass (a user limit), so it is not kept as long.
-            Ended::SearchedAll => place.searched(&self.account, !refused),
-            Ended::CutShort => place.searched(&self.account, false),
-        }
-        if !matches!(ended, Ended::Stopped) {
-            out.detail.push_str(match (tried_side, tried_setting) {
-                (true, true) => " The other side and menu setting were tried too.",
-                (true, false) => " The other side was tried too.",
-                (false, true) => " The other menu setting was tried too.",
-                (false, false) => "",
-            });
-        }
-        Some(out)
-    }
-
-    /// One go of the search, from a freshly loaded home page. `switched` is set once the side has been changed.
-    /// `Ok(None)`: the account may not use the other side. `Err`: the go could
-    /// not be made.
-    #[allow(clippy::too_many_arguments)]
-    async fn go<D: Driver>(
-        &self,
-        d: &mut D,
-        next: &Combination,
-        switched: &mut bool,
-        trip: &mut Trip<'_>,
-        timing: &Timing,
-        notes: &mut Vec<String>,
-    ) -> Result<Option<Result<String, PathFailure>>, Ended> {
-        let home = &self.route.home;
-        load(d, home, timing, notes).await?;
-        let mut route = self.route.clone();
-        route.path.mode = next.side.clone().or(route.path.mode);
-        route.path.preferences.extend(next.settings.clone());
-        // The side is switched here, so the trip starts on a home page that
-        // is already on it. A setting can only be changed where its control
-        // is: one going back to how it was is put back first.
-        if next.side.is_some() {
-            let name = self.route.path.name();
-            let cut_short = |why: String| {
-                crate::applog::warn(format!("area {name}: {why}"));
-                Ended::CutShort
-            };
-            match match_preferences_noting(d, home, &route.path.preferences, timing, &mut trip.touched).await {
-                Ok(done) => notes.extend(done),
-                Err(_) if nav::dead(d).await => return Err(Ended::Harness),
-                Err(why) => return Err(cut_short(why)),
-            }
-            match match_mode_noting(d, home, route.path.mode.as_deref(), timing, &mut trip.touched).await {
-                Ok(None) => {}
-                Ok(Some(note)) => {
-                    *switched = true;
-                    notes.push(note);
-                    // The new side loads with its menu closed.
-                    if !home.after_sign_in.is_empty() {
-                        load(d, home, timing, notes).await?;
-                    }
-                }
-                Err(why @ ModeError::Refused { .. }) => {
-                    crate::applog::info(format!("area {name}: {why}"));
-                    return Ok(None);
-                }
-                // It may have gone through before the browser stopped.
-                Err(_) if nav::dead(d).await => {
-                    *switched = true;
-                    return Err(Ended::Harness);
-                }
-                Err(why) => return Err(cut_short(why.to_string())),
-            }
-        }
-        trip.seen = InForce::default();
-        Ok(Some(nav::go_within(d, &route, TripFrom::SignIn, timing, trip, notes).await))
-    }
-}
-
-/// The home page loaded afresh, signed in.
-async fn load<D: Driver>(d: &mut D, home: &Home, timing: &Timing, notes: &mut Vec<String>) -> Result<(), Ended> {
-    let loaded = nav::load_home_said(d, home, timing, notes).await;
-    if !loaded.ok {
-        return Err(if loaded.harness && nav::dead(d).await { Ended::Harness } else { Ended::CutShort });
-    }
-    match signed_in(d, home, timing).await {
-        true => Ok(()),
-        false => Err(Ended::CutShort),
-    }
-}
-
-fn lost_sentences(found: &BTreeMap<String, bool>, settings: &[&String], side: Option<&str>) -> Vec<String> {
-    let mut said: Vec<String> = settings
-        .iter()
-        .filter_map(|n| found.get(*n).map(|on| format!("{n} could not be put back to {} for this account.", on_off(*on))))
-        .collect();
-    if let Some(was) = side {
-        said.push(format!("The account could not be put back to the {was} side."));
-    }
-    said
-}
-
-async fn signed_in<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> bool {
-    expect(d, &home.signed_in, home.signed_in_check(), timing.nav_ms, timing.poll_ms).await.ok
-}
-
-/// The search's own switches are for the log; a pop-up that would not close
-/// is for the person.
-fn keep_close_failures(scratch: &mut Vec<String>, notes: &mut Vec<String>) {
-    for note in scratch.drain(..) {
-        if !super::popups::is_close_failure(&note) {
-            crate::applog::info(note);
-        } else if !notes.contains(&note) {
-            notes.push(note);
-        }
-    }
-}
-
-/// The account as it was found: a setting from the side its control is on,
-/// then the side. Each wait inside is bounded as on any trip, and no search's
-/// time limit cuts it. Answers what could not be put back.
-async fn put_back<D: Driver>(
-    d: &mut D,
-    home: &Home,
-    touched: &Touched,
-    control_side: Option<&str>,
-    timing: &Timing,
-) -> Vec<String> {
-    let all: Vec<&String> = touched.settings.keys().collect();
-    let all_lost = || lost_sentences(&touched.settings, &all, touched.side.as_deref());
-    let loaded = nav::load_home(d, home, timing).await;
-    if !loaded.ok {
-        crate::applog::warn(format!("Auto Test: the account was not put back: {}", loaded.detail));
-        return all_lost();
-    }
-    let warn = |why: String| crate::applog::warn(format!("Auto Test: the account was not put back: {why}"));
-    // A side that was not switched is the one to come back to.
-    let was = match &touched.side {
-        Some(side) => Some(side.clone()),
-        None => look(d, home, timing).await.side,
-    };
-    let mut lost: Vec<&String> = Vec::new();
-    if !touched.settings.is_empty() {
-        if let Err(why) = match_mode(d, home, control_side, timing).await {
-            warn(why.to_string());
-        }
-        if let Err(why) = match_preferences(d, home, &touched.settings, timing).await {
-            warn(why);
-        }
-        let now = look(d, home, timing).await;
-        lost = all.iter().copied().filter(|n| now.settings.get(*n) != touched.settings.get(*n)).collect();
-    }
-    if let Err(why) = match_mode(d, home, was.as_deref(), timing).await {
-        warn(why.to_string());
-    }
-    let side_lost = match was {
-        Some(was) if look(d, home, timing).await.side.as_ref() != Some(&was) => Some(was),
-        _ => None,
-    };
-    lost_sentences(&touched.settings, &lost, side_lost.as_deref())
 }
 
 /// Saves what was found with the area, only where it still has no value and
