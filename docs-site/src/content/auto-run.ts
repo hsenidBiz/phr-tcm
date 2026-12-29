@@ -58,6 +58,9 @@ const MISSING_DATA =
   "**Missing data is built first.** When a record or a fixture the case needs is not there, the run builds it before the case signs in, once in a run. The case then says **Built before the run** with what was built, and carries the label **Built data** in the run's review and in **Past runs**. " +
   "Data is built only on an environment marked as a test environment, and never for a **Must not save** case. Records are looked for and built only while the Database Access module is on; a case whose steps use such a record is **Blocked** while it is off. " +
   "A case whose data could not be built is **Blocked** with the reason. Once a build has reached the application, it is not tried again in that run. Some fixtures cannot be built safely by a run: run those yourself on the API Templates tab, under **Fixtures**. What a run builds is listed under **Clean up drafts** on that tab; when something it made may be missing from that list, the case says so.";
+/** Said on the run's review and on Past runs. */
+const ERROR_POPUP =
+  "A case that says **Error pop-up closed** met PeoplesHR's own message that something went wrong while loading a page. The app closed it, however often it came back, up to five times in one place, and did not change the case's result. Point at the label to read which message and how often; the run's report says it too. Check such a case even when it passed: the site failed to load something.";
 const READY: Step = { waitFor: { role: "checkbox", name: "Select #5001" } };
 /** Switches to Basic and waits until the switch shows it: every shot starts
  * in Advanced, because the sample app keeps the mode in memory. */
@@ -711,6 +714,9 @@ export const autoRun: Screen = {
         "Does that step's actions in the browser and lists what each one did. A failed action is shown in red, with **Screenshot** when the browser took one. Run the steps in order, and look at the browser as they run. " +
         "Before step 1 the window says **Checking and preparing the data this case needs** when the script has preconditions or data to prepare, and Save waits until it is done, and lists **Going to the area** when the script starts in an area. " +
         "When you replay a failed case from Past runs or its review, the window reads **replaying step 2 of 3** with **Stop replay**, then marks the steps the replay ran **replayed** and the one to do next **next**.",
+      tips: [
+        "When the app closed PeoplesHR's own page loading error during the case, the window says so in a warning line, and the saved result carries **Error pop-up closed**. The result stays yours to choose.",
+      ],
     },
     {
       id: "your-verdict",
@@ -816,7 +822,7 @@ export const autoRun: Screen = {
       locate: { role: "button", name: "Start" },
       name: "Start",
       does:
-        "Starts the run. The window follows it case by case, and each case can be opened to see its steps as they go, with the lines of a component grouped under its name; **Stop** ends the run after the step it is on. " +
+        "Starts the run. The window follows it case by case, and each case can be opened to see its steps as they go, with the lines of a component grouped under its name; **Stop** ends the run after the step it is on. A case stopped while it is being opened or is signing in counts as stopped, with no result proposed. " +
         "**Run in background** (or Escape) closes the window and the run carries on: a pill in the window's title bar shows how far it has got, such as **Auto Test 3 of 8**, and clicking it opens the window again from any part of the app. " +
         "When the run pauses before a batch the pill turns amber and reads, for example, **Paused before Batch 2**; click it to Continue or Stop. " +
         "When the run finishes with its window open, its review opens. Finished in the background, a message and the pill say **Run finished, Review**: click either to open the review on **Past runs**. " +
@@ -953,6 +959,7 @@ export const autoRun: Screen = {
       locate: { text: "Retried" },
       name: "Retried",
       does: "The case failed on something passing and was run once more. Hover it to see why the first try failed. A case that says **Not checked** went on without its preconditions being checked. A case an application bug explains says **Product bug**; hover it for the bugs. A failed case marked flaky says **Flaky**, and a bug filed from its review shows as **Bug #N**, which opens it. A run that was started for another Product Backlog Item or suite says **for PBI #N** or **for suite** and its name, instead of offering a review. Once every case is confirmed, **Review** reads **Open review**. A run that paused between batches shows a heading for each batch, and **N setup tasks done before this batch** opens the pause's lines.",
+      tips: [ERROR_POPUP],
     },
 
     {
@@ -982,6 +989,7 @@ export const autoRun: Screen = {
       name: "Case",
       does:
         "One case of the run, with what the app proposes and why: **Proposed: Failed**, and the step that failed. A proposal is never a result until you confirm it. **Show steps** lists what each step did, with any screenshot. A failed case also has **Raise bug**. Steps Auto Test covered itself carry the neutral tags **Covered by the area walk** or **Clean-up**, and a failure in a case's clean-up reads **Clean-up:** and why, and never fails the case.",
+      tips: [ERROR_POPUP],
     },
     {
       id: "raise-bug",
@@ -1097,6 +1105,12 @@ export const autoRun: Screen = {
       name: "Edit (areas)",
       does:
         "Opens the Areas window, where the areas of the site a case can start in are kept. When a run can no longer reach an area because the site's menu moved, your assistant can repair its path; the area then reads **Path repaired by an assistant** with its reason, and **Put old path back** restores the path it had before.",
+      tips: [
+        "An area keeps the side of the site it was recorded on (Admin or Self Service) and whether **Group Menu Items** was on. A run sets the account that way before it goes there. When it cannot get there, the failure says which side and setting it used: if that is wrong, record the area again.",
+        "An area recorded before the app kept these learns them from runs. When its menu item is not there, the run tries the same way again, then the other **Group Menu Items** setting, then the other side of the site, starting no new try after 90 seconds. It saves only what it can prove. A side it had to search for is kept for that account until the app closes, or for 12 hours, and is saved with the area once a second account finds the same.",
+        "Until an area's side is saved, each case that goes there says which side it was opened on, such as **Opened on the Self Service side**. If that is the wrong screen, **Re-record** the area: recording it again always settles it. When a run tries other ways and none works, it puts the account back as it was, or says on the case that it could not.",
+        "Before its first click a run waits, at most 30 seconds, for the home page to finish loading, and it waits out the busy cover some screens show.",
+      ],
     },
     {
       id: "view-discovery",

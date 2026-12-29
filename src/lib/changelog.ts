@@ -27,6 +27,19 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.34",
+    date: "2026-12-29",
+    items: [
+      "Auto Test: a run now switches to the Admin or Self Service side an area needs, even with a sign-in you saved earlier",
+      "Auto Test: areas remember whether Group Menu Items was on, and older areas learn their side and menu setting from runs",
+      "Auto Test: a case at an area with no saved side says which side it was opened on; if that screen is wrong, record the area again",
+      "Auto Test: PeoplesHR's page loading error is now closed during a case, and the case is marked Error pop-up closed with its result unchanged",
+      "Auto Test: before clicking, a run waits for a slow home page to fill and for the busy cover some screens show",
+      "Auto Test: when an area cannot be reached, the message says which side and menu setting were used",
+      "Auto Test: a case you stop while it is opening or signing in now counts as stopped, no longer suggested as Failed",
+    ],
+  },
+  {
     version: "2.5.3-beta.33",
     date: "2026-12-29",
     items: [
