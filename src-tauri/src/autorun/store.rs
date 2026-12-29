@@ -899,7 +899,13 @@ pub fn set_written_for(root: &Path, case_id: i32, written: WrittenFor, fill: boo
         return Ok(false);
     }
     script.written_for = Some(written);
-    write_script(root, &script)?;
+    if fill {
+        // Nothing of the script changed, and telling of each of hundreds
+        // would have the screen read them all again for every one.
+        write_script_quietly(root, &script)?;
+    } else {
+        write_script(root, &script)?;
+    }
     Ok(true)
 }
 
@@ -1015,11 +1021,17 @@ fn clear_mark(
 /// Write one script by a temp sibling and a rename. The caller holds the
 /// scripts lock.
 fn write_script(root: &Path, script: &CaseScript) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(script).map_err(|e| e.to_string())?;
-    let path = scripts_dir(root).join(format!("case-{}.json", script.case_id));
-    super::roots::write_file(root, &path, &json)?;
+    write_script_quietly(root, script)?;
     scripts_changed(root, &[script.case_id]);
     Ok(())
+}
+
+/// [`write_script`] that tells no listener, for a write that changes nothing
+/// a person or an assistant reads.
+fn write_script_quietly(root: &Path, script: &CaseScript) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(script).map_err(|e| e.to_string())?;
+    let path = scripts_dir(root).join(format!("case-{}.json", script.case_id));
+    super::roots::write_file(root, &path, &json)
 }
 
 /// Every saved script that reads; one that does not is skipped, with a

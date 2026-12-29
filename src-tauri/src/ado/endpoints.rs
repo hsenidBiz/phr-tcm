@@ -1300,7 +1300,7 @@ impl AdoClient {
             Ok(data) => Ok(data["value"]
                 .as_array()
                 .and_then(|rows| rows.iter().find(|w| w["id"].as_i64() == Some(i64::from(id))))
-                .map(|w| case_from_row(w, None, preconditions_ref))),
+                .map(|w| case_from_row(&naming_old_format(w, preconditions_ref), None, preconditions_ref))),
             Err(AdoError::NotFound) => Ok(None),
             Err(e) => Err(e),
         }
@@ -2211,6 +2211,33 @@ fn stores_markdown(w: &serde_json::Value, field: &str) -> bool {
         formats.iter().any(|(k, v)| {
             k.eq_ignore_ascii_case(field) && v.as_str().is_some_and(|f| f.eq_ignore_ascii_case("markdown"))
         })
+    })
+}
+
+/// A row of a historical read, ready for [`case_from_row`]. It is not known
+/// that such a read reports `multilineFieldsFormat`, so prerequisites it
+/// names no format for, holding no HTML tag, are taken as Markdown: read as
+/// HTML they would never match the same field read today.
+fn naming_old_format(w: &serde_json::Value, preconditions_ref: Option<&str>) -> serde_json::Value {
+    let mut row = w.clone();
+    let Some(field) = preconditions_ref else { return row };
+    let named = w["multilineFieldsFormat"]
+        .as_object()
+        .is_some_and(|formats| formats.keys().any(|k| k.eq_ignore_ascii_case(field)));
+    if !named && !holds_html_tag(w["fields"][field].as_str().unwrap_or_default()) {
+        row["multilineFieldsFormat"][field] = serde_json::json!("markdown");
+    }
+    row
+}
+
+/// `<name>`, `</name>` or `<name ...>`: not a lone `<`, nor a `<https://...>` link.
+fn holds_html_tag(text: &str) -> bool {
+    text.split('<').skip(1).any(|after| {
+        let name = after.strip_prefix('/').unwrap_or(after);
+        let rest = name.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+        name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && rest.starts_with(|c: char| c == '>' || c == '/' || c.is_whitespace())
+            && rest.contains('>')
     })
 }
 

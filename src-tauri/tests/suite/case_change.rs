@@ -600,3 +600,53 @@ async fn changed_cases_answers_empty_when_the_read_fails() {
         .await;
     assert_eq!(changed_cases_at(&client(&server), dir.path(), "org", &[7, 8, 9], None).await, [7]);
 }
+
+#[test]
+fn a_fill_announces_nothing_and_still_fits_does() {
+    let dir = tempfile::tempdir().unwrap();
+    save_script(dir.path(), &older(7)).unwrap();
+    // The listeners are the process's own: only this test's folder counts.
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::<i32>::new()));
+    let (heard, root) = (told.clone(), dir.path().to_path_buf());
+    store::on_scripts_changed(move |at, ids| {
+        if at == root {
+            heard.lock().unwrap().extend_from_slice(ids);
+        }
+    });
+    assert!(set_written_for(dir.path(), 7, written(&abc()), true).unwrap());
+    assert!(told.lock().unwrap().is_empty(), "a fill is no change to the script");
+    assert_eq!(on_disk(dir.path(), 7).written_for, Some(written(&abc())));
+    still_fits_at(dir.path(), &case(&two_changed())).unwrap();
+    assert_eq!(*told.lock().unwrap(), [7]);
+}
+
+#[tokio::test]
+async fn an_old_reading_without_a_format_or_tags_is_read_as_markdown() {
+    let text = "- [ ] item\n**bold**\n1. one";
+    let row_with = |value: &str, format: Option<&str>| {
+        let mut body = row(7, "Before");
+        body["value"][0]["fields"][PREC] = serde_json::json!(value);
+        if let Some(format) = format {
+            body["value"][0]["multilineFieldsFormat"] = serde_json::json!({ PREC: format });
+        }
+        body
+    };
+    let read = |body: serde_json::Value| async move {
+        let server = MockServer::start().await;
+        answer_as_of(&server, 7, ResponseTemplate::new(200).set_body_json(body)).await;
+        client(&server).get_test_case_as_of("org", 7, THEN, Some(PREC)).await.unwrap().unwrap()
+    };
+    let today = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(row_with(text, Some("markdown"))))
+        .mount(&today)
+        .await;
+    let now = client(&today).get_test_cases_by_ids("org", &[7], None, Some(PREC)).await.unwrap();
+    let then = read(row_with(text, None)).await;
+    assert_eq!(then.preconditions, text);
+    let kept = WrittenFor::of(&CaseNow::from_case(&then, true), THEN.into());
+    assert_eq!(change(&kept, &CaseNow::from_case(&now[0], true)), None);
+    // An HTML value, or a format the answer names, reads as before.
+    assert_eq!(read(row_with("<div>Signed out</div>", None)).await.preconditions, "Signed out");
+    assert_eq!(read(row_with("Signed &amp; ready", Some("html"))).await.preconditions, "Signed & ready");
+}
