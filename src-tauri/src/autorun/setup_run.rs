@@ -284,16 +284,12 @@ async fn trip<B: DiscoveryBrowser>(
     project: &str,
     setup: &SavedSetup,
     timing: &Timing,
-) -> Result<Option<String>, String> {
+) -> Result<(), String> {
     match setup.area.as_deref() {
         Some(area) => {
             let there = Action::ReturnToArea { area: Some(area.to_string()) };
             let answer = discover_action_in(slot, root, org, project, &there, None, None).await;
-            // The side an area with none was opened on is not lost.
-            let said = serde_json::from_str::<Value>(&answer.1)
-                .ok()
-                .and_then(|v| v["detail"].as_str().filter(|d| super::area_learning::says_a_side(d)).map(str::to_string));
-            failure_of(&answer).map_or(Ok(said), Err)
+            failure_of(&answer).map_or(Ok(()), Err)
         }
         None => {
             let Some(browser) = slot.as_mut() else {
@@ -301,7 +297,7 @@ async fn trip<B: DiscoveryBrowser>(
             };
             let parts = browser.parts();
             if went_home(&mut *parts.driver, root, org, project, timing).await {
-                Ok(None)
+                Ok(())
             } else {
                 Err("the browser could not go to the home page".to_string())
             }
@@ -319,14 +315,13 @@ async fn find_in_browser<B: DiscoveryBrowser>(
     setup: &SavedSetup,
     prefix: &str,
     timing: &Timing,
-    area_note: &mut Option<String>,
 ) -> Result<Option<FoundRecord>, String> {
     let rule = setup.find.browser.as_deref().unwrap_or_default();
     let actions = browser_with_prefix(rule, prefix)?;
     let Some(last) = actions.len().checked_sub(1) else {
         return Err("the browser find rule has no actions".to_string());
     };
-    *area_note = trip(slot, root, org, project, setup, timing).await?;
+    trip(slot, root, org, project, setup, timing).await?;
     for (i, action) in actions.iter().enumerate() {
         let answer = discover_action_in(slot, root, org, project, action, None, None).await;
         let Some(why) = failure_of(&answer) else { continue };
@@ -451,7 +446,9 @@ pub async fn run_setup_in<B: DiscoveryBrowser, S: RowSource>(
         return (409, format!("The setup needs saving again: {}.", why.trim().trim_end_matches('.')));
     }
     let running = Running::on(slot);
-    run_found_or_built(&mut *running.slot, root, org, project, &setup, &session, &values, &prefix, rows, timing, now).await
+    let work = run_found_or_built(&mut *running.slot, root, org, project, &setup, &session, &values, &prefix, rows, timing, now);
+    let (answer, said) = super::area_learning::collecting(work).await;
+    with_note(answer, said)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -468,8 +465,6 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
     timing: &Timing,
     now: u64,
 ) -> (u16, String) {
-    // What a trip to the area said the case must be told.
-    let mut area_note = None;
     // The find decides everything.
     let found = match (choose(&setup.find, rows.is_some()), &setup.find.database, rows) {
         (FindChoice::Database, Some(db), Some(rows)) => match find_in_database(rows, db, prefix).await {
@@ -477,7 +472,7 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
             DbOutcome::NotFound => None,
             DbOutcome::CouldNotRun(why) => return (409, find_could_not_run(&why)),
         },
-        (FindChoice::Browser, _, _) => match find_in_browser(slot, root, org, project, setup, prefix, timing, &mut area_note).await {
+        (FindChoice::Browser, _, _) => match find_in_browser(slot, root, org, project, setup, prefix, timing).await {
             Ok(f) => f,
             Err(why) => return (409, find_could_not_run(&why)),
         },
@@ -489,17 +484,15 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
     if let Some(record) = found {
         stamp(root, org, project, setup, now);
         crate::applog::info(format!("Auto Test setup {}: found an existing record", setup.name));
-        let answer = json!({ "said": FOUND, "found": true, "record": record, "setup": setup.name });
-        return (200, with_note(answer, area_note));
+        return (200, json!({ "said": FOUND, "found": true, "record": record, "setup": setup.name }).to_string());
     }
 
     // Nothing found: build, unless this session must not save.
     if must_not_save(slot, root) {
         return (409, BUILD_NOT_SAVED.to_string());
     }
-    match trip(slot, root, org, project, setup, timing).await {
-        Ok(said) => area_note = said.or(area_note),
-        Err(why) => return (409, action_failed(0, "the trip to the area", &why)),
+    if let Err(why) = trip(slot, root, org, project, setup, timing).await {
+        return (409, action_failed(0, "the trip to the area", &why));
     }
     let floor = sessions::now_ms();
     let component = Component {
@@ -527,13 +520,16 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
         if let Some(why) = failure_of(&answer) {
             let (recorded, _, _) = record_over(slot, root, session, setup, values, floor);
             crate::applog::info(format!("Auto Test setup {}: stopped at action {n}", setup.name));
-            let answer = json!({
-                "said": action_failed(n, &action.kind(), &why),
-                "built": false,
-                "failed_at": n,
-                "recorded": recorded,
-            });
-            return (200, with_note(answer, area_note));
+            return (
+                200,
+                json!({
+                    "said": action_failed(n, &action.kind(), &why),
+                    "built": false,
+                    "failed_at": n,
+                    "recorded": recorded,
+                })
+                .to_string(),
+            );
         }
     }
     let (recorded, unconfirmed, ids) = record_over(slot, root, session, setup, values, floor);
@@ -556,22 +552,28 @@ async fn run_found_or_built<B: DiscoveryBrowser, S: RowSource>(
         None => BUILT.to_string(),
         Some(request) => not_confirmed(request),
     };
-    let answer = json!({
-        "said": said,
-        "built": true,
-        "confirmed": unconfirmed.is_empty() && !off_prefix,
-        "record": record,
-        "values": values,
-        "recorded": recorded,
-        "setup": setup.name,
-    });
-    (200, with_note(answer, area_note))
+    (
+        200,
+        json!({
+            "said": said,
+            "built": true,
+            "confirmed": unconfirmed.is_empty() && !off_prefix,
+            "record": record,
+            "values": values,
+            "recorded": recorded,
+            "setup": setup.name,
+        })
+        .to_string(),
+    )
 }
 
-/// The answer, with what the trip to the area said when it said anything.
-fn with_note(mut answer: Value, area_note: Option<String>) -> String {
-    if let Some(said) = area_note {
-        answer["area_note"] = Value::String(said);
+/// The answer, with what its trips to an area said when they said anything.
+fn with_note((status, body): (u16, String), said: super::area_learning::Said) -> (u16, String) {
+    match serde_json::from_str::<Value>(&body) {
+        Ok(mut answer) if answer.is_object() && !said.side.is_empty() => {
+            answer["area_note"] = Value::String(said.side.join(" "));
+            (status, answer.to_string())
+        }
+        _ => (status, body),
     }
-    answer.to_string()
 }

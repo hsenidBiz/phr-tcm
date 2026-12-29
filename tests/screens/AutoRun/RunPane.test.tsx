@@ -1991,3 +1991,32 @@ test("pop-ups closed by the sign-in and by a step add up on the case, not on the
   expect(saved[saved.length - 1].cases[0].closed_errors).toEqual({ "page load error": 3 });
   expect(saved[saved.length - 1].cases[1].closed_errors).toBeUndefined();
 });
+
+test("what a step's trips said of the side is on the case notice and its record once", async () => {
+  const side = "Opened on the Admin side; the area has no side saved.";
+  const two = [...STEPS, { step_number: 2, actions: [{ kind: "return_to_area" }] }];
+  const saved: { cases: { notice?: string }[] }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "auto_run_load_script") return { case_id: 1, title: "s", steps: two };
+    if (cmd === "auto_run_step") {
+      return { outcomes: [{ ok: true, detail: "done" }], tab: null, dialog: null, page_errors_seen: 0, closed_errors: {}, side_notes: [side] };
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") saved.push((args as { run: (typeof saved)[number] }).run);
+    return null;
+  });
+  renderPane([{ id: 1, title: "Valid login" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  const one = await screen.findByRole("button", { name: "Run step 1" });
+  await waitFor(() => expect(one).toBeEnabled());
+  fireEvent.click(one);
+  await screen.findByText(side);
+  const next = screen.getByRole("button", { name: "Run step 2" });
+  await waitFor(() => expect(next).toBeEnabled());
+  fireEvent.click(next);
+  await waitFor(() => expect(next).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save result/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].cases[0].notice).toBe(side);
+});

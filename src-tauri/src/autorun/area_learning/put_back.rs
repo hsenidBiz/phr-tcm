@@ -39,6 +39,7 @@ impl Lesson {
             false => put_back(d, &self.route.home, touched, control_side, timing).await,
         };
         for sentence in lost {
+            super::said::note_lost(&sentence);
             say(out, &sentence);
         }
     }

@@ -23,7 +23,7 @@ use super::needs_build;
 use super::needs_records::RecordValues;
 use super::plan::Pause;
 use super::network::{Network, WaitEnd, MAX_NETWORK_RERUNS};
-use super::{closed_errors, store, CasePhases, CaseRecord, CaseScript, LocalRun, NetworkPauseRecord, ResetRecord, StepRecord, StepScript, RESET_CONTINUED, RESET_STOPPED};
+use super::{area_learning, closed_errors, store, CasePhases, CaseRecord, CaseScript, LocalRun, NetworkPauseRecord, ResetRecord, StepRecord, StepScript, RESET_CONTINUED, RESET_STOPPED};
 use crate::api_templates::gate::StageDb;
 use crate::browser::actions::{Action, ActionOutcome};
 use crate::browser::cdp::Driver;
@@ -102,7 +102,8 @@ pub async fn trip_to_module_noted<D: Driver>(
     if !route.home.start_url.trim().is_empty() {
         d.set_capture_site(Some(&route.home.start_url));
     }
-    let (mut out, notes) = nav::reach_module_noted_stoppable(d, route, from, timing, cancel, who, account).await;
+    let trip = nav::reach_module_noted_stoppable(d, route, from, timing, cancel, who, account);
+    let ((mut out, notes), said) = area_learning::collecting(trip).await;
     // A save the module's page sent as it opened fails the case here,
     // before step 1 acts on it.
     if let Some(sentence) = d.take_save_blocked() {
@@ -119,6 +120,15 @@ pub async fn trip_to_module_noted<D: Driver>(
                 out.screenshot = shot;
             }
             None => log_the_page(d, who, &mut out),
+        }
+    }
+    // A blocked save replaces the trip's words, not what it had to say of
+    // the side or of the account.
+    if !out.ok {
+        for sentence in said.side.iter().chain(&said.lost) {
+            if !out.detail.contains(sentence.as_str()) {
+                out.detail = format!("{}. {sentence}", out.detail.trim_end_matches('.'));
+            }
         }
     }
     (out, notes)
@@ -453,8 +463,10 @@ pub async fn run_case_reusing_db<D: Driver>(
     on_step: &mut (dyn FnMut(i32) + Send),
 ) -> CaseRecord {
     let mut cycles = None;
-    let (mut record, closed) = closed_errors::collecting(run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, &mut cycles, on_step)).await;
+    let case = closed_errors::collecting(run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, &mut cycles, on_step));
+    let ((mut record, closed), said) = area_learning::collecting(case).await;
     record.closed_errors = closed;
+    record.notice = area_learning::on_notice(record.notice.take(), &said);
     // The performance cycles the case made go while its browser still holds
     // the sign-in, whatever the case's result: the verdict is already made
     // and never changes for what happens here.
@@ -1622,11 +1634,10 @@ pub fn run_cases_planned<'a, B: Browsers, P: StageDb + DbRows, G: ResetGate>(
     progress: &'a mut (dyn FnMut(ReplayProgress) + Send),
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<(), String>> + 'a>> {
     Box::pin(async move {
-        closed_errors::collecting(run_cases_planned_in(
+        let cases = closed_errors::collecting(run_cases_planned_in(
             browsers, root, organization, project, run, cases, run_account, retry_transient, timing, cancel, precondition_db, resets, gate, progress,
-        ))
-        .await
-        .0
+        ));
+        area_learning::collecting(cases).await.0 .0
     })
 }
 
@@ -1766,6 +1777,8 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
         // and builds, its sign-in, trip and steps.
         closed_errors::take();
         let mut closed = closed_errors::ClosedErrors::new();
+        area_learning::take();
+        let mut trips_said = area_learning::Said::default();
         let record = loop {
             let record = match store::load_script(root, case_id) {
                 Err(why) => unrun(case_id, title, "", format!("the script could not be read: {why}")),
@@ -1925,6 +1938,8 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
             let mut record = record;
             closed_errors::add(&mut closed, &closed_errors::take());
             record.closed_errors = closed.clone();
+            trips_said.add(&area_learning::take());
+            record.notice = area_learning::on_notice(record.notice.take(), &trips_said);
             // A failure while the database server is silent is the network, not
             // the case: wait, then run the case again - a few times at most.
             // With the server answering (or nothing to check) the record stays

@@ -28,6 +28,7 @@ pub(in crate::autorun) async fn walk<D: Driver>(
     trip.looking = lesson.is_some();
     if let Some(lesson) = lesson.as_ref() {
         trip.control_of_side = lesson.control_of_side();
+        trip.side_wanted = lesson.side_wanted();
     }
     let mut out = two_goes(d, &mut route, lesson.as_mut(), &mut trip, from, timing, who, account, &mut notes).await;
     if let Some(lesson) = lesson.as_ref() {

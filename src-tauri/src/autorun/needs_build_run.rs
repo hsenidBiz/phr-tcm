@@ -64,7 +64,7 @@ pub(super) struct Attempt {
     pub unlisted: Option<(String, String)>,
     /// Something else it may have made is not on the test-made list.
     pub others_left: bool,
-    /// What the trip to the area said the case must be told.
+    /// What the build's trips said the case must be told.
     pub said: Option<String>,
 }
 
@@ -187,11 +187,13 @@ pub(super) async fn build<B: Browsers, S: RowSource, W: MakeWay>(
         Err(why) => return refused(format!("the browser did not open: {why}")),
     };
     d.start_capture();
-    let attempt = Box::pin(run_actions(
+    // Its trips, the setup's own `return_to_area` among them.
+    let (mut attempt, said) = super::area_learning::collecting(run_actions(
         &mut d, root, org, project, script, saved, env, account, &recipe, &who, actions, &values, &mut lease, timing,
         cancel,
     ))
     .await;
+    attempt.said = (!said.side.is_empty()).then(|| format!("setup \"{name}\": {}", said.side.join(" ")));
     browsers.close(d).await;
     drop(lease);
     if attempt.failed.is_none() {
@@ -245,7 +247,6 @@ async fn run_actions<D: Driver>(
     }
 
     let mut current = Some(account.to_string());
-    let mut said = None;
     match saved.area.clone() {
         None => {
             if !crate::ai_bridge::went_home(d, root, org, project, timing).await {
@@ -258,10 +259,6 @@ async fn run_actions<D: Driver>(
             if outcomes.iter().any(|o| !o.ok) {
                 return not_started(could_not(format!("the browser could not reach the area of setup \"{name}\"")));
             }
-            said = outcomes
-                .iter()
-                .find(|o| super::area_learning::says_a_side(&o.detail))
-                .map(|o| format!("setup \"{name}\": {}", o.detail));
         }
     }
     // After the trip: a save the page sent on the way is not the build's.
@@ -286,7 +283,7 @@ async fn run_actions<D: Driver>(
         let kind = kinds.get(at).map(String::as_str).unwrap_or_default();
         could_not(format!("setup \"{name}\" stopped at action {} ({kind})", at + 1))
     });
-    Attempt { failed, started, unlisted: unlisted.filter(|_| !listed), others_left, said }
+    Attempt { failed, started, unlisted: unlisted.filter(|_| !listed), others_left, said: None }
 }
 
 /// One step of the build, run as a case's step is. A step that could not run

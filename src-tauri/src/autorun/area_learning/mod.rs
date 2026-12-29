@@ -25,8 +25,11 @@
 //! is for the environment its route was read in and no other.
 
 mod put_back;
+mod said;
 mod search;
 mod walk;
+
+pub use said::{collecting, on_notice, take, Said};
 
 pub(super) use walk::walk;
 
@@ -128,10 +131,24 @@ pub(super) async fn shows_none<D: Driver>(d: &mut D, home: &Home, timing: &Timin
 const NO_SIDE_SAVED: &str = "the area has no side saved.";
 const FOUND_ELSEWHERE: &str = "If this is the wrong screen, record the area again.";
 
-/// Whether an outcome's words say which side an area with none was opened on:
-/// a trip made on the way to something else must not lose them.
-pub(super) fn says_a_side(detail: &str) -> bool {
-    detail.contains(NO_SIDE_SAVED) || detail.contains(FOUND_ELSEWHERE)
+/// Said where the page showed no side on arriving at an area with none.
+const SIDE_UNREAD: &str = "The side could not be read; the area has no side saved.";
+
+/// The look before a path's first click, for a side still wanted on the case:
+/// a slow page is waited for briefly (`read_mode` holds it to 2 s), while the
+/// menu is still there. Answers whether it waited.
+pub(super) async fn look_for_side<D: Driver>(
+    d: &mut D,
+    home: &Home,
+    timing: &Timing,
+    seen: &mut InForce,
+    wanted: bool,
+) -> bool {
+    if !wanted || seen.side.is_some() {
+        return false;
+    }
+    seen.side = read_mode(d, &home.modes, timing).await;
+    true
 }
 
 /// Whether the area has no side while the recipe names sides.
@@ -371,6 +388,12 @@ impl Lesson {
         Some(refused_sentence(&chosen.side, &format!(", where {} is set", settings.join(" and "))))
     }
 
+    /// Whether this trip waits for the side before its clicks: an area with
+    /// none, and an account whose page has not been seen to offer no side.
+    pub(super) fn side_wanted(&self) -> bool {
+        side_open(&self.route.home, &self.route.path) && !self.place().shows_no_side(&self.account)
+    }
+
     fn place(&self) -> Place {
         Place::of(&self.at, &self.route.home, &self.route.path)
     }
@@ -464,14 +487,23 @@ impl Lesson {
             }
         };
         let remembered = self.chosen.as_ref().filter(|c| c.remembered).map(|c| c.side.as_str());
-        match searched.or(remembered) {
-            Some(side) => notes.extend(found_on(&self.route.home, side)),
-            None => {
-                let open = sideless && as_taught(&self.at, path).mode.is_none();
-                if let Some(side) = now.side.as_deref().filter(|_| open) {
-                    notes.push(format!("Opened on the {side} side; {NO_SIDE_SAVED}"));
+        let told = match searched.or(remembered) {
+            Some(side) => found_on(&self.route.home, side),
+            None if sideless && as_taught(&self.at, path).mode.is_none() => Some(match now.side.as_deref() {
+                Some(side) => format!("Opened on the {side} side; {NO_SIDE_SAVED}"),
+                None => {
+                    // Waited for and still not there: not waited for again.
+                    if trip.side_waited {
+                        self.place().note_no_side(&self.account);
+                    }
+                    SIDE_UNREAD.to_string()
                 }
-            }
+            }),
+            None => None,
+        };
+        if let Some(sentence) = told {
+            said::note_side(&sentence);
+            notes.push(sentence);
         }
         saved
     }

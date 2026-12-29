@@ -113,6 +113,8 @@ struct FakeHost {
     built: Vec<String>,
     /// The error messages it closed.
     closed: std::collections::BTreeMap<String, u32>,
+    /// What the replay could not put back.
+    lost: Vec<String>,
 }
 
 impl FakeHost {
@@ -137,6 +139,7 @@ impl FakeHost {
             overrides: Default::default(),
             built: vec![],
             closed: Default::default(),
+            lost: Vec::new(),
         }
     }
     fn ready() -> Self {
@@ -185,6 +188,7 @@ impl ReplayHost for FakeHost {
                     built: self.built.clone(),
                     not_listed: vec![],
                     closed_errors: self.closed.clone(),
+                    not_put_back: self.lost.clone(),
                 });
             }
             if let Some(release) = &self.release {
@@ -208,6 +212,7 @@ impl ReplayHost for FakeHost {
                 built: self.built.clone(),
                 not_listed: vec![],
                 closed_errors: self.closed.clone(),
+                not_put_back: self.lost.clone(),
             })
         })
     }
@@ -1208,6 +1213,21 @@ async fn a_replay_that_leaves_the_browser_open_says_what_it_blocks() {
     let (_, text) = autorun_replay_with(&ctx(), SlotNo::MAIN, &body(3), host, WAIT).await;
     let v: Value = serde_json::from_str(&text).unwrap();
     assert!(!v["sentence"].as_str().unwrap().contains("stays open"), "{v}");
+}
+
+/// A stopped replay has no words of its trip: what it could not put back is
+/// added to what the assistant is told.
+#[tokio::test]
+async fn a_stopped_replay_tells_the_assistant_what_could_not_be_put_back() {
+    let _a = crate::serial::autorun();
+    let dir = tempfile::tempdir().unwrap();
+    store::set_root(dir.path().to_path_buf());
+    project(dir.path(), &script(false));
+    let lost = vec!["the side could not be put back".to_string()];
+    let host = leak(FakeHost { lost, ..FakeHost::ending(ReplayEnd::Stopped { step: 2 }) });
+    let (_, text) = autorun_replay_with(&ctx(), SlotNo::MAIN, &body(3), host, WAIT).await;
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert!(v["sentence"].as_str().unwrap().contains(". the side could not be put back"), "{v}");
 }
 
 fn left_open_mine() -> v2_lib::autorun::replay_to::LeftOpen {

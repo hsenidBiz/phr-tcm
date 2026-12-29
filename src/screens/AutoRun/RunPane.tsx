@@ -317,6 +317,16 @@ export default function RunPane({
     }
   };
 
+  /** What the case's trips said of the side goes on its notice, as an
+   * unattended run records it: each distinct sentence once. */
+  const addSide = (sentences: string[] = []) => {
+    if (sentences.length === 0) return;
+    setPre((p) => ({
+      ...p,
+      notice: sentences.reduce((n, s) => (n.includes(s) ? n : n ? `${n}; ${s}` : s), p.notice),
+    }));
+  };
+
   const runStep = async (stepNumber: number) => {
     const step = script.data?.steps.find((s) => s.step_number === stepNumber);
     if (!step) return;
@@ -342,6 +352,7 @@ export default function RunPane({
       }
       setResults((prev) => ({ ...prev, [stepNumber]: r.data.outcomes }));
       addClosed(caseId, r.data.closed_errors);
+      addSide(r.data.side_notes);
       const ranIn = r.data.tab;
       setStepTabs((prev) => {
         const { [stepNumber]: _gone, ...rest } = prev;
@@ -601,6 +612,7 @@ export default function RunPane({
         setReplayedTo(end.detail.step);
         const notice = end.detail.notice;
         if (notice) setPre((p) => ({ ...p, notice }));
+        addSide(r.data.side_notes);
       } else if (end.kind === "stopped_at") {
         const { phase, step: k, why, outcomes } = end.detail;
         if (phase === "sign_in") {
@@ -626,6 +638,8 @@ export default function RunPane({
       } else {
         setReplayedTo(end.detail.step);
       }
+      // A replay that stopped short still leaves the case on that side.
+      if (end.kind !== "ready" && end.kind !== "blocked") addSide(r.data.side_notes);
     } catch (e) {
       setReplay(null);
       toast.error(`Could not open the browser: ${e instanceof Error ? e.message : String(e)}`);

@@ -20,6 +20,8 @@ pub struct StepRun {
     /// The error messages closed during the step (`CaseRecord::closed_errors`).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub closed_errors: crate::autorun::closed_errors::ClosedErrors,
+    /// The side sentences of the step's trips, for the case's notice.
+    pub side_notes: Vec<String>,
 }
 
 /// Run one step's actions in order and report every outcome. Actions after
@@ -112,20 +114,21 @@ pub async fn auto_run_step(
         noted: Some(&mut session.noted),
         ..Default::default()
     };
-    let (outcomes, closed_errors) = crate::autorun::closed_errors::collecting(crate::autorun::runner::run_step_in_run(
+    let timing = crate::browser::timing::Timing::supervised();
+    let ran = crate::autorun::closed_errors::collecting(crate::autorun::runner::run_step_in_run(
         &mut session.cdp,
         &root,
         &organization,
         &project,
         &step,
-        &crate::browser::timing::Timing::supervised(),
+        &timing,
         &mut session.account,
         &mut session.lease,
         None,
         area,
         &mut run,
-    ))
-    .await;
+    ));
+    let ((outcomes, closed_errors), said) = crate::autorun::area_learning::collecting(ran).await;
     let outcomes = outcomes?;
     let (tab, dialog, page_errors_seen) = (run.tab.take(), run.dialog.take(), run.page_errors_seen);
     drop(run);
@@ -146,5 +149,5 @@ pub async fn auto_run_step(
             case_id,
         );
     }
-    Ok(StepRun { outcomes, tab, dialog, page_errors_seen, closed_errors })
+    Ok(StepRun { outcomes, tab, dialog, page_errors_seen, closed_errors, side_notes: said.side })
 }

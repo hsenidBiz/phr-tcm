@@ -523,9 +523,12 @@ pub(crate) async fn save_discovered_area<B: DiscoveryBrowser>(
             return (409, format!("the area's saved path could not be tried: {}", went.detail));
         }
         let route = nav::Route::new(&recipe, old.clone()).teaching(root, organization, project);
-        let tried = nav::reach_module(d, &route, nav::TripFrom::SignIn, timing, "Auto Test area repair", account.as_deref()).await;
+        let trip = nav::reach_module(d, &route, nav::TripFrom::SignIn, timing, "Auto Test area repair", account.as_deref());
+        let (tried, said) = crate::autorun::area_learning::collecting(trip).await;
         if tried.ok {
-            return (409, area_repair::NOTHING_TO_REPAIR.to_string());
+            // Which side it was opened on, where the area has none.
+            let answer = std::iter::once(area_repair::NOTHING_TO_REPAIR.to_string()).chain(said.side);
+            return (409, answer.collect::<Vec<_>>().join(". "));
         }
         if tried.harness {
             return (

@@ -39,6 +39,11 @@ pub fn area_side_proofs(environment: &str, org: &str, project: &str, area: &str,
     format!("area-side-proofs:{environment}|{org}|{project}|{area}|{way:x}")
 }
 
+/// An account whose pages offer no side link, for any area of the project.
+pub fn area_no_side(environment: &str, org: &str, project: &str, account: &str) -> String {
+    format!("area-no-side:{environment}|{org}|{project}|{account}")
+}
+
 /// One area, account and environment (its Auto Test folder); `way` is a hash
 /// of the way in and the recipe's menu, so a changed one is searched again.
 pub fn area_search(environment: &str, org: &str, project: &str, area: &str, account: &str, way: u64) -> String {

@@ -98,6 +98,19 @@ impl Place {
         crate::cache::session_put(&self.proofs_key(), proofs);
     }
 
+    /// This account's pages offer no side: the trip does not wait for one.
+    pub(super) fn note_no_side(&self, account: &str) {
+        crate::cache::session_put(&self.no_side_key(account), true);
+    }
+
+    pub(super) fn shows_no_side(&self, account: &str) -> bool {
+        crate::cache::session_fresh::<bool>(&self.no_side_key(account), keys::AREA_SIDE_TTL).is_some()
+    }
+
+    fn no_side_key(&self, account: &str) -> String {
+        keys::area_no_side(&self.environment, &self.org, &self.project, account)
+    }
+
     /// A remembered side that failed: the account's memory and its proof go.
     pub(super) fn forget_side(&self, account: &str) {
         crate::cache::forget(&self.side_key(account));

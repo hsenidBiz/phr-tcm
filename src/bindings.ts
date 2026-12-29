@@ -8537,6 +8537,8 @@ export type ReplayAnswer_Deserialize = {
 	not_listed: string[],
 	/**  The error messages closed during the replay (`CaseRecord::closed_errors`). */
 	closed_errors: { [key in string]: number },
+	/**  The side sentences of its trips, for the case's notice. */
+	side_notes: string[],
 };
 
 /**
@@ -8560,6 +8562,8 @@ export type ReplayAnswer_Serialize = {
 	not_listed?: string[],
 	/**  The error messages closed during the replay (`CaseRecord::closed_errors`). */
 	closed_errors?: { [key in string]: number },
+	/**  The side sentences of its trips, for the case's notice. */
+	side_notes?: string[],
 };
 
 /**
@@ -10039,6 +10043,8 @@ export type StepRun_Deserialize = {
 	page_errors_seen: number,
 	/**  The error messages closed during the step (`CaseRecord::closed_errors`). */
 	closed_errors: { [key in string]: number },
+	/**  The side sentences of the step's trips, for the case's notice. */
+	side_notes: string[],
 };
 
 /**
@@ -10057,6 +10063,8 @@ export type StepRun_Serialize = {
 	page_errors_seen: number,
 	/**  The error messages closed during the step (`CaseRecord::closed_errors`). */
 	closed_errors?: { [key in string]: number },
+	/**  The side sentences of the step's trips, for the case's notice. */
+	side_notes: string[],
 };
 
 /**  The actions that carry out one numbered step of a test case. */

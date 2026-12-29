@@ -1312,6 +1312,10 @@ pub(super) struct Trip<'a> {
     pub(super) refused: bool,
     /// What the trip's goes set out to change of the account.
     pub(super) touched: super::menu_setup::Touched,
+    /// The case is still to be told the side: waited for before the clicks.
+    pub(super) side_wanted: bool,
+    /// It was waited for.
+    pub(super) side_waited: bool,
     /// The side the recorded settings' control was seen on.
     pub(super) control_side: Option<String>,
     /// The settings whose control the side switched to must show; emptied
@@ -1336,6 +1340,8 @@ impl<'a> Trip<'a> {
             landed: None,
             refused: false,
             touched: Default::default(),
+            side_wanted: false,
+            side_waited: false,
             control_side: None,
             control_of_side: Vec::new(),
             control_missing: false,
@@ -1540,7 +1546,11 @@ async fn walk_primary<D: Driver>(
         }
     }
     let mut switched_side = switched;
+    // Where the switch's own note is: a load may add more after it.
+    let switch_note = notes.len().checked_sub(1).filter(|_| switched);
     // A side chosen for a setting's control is kept only if it shows it.
+    // What it finds is read back by `area_learning`'s `note_control`: the
+    // trip's `control_missing`, and `control_side` from what was `seen`.
     if switched_side && !trip.control_of_side.is_empty() {
         let controls = std::mem::take(&mut trip.control_of_side);
         let home = load_home_said(d, &route.home, timing, notes).await;
@@ -1549,7 +1559,9 @@ async fn walk_primary<D: Driver>(
         }
         from = TripFrom::SignIn;
         if super::area_learning::shows_none(d, &route.home, timing, &controls).await {
-            notes.pop();
+            if let Some(at) = switch_note {
+                notes.remove(at);
+            }
             trip.control_missing = true;
             let was = trip.touched.side.clone();
             match super::menu_setup::match_mode(d, &route.home, was.as_deref(), timing).await {
@@ -1721,6 +1733,8 @@ async fn click_path<D: Driver>(
     let mut before = None;
     if trip.looking {
         trip.seen = super::area_learning::look(d, &route.home, timing).await;
+        let wanted = trip.side_wanted;
+        trip.side_waited |= super::area_learning::look_for_side(d, &route.home, timing, &mut trip.seen, wanted).await;
         let href = page::eval_value(d, "location.href").await.ok().and_then(|v| v.as_str().map(str::to_string));
         before = href.filter(|h| !h.is_empty()).map(|h| path_of(&h));
     }

@@ -42,6 +42,8 @@ pub struct AssistantReplay {
     pub not_listed: Vec<String>,
     /// The application's own error messages closed during the replay.
     pub closed_errors: crate::autorun::closed_errors::ClosedErrors,
+    /// What its trips could not put back of the account.
+    pub not_put_back: Vec<String>,
     pub end: crate::autorun::replay_to::ReplayEnd,
     pub discovery: DiscoveryEnded,
     /// The supervised browser the replay leaves open, if it does: its
@@ -529,9 +531,9 @@ pub(crate) async fn run_assistant_replay(
     use crate::autorun::replay_to::{ReplayEnd, ReplayFrom};
     let (case_id, step) = (req.case_id, req.step);
     let replay = crate::autorun::replay_to::state(n);
-    let (end, discovery, left_open, from, reuse, overrides, built, not_listed, closed_errors) = match host.replay(n, holder, org.clone(), project.clone(), req).await {
-        Ok(AssistantReplay { end, discovery, left_open, from, reuse, overrides, built, not_listed, closed_errors }) => {
-            (end, discovery, left_open, from, reuse, overrides, built, not_listed, closed_errors)
+    let (end, discovery, left_open, from, reuse, overrides, built, not_listed, closed_errors, not_put_back) = match host.replay(n, holder, org.clone(), project.clone(), req).await {
+        Ok(AssistantReplay { end, discovery, left_open, from, reuse, overrides, built, not_listed, closed_errors, not_put_back }) => {
+            (end, discovery, left_open, from, reuse, overrides, built, not_listed, closed_errors, not_put_back)
         }
         Err(why) => return (503, why),
     };
@@ -568,6 +570,12 @@ pub(crate) async fn run_assistant_replay(
         false => said,
     };
     let mut sentence = after_ended_discovery(discovery.ended, &said);
+    // A stop has no words of a trip in it: what it could not put back.
+    if matches!(end, ReplayEnd::Stopped { .. }) {
+        for line in &not_put_back {
+            sentence = format!("{}. {line}", sentence.trim_end_matches('.'));
+        }
+    }
     // A browser the replay leaves open, on a line of its own after it.
     // Not after the person's stop: Stop, Close or Release stopped it, and
     // the browser may be closing right behind the answer. A stop the

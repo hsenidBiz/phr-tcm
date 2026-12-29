@@ -1042,3 +1042,18 @@ async fn a_builds_trip_keeps_the_sentence_about_the_side_for_the_case() {
     let notice = r.check.notice.unwrap_or_default();
     assert!(notice.contains("Opened on the Admin side; the area has no side saved."), "{notice} {:?}", r.check.blocked);
 }
+
+#[tokio::test]
+async fn a_setups_own_return_to_area_keeps_the_sentence_too() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    sideless_area(root);
+    let mut own = actions();
+    own.as_array_mut().unwrap().insert(0, json!({ "kind": "return_to_area", "area": "Leave" }));
+    save_setups(root, &[setup("Rating scale", Some(BUILDER), own)]);
+    let mut b = Fake::with(vec![app()]);
+    let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
+    let notice = r.check.notice.unwrap_or_default();
+    assert!(notice.contains("Opened on the Admin side; the area has no side saved."), "{notice} {:?}", r.check.blocked);
+}
