@@ -38,6 +38,10 @@ struct App {
     link_missing: Arc<AtomicBool>,
     /// The mode the account is in ("" for an account with only one).
     mode: Arc<Mutex<String>>,
+    /// The switch is not in the page at all.
+    control_missing: Arc<AtomicBool>,
+    /// Two elements answer to the Preferences link.
+    link_twice: Arc<AtomicBool>,
 }
 
 impl App {
@@ -61,7 +65,12 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
         probed: Arc::new(Mutex::new(String::new())),
         link_missing: Arc::new(AtomicBool::new(false)),
         mode: Arc::new(Mutex::new(String::new())),
+        control_missing: Arc::new(AtomicBool::new(false)),
+        link_twice: Arc::new(AtomicBool::new(false)),
     };
+    let (control_missing, link_twice) = (app.control_missing.clone(), app.link_twice.clone());
+    // The dialog's close button is on the page only while the dialog is.
+    let dialog_open = Arc::new(AtomicBool::new(false));
     let (log, saved, shown, probed, link_missing, mode) = (
         app.log.clone(),
         app.saved.clone(),
@@ -109,11 +118,16 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
                 let now = mode.lock().unwrap().clone();
                 let there = !(last_css == "#prefslink" && link_missing.load(Ordering::SeqCst))
                     && !(last_css == "#admin-shown" && now != "Admin")
-                    && !(last_css == "#ss-shown" && now != "Self Service");
-                json!({ "result": if there {
-                    vec![json!({ "name": "0", "value": { "objectId": format!("css:{last_css}") } })]
-                } else {
+                    && !(last_css == "#ss-shown" && now != "Self Service")
+                    && !(last_css == "#SectionWiseMode" && control_missing.load(Ordering::SeqCst))
+                    && !(last_css == "#closeprefs" && !dialog_open.load(Ordering::SeqCst));
+                let one = |n: &str| json!({ "name": n, "value": { "objectId": format!("css:{last_css}") } });
+                json!({ "result": if !there {
                     vec![]
+                } else if last_css == "#prefslink" && link_twice.load(Ordering::SeqCst) {
+                    vec![one("0"), one("1")]
+                } else {
+                    vec![one("0")]
                 } })
             }
             "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
@@ -121,6 +135,9 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
                 match on.as_str() {
                     "css:#userimg" | "css:#prefslink" => {
                         log.lock().unwrap().push(format!("open {}", &on[5..]));
+                        if on == "css:#prefslink" {
+                            dialog_open.store(true, Ordering::SeqCst);
+                        }
                         shown.store(saved.load(Ordering::SeqCst), Ordering::SeqCst);
                     }
                     "css:#SectionWiseMode" => {
@@ -129,6 +146,7 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
                     }
                     "css:#closeprefs" => {
                         log.lock().unwrap().push("click close".to_string());
+                        dialog_open.store(false, Ordering::SeqCst);
                         saved.store(shown.load(Ordering::SeqCst), Ordering::SeqCst);
                     }
                     "css:#toggle" => log.lock().unwrap().push("click toggle".to_string()),
@@ -809,4 +827,102 @@ fn a_re_recorded_area_keeps_values_a_failed_read_could_not_give() {
     read.mode = Some("Admin".to_string());
     v2_lib::autorun::nav::keep_recorded_values(dir.path(), ORG, PROJECT, &mut read);
     assert_eq!((read.mode.as_deref(), read.preferences.get(GROUP)), (Some("Admin"), Some(&true)));
+}
+
+// ---------------------------------------- a control read with the dialog closed
+
+fn closed_recipe() -> SignInRecipe {
+    let mut v = serde_json::to_value(recipe()).unwrap();
+    v["menu_preferences"]["read_closed"] = json!(true);
+    // The recipe's own value is what an unrecorded area must NOT be given.
+    v["menu_preferences"]["settings"][0]["on"] = json!(false);
+    serde_json::from_value(v).unwrap()
+}
+
+async fn closed_trip(d: &mut ScriptedDriver, preferences: Value) -> (Result<String, String>, Vec<String>) {
+    let route = Route::new(&closed_recipe(), leave(preferences));
+    let mut notes = Vec::new();
+    let out = go_to_module_noted(d, &route, TripFrom::SignIn, &quick(), &mut notes).await;
+    (out.map_err(|f| f.for_dialog()), notes)
+}
+
+#[tokio::test]
+async fn read_closed_reads_a_matching_control_without_a_click() {
+    let (mut d, app) = app(true);
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: true })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(app.log(), vec!["click leave"]);
+    assert!(d.holds.is_empty(), "{:?}", d.holds);
+}
+
+#[tokio::test]
+async fn read_closed_opens_the_dialog_only_to_change() {
+    let (mut d, app) = app(true);
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: false })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert_eq!(notes, vec![format!("{GROUP} turned off")]);
+    assert_eq!(
+        app.log(),
+        vec!["open userimg", "open prefslink", "click control", "click close", "click toggle", "click leave"]
+    );
+    assert_eq!(d.holds, vec![true, false]);
+}
+
+#[tokio::test]
+async fn read_closed_leaves_an_area_with_no_value_alone() {
+    let (mut d, app) = app(true);
+    let (out, notes) = closed_trip(&mut d, json!({})).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(app.log(), vec!["click leave"]);
+}
+
+#[tokio::test]
+async fn read_closed_says_nothing_when_the_control_is_not_there() {
+    let (mut d, app) = app(true);
+    app.control_missing.store(true, Ordering::SeqCst);
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: false })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert!(notes.is_empty(), "{notes:?}");
+    assert_eq!(app.log(), vec!["click leave"]);
+}
+
+#[tokio::test]
+async fn read_closed_does_not_guess_between_two_openers() {
+    let (mut d, app) = app(true);
+    app.link_twice.store(true, Ordering::SeqCst);
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: false })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()), "the trip goes on");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("menu preferences could not be checked: the preferences dialog would not open (click 2"), "{notes:?}");
+    assert_eq!(app.count("click control"), 0, "{:?}", app.log());
+    // What the first click opened is put away again.
+    assert_eq!(app.count("open userimg"), 2, "{:?}", app.log());
+}
+
+#[tokio::test]
+async fn read_closed_values_are_recorded_without_a_click() {
+    use v2_lib::autorun::menu_setup::read_preferences;
+    let prefs = closed_recipe().menu_preferences.unwrap();
+    let (mut d, app) = app(true);
+    let got = read_preferences(&mut d, &prefs, &quick()).await.unwrap();
+    assert_eq!(got.get(GROUP), Some(&true));
+    app.control_missing.store(true, Ordering::SeqCst);
+    assert!(read_preferences(&mut d, &prefs, &quick()).await.unwrap().is_empty());
+    assert!(app.log().is_empty(), "{:?}", app.log());
+}
+
+#[tokio::test]
+async fn a_control_that_is_not_there_keeps_what_the_area_already_held() {
+    let dir = tempfile::tempdir().unwrap();
+    project_files(dir.path());
+    save_recipe(dir.path(), ORG, PROJECT, &closed_recipe()).unwrap();
+    mapped_before(dir.path(), json!({ "preferences": { GROUP: false } }));
+    let (d, app) = app_at(true, "/hr/leave");
+    app.control_missing.store(true, Ordering::SeqCst);
+    let (status, said) = map_again(dir.path(), d).await;
+    assert_eq!(status, 200, "{said}");
+    let nav = load_nav(dir.path(), ORG, PROJECT).unwrap();
+    assert_eq!(find_area(&nav, "leave apply").unwrap().preferences.get(GROUP), Some(&false), "{said}");
 }

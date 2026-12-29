@@ -523,7 +523,8 @@ pub(crate) async fn save_discovered_area<B: DiscoveryBrowser>(
         // without.
         let preferences = match recipe.menu_preferences.as_ref() {
             Some(prefs) => match crate::autorun::menu_setup::read_preferences(d, prefs, timing).await {
-                Ok(read) => Some(read),
+                // Nothing read is not "no values": the area keeps what it held.
+                Ok(read) => Some(read).filter(|r| !r.is_empty()),
                 Err(why) => {
                     crate::applog::warn(format!("area {name}: the menu preferences could not be read: {why}"));
                     None

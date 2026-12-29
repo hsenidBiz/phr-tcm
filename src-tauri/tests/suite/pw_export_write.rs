@@ -1026,6 +1026,30 @@ fn an_export_with_a_quirk_updates_app_quirks_in_the_same_commit() {
     assert_eq!(fx.read_clone(QUIRKS_REL), quirks);
 }
 
+/// A recipe signed in some other way than the built-in's, which therefore
+/// gets none of the built-in's pop-ups or loading indicators.
+fn another_application(rc: &mut recipe::SignInRecipe) {
+    rc.signed_in = serde_json::from_value(json!({ "css": "#user-menu" })).unwrap();
+}
+
+/// A sign-in saved before the built-in's rules existed runs with them, so an
+/// export hands them over too - and the saved file stays as it was.
+#[test]
+fn a_recipe_with_no_lists_of_the_built_ins_application_exports_the_built_ins() {
+    let fx = Fx::new();
+    fx.good(97, "Old sign-in");
+    let mut rc = recipe::load_recipe(fx.root.path(), ORG, PROJECT).unwrap().unwrap();
+    rc.close_when_shown.clear();
+    rc.wait_while_shown.clear();
+    recipe::save_recipe(fx.root.path(), ORG, PROJECT, &rc).unwrap();
+    export(&fx, &[97], &docs(&[(97, "Old sign-in")])).unwrap();
+    let quirks = fx.read_clone(QUIRKS_REL);
+    for tag in ["popup:cookie banner", "popup:page load error", "loading:page loader", "loading:floor plan busy overlay"] {
+        assert!(quirks.contains(&format!("<!-- tcm:{tag} -->")), "{tag}: {quirks}");
+    }
+    assert_eq!(recipe::load_recipe(fx.root.path(), ORG, PROJECT).unwrap().unwrap(), rc);
+}
+
 #[test]
 fn an_export_without_quirks_or_popups_leaves_app_quirks_alone() {
     let fx = Fx::new();
@@ -1034,6 +1058,7 @@ fn an_export_without_quirks_or_popups_leaves_app_quirks_alone() {
     let mut rc = recipe::load_recipe(fx.root.path(), ORG, PROJECT).unwrap().unwrap();
     rc.close_when_shown.clear();
     rc.wait_while_shown.clear();
+    another_application(&mut rc);
     recipe::save_recipe(fx.root.path(), ORG, PROJECT, &rc).unwrap();
     file_quirk(&fx, "qabc123", "Belongs to another case.", &[12345]);
     let r = export(&fx, &[98], &docs(&[(98, "No quirks")])).unwrap();
@@ -1066,6 +1091,7 @@ fn a_quirk_retired_in_tcm_leaves_the_repo_file_on_the_next_export() {
     let mut rc = recipe::load_recipe(fx.root.path(), ORG, PROJECT).unwrap().unwrap();
     rc.close_when_shown.clear();
     rc.wait_while_shown.clear();
+    another_application(&mut rc);
     recipe::save_recipe(fx.root.path(), ORG, PROJECT, &rc).unwrap();
     write(fx.clone.path().join(QUIRKS_REL), REPO_QUIRKS);
     file_quirk(&fx, "qabc123", "The grid pages after fifty rows.", &[94]);

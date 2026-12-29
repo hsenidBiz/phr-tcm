@@ -98,10 +98,17 @@ pub fn quirk_entries(quirks: &[Quirk], case_ids: &[i32], recipe: Option<&SignInR
             tag: format!("tcm:popup:{name}"),
             title: format!("{name} pops up and blocks the page"),
             symptom: SYMPTOM.into(),
-            cause: format!(
-                "the {name} can be up over the page's controls, so an action behind it fails \
-                 (TCM's sign-in recipe closes it)"
-            ),
+            cause: if p.error {
+                format!(
+                    "the {name} is the application's own error message, up over the page's controls, \
+                     so an action behind it fails (TCM's sign-in recipe closes it; report it, too)"
+                )
+            } else {
+                format!(
+                    "the {name} can be up over the page's controls, so an action behind it fails \
+                     (TCM's sign-in recipe closes it)"
+                )
+            },
             fix: format!(
                 "close it with {} whenever {} is visible",
                 one_line(&p.close.describe()),

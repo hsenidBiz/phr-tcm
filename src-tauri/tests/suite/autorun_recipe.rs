@@ -409,11 +409,30 @@ fn approved_builtin() -> serde_json::Value {
           "then": [ { "kind": "click", "selector": { "css": "#sidebar-toggle-menu" } } ] }
       ],
       "close_when_shown": [
-        { "name": "cookie banner", "shown": { "css": "#cookieBanner.show" }, "close": { "css": "#btnCookieClose" } }
+        { "name": "cookie banner", "shown": { "css": "#cookieBanner.show" }, "close": { "css": "#btnCookieClose" } },
+        { "name": "page load error", "error": true,
+          "shown": { "css": ".bootbox.bootbox-alert", "has_text": "while loading the page" },
+          "close": [ { "css": ".bootbox.bootbox-alert", "has_text": "while loading the page" }, { "css": ".bootbox-accept" } ] }
       ],
       "wait_while_shown": [
-        { "name": "page loader", "shown": { "css": "#ehrmLoader" } }
+        { "name": "page loader", "shown": { "css": "#ehrmLoader" } },
+        { "name": "floor plan busy overlay", "shown": { "css": "#fp-page-busy" } }
       ],
+      "modes": [
+        { "name": "Admin",
+          "shown": { "css": "a.phr-switch-mode[href*=\"mode=sshr\"]" },
+          "switch": { "css": "a.phr-switch-mode[href*=\"mode=ehrm\"]" } },
+        { "name": "Self Service",
+          "shown": { "css": "a.phr-switch-mode[href*=\"mode=ehrm\"]" },
+          "switch": { "css": "a.phr-switch-mode[href*=\"mode=sshr\"]" } }
+      ],
+      "home_ready": { "shown": { "css": "#pageHtmlContainer:has(> *)" }, "within_ms": 30000 },
+      "menu_preferences": {
+        "open": [ { "css": ".dropdown:has(#toggleBtn) [data-bs-toggle=\"dropdown\"]" }, { "css": "#toggleBtn" } ],
+        "close": { "css": "#preferencesOffcanvas [data-bs-dismiss=\"offcanvas\"]" },
+        "settings": [ { "name": "Group Menu Items", "control": { "css": "#SectionWiseMode" }, "on": true } ],
+        "read_closed": true
+      },
       "signed_in": { "css": "#sidebar-toggle-menu" },
       "password_reset": { "path_contains": "/security/PasswordReset", "field": { "css": "#txtOldPassword" } },
       "allowed_origins": [],
@@ -505,8 +524,10 @@ fn a_saved_recipe_wins_over_the_built_in() {
     let dir = tempfile::tempdir().unwrap();
     let saved = recipe(sample());
     save_recipe(dir.path(), "Acme", "Web", &saved).unwrap();
-    // No environment address: the saved recipe exactly as it is.
-    assert_eq!(load_effective_recipe(dir.path(), "Acme", "Web").unwrap(), saved);
+    // No environment address: the saved recipe's own sign-in and address. It
+    // is signed in the built-in's way, so it has the built-in's rules too.
+    let r = load_effective_recipe(dir.path(), "Acme", "Web").unwrap();
+    assert_eq!((&r.start_url, &r.steps, &r.allowed_origins), (&saved.start_url, &saved.steps, &saved.allowed_origins));
     // With one: the saved recipe's steps, at the environment's address.
     set_site_address(dir.path(), "https://people.example.org/");
     let r = load_effective_recipe(dir.path(), "Acme", "Web").unwrap();
@@ -590,4 +611,127 @@ fn a_reset_page_without_a_current_field_needs_its_new_field() {
     let old: PasswordResetPage = serde_json::from_value(json!({ "path_contains": "/x", "field": { "css": "#o" } })).unwrap();
     assert!(!old.no_current_password);
     assert!(!serde_json::to_string(&old).unwrap().contains("no_current_password"));
+}
+
+// ------------------------------------ the built-in's rules in a saved recipe
+
+const RULES: [&str; 5] = ["modes", "close_when_shown", "wait_while_shown", "menu_preferences", "home_ready"];
+
+/// The sample sign-in, recorded in the same application as the built-in: it
+/// has the built-in's signed-in check and none of its rules.
+fn same_application() -> SignInRecipe {
+    let mut v = sample();
+    v["signed_in"] = json!({ "css": "#sidebar-toggle-menu" });
+    for rule in RULES {
+        v.as_object_mut().unwrap().remove(rule);
+    }
+    recipe(v)
+}
+
+/// A rule of each kind that is not the built-in's.
+fn own_rules() -> serde_json::Value {
+    json!({
+        "modes": [
+            { "name": "Manager", "shown": { "css": "#m" }, "switch": { "css": "#to-m" } },
+            { "name": "Staff", "shown": { "css": "#s" }, "switch": { "css": "#to-s" } }
+        ],
+        "close_when_shown": [ { "name": "tour", "shown": { "css": "#tour" }, "close": { "css": "#tour-x" } } ],
+        "wait_while_shown": [ { "name": "spinner", "shown": { "css": "#spin" } } ],
+        "menu_preferences": {
+            "open": [ { "css": "#me" } ],
+            "close": { "css": "#x" },
+            "settings": [ { "name": "Compact", "control": { "css": "#c" }, "on": false } ]
+        },
+        "home_ready": { "shown": { "css": "#home" }, "within_ms": 5000 }
+    })
+}
+
+#[test]
+fn a_saved_recipe_of_the_same_application_gets_the_built_in_rules_it_lacks() {
+    use v2_lib::autorun::recipe::{builtin_recipe, load_effective_recipe};
+    let built = serde_json::to_value(builtin_recipe()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let saved = same_application();
+    save_recipe(dir.path(), "Acme", "Web", &saved).unwrap();
+    let file = std::fs::read_to_string(dir.path().join("projects").join(format!("{}.json", project_slug("Acme", "Web")))).unwrap();
+
+    // With and without an address on the environment.
+    for address in ["", "https://people.example.org/"] {
+        set_site_address(dir.path(), address);
+        let got = serde_json::to_value(load_effective_recipe(dir.path(), "Acme", "Web").unwrap()).unwrap();
+        for rule in RULES {
+            assert!(!got[rule].is_null(), "{rule} is missing");
+            assert_eq!(got[rule], built[rule], "{rule}");
+        }
+        assert_eq!(got["steps"], serde_json::to_value(&saved.steps).unwrap(), "the saved sign-in is its own");
+    }
+
+    // Nothing was written, and whoever reads the saved file sees none of it.
+    let after = std::fs::read_to_string(dir.path().join("projects").join(format!("{}.json", project_slug("Acme", "Web")))).unwrap();
+    assert_eq!(after, file);
+    let raw = load_recipe(dir.path(), "Acme", "Web").unwrap().unwrap();
+    assert_eq!(raw, saved);
+    // A draft laid over it (a proposal) carries none of it either.
+    let merged = v2_lib::autorun::signin_proposal::merge(&saved, Some(&raw));
+    assert_eq!(merged, saved);
+}
+
+#[test]
+fn a_saved_rule_wins_over_the_built_in_one() {
+    use v2_lib::autorun::recipe::load_effective_recipe;
+    let own = own_rules();
+    for rule in RULES {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = serde_json::to_value(same_application()).unwrap();
+        v[rule] = own[rule].clone();
+        save_recipe(dir.path(), "Acme", "Web", &recipe(v)).unwrap();
+        let got = serde_json::to_value(load_effective_recipe(dir.path(), "Acme", "Web").unwrap()).unwrap();
+        assert_eq!(got[rule], own[rule], "{rule} is the saved one");
+        for other in RULES.iter().filter(|o| **o != rule) {
+            assert!(!got[*other].is_null(), "{other} is still filled in beside {rule}");
+        }
+    }
+}
+
+#[test]
+fn another_applications_recipe_gets_no_rules() {
+    use v2_lib::autorun::recipe::load_effective_recipe;
+    let dir = tempfile::tempdir().unwrap();
+    let mut v = serde_json::to_value(same_application()).unwrap();
+    v["signed_in"] = json!({ "css": "#user-menu" });
+    let saved = recipe(v);
+    save_recipe(dir.path(), "Acme", "Web", &saved).unwrap();
+    assert_eq!(load_effective_recipe(dir.path(), "Acme", "Web").unwrap(), saved);
+}
+
+#[test]
+fn home_ready_is_checked() {
+    let with = |home: serde_json::Value| {
+        let mut v = sample();
+        v["home_ready"] = home;
+        recipe(v).validate()
+    };
+    for ms in [1_000, 60_000] {
+        with(json!({ "shown": { "css": "#home" }, "within_ms": ms })).unwrap();
+    }
+    for ms in [0, 999, 60_001] {
+        let why = with(json!({ "shown": { "css": "#home" }, "within_ms": ms })).unwrap_err();
+        assert!(why.starts_with("home_ready: within_ms must be from 1000 to 60000"), "{why}");
+    }
+    let why = with(json!({ "shown": { "css": "" }, "within_ms": 5000 })).unwrap_err();
+    assert!(why.starts_with("home_ready: \"shown\" - "), "{why}");
+    let why = with(json!({ "shown": { "css": "#{{username}}" }, "within_ms": 5000 })).unwrap_err();
+    assert!(why.starts_with("home_ready: {{username}}"), "{why}");
+}
+
+#[test]
+fn the_new_fields_are_absent_when_unused() {
+    let mut v = sample();
+    v["close_when_shown"] = json!([ { "name": "tour", "shown": { "css": "#tour" }, "close": { "css": "#x" }, "error": false } ]);
+    v["menu_preferences"] = own_rules()["menu_preferences"].clone();
+    v["menu_preferences"]["read_closed"] = json!(false);
+    let out = serde_json::to_string(&recipe(v)).unwrap();
+    for field in ["\"error\"", "read_closed", "home_ready"] {
+        assert!(!out.contains(field), "{field} in {out}");
+    }
 }

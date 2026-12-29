@@ -112,9 +112,24 @@ fn a_placeholder_in_an_entry_is_refused() {
 #[test]
 fn the_built_in_recipe_closes_the_peopleshr_cookie_banner() {
     let r = builtin_recipe();
-    assert_eq!(serde_json::to_value(&r.close_when_shown).unwrap(), json!([cookie_banner()]));
+    assert_eq!(serde_json::to_value(&r.close_when_shown[0]).unwrap(), cookie_banner());
     let all = serde_json::to_string(&r).unwrap();
-    assert!(!all.contains("Accept"), "{all}");
+    assert!(!all.contains("AcceptAll"), "{all}");
+}
+
+/// The one other thing it closes is PeoplesHR's own error message, told apart
+/// from every other message box by its text - and closed only by its own
+/// button, never by another box's OK.
+#[test]
+fn the_built_in_recipe_closes_only_the_page_load_error_message() {
+    let r = builtin_recipe();
+    assert_eq!(r.close_when_shown.len(), 2);
+    let p = &r.close_when_shown[1];
+    assert_eq!(p.name, "page load error");
+    assert!(p.error);
+    assert_eq!(p.shown.describe(), ".bootbox.bootbox-alert holding \"while loading the page\"");
+    assert_eq!(p.close.describe(), ".bootbox-accept in .bootbox.bootbox-alert holding \"while loading the page\"");
+    assert!(!r.close_when_shown[0].error);
 }
 
 // ---------------------------------------------------------------- the runner

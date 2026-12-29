@@ -57,25 +57,46 @@ async fn close_dialog(d: &mut impl Driver, prefs: &MenuPreferences, timing: &Tim
     }
 }
 
-/// One control's state, while the dialog is open. A control the page does
-/// not show once, or twice, is an error: which one is meant is not known.
-async fn control_is_on(d: &mut impl Driver, name: &str, control: &Target) -> Result<bool, String> {
+/// One control's state, `None` when it is not in the page. A control the
+/// page holds twice is an error: which one is meant is not known.
+async fn control_state(d: &mut impl Driver, name: &str, control: &Target) -> Result<Option<bool>, String> {
     let found = resolve(d, &control.including_hidden()).await.map_err(|e| format!("{name}: {e}"))?;
-    let [one] = found.as_slice() else {
-        return Err(format!("the \"{name}\" control matches {} elements in the dialog, not one", found.len()));
+    let one = match found.as_slice() {
+        [] => return Ok(None),
+        [one] => one,
+        _ => return Err(not_one(name, found.len())),
     };
     let value = page::call_value(d, one, CONTROL_STATE_JS, &[]).await.map_err(|e| format!("{name}: {e}"))?;
-    value.as_bool().ok_or_else(|| format!("the \"{name}\" control did not say whether it is on"))
+    value.as_bool().map(Some).ok_or_else(|| format!("the \"{name}\" control did not say whether it is on"))
+}
+
+fn not_one(name: &str, found: usize) -> String {
+    format!("the \"{name}\" control matches {found} elements in the dialog, not one")
+}
+
+/// One control's state, while the dialog is open: it has to be there.
+async fn control_is_on(d: &mut impl Driver, name: &str, control: &Target) -> Result<bool, String> {
+    control_state(d, name, control).await?.ok_or_else(|| not_one(name, 0))
 }
 
 /// Each setting's value in the dialog right now, by name. The dialog is
 /// opened and closed again; when reading fails after it opened, it is still
-/// closed.
+/// closed. A `read_closed` dialog is not opened: each control is read where
+/// it is, and one that is not in the page is left out.
 pub async fn read_preferences<D: Driver>(
     d: &mut D,
     prefs: &MenuPreferences,
     timing: &Timing,
 ) -> Result<BTreeMap<String, bool>, String> {
+    if prefs.read_closed {
+        let mut got = BTreeMap::new();
+        for s in &prefs.settings {
+            if let Some(on) = control_state(d, &s.name, &s.control).await? {
+                got.insert(s.name.clone(), on);
+            }
+        }
+        return Ok(got);
+    }
     open_dialog(d, prefs, timing).await?;
     let mut got = BTreeMap::new();
     let mut failed = None;
@@ -112,6 +133,10 @@ pub async fn read_preferences<D: Driver>(
 /// A change reloads the page: the sign-in marker is waited for and
 /// `after_sign_in` run again, so the side menu is opened the way the
 /// scripts expect.
+///
+/// A `read_closed` dialog is opened only when something has to change, and
+/// a setting the area recorded no value for is left as the account has it
+/// (`match_closed`).
 pub async fn match_preferences<D: Driver>(
     d: &mut D,
     home: &Home,
@@ -119,6 +144,9 @@ pub async fn match_preferences<D: Driver>(
     timing: &Timing,
 ) -> Result<Vec<String>, String> {
     let Some(prefs) = &home.menu_preferences else { return Ok(Vec::new()) };
+    if prefs.read_closed {
+        return match_closed(d, home, prefs, wanted, timing).await;
+    }
     open_dialog(d, prefs, timing).await?;
 
     // What differs, read before anything is clicked.
@@ -144,9 +172,61 @@ pub async fn match_preferences<D: Driver>(
         return Ok(Vec::new());
     }
 
-    // The change, the close and the reload are the app's own requests.
+    change_held(d, home, prefs, &differ, timing).await
+}
+
+/// `match_preferences` for a dialog whose controls are read while it is
+/// closed: nothing is clicked for an account that already matches, and
+/// nothing is said where a control is not in the page.
+async fn match_closed<D: Driver>(
+    d: &mut D,
+    home: &Home,
+    prefs: &MenuPreferences,
+    wanted: &BTreeMap<String, bool>,
+    timing: &Timing,
+) -> Result<Vec<String>, String> {
+    let mut differ = Vec::new();
+    for s in &prefs.settings {
+        let Some(&want) = wanted.get(&s.name) else { continue };
+        if control_state(d, &s.name, &s.control).await?.is_some_and(|now| now != want) {
+            differ.push((s, want));
+        }
+    }
+    if differ.is_empty() {
+        return Ok(Vec::new());
+    }
+    for (i, target) in prefs.open.iter().enumerate() {
+        let out = click(d, target, timing).await;
+        if !out.ok {
+            if i > 0 {
+                put_away(d, prefs, timing).await;
+            }
+            return Err(format!("the preferences dialog would not open (click {}: {})", i + 1, out.detail));
+        }
+    }
+    change_held(d, home, prefs, &differ, timing).await
+}
+
+/// After a dialog opened only part of the way: close the dialog if it shows,
+/// else click the first opener again, which puts its menu away. Best effort.
+async fn put_away<D: Driver>(d: &mut D, prefs: &MenuPreferences, timing: &Timing) {
+    if expect(d, &prefs.close, Check::Visible, 0, timing.poll_ms).await.ok {
+        let _ = click(d, &prefs.close, timing).await;
+    } else if let Some(first) = prefs.open.first() {
+        let _ = click(d, first, timing).await;
+    }
+}
+
+/// The change, the close and the reload are the app's own requests.
+async fn change_held<D: Driver>(
+    d: &mut D,
+    home: &Home,
+    prefs: &MenuPreferences,
+    differ: &[(&super::recipe::MenuPreference, bool)],
+    timing: &Timing,
+) -> Result<Vec<String>, String> {
     d.hold_saves(true);
-    let out = change_and_close(d, home, prefs, &differ, timing).await;
+    let out = change_and_close(d, home, prefs, differ, timing).await;
     d.hold_saves(false);
     out
 }

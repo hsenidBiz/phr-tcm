@@ -1188,6 +1188,8 @@ export const commands = {
 	 *  (`loading::wait_out`) - so no script needs a long first-step wait.
 	 */
 	wait_while_shown?: LoadingIndicator_Serialize[],
+	/**  Content the home page draws late, when the application has some. */
+	home_ready?: HomeReady_Serialize | null,
 	/**
 	 *  Exactly one visible match of this means "signed in" - or, with
 	 *  `signed_in_in_menu`, at least one match on the page.
@@ -5027,6 +5029,11 @@ export type ClosePopup_Deserialize = {
 	 *  behalf (a consent banner's x, not its Accept All).
 	 */
 	close: Target_Deserialize,
+	/**
+	 *  The application's own error message, not a passing notice. Off when
+	 *  left out.
+	 */
+	error?: boolean,
 };
 
 /**
@@ -5046,6 +5053,11 @@ export type ClosePopup_Serialize = {
 	 *  behalf (a consent banner's x, not its Accept All).
 	 */
 	close: Target_Serialize,
+	/**
+	 *  The application's own error message, not a passing notice. Off when
+	 *  left out.
+	 */
+	error?: boolean,
 };
 
 export type ComponentInput = {
@@ -6164,6 +6176,40 @@ export type HereFailure = {
 };
 
 /**
+ *  Content of the home page that arrives after the page itself
+ *  (`SignInRecipe::home_ready`).
+ */
+export type HomeReady = HomeReady_Serialize | HomeReady_Deserialize;
+
+/**
+ *  Content of the home page that arrives after the page itself
+ *  (`SignInRecipe::home_ready`).
+ */
+export type HomeReady_Deserialize = {
+	/**  What is on the home page once that content has arrived. */
+	shown: Target_Deserialize,
+	/**
+	 *  The longest it is waited for, from `HOME_READY_MIN_MS` to
+	 *  `HOME_READY_MAX_MS`.
+	 */
+	within_ms: number,
+};
+
+/**
+ *  Content of the home page that arrives after the page itself
+ *  (`SignInRecipe::home_ready`).
+ */
+export type HomeReady_Serialize = {
+	/**  What is on the home page once that content has arrived. */
+	shown: Target_Serialize,
+	/**
+	 *  The longest it is waited for, from `HOME_READY_MIN_MS` to
+	 *  `HOME_READY_MAX_MS`.
+	 */
+	within_ms: number,
+};
+
+/**
  *  Checks on the HTML a postback answers with. Each entry is text on the
  *  page or - when it starts `#`, `.` or `[`, or holds a `>` - a selector;
  *  an element a browser would not draw does not count as shown.
@@ -6788,7 +6834,10 @@ export type MenuPreference_Deserialize = {
 	 *  aria-checked="true") is on.
 	 */
 	control: Target_Deserialize,
-	/**  What the project's areas need when an area recorded no value for it. */
+	/**
+	 *  What the project's areas need when an area recorded no value for it.
+	 *  Not applied by a `read_closed` dialog.
+	 */
 	on: boolean,
 };
 
@@ -6801,7 +6850,10 @@ export type MenuPreference_Serialize = {
 	 *  aria-checked="true") is on.
 	 */
 	control: Target_Serialize,
-	/**  What the project's areas need when an area recorded no value for it. */
+	/**
+	 *  What the project's areas need when an area recorded no value for it.
+	 *  Not applied by a `read_closed` dialog.
+	 */
 	on: boolean,
 };
 
@@ -6821,6 +6873,12 @@ export type MenuPreferences_Deserialize = {
 	/**  The control that closes it. */
 	close: Target_Deserialize,
 	settings: MenuPreference_Deserialize[],
+	/**
+	 *  The settings' controls are in the page while the dialog is closed:
+	 *  they are read there, and the dialog is opened only to change one. A
+	 *  setting an area recorded no value for is then left as it is.
+	 */
+	read_closed?: boolean,
 };
 
 /**
@@ -6833,6 +6891,12 @@ export type MenuPreferences_Serialize = {
 	/**  The control that closes it. */
 	close: Target_Serialize,
 	settings: MenuPreference_Serialize[],
+	/**
+	 *  The settings' controls are in the page while the dialog is closed:
+	 *  they are read there, and the dialog is opened only to change one. A
+	 *  setting an area recorded no value for is then left as it is.
+	 */
+	read_closed?: boolean,
 };
 
 export type Method = "GET" | "POST";
@@ -9369,6 +9433,8 @@ export type SignInRecipe_Deserialize = {
 	 *  (`loading::wait_out`) - so no script needs a long first-step wait.
 	 */
 	wait_while_shown?: LoadingIndicator_Deserialize[],
+	/**  Content the home page draws late, when the application has some. */
+	home_ready?: HomeReady_Deserialize | null,
 	/**
 	 *  Exactly one visible match of this means "signed in" - or, with
 	 *  `signed_in_in_menu`, at least one match on the page.
@@ -9438,6 +9504,8 @@ export type SignInRecipe_Serialize = {
 	 *  (`loading::wait_out`) - so no script needs a long first-step wait.
 	 */
 	wait_while_shown?: LoadingIndicator_Serialize[],
+	/**  Content the home page draws late, when the application has some. */
+	home_ready?: HomeReady_Serialize | null,
 	/**
 	 *  Exactly one visible match of this means "signed in" - or, with
 	 *  `signed_in_in_menu`, at least one match on the page.
