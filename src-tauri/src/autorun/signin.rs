@@ -1055,7 +1055,25 @@ async fn sign_in_with<D: Driver>(
         book.drop_after(n);
     }
     d.hold_saves(false);
+    // Where a sign-in arrives is the application's home (`home_ready`).
+    if out.ok && recipe.home_ready.is_some() {
+        if let Ok(v) = crate::browser::page::eval_value(d, "location.href").await {
+            let href = v.as_str().unwrap_or("");
+            if crate::autorun::recipe::origin_of(href).is_some() {
+                d.note_home_path(super::nav::path_of(href));
+            }
+        }
+    }
     out
+}
+
+/// `notes` in brackets after a sentence; nothing for none.
+fn bracketed(notes: &[String]) -> String {
+    if notes.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", notes.join("; "))
+    }
 }
 
 /// The sign-in's way to its start page. Only once it has arrived there -
@@ -1218,17 +1236,20 @@ async fn sign_in_core<D: Driver>(
                     // not. The page was signed in before it loaded, so its
                     // prompts come with the marker: the short window.
                     let prompts = Prompts::Together { window_ms: PROMPT_WINDOW_MS };
-                    if let Err((n, why, harness_failure)) = after_sign_in(d, &mut run, recipe, prompts, timing, &policy).await
-                    {
-                        return run.done(
-                            false,
-                            format!("signed in as {who} from a saved session, but after_sign_in step {n} stopped: {why}"),
-                            true,
-                            harness_failure,
-                        );
-                    }
+                    let wrong = match after_sign_in(d, &mut run, recipe, prompts, timing, &policy).await {
+                        Ok(wrong) => wrong,
+                        Err((n, why, harness_failure)) => {
+                            return run.done(
+                                false,
+                                format!("signed in as {who} from a saved session, but after_sign_in step {n} stopped: {why}"),
+                                true,
+                                harness_failure,
+                            );
+                        }
+                    };
                     run.land(d, false).await;
-                    return run.done(true, format!("signed in as {who} from a saved session"), true, false);
+                    let said = bracketed(&wrong);
+                    return run.done(true, format!("signed in as {who} from a saved session{said}"), true, false);
                 }
                 // The BROWSER, not the saved session, may be what just
                 // failed (the navigate or the marker check stopped
@@ -1398,15 +1419,18 @@ async fn sign_in_core<D: Driver>(
             }
         }
     }
-    if let Err((n, why, harness_failure)) = after {
-        return run.done(
-            false,
-            format!("signed in as {who}{AFTER_SIGN_IN_STOPPED}{n} stopped: {why}"),
-            false,
-            harness_failure,
-        );
-    }
-    run.done(true, format!("signed in as {who}"), false, false)
+    let wrong = match after {
+        Ok(wrong) => wrong,
+        Err((n, why, harness_failure)) => {
+            return run.done(
+                false,
+                format!("signed in as {who}{AFTER_SIGN_IN_STOPPED}{n} stopped: {why}"),
+                false,
+                harness_failure,
+            );
+        }
+    };
+    run.done(true, format!("signed in as {who}{}", bracketed(&wrong)), false, false)
 }
 
 /// The recipe's `after_sign_in` again, on a page that is already signed
@@ -1418,19 +1442,21 @@ async fn sign_in_core<D: Driver>(
 /// window (`HOME_PROMPT_WINDOW_MS`): the page was signed in before it
 /// loaded, and the late session modal only follows a fresh login. `Err`
 /// is the step number, why it stopped, and whether the browser was the
-/// cause.
+/// cause. `Ok` carries the pop-ups that would not close, for the outcome
+/// that reports the load.
 pub async fn run_after_sign_in<D: Driver>(
     d: &mut D,
     steps: &[RecipeStep],
     popups: &[ClosePopup],
     timing: &Timing,
     policy: &Policy,
-) -> Result<(), (usize, String, bool)> {
+) -> Result<Vec<String>, (usize, String, bool)> {
     let mut run = Run { account: None, steps: vec![], appeared: vec![], landed: None, popups };
     let prompts = Prompts::Together { window_ms: HOME_PROMPT_WINDOW_MS };
     run_steps(d, &mut run, steps, prompts, timing, policy).await?;
-    super::popups::close_listed(d, popups, &[], timing, policy, "after signing in").await;
-    Ok(())
+    let mut wrong = Vec::new();
+    super::popups::close_listed(d, popups, &[], timing, policy, "after signing in").await.failures_into(&mut wrong);
+    Ok(wrong)
 }
 
 /// The recipe's `after_sign_in`, then each listed pop-up still up: the steps
@@ -1442,11 +1468,13 @@ async fn after_sign_in<'a, D: Driver>(
     prompts: Prompts<'_>,
     timing: &Timing,
     policy: &Policy,
-) -> Result<(), (usize, String, bool)> {
+) -> Result<Vec<String>, (usize, String, bool)> {
     run.popups = &recipe.close_when_shown;
     run_steps(d, run, &recipe.after_sign_in, prompts, timing, policy).await?;
-    super::popups::close_listed(d, &recipe.close_when_shown, &[], timing, policy, "after signing in").await;
-    Ok(())
+    let mut wrong = Vec::new();
+    let closed = super::popups::close_listed(d, &recipe.close_when_shown, &[], timing, policy, "after signing in").await;
+    closed.failures_into(&mut wrong);
+    Ok(wrong)
 }
 
 /// How a run of recipe steps treats its optional (`when_visible`) steps.
@@ -1680,6 +1708,8 @@ async fn attempt_prompt<D: Driver>(
         // before, counted if it went.
         let up = super::popups::errors_up(d, run.popups).await;
         let was_up = !up.is_empty();
+        // Only a message the click is on can go because of it.
+        let up = super::popups::only_on(d, &action.targets(), up).await;
         let out = execute_in(d, action, &short, &policy.as_runner()).await;
         if out.ok {
             super::popups::count_gone(d, up, timing).await;
@@ -1825,7 +1855,11 @@ async fn watch_together<D: Driver>(
             // Otherwise the last try is an ordinary action's, with its
             // full wait and its own failure.
             for action in &w.then[state.done..] {
+                // As `attempt_prompt`: a message this click closes counts.
+                let up = super::popups::errors_up(d, run.popups).await;
+                let up = super::popups::only_on(d, &action.targets(), up).await;
                 run_action(d, run, *n, action, timing, policy).await?;
+                super::popups::count_gone(d, up, timing).await;
             }
         } else {
             carried_past(run, *n, w);

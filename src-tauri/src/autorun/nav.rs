@@ -716,6 +716,9 @@ pub struct Home {
     /// The home page's late content, waited for before a trip's clicks
     /// (`home_ready`).
     pub home_ready: Option<super::recipe::HomeReady>,
+    /// The recipe's loading indicators: while one is up an error message
+    /// does not end the wait for the home page (`home_ready`).
+    pub loaders: Vec<super::recipe::LoadingIndicator>,
 }
 
 impl Home {
@@ -730,6 +733,7 @@ impl Home {
             modes: recipe.modes.clone(),
             popups: recipe.close_when_shown.clone(),
             home_ready: recipe.home_ready.clone(),
+            loaders: recipe.wait_while_shown.clone(),
         }
     }
 
@@ -835,6 +839,11 @@ impl PathFailure {
 /// home means nothing was reloaded: the steps are not run twice, since a
 /// toggle run twice closes what it opened.
 pub async fn go_home<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> ActionOutcome {
+    go_home_said(d, home, timing, &mut Vec::new()).await
+}
+
+/// `go_home` as `load_home_said` loads it.
+async fn go_home_said<D: Driver>(d: &mut D, home: &Home, timing: &Timing, said: &mut Vec<String>) -> ActionOutcome {
     let href = match page::eval_value(d, "location.href").await {
         Ok(v) => v.as_str().unwrap_or("").to_string(),
         // Right after a sign-in a redirect may still be in flight and the
@@ -845,7 +854,7 @@ pub async fn go_home<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> Acti
     if same_page(&href, &home.start_url) {
         return ActionOutcome::passed("already on the home page");
     }
-    load_home(d, home, timing).await
+    load_home_said(d, home, timing, said).await
 }
 
 /// Said by `load_home` when the home page loaded but its signed-in marker
@@ -860,6 +869,25 @@ pub const AFTER_SIGN_IN_STOPPED_AT_HOME: &str = "went to the home page, but afte
 /// fresh load - and leave it ready: the signed-in marker waited for and
 /// `after_sign_in` run again, as `go_home` does once it has to go.
 pub async fn load_home<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> ActionOutcome {
+    load_home_said(d, home, timing, &mut Vec::new()).await
+}
+
+/// Note where the browser is as the application's home (`Driver::home_path`).
+/// Nothing for a recipe with no `home_ready`, which never asks.
+async fn note_home<D: Driver>(d: &mut D, home: &Home) {
+    if home.home_ready.is_none() {
+        return;
+    }
+    if let Ok(v) = page::eval_value(d, "location.href").await {
+        let href = v.as_str().unwrap_or("");
+        if origin_of(href).is_some() {
+            d.note_home_path(path_of(href));
+        }
+    }
+}
+
+/// `load_home`, with each pop-up that would not close added to `said`.
+async fn load_home_said<D: Driver>(d: &mut D, home: &Home, timing: &Timing, said: &mut Vec<String>) -> ActionOutcome {
     let policy = Policy::only(home.origins.clone());
     let out = execute_in(d, &Action::Navigate { url: home.start_url.clone() }, timing, &policy).await;
     if !out.ok {
@@ -874,6 +902,7 @@ pub async fn load_home<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> Ac
         return failed;
     }
     if home.after_sign_in.is_empty() {
+        note_home(d, home).await;
         return ActionOutcome::passed("went to the home page");
     }
     let marker = expect(d, &home.signed_in, home.signed_in_check(), timing.nav_ms, timing.poll_ms).await;
@@ -891,7 +920,15 @@ pub async fn load_home<D: Driver>(d: &mut D, home: &Home, timing: &Timing) -> Ac
         return failed;
     }
     match super::signin::run_after_sign_in(d, &home.after_sign_in, &home.popups, timing, &policy).await {
-        Ok(()) => ActionOutcome::passed("went to the home page"),
+        Ok(wrong) => {
+            for n in wrong {
+                if !said.contains(&n) {
+                    said.push(n);
+                }
+            }
+            note_home(d, home).await;
+            ActionOutcome::passed("went to the home page")
+        }
         Err((n, why, harness)) => {
             // A step's own words can name an address (a `navigate` in
             // after_sign_in); this sentence reaches the person, so they go
@@ -1221,7 +1258,26 @@ pub async fn go_to_module_stoppable<D: Driver>(
     cancel: Option<&AtomicBool>,
     notes: &mut Vec<String>,
 ) -> Result<String, PathFailure> {
-    let failure = match walk_primary(d, route, from, timing, cancel, notes).await {
+    go_within(d, route, from, timing, &mut Trip { cancel, gave_up: false }, notes).await
+}
+
+/// What one trip carries through its goes.
+struct Trip<'a> {
+    /// The run's Stop.
+    cancel: Option<&'a AtomicBool>,
+    /// The home page was waited for in vain once: it is not again.
+    gave_up: bool,
+}
+
+async fn go_within<D: Driver>(
+    d: &mut D,
+    route: &Route,
+    from: TripFrom,
+    timing: &Timing,
+    trip: &mut Trip<'_>,
+    notes: &mut Vec<String>,
+) -> Result<String, PathFailure> {
+    let failure = match walk_primary(d, route, from, timing, trip, notes).await {
         Ok(at) => return Ok(at),
         Err(f) => f,
     };
@@ -1230,7 +1286,7 @@ pub async fn go_to_module_stoppable<D: Driver>(
     }
     let mut failures = vec![failure];
     for (i, variant) in route.path.variants.iter().enumerate() {
-        let home = load_home(d, &route.home, timing).await;
+        let home = load_home_said(d, &route.home, timing, notes).await;
         if !home.ok {
             return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
         }
@@ -1245,7 +1301,7 @@ pub async fn go_to_module_stoppable<D: Driver>(
             },
         };
         // A fresh load has run `after_sign_in`: a menu it opened stays open.
-        match walk_skipping(d, &other, timing, cancel).await {
+        match walk_skipping(d, &other, timing, trip, notes).await {
             Ok(at) => {
                 notes.push(format!("reached \"{}\" by its menu path {}", route.path.name(), i + 2));
                 return Ok(at);
@@ -1281,19 +1337,20 @@ async fn walk_skipping<D: Driver>(
     d: &mut D,
     route: &Route,
     timing: &Timing,
-    cancel: Option<&AtomicBool>,
+    trip: &mut Trip<'_>,
+    said: &mut Vec<String>,
 ) -> Result<String, PathFailure> {
-    wait_for_home(d, route, timing, cancel).await?;
+    wait_if_home(d, route, timing, trip).await?;
     let mut skipped = 0;
-    match click_path(d, route, timing, Skip::WhenNextIsReady, &mut 0, &mut skipped, None).await {
+    match click_path(d, route, timing, Skip::WhenNextIsReady, &mut 0, &mut skipped, None, said).await {
         Err(f) if skipped > 0 && !f.harness => {
             crate::applog::info(format!("went home and walked {} again, every click made", route.path.name()));
-            let home = load_home(d, &route.home, timing).await;
+            let home = load_home_said(d, &route.home, timing, said).await;
             if !home.ok {
                 return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
             }
-            wait_for_home(d, route, timing, cancel).await?;
-            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None).await
+            wait_for_home(d, route, timing, trip, false).await?;
+            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None, said).await
         }
         other => other,
     }
@@ -1304,11 +1361,46 @@ async fn wait_for_home<D: Driver>(
     d: &mut D,
     route: &Route,
     timing: &Timing,
-    cancel: Option<&AtomicBool>,
+    trip: &mut Trip<'_>,
+    after_switch: bool,
 ) -> Result<(), PathFailure> {
-    super::home_ready::wait(d, &route.home, timing, cancel)
+    if trip.gave_up {
+        return Ok(());
+    }
+    trip.gave_up = super::home_ready::wait(d, &route.home, timing, trip.cancel, after_switch)
         .await
-        .map_err(|_| PathFailure { at: Where::Home, reason: super::runner::AFTER_STOP.to_string(), harness: false })
+        .map_err(|_| PathFailure { at: Where::Home, reason: super::runner::AFTER_STOP.to_string(), harness: false })?;
+    Ok(())
+}
+
+/// Is the page at `href` the application's home? The recipe's start address,
+/// or where a home page last arrived (an application may send its start
+/// address elsewhere), or - with none noted - where the path's recording
+/// began.
+fn is_home<D: Driver>(d: &D, route: &Route, href: &str) -> bool {
+    if same_page(href, &route.home.start_url) {
+        return true;
+    }
+    match d.home_path() {
+        Some(home) => path_of(href) == home,
+        None => !route.path.start.is_empty() && path_of(href) == route.path.start,
+    }
+}
+
+/// `wait_for_home` when the browser is on the home page.
+async fn wait_if_home<D: Driver>(
+    d: &mut D,
+    route: &Route,
+    timing: &Timing,
+    trip: &mut Trip<'_>,
+) -> Result<(), PathFailure> {
+    if route.home.home_ready.is_none() {
+        return Ok(());
+    }
+    match page_on_home_origin(d, route).await {
+        Some(href) if is_home(d, route, &href) => wait_for_home(d, route, timing, trip, false).await,
+        _ => Ok(()),
+    }
 }
 
 async fn walk_primary<D: Driver>(
@@ -1316,7 +1408,7 @@ async fn walk_primary<D: Driver>(
     route: &Route,
     from: TripFrom,
     timing: &Timing,
-    cancel: Option<&AtomicBool>,
+    trip: &mut Trip<'_>,
     notes: &mut Vec<String>,
 ) -> Result<String, PathFailure> {
     // The mode the area was recorded in, on every trip, and first: a setting's
@@ -1324,27 +1416,36 @@ async fn walk_primary<D: Driver>(
     // starts as if from elsewhere.
     let just_signed_in = from == TripFrom::SignIn;
     let mut from = from;
+    let mut switched = false;
     match super::menu_setup::match_mode(d, &route.home, route.path.mode.as_deref(), timing).await {
         Ok(Some(note)) => {
             notes.push(note);
             from = TripFrom::Elsewhere;
+            switched = true;
         }
         Ok(None) => {}
         Err(reason) => return Err(PathFailure { at: Where::Home, reason, harness: false }),
     }
     if just_signed_in && route.home.menu_preferences.is_some() {
         match super::menu_setup::match_preferences(d, &route.home, &route.path.preferences, timing).await {
-            Ok(done) => notes.extend(done),
+            Ok(done) => {
+                switched |= !done.is_empty();
+                notes.extend(done);
+            }
             Err(why) => notes.push(format!("menu preferences could not be checked: {why}")),
         }
+    }
+    // A switch empties the content again, wherever its address now reads.
+    if switched {
+        wait_for_home(d, route, timing, trip, true).await?;
     }
     if let Some(href) = match from {
         TripFrom::Elsewhere => page_on_home_origin(d, route).await,
         TripFrom::SignIn => None,
     } {
         // A trip that starts on the home page waits for its content first.
-        if route.home.home_ready.is_some() && same_page(&href, &route.home.start_url) {
-            wait_for_home(d, route, timing, cancel).await?;
+        if route.home.home_ready.is_some() && is_home(d, route, &href) {
+            wait_for_home(d, route, timing, trip, false).await?;
         }
         let quick = Timing {
             action_ms: timing.action_ms.min(QUICK_TRY_MS),
@@ -1355,7 +1456,7 @@ async fn walk_primary<D: Driver>(
         // Any failure falls back, a browser that seemed silent included:
         // under the 3 s cap a busy page can look silent, which is no proof
         // the browser is gone (`reach_module` still sees a real one).
-        if let Ok(at) = click_path(d, route, &quick, Skip::WhenNextIsReady, &mut made, &mut 0, None).await {
+        if let Ok(at) = click_path(d, route, &quick, Skip::WhenNextIsReady, &mut made, &mut 0, None, notes).await {
             return Ok(at);
         }
         crate::applog::info(format!("went home and tried {} again", route.path.name()));
@@ -1364,15 +1465,15 @@ async fn walk_primary<D: Driver>(
             // screen left), even by a click that then failed. `go_home` keeps a page whose address reads home, and
             // the full path would then click a toggle on a menu already
             // open: reload, so the page is what `after_sign_in` promises.
-            let home = load_home(d, &route.home, timing).await;
+            let home = load_home_said(d, &route.home, timing, notes).await;
             if !home.ok {
                 return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
             }
-            wait_for_home(d, route, timing, cancel).await?;
-            return click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None).await;
+            wait_for_home(d, route, timing, trip, false).await?;
+            return click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, None, notes).await;
         }
     }
-    the_old_way(d, route, from, timing, cancel, None).await
+    the_old_way(d, route, from, timing, trip, None, notes).await
 }
 
 /// `go_to_module` as it goes right after a sign-in, for an area about to be
@@ -1386,7 +1487,10 @@ pub async fn go_to_module_pinning<D: Driver>(
     timing: &Timing,
 ) -> Result<(String, Vec<Target>, Vec<String>), PathFailure> {
     let mut pins = Pins::default();
-    let at = the_old_way(d, route, TripFrom::SignIn, timing, None, Some(&mut pins)).await?;
+    let mut said = Vec::new();
+    let mut trip = Trip { cancel: None, gave_up: false };
+    let at = the_old_way(d, route, TripFrom::SignIn, timing, &mut trip, Some(&mut pins), &mut said).await?;
+    pins.notes.extend(said);
     Ok((at, pins.clicks, pins.notes))
 }
 
@@ -1405,13 +1509,14 @@ async fn the_old_way<D: Driver>(
     route: &Route,
     from: TripFrom,
     timing: &Timing,
-    cancel: Option<&AtomicBool>,
+    trip: &mut Trip<'_>,
     pins: Option<&mut Pins>,
+    said: &mut Vec<String>,
 ) -> Result<String, PathFailure> {
     let home = if from == TripFrom::SignIn && on_the_starting_page(d, route).await {
         ActionOutcome::passed("already where the path begins")
     } else {
-        go_home(d, &route.home, timing).await
+        go_home_said(d, &route.home, timing, said).await
     };
     if !home.ok {
         return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
@@ -1421,10 +1526,10 @@ async fn the_old_way<D: Driver>(
     // keep every click of the path it records.
     match pins {
         Some(pins) => {
-            wait_for_home(d, route, timing, cancel).await?;
-            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, Some(pins)).await
+            wait_if_home(d, route, timing, trip).await?;
+            click_path(d, route, timing, Skip::Never, &mut 0, &mut 0, Some(pins), said).await
         }
-        None => walk_skipping(d, route, timing, cancel).await,
+        None => walk_skipping(d, route, timing, trip, said).await,
     }
 }
 
@@ -1457,13 +1562,14 @@ async fn click_path<D: Driver>(
     made: &mut usize,
     skipped: &mut usize,
     mut pins: Option<&mut Pins>,
+    said: &mut Vec<String>,
 ) -> Result<String, PathFailure> {
     let policy = Policy::only(route.home.origins.clone());
     let clicks = &route.path.clicks;
     let popups = &route.home.popups;
     for (i, click) in clicks.iter().enumerate() {
         // A pop-up over the menu: closed before it is looked at.
-        super::popups::close_listed(d, popups, &[click], timing, &policy, "before a menu click").await;
+        super::popups::close_listed(d, popups, &[click], timing, &policy, "before a menu click").await.failures_into(said);
         if skip == Skip::WhenNextIsReady {
             if let Some(next) = clicks.get(i + 1) {
                 if crate::browser::input::clickable_now(d, next).await {
@@ -1494,14 +1600,14 @@ async fn click_path<D: Driver>(
         // Something drawn over the target (a toast, a loading veil) goes
         // within a moment: wait for it, bounded by the nav wait, and click
         // once more. A cover that stays fails as it always did.
-        if !out.ok
-            && !out.harness
-            && out.detail.contains(crate::browser::input::COVERED_BY)
-            // A message that came up meanwhile is closed; anything else is waited out.
-            && (!super::popups::close_listed(d, popups, &[&click], timing, &policy, "before a menu click").await.is_empty()
-                || cover_goes(d, &click, timing).await)
-        {
-            out = execute_in(d, &Action::Click { selector: click.clone() }, timing, &own).await;
+        if !out.ok && !out.harness && out.detail.contains(crate::browser::input::COVERED_BY) {
+            // A message that came up meanwhile is closed; anything else,
+            // a message that would not close included, is waited out.
+            let closed = super::popups::close_listed(d, popups, &[&click], timing, &policy, "before a menu click").await;
+            closed.failures_into(said);
+            if closed.count > 0 || cover_goes(d, &click, timing).await {
+                out = execute_in(d, &Action::Click { selector: click.clone() }, timing, &own).await;
+            }
         }
         if !out.ok {
             let mut reason = out.detail;
@@ -1587,6 +1693,8 @@ pub fn reached_noted(
         Err(f) => {
             let mut out = ActionOutcome::failed(f.for_run_as(module, account));
             out.harness = f.harness;
+            let stuck: Vec<String> = notes.iter().filter(|n| super::popups::is_close_failure(n)).cloned().collect();
+            super::popups::add_notes(&mut out, &stuck);
             out
         }
     }
@@ -1672,7 +1780,8 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
 ) -> (ActionOutcome, Vec<String>) {
     let module = route.path.name();
     let mut notes = Vec::new();
-    let went = go_to_module_stoppable(d, route, from, timing, cancel, &mut notes).await;
+    let mut trip = Trip { cancel, gave_up: false };
+    let went = go_within(d, route, from, timing, &mut trip, &mut notes).await;
     if stopped(&went) {
         return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
     }
@@ -1682,11 +1791,11 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
         return (first, notes);
     }
     log_page(d, &format!("{who}, first try"), &first.detail);
-    let reload = load_home(d, &route.home, timing).await;
+    let reload = load_home_said(d, &route.home, timing, &mut notes).await;
     let mut second = if reload.ok {
         // Right after a fresh load the browser sits where a sign-in leaves
         // it: on the path's own first page, there is no going home again.
-        let went = go_to_module_stoppable(d, route, TripFrom::SignIn, timing, cancel, &mut notes).await;
+        let went = go_within(d, route, TripFrom::SignIn, timing, &mut trip, &mut notes).await;
         if stopped(&went) {
             return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
         }

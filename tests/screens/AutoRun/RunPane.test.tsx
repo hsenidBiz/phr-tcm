@@ -1956,3 +1956,38 @@ test("an error pop-up closed is said in the pane and counted on the record", asy
   await waitFor(() => expect(saved).toHaveLength(1));
   expect(saved[0].cases[0].closed_errors).toEqual({ "page load error": 2 });
 });
+
+test("pop-ups closed by the sign-in and by a step add up on the case, not on the next one", async () => {
+  const saved: { cases: { closed_errors?: Record<string, number> }[] }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "auto_run_load_script") {
+      const id = (args as { caseId: number }).caseId;
+      return { case_id: id, title: "s", steps: STEPS, account: id === 1 ? "employee" : undefined };
+    }
+    if (cmd === "auto_run_sign_in") return { ...OK, closed_errors: { "page load error": 1 } };
+    if (cmd === "auto_run_step") {
+      const first = (args as { caseId: number }).caseId === 1;
+      return { outcomes: [{ ok: true, detail: "ok" }], tab: null, closed_errors: first ? { "page load error": 2 } : {} };
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") saved.push((args as { run: (typeof saved)[number] }).run);
+    return null;
+  });
+  renderPane([
+    { id: 1, title: "Valid login" },
+    { id: 2, title: "Locked account" },
+  ]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  await screen.findByText("signed in as HR Admin from a saved session");
+  fireEvent.click(await screen.findByRole("button", { name: /Run step 1/ }));
+  expect(await screen.findByText(/closed during the run: page load error \(3 times\)/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save/);
+  expect(await screen.findByText("Case 2 of 2")).toBeInTheDocument();
+  expect(screen.queryByText(/closed during the run/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save/);
+  await waitFor(() => expect(saved[saved.length - 1]?.cases).toHaveLength(2));
+  expect(saved[saved.length - 1].cases[0].closed_errors).toEqual({ "page load error": 3 });
+  expect(saved[saved.length - 1].cases[1].closed_errors).toBeUndefined();
+});

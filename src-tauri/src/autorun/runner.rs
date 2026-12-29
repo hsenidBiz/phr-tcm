@@ -1210,6 +1210,7 @@ async fn run_expanded_in<D: Driver>(
         cancel: run.cancel,
         stop_each: run.stop_before_each_action,
         stopped_between: AtomicBool::new(false),
+        stuck: Default::default(),
     };
     let mut out = Vec::with_capacity(step.actions.len());
     let mut blocked: Option<&'static str> = None;
@@ -1370,10 +1371,17 @@ async fn run_expanded_in<D: Driver>(
                                 let who_key = who.key.clone();
                                 let who = format!("Auto Test, step {}", step.step_number);
                                 let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::SignIn, timing, run.cancel, &who, Some(&who_key)).await;
-                                if !went.ok {
-                                    blocked = Some(AFTER_UNREACHED);
+                                // A Stop stays as it is said: a replay
+                                // reads that sentence exactly.
+                                if went.detail == AFTER_STOP {
+                                    blocked = Some(AFTER_STOP);
+                                    went
+                                } else {
+                                    if !went.ok {
+                                        blocked = Some(AFTER_UNREACHED);
+                                    }
+                                    signed_then_went(&signed, went)
                                 }
-                                signed_then_went(&signed, went)
                             }
                         }
                     }
@@ -1813,6 +1821,9 @@ struct Here<'a> {
     /// (`stop_heard`): its outcome is the Stop, but nothing was cut inside
     /// a wait, so the replay says it stopped after that action.
     stopped_between: AtomicBool,
+    /// The pop-ups that would not close in this step: not tried again before
+    /// its later actions (`popups::close_shown`).
+    stuck: std::sync::Mutex<Vec<String>>,
 }
 
 impl Here<'_> {
@@ -1962,7 +1973,7 @@ async fn plain_in<D: Driver>(
         Ok(notes) => notes,
         Err(failed) => return failed,
     };
-    notes.extend(popups::close_shown(d, here.popups, action, timing, here.policy).await);
+    notes.extend(popups::close_shown(d, here.popups, action, timing, here.policy, &here.stuck).await);
     let mut out = match action {
         Action::Upload { selector, file } => {
             upload(d, here.root, here.organization, here.project, action, selector, file, timing).await
@@ -2056,6 +2067,10 @@ async fn guard_in<D: Driver>(
         };
         if let Some(t) = &out.guard {
             inner.push(t.clone());
+        }
+        // A Stop is said as it is, never among the guard's own words.
+        if out.detail == AFTER_STOP {
+            return (out, Some(AFTER_STOP));
         }
         said.push(out.detail);
         if !out.ok {
@@ -2200,6 +2215,10 @@ async fn repeat_while_visible_in<D: Driver>(
                 Action::WhenVisible { .. } => Box::pin(guarded_in_pass(d, here, step, area, areas, account, timing)).await,
                 _ => plain(d, here, step, timing).await,
             };
+            if out.detail == AFTER_STOP {
+                repeat::unmark(d).await;
+                return (out, Some(AFTER_STOP));
+            }
             said.push(out.detail.clone());
             if !out.ok {
                 // A pass whose row has already gone did its work: what it
@@ -2330,7 +2349,7 @@ async fn return_to_area_in<D: Driver>(
         return match named_route(areas, name) {
             Ok(rt) => {
                 let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::Elsewhere, timing, cancel, &who, account).await;
-                let stop = (!went.ok).then_some(AFTER_NAMED_AREA_UNREACHED);
+                let stop = stop_after(&went, AFTER_NAMED_AREA_UNREACHED);
                 (went, stop)
             }
             Err(why) => (ActionOutcome::failed(format!("return_to_area: {why}")), Some(AFTER_NAMED_AREA_UNREACHED)),
@@ -2339,11 +2358,20 @@ async fn return_to_area_in<D: Driver>(
     match area {
         AreaRoute::To(rt) => {
             let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::Elsewhere, timing, cancel, &who, account).await;
-            let stop = (!went.ok).then_some(AFTER_AREA_UNREACHED);
+            let stop = stop_after(&went, AFTER_AREA_UNREACHED);
             (went, stop)
         }
         AreaRoute::Unknown(why) => (ActionOutcome::failed(*why), Some(AFTER_AREA_UNREACHED)),
     }
+}
+
+/// What a trip leaves the rest of the step with: nothing when it arrived,
+/// the Stop when that ended it, otherwise `unreached`.
+fn stop_after(went: &ActionOutcome, unreached: &'static str) -> Option<&'static str> {
+    if went.detail == AFTER_STOP {
+        return Some(AFTER_STOP);
+    }
+    (!went.ok).then_some(unreached)
 }
 
 /// An `upload`, carried out here because only the runner knows the

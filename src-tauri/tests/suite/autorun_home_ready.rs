@@ -17,24 +17,39 @@ use v2_lib::autorun::{CaseRecord, CaseScript};
 
 const ORG: &str = "acme";
 const PROJECT: &str = "Web";
-const ERR: &str = "page load error";
+pub(crate) const ERR: &str = "page load error";
 
 /// The home page: its content (`#content`) comes on the `after`th look (or
 /// never), an error message (`#err`, closed by `#err-ok`) may be up and
 /// covers the menu while it is, `#leave` goes to the area and `#save`
 /// raises the message again.
 #[derive(Clone)]
-struct Site {
-    after: Arc<AtomicUsize>,
-    looks: Arc<AtomicUsize>,
-    error: Arc<AtomicBool>,
+pub(crate) struct Site {
+    pub(crate) after: Arc<AtomicUsize>,
+    pub(crate) looks: Arc<AtomicUsize>,
+    pub(crate) error: Arc<AtomicBool>,
     /// The message is up and covers nothing.
-    aside: Arc<AtomicBool>,
-    path: Arc<Mutex<String>>,
-    clicks: Arc<Mutex<Vec<String>>>,
+    pub(crate) aside: Arc<AtomicBool>,
+    pub(crate) path: Arc<Mutex<String>>,
+    pub(crate) clicks: Arc<Mutex<Vec<String>>>,
     /// Set at the second look for the content.
-    stop: Arc<AtomicBool>,
-    stops: Arc<AtomicBool>,
+    pub(crate) stop: Arc<AtomicBool>,
+    pub(crate) stops: Arc<AtomicBool>,
+    /// The side the account is on (`#admin-shown` / `#ss-shown`).
+    mode: Arc<Mutex<String>>,
+    /// `#loader` is up until this many looks for the content.
+    loading_until: Arc<AtomicUsize>,
+    /// A click on `#err-ok` does nothing.
+    pub(crate) stuck: Arc<AtomicBool>,
+    /// The click on `#leave` that arrives (1: the first).
+    arrive_on: Arc<AtomicUsize>,
+    /// Looks there had been for the content when `#leave` was clicked.
+    looks_at_leave: Arc<AtomicUsize>,
+    /// Until this moment the message covers the page, stuck or not.
+    cover_until: Arc<Mutex<Option<Instant>>>,
+    /// A click on `#save` takes the content away and asks the run to stop
+    /// at the next look for it.
+    pub(crate) gone_on_save: Arc<AtomicBool>,
 }
 
 impl Site {
@@ -46,9 +61,9 @@ impl Site {
     }
 }
 
-const NEVER: usize = usize::MAX;
+pub(crate) const NEVER: usize = usize::MAX;
 
-fn site(after: usize) -> (ScriptedDriver, Site) {
+pub(crate) fn site(after: usize) -> (ScriptedDriver, Site) {
     let s = Site {
         after: Arc::new(AtomicUsize::new(after)),
         looks: Arc::default(),
@@ -58,7 +73,16 @@ fn site(after: usize) -> (ScriptedDriver, Site) {
         clicks: Arc::default(),
         stop: Arc::default(),
         stops: Arc::default(),
+        mode: Arc::new(Mutex::new("Admin".to_string())),
+        loading_until: Arc::default(),
+        stuck: Arc::default(),
+        arrive_on: Arc::new(AtomicUsize::new(1)),
+        looks_at_leave: Arc::default(),
+        cover_until: Arc::default(),
+        gone_on_save: Arc::default(),
     };
+    let mut leaves = 0;
+    let mut first_of_stop = 0;
     let page = s.clone();
     let mut css = String::new();
     let mut probed = String::new();
@@ -70,7 +94,9 @@ fn site(after: usize) -> (ScriptedDriver, Site) {
         Ok(match method {
             "Page.navigate" => {
                 waited = false;
-                *page.path.lock().unwrap() = v2_lib::autorun::nav::path_of(params["url"].as_str().unwrap_or(""));
+                let to = v2_lib::autorun::nav::path_of(params["url"].as_str().unwrap_or(""));
+                // The login address sends a signed-in browser on to the home page.
+                *page.path.lock().unwrap() = if to == "/login" { "/hr/home".to_string() } else { to };
                 json!({ "frameId": "F", "loaderId": "L" })
             }
             "Runtime.evaluate" if params["expression"] == "document" => json!({ "result": { "objectId": "doc" } }),
@@ -91,7 +117,10 @@ fn site(after: usize) -> (ScriptedDriver, Site) {
             "Runtime.callFunctionOn" if f == v2_lib::browser::input::PROBE_JS => {
                 probed = object;
                 let mut probe = ready_probe();
-                if up && probed != "css:#err-ok" && !page.aside.load(Ordering::SeqCst) {
+                let covered = page.cover_until.lock().unwrap().is_some_and(|t| Instant::now() < t);
+                if (covered || (up && !page.aside.load(Ordering::SeqCst) && page.cover_until.lock().unwrap().is_none()))
+                    && probed != "css:#err-ok"
+                {
                     probe["hit"] = json!(false);
                     probe["covered_by"] = json!("div.bootbox.modal");
                 }
@@ -108,7 +137,10 @@ fn site(after: usize) -> (ScriptedDriver, Site) {
                 css = params["arguments"][0]["value"].as_str().unwrap().to_string();
                 if css == "#content" {
                     let n = page.looks.fetch_add(1, Ordering::SeqCst) + 1;
-                    if n >= 2 && page.stops.load(Ordering::SeqCst) {
+                    if page.stops.load(Ordering::SeqCst) && first_of_stop == 0 {
+                        first_of_stop = n;
+                    }
+                    if first_of_stop != 0 && n >= first_of_stop.max(2) {
                         page.stop.store(true, Ordering::SeqCst);
                     }
                 }
@@ -118,6 +150,9 @@ fn site(after: usize) -> (ScriptedDriver, Site) {
                 let there = match css.as_str() {
                     "#content" => page.looks.load(Ordering::SeqCst) >= page.after.load(Ordering::SeqCst),
                     "#err" | "#err-ok" => up,
+                    "#loader" => page.looks.load(Ordering::SeqCst) < page.loading_until.load(Ordering::SeqCst),
+                    "#admin-shown" => *page.mode.lock().unwrap() == "Admin",
+                    "#ss-shown" => *page.mode.lock().unwrap() == "Self Service",
                     _ => true,
                 };
                 let one = json!({ "name": "0", "value": { "objectId": format!("css:{css}") } });
@@ -127,9 +162,30 @@ fn site(after: usize) -> (ScriptedDriver, Site) {
             "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
                 page.clicks.lock().unwrap().push(probed.trim_start_matches("css:").to_string());
                 match probed.as_str() {
-                    "css:#err-ok" => page.error.store(false, Ordering::SeqCst),
-                    "css:#leave" => *page.path.lock().unwrap() = "/hr/leave".to_string(),
-                    "css:#save" => {}
+                    "css:#err-ok" => {
+                        if !page.stuck.load(Ordering::SeqCst) {
+                            page.error.store(false, Ordering::SeqCst);
+                        }
+                    }
+                    "css:#leave" => {
+                        page.looks_at_leave.store(page.looks.load(Ordering::SeqCst), Ordering::SeqCst);
+                        leaves += 1;
+                        if leaves >= page.arrive_on.load(Ordering::SeqCst) {
+                            *page.path.lock().unwrap() = "/hr/leave".to_string();
+                        }
+                    }
+                    "css:#to-ss" => *page.mode.lock().unwrap() = "Self Service".to_string(),
+                    "css:#to-admin" => *page.mode.lock().unwrap() = "Admin".to_string(),
+                    "css:#save" => {
+                        if page.gone_on_save.load(Ordering::SeqCst) {
+                            page.after.store(NEVER, Ordering::SeqCst);
+                            page.stops.store(true, Ordering::SeqCst);
+                            // Back on the home page, a new load: its content
+                            // still to come.
+                            waited = false;
+                            *page.path.lock().unwrap() = "/".to_string();
+                        }
+                    }
                     _ => {}
                 }
                 json!({})
@@ -148,7 +204,7 @@ fn site(after: usize) -> (ScriptedDriver, Site) {
     (d, s)
 }
 
-fn recipe_value() -> Value {
+pub(crate) fn recipe_value() -> Value {
     json!({
         "start_url": "https://hr.example.internal/",
         "steps": [ { "kind": "click", "selector": { "css": "#go" } } ],
@@ -160,7 +216,7 @@ fn recipe_value() -> Value {
     })
 }
 
-fn recipe() -> SignInRecipe {
+pub(crate) fn recipe() -> SignInRecipe {
     serde_json::from_value(recipe_value()).unwrap()
 }
 
@@ -378,4 +434,211 @@ async fn an_inner_collection_counts_for_the_outer_one_and_take_starts_again() {
     // Outside any collection a note goes nowhere.
     note("c");
     assert!(take().is_empty());
+}
+
+// ------------------------------------------------- which home, and how long
+
+use crate::autorun_menu_setup::FakeBrowser;
+use v2_lib::autorun::nav::{reach_module_noted_stoppable, reach_module_stoppable};
+use v2_lib::browser::cdp::Driver;
+
+/// The recipe's home is a login address that lands elsewhere, with two sides.
+fn login_recipe() -> SignInRecipe {
+    let mut v = recipe_value();
+    v["start_url"] = json!("https://hr.example.internal/login");
+    v["modes"] = json!([
+        { "name": "Admin", "shown": { "css": "#admin-shown" }, "switch": { "css": "#to-admin" } },
+        { "name": "Self Service", "shown": { "css": "#ss-shown" }, "switch": { "css": "#to-ss" } }
+    ]);
+    serde_json::from_value(v).unwrap()
+}
+
+fn route_of(recipe: &SignInRecipe, path: ModulePath, within_ms: u32) -> Route {
+    let mut r = Route::new(recipe, path);
+    r.home.home_ready.as_mut().unwrap().within_ms = within_ms;
+    r
+}
+
+fn at(s: &Site, path: &str) {
+    *s.path.lock().unwrap() = path.to_string();
+}
+
+#[tokio::test]
+async fn a_side_switch_is_waited_after_whatever_the_address() {
+    let (mut d, s) = site(4);
+    at(&s, "/hr/home");
+    let mut to = path();
+    to.mode = Some("Self Service".to_string());
+    let r = route_of(&login_recipe(), to, 5_000);
+    assert_eq!(go(&mut d, &r, TripFrom::Elsewhere, None).await.0, arrived());
+    assert!(s.looks_at_leave.load(Ordering::SeqCst) >= 4, "clicked before the content: {:?}", s.clicks());
+}
+
+#[tokio::test]
+async fn home_is_known_by_the_paths_recorded_start() {
+    let (mut d, s) = site(4);
+    at(&s, "/hr/home");
+    let mut to = path();
+    to.start = "/hr/home".to_string();
+    let r = route_of(&login_recipe(), to, 5_000);
+    assert_eq!(go(&mut d, &r, TripFrom::Elsewhere, None).await.0, arrived());
+    assert!(s.looks_at_leave.load(Ordering::SeqCst) >= 4, "{:?}", s.clicks());
+}
+
+#[tokio::test]
+async fn home_is_known_by_where_a_home_load_landed() {
+    let (mut d, s) = site(4);
+    at(&s, "/hr/home");
+    d.note_home_path("/hr/home".to_string());
+    let r = route_of(&login_recipe(), path(), 5_000);
+    assert_eq!(go(&mut d, &r, TripFrom::Elsewhere, None).await.0, arrived());
+    assert!(s.looks_at_leave.load(Ordering::SeqCst) >= 4, "{:?}", s.clicks());
+}
+
+#[tokio::test]
+async fn a_recorded_start_that_is_not_home_is_not_waited_for() {
+    let (mut d, s) = site(NEVER);
+    at(&s, "/hr/screen");
+    d.note_home_path("/hr/home".to_string());
+    let mut to = path();
+    to.start = "/hr/screen".to_string();
+    let r = route_of(&login_recipe(), to, 5_000);
+    assert_eq!(go(&mut d, &r, TripFrom::SignIn, None).await.0, arrived());
+    assert_eq!(s.looks(), 0);
+}
+
+#[tokio::test]
+async fn content_that_came_marks_the_page_as_waited_for() {
+    let (mut d, s) = site(0);
+    assert_eq!(go(&mut d, &route(5_000), TripFrom::SignIn, None).await.0, arrived());
+    // Opening a screen empties the same container in the same document.
+    s.after.store(NEVER, Ordering::SeqCst);
+    at(&s, "/");
+    let before = s.looks();
+    let began = Instant::now();
+    assert_eq!(go(&mut d, &route(5_000), TripFrom::SignIn, None).await.0, arrived());
+    assert_eq!(s.looks(), before + 1);
+    assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
+}
+
+/// The same message is raised by a background call while the content is
+/// still coming.
+#[tokio::test]
+async fn with_a_loading_indicator_up_an_error_message_does_not_end_the_wait() {
+    let (mut d, s) = site(5);
+    s.loading_until.store(5, Ordering::SeqCst);
+    s.error.store(true, Ordering::SeqCst);
+    let mut v = recipe_value();
+    v["wait_while_shown"] = json!([ { "name": "page loader", "shown": { "css": "#loader" } } ]);
+    let r = route_of(&serde_json::from_value(v).unwrap(), path(), 5_000);
+    let (out, closed) = go(&mut d, &r, TripFrom::SignIn, None).await;
+    assert_eq!(out, arrived());
+    assert!(s.looks_at_leave.load(Ordering::SeqCst) >= 5, "{}", s.looks_at_leave.load(Ordering::SeqCst));
+    assert_eq!(closed[ERR], 1);
+}
+
+#[tokio::test]
+async fn a_wait_that_timed_out_is_not_repeated_on_the_same_trip() {
+    let (mut d, s) = site(NEVER);
+    s.arrive_on.store(2, Ordering::SeqCst);
+    let began = Instant::now();
+    let out = reach_module_stoppable(&mut d, &route(1_500), TripFrom::SignIn, &quick(), None, "test", None).await;
+    assert!(out.ok, "{out:?}");
+    assert!(began.elapsed() < Duration::from_millis(2_800), "{:?}", began.elapsed());
+}
+
+/// A message that will not close is not "handled": the cover is waited out.
+#[tokio::test]
+async fn a_covered_click_under_a_stuck_message_still_waits_for_the_cover() {
+    let (mut d, s) = site(0);
+    s.error.store(true, Ordering::SeqCst);
+    s.stuck.store(true, Ordering::SeqCst);
+    *s.cover_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(3));
+    let mut r = route(5_000);
+    r.home.home_ready = None;
+    let timing = v2_lib::browser::timing::Timing { nav_ms: 6_000, ..quick() };
+    let mut notes = Vec::new();
+    let out = v2_lib::autorun::nav::go_to_module_stoppable(&mut d, &r, TripFrom::SignIn, &timing, None, &mut notes).await;
+    assert!(out.is_ok(), "{:?}", out.map_err(|f| f.reason));
+    assert_eq!(s.clicks().iter().filter(|c| *c == "#leave").count(), 1);
+}
+
+#[tokio::test]
+async fn a_message_that_would_not_close_is_said_on_the_trip() {
+    let (mut d, s) = site(0);
+    s.error.store(true, Ordering::SeqCst);
+    s.stuck.store(true, Ordering::SeqCst);
+    s.aside.store(true, Ordering::SeqCst);
+    let mut r = route(5_000);
+    r.home.home_ready = None;
+    let (out, notes) = reach_module_noted_stoppable(&mut d, &r, TripFrom::SignIn, &quick(), None, "test", None).await;
+    assert!(out.ok, "{out:?}");
+    assert!(out.detail.contains("could not be closed"), "{} {notes:?}", out.detail);
+}
+
+/// The assistant is told what a discovery start closed.
+#[tokio::test]
+async fn a_discovery_start_says_what_it_closed() {
+    let _leases = crate::serial::account_leases();
+    let dir = tempfile::tempdir().unwrap();
+    save_recipe(dir.path(), ORG, PROJECT, &recipe()).unwrap();
+    v2_lib::autorun::accounts::save_accounts(dir.path(), &[crate::common::account()]).unwrap();
+    let (d, s) = site(0);
+    s.error.store(true, Ordering::SeqCst);
+    s.aside.store(true, Ordering::SeqCst);
+    let mut browser = Some(FakeBrowser {
+        d,
+        lease: Held::supervised(),
+        account: None,
+        discovery: Some(discovery_state()),
+        guarded_case: None,
+        guard_owner: None,
+    });
+    let key = crate::common::account().key;
+    let (status, body) =
+        v2_lib::ai_bridge::discover_start_in(&mut browser, dir.path(), ORG, PROJECT, &key, None, &quick()).await;
+    assert_eq!(status, 200, "{body}");
+    let v: Value = serde_json::from_str(&body).unwrap();
+    let said = v["closed_errors"].as_str().unwrap_or("");
+    assert!(said.contains("closed during the run: page load error"), "{body}");
+}
+
+fn discovery_state() -> v2_lib::commands::autorun::DiscoveryState {
+    v2_lib::commands::autorun::DiscoveryState {
+        area: None,
+        account: None,
+        started_at: 1,
+        tried: Vec::new(),
+        mapping: None,
+        case_id: None,
+        no_save: false,
+        call_no_save: false,
+        call_case_id: None,
+        explore: None,
+        carried: Vec::new(),
+        kept: Default::default(),
+        signed_out: false,
+        recording: None,
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_would_not_close_is_said_on_the_sign_in() {
+    let _leases = crate::serial::account_leases();
+    let dir = tempfile::tempdir().unwrap();
+    save_recipe(dir.path(), ORG, PROJECT, &recipe()).unwrap();
+    v2_lib::autorun::accounts::save_accounts(dir.path(), &[crate::common::account()]).unwrap();
+    let (mut d, s) = site(0);
+    s.error.store(true, Ordering::SeqCst);
+    s.stuck.store(true, Ordering::SeqCst);
+    s.aside.store(true, Ordering::SeqCst);
+    let mut lease = Held::supervised();
+    let mut signed = None;
+    let key = crate::common::account().key;
+    let out = v2_lib::autorun::signin::sign_in_leased(&mut d, dir.path(), ORG, PROJECT, &key, &mut lease, &mut signed, &quick())
+        .await
+        .unwrap();
+    assert!(out.ok && out.detail.contains("could not be closed"), "{}", out.detail);
+    // Where the sign-in arrived is the application's home.
+    assert_eq!(d.home_path().as_deref(), Some("/"));
 }

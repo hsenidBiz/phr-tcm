@@ -488,13 +488,13 @@ async fn the_run_report_and_the_replay_answer_say_what_was_changed() {
 
 // ------------------------------------------------------------ the area's record
 
-struct FakeBrowser {
-    d: ScriptedDriver,
-    lease: Held,
-    account: Option<String>,
-    discovery: Option<DiscoveryState>,
-    guarded_case: Option<i32>,
-    guard_owner: Option<GuardOwner>,
+pub(crate) struct FakeBrowser {
+    pub(crate) d: ScriptedDriver,
+    pub(crate) lease: Held,
+    pub(crate) account: Option<String>,
+    pub(crate) discovery: Option<DiscoveryState>,
+    pub(crate) guarded_case: Option<i32>,
+    pub(crate) guard_owner: Option<GuardOwner>,
 }
 
 impl DiscoveryBrowser for FakeBrowser {

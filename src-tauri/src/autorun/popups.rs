@@ -24,6 +24,7 @@ use crate::browser::cdp::Driver;
 use crate::browser::locator::{resolve, LocatorStep, Target};
 use crate::browser::page;
 use crate::browser::timing::Timing;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -37,6 +38,15 @@ pub const MAX_ERRORS: u32 = 5;
 /// How long an error message is watched before its close is clicked again:
 /// a click while it was still fading in is ignored.
 const RECLICK_MS: u64 = 250;
+/// The least a close click is given, however little of the limit is left.
+const MIN_CLICK_MS: u64 = 100;
+
+/// `this` is an element, the arguments the message boxes showing now: is it
+/// one of them, or inside one?
+pub const INSIDE_JS: &str = r#"function(...boxes) {
+  for (let n = this; n; n = n.parentNode || n.host) if (boxes.includes(n)) return true;
+  return false;
+}"#;
 
 /// Whether `action` acts on an element a pop-up could sit over. Checks,
 /// waits, navigation and tab actions look or go elsewhere; a key press goes
@@ -135,6 +145,53 @@ async fn close_controls<D: Driver>(d: &mut D, p: &ClosePopup) -> Vec<i64> {
     ids
 }
 
+/// Is one of `targets` the pop-up or inside it, as the page stands? For a
+/// target written another way than the pop-up (`aimed_at` reads the locators
+/// alone). One element of several matches inside is enough.
+async fn inside<D: Driver>(d: &mut D, targets: &[&Target], p: &ClosePopup) -> bool {
+    if targets.is_empty() {
+        return false;
+    }
+    // Both sets of handles are used together: nothing is released between.
+    page::release(d).await;
+    let boxes = resolve(d, &p.shown).await.unwrap_or_default();
+    let mut found = false;
+    if !boxes.is_empty() {
+        'targets: for t in targets {
+            for h in resolve(d, t).await.unwrap_or_default() {
+                let answer = page::call_value_with_handles(d, &h, INSIDE_JS, &boxes).await;
+                if answer.is_ok_and(|v| v.as_bool() == Some(true)) {
+                    found = true;
+                    break 'targets;
+                }
+            }
+        }
+    }
+    page::release(d).await;
+    found
+}
+
+/// Is an action on `targets` an action on the pop-up `p`?
+async fn on_message<D: Driver>(d: &mut D, targets: &[&Target], p: &ClosePopup) -> bool {
+    aimed_at(targets, p) || inside(d, targets, p).await
+}
+
+/// The messages of `up` that a click on `targets` is on: only those can be
+/// gone because of it.
+pub async fn only_on<D: Driver>(
+    d: &mut D,
+    targets: &[&Target],
+    up: Vec<(ClosePopup, Option<i64>)>,
+) -> Vec<(ClosePopup, Option<i64>)> {
+    let mut kept = Vec::new();
+    for (p, id) in up {
+        if on_message(d, targets, &p).await {
+            kept.push((p, id));
+        }
+    }
+    kept
+}
+
 /// Is the message whose close control is `id` gone? Another may be up under
 /// it, or have come meanwhile. A look that does not answer says nothing.
 async fn gone<D: Driver>(d: &mut D, p: &ClosePopup, id: Option<i64>) -> bool {
@@ -158,7 +215,10 @@ async fn close_message<D: Driver>(d: &mut D, p: &ClosePopup, timing: &Timing, po
     let poll = Duration::from_millis(timing.poll_ms.max(1));
     let began = Instant::now();
     loop {
-        let out = close_one(d, p, timing, policy).await;
+        // Each click gets what is left of the one limit, never a new one.
+        let left = limit.saturating_sub(began.elapsed()).as_millis() as u64;
+        let rest = Timing { action_ms: left.max(MIN_CLICK_MS), ..timing.clone() };
+        let out = close_one(d, p, &rest, policy).await;
         let clicked = Instant::now();
         loop {
             d.idle(poll).await;
@@ -218,9 +278,37 @@ async fn close_up<D: Driver>(d: &mut D, p: &ClosePopup, timing: &Timing, policy:
     (count, notes)
 }
 
+/// Whether a note says a pop-up is still there: said on a trip's or a
+/// sign-in's outcome, where a close that worked is not.
+pub fn is_close_failure(note: &str) -> bool {
+    note.contains(" was showing and could not be closed: ") || note.contains(" was still showing after it was closed ")
+}
+
+/// What `close_listed` did.
+#[derive(Debug, Default)]
+pub struct Closed {
+    /// What to say, in order; none when nothing was up.
+    pub notes: Vec<String>,
+    /// How many were really closed.
+    pub count: u32,
+    /// The names of those still there.
+    pub stuck: Vec<String>,
+}
+
+impl Closed {
+    /// The notes about what is still there, added to `said` once each.
+    pub fn failures_into(&self, said: &mut Vec<String>) {
+        for n in self.notes.iter().filter(|n| is_close_failure(n)) {
+            if !said.contains(n) {
+                said.push(n.clone());
+            }
+        }
+    }
+}
+
 /// Each listed pop-up that is up right now is closed, except one that
-/// `targets` aim at or into. The notes to say, in order - none when nothing
-/// was up. A look the browser does not answer reads as not up.
+/// `targets` aim at or into. A look the browser does not answer reads as not
+/// up, and nothing more than the looks is done when none is.
 pub async fn close_listed<D: Driver>(
     d: &mut D,
     popups: &[ClosePopup],
@@ -228,31 +316,45 @@ pub async fn close_listed<D: Driver>(
     timing: &Timing,
     policy: &Policy,
     before: &str,
-) -> Vec<String> {
-    let mut notes = Vec::new();
+) -> Closed {
+    let mut closed = Closed::default();
     for p in popups {
-        if aimed_at(targets, p) || !up(d, p).await {
+        if aimed_at(targets, p) || !up(d, p).await || inside(d, targets, p).await {
             continue;
         }
-        notes.extend(close_up(d, p, timing, policy, before).await.1);
+        let (count, notes) = close_up(d, p, timing, policy, before).await;
+        if notes.iter().any(|n| is_close_failure(n)) {
+            closed.stuck.push(p.name.trim().to_string());
+        }
+        closed.count += count;
+        closed.notes.extend(notes);
     }
-    notes
+    closed
 }
 
 /// Before `action`: `close_listed`, when the action is one a pop-up could be
 /// in the way of. A pop-up the action itself aims at is left to the action
-/// (a script's own guard on the banner's x still works).
+/// (a script's own guard on the banner's x still works). One named in
+/// `stuck` would not close earlier in the step and is left alone; one that
+/// will not close now is added to it.
 pub async fn close_shown<D: Driver>(
     d: &mut D,
     popups: &[ClosePopup],
     action: &Action,
     timing: &Timing,
     policy: &Policy,
+    stuck: &Mutex<Vec<String>>,
 ) -> Vec<String> {
     if popups.is_empty() || !touches_the_page(action) {
         return Vec::new();
     }
-    close_listed(d, popups, &action.targets(), timing, policy, &format!("before {}", action.kind())).await
+    let skipped = stuck.lock().map(|s| s.clone()).unwrap_or_default();
+    let open: Vec<ClosePopup> = popups.iter().filter(|p| !skipped.iter().any(|s| s == p.name.trim())).cloned().collect();
+    let closed = close_listed(d, &open, &action.targets(), timing, policy, &format!("before {}", action.kind())).await;
+    if let Ok(mut s) = stuck.lock() {
+        s.extend(closed.stuck);
+    }
+    closed.notes
 }
 
 /// The listed error messages up now, each with the node number of its
