@@ -28,11 +28,12 @@ pub async fn auto_run_replay_to_step(
     // The person's own replay, as their own step: it may lift an earlier
     // case's guard. The tabs its steps ran in go to the pane beside them.
     let (mut built, mut not_listed) = (Vec::new(), Vec::new());
-    let (end, tabs, _, _, _, _, _) = replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment), &mut built, &mut not_listed).await?;
+    let (replayed, closed) = crate::autorun::closed_errors::collecting(replay_supervised(&app, SlotNo::MAIN, &organization, &project, req, ReplayBy::Person, None, Some(&environment), &mut built, &mut not_listed)).await;
+    let (end, tabs, _, _, _, _, _) = replayed?;
     // The clean-up named as such: noted by this replay's steps.
     let cleanup = crate::autorun::replay_to::cleanup_at();
     let answer = crate::autorun::replay_to::ReplayAnswer::with_tabs(end, tabs, cleanup);
-    Ok(answer.with_built(built).with_not_listed(not_listed))
+    Ok(answer.with_built(built).with_not_listed(not_listed).with_closed_errors(closed))
 }
 
 /// Who asked for a replay to a step, which decides two rules.

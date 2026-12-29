@@ -7,7 +7,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { builtLine, notListedLine } from "./BuiltBadge";
+import { builtLine, closedErrorsLine, notListedLine, type ClosedErrors } from "./BuiltBadge";
 import { invalidateRuns } from "./flaky";
 import { toast } from "../../lib/toast";
 import {
@@ -246,6 +246,19 @@ export default function RunPane({
     setNotListedFor((prev) => ({ ...prev, [id]: [...new Set([...(prev[id] ?? []), ...names])] }));
   };
   const notListed = notListedFor[caseId] ?? [];
+  /** The application's own error messages closed while the case ran. */
+  const [closedFor, setClosedFor] = useState<Record<number, Record<string, number>>>({});
+  const addClosed = (id: number, more: ClosedErrors) => {
+    const entries = Object.entries(more ?? {});
+    if (!entries.length) return;
+    setClosedFor((prev) => {
+      const sum = { ...prev[id] };
+      for (const [name, n] of entries) sum[name] = (sum[name] ?? 0) + (n ?? 0);
+      return { ...prev, [id]: sum };
+    });
+  };
+  const closedErrors = closedFor[caseId] ?? {};
+  const hasClosedErrors = Object.keys(closedErrors).length > 0;
 
   // The failure screenshot on show, as a data URL, or null.
   const [shot, setShot] = useState<string | null>(null);
@@ -328,6 +341,7 @@ export default function RunPane({
         return;
       }
       setResults((prev) => ({ ...prev, [stepNumber]: r.data.outcomes }));
+      addClosed(caseId, r.data.closed_errors);
       const ranIn = r.data.tab;
       setStepTabs((prev) => {
         const { [stepNumber]: _gone, ...rest } = prev;
@@ -377,6 +391,7 @@ export default function RunPane({
       const out: SignInOutcome =
         r.status === "error" ? { ok: false, detail: r.error, used_saved_session: false, steps: [] } : r.data;
       if (launchRef.current !== forLaunch) return false;
+      addClosed(caseId, out.closed_errors);
       setSignIn({ state: "done", account, out });
       if (out.ok && account === (script.data?.account ?? "")) {
         mustSignIn.current = false;
@@ -479,6 +494,7 @@ export default function RunPane({
         notice = r.data.notice ?? "";
         addBuilt(forCase, r.data.built);
         addNotListed(forCase, r.data.not_listed);
+        addClosed(forCase, r.data.closed_errors);
       }
     } catch (e) {
       blocked = `precondition could not be checked: ${e instanceof Error ? e.message : String(e)}`;
@@ -555,6 +571,7 @@ export default function RunPane({
       const { end, sentence } = r.data;
       addBuilt(forCase, r.data.built);
       addNotListed(forCase, r.data.not_listed);
+      addClosed(forCase, r.data.closed_errors);
       setReplay({ state: "ended", kind: end.kind, sentence });
       // A refusal never touched the browser this pane would close: whatever
       // is open belongs to someone else, and the pane leaves it alone.
@@ -727,6 +744,7 @@ export default function RunPane({
     ...(pre.notice ? { notice: pre.notice } : {}),
     ...(built.length ? { built } : {}),
     ...(notListed.length ? { not_listed: notListed } : {}),
+    ...(hasClosedErrors ? { closed_errors: closedErrors } : {}),
     // Page errors a flagging script met, as an unattended run counts them.
     ...(pageErrorsSeen ? { page_errors_seen: pageErrorsSeen } : {}),
   });
@@ -1081,6 +1099,11 @@ export default function RunPane({
             {notListed.length > 0 && (
               <p role="status" className="rounded border border-warning/40 px-2 py-1 text-xs text-warning">
                 {notListedLine(notListed)}
+              </p>
+            )}
+            {hasClosedErrors && (
+              <p role="status" className="rounded border border-warning/40 px-2 py-1 text-xs text-warning">
+                {closedErrorsLine(closedErrors)}
               </p>
             )}
             {pre.state === "blocked" && (

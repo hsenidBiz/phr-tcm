@@ -111,6 +111,8 @@ struct FakeHost {
     overrides: v2_lib::autorun::overrides::Overrides,
     /// What the replay built before its case.
     built: Vec<String>,
+    /// The error messages it closed.
+    closed: std::collections::BTreeMap<String, u32>,
 }
 
 impl FakeHost {
@@ -134,6 +136,7 @@ impl FakeHost {
             reuse: Default::default(),
             overrides: Default::default(),
             built: vec![],
+            closed: Default::default(),
         }
     }
     fn ready() -> Self {
@@ -181,6 +184,7 @@ impl ReplayHost for FakeHost {
                     overrides: self.overrides.clone(),
                     built: self.built.clone(),
                     not_listed: vec![],
+                    closed_errors: self.closed.clone(),
                 });
             }
             if let Some(release) = &self.release {
@@ -203,6 +207,7 @@ impl ReplayHost for FakeHost {
                 overrides: self.overrides.clone(),
                 built: self.built.clone(),
                 not_listed: vec![],
+                closed_errors: self.closed.clone(),
             })
         })
     }
@@ -559,6 +564,21 @@ async fn the_replay_answer_says_what_was_built() {
     let host = leak(FakeHost::ready());
     let (_, text) = autorun_replay_with(&ctx(), SlotNo::MAIN, &body(3), host, WAIT).await;
     assert!(!text.contains("Built before the run"), "{text}");
+}
+
+/// So is an error message it closed.
+#[tokio::test]
+async fn the_replay_answer_says_an_error_message_was_closed() {
+    let _a = crate::serial::autorun();
+    let dir = tempfile::tempdir().unwrap();
+    store::set_root(dir.path().to_path_buf());
+    project(dir.path(), &script(false));
+    let host = leak(FakeHost { closed: [("page load error".to_string(), 1)].into(), ..FakeHost::ready() });
+    let (_, text) = autorun_replay_with(&ctx(), SlotNo::MAIN, &body(3), host, WAIT).await;
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let sentence = v["sentence"].as_str().unwrap();
+    let said = "\nThe application's own error message was closed during the run: page load error. The result was not changed";
+    assert!(sentence.ends_with(said), "{sentence}");
 }
 
 /// A replay that ended a no_save discovery says its guard stayed on for

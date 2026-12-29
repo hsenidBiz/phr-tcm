@@ -43,6 +43,11 @@ const DOCUMENT_STATE_JS: &str = "document.readyState";
 /// The longest a document is waited for before a control is read in it.
 const READY_WAIT_MS: u64 = 5_000;
 
+/// The longest the close click waits after a change: a reload that arrives
+/// late takes the dialog with it, and the click must not wait out an
+/// action's whole time for a control that is gone.
+const CLOSE_AFTER_CHANGE_MS: u64 = 2_000;
+
 /// Wait, briefly at most, for the document to be ready: a `read_closed`
 /// control is drawn unset and given its value once it is.
 async fn document_ready(d: &mut impl Driver, timing: &Timing) {
@@ -313,25 +318,31 @@ async fn change_and_close<D: Driver>(
                 break;
             }
         }
-        // Set before the click: a reload may follow it at once.
-        let _ = page::eval_value(d, RELOAD_SENTINEL_SET_JS).await;
+        // Set before the click: a reload may follow it at once. A page that
+        // will not take it says nothing about a reload, so none is read from
+        // its absence: the dialog is closed as usual.
+        let armed = page::eval_value(d, RELOAD_SENTINEL_SET_JS).await.is_ok();
         let out = click(d, &s.control, timing).await;
         if !out.ok {
             failed = Some(format!("the \"{}\" setting could not be changed ({})", s.name, out.detail));
             break;
         }
         notes.push(format!("{} turned {}", s.name, if *want { "on" } else { "off" }));
-        if reloads_by_itself(d, prefs, timing).await {
+        if armed && reloads_by_itself(d, prefs, timing).await {
             open = false;
             unloaded = false;
             settle_after_reload(d, home, timing).await?;
         } else {
-            unloaded = true;
+            unloaded = armed;
         }
     }
 
     if open {
-        if let Err(e) = close_dialog(d, prefs, timing).await {
+        let closing = match notes.is_empty() {
+            true => timing.clone(),
+            false => Timing { action_ms: timing.action_ms.min(CLOSE_AFTER_CHANGE_MS), ..timing.clone() },
+        };
+        if let Err(e) = close_dialog(d, prefs, &closing).await {
             if !(unloaded && reloaded(d).await) {
                 let loaded = load_home(d, home, timing).await;
                 if !loaded.ok {
@@ -388,7 +399,7 @@ async fn settle_after_reload<D: Driver>(d: &mut D, home: &Home, timing: &Timing)
     d.confirm_capture_site();
     if !home.after_sign_in.is_empty() {
         let policy = Policy::only(home.origins.clone());
-        if let Err((n, why, _)) = signin::run_after_sign_in(d, &home.after_sign_in, timing, &policy).await {
+        if let Err((n, why, _)) = signin::run_after_sign_in(d, &home.after_sign_in, &home.popups, timing, &policy).await {
             crate::applog::warn(format!("menu preferences: after_sign_in step {n} stopped: {why}"));
             return Err(format!("after_sign_in step {n} stopped after the preferences were changed"));
         }

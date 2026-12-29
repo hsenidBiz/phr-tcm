@@ -56,6 +56,10 @@ struct App {
     /// The second switch, as saved and as shown.
     compact_saved: Arc<AtomicBool>,
     compact_shown: Arc<AtomicBool>,
+    /// The page will not take the reload sentinel.
+    no_sentinel: Arc<AtomicBool>,
+    /// The close control is covered, and a reload comes as it is tried.
+    late_reload: Arc<AtomicBool>,
 }
 
 impl App {
@@ -88,7 +92,10 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
         loading: Arc::new(AtomicUsize::new(0)),
         compact_saved: Arc::new(AtomicBool::new(false)),
         compact_shown: Arc::new(AtomicBool::new(false)),
+        no_sentinel: Arc::new(AtomicBool::new(false)),
+        late_reload: Arc::new(AtomicBool::new(false)),
     };
+    let (no_sentinel, late_reload) = (app.no_sentinel.clone(), app.late_reload.clone());
     let (control_missing, link_twice) = (app.control_missing.clone(), app.link_twice.clone());
     let (admin_only, reloads_on_toggle, close_missing, off_until_opened, loading) = (
         app.admin_only.clone(),
@@ -132,6 +139,12 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
                 json!({ "result": { "value": format!("https://hr.example.internal{}", path.lock().unwrap()) } })
             }
             "Runtime.evaluate" if params["expression"] == "window.__tcmMenuSetup = true" => {
+                if no_sentinel.load(Ordering::SeqCst) {
+                    return Err(v2_lib::browser::cdp::CdpError::Protocol {
+                        method: method.to_string(),
+                        message: "no".to_string(),
+                    });
+                }
                 sentinel = true;
                 json!({ "result": { "value": true } })
             }
@@ -158,8 +171,14 @@ fn app_at(saved_on: bool, at: &str) -> (ScriptedDriver, App) {
             "Accessibility.getFullAXTree" => json!({ "nodes": [] }),
             "Network.getAllCookies" => json!({ "cookies": [] }),
             "Runtime.callFunctionOn" if f == PROBE_JS => {
+                let mut probe = ready_probe();
+                if object == "css:#closeprefs" && late_reload.load(Ordering::SeqCst) {
+                    probe["hit"] = json!(false);
+                    probe["covered_by"] = json!("div.veil");
+                    reload_in.get_or_insert(2);
+                }
                 *probed.lock().unwrap() = object;
-                json!({ "result": { "value": ready_probe() } })
+                json!({ "result": { "value": probe } })
             }
             "Runtime.callFunctionOn" if f == CONTROL_STATE_JS => {
                 let on = if object == "css:#compact" {
@@ -1143,4 +1162,32 @@ async fn a_mode_unknown_to_the_filled_in_modes_is_as_no_mode() {
     v2_lib::environments::save_env(dir.path(), env, &known).unwrap();
     let built = load_effective_recipe(dir.path(), ORG, "Other").unwrap();
     assert_eq!(match_mode(&mut d, &Home::of(&built), Some("Manager"), &quick()).await, Ok(None));
+}
+
+/// A page that will not take the sentinel says nothing about a reload: the
+/// drawer is closed as usual, never left open as "reloaded".
+#[tokio::test]
+async fn a_sentinel_that_cannot_be_set_closes_the_drawer() {
+    let (mut d, app) = app(false);
+    app.no_sentinel.store(true, Ordering::SeqCst);
+    let (out, notes) = closed_trip(&mut d, json!({ GROUP: true })).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert_eq!(notes, vec![format!("{GROUP} turned on")]);
+    assert_eq!(app.count("click close"), 1, "{:?}", app.log());
+    assert!(app.saved.load(Ordering::SeqCst));
+}
+
+/// A reload that arrives while the close is being clicked is the drawer
+/// closed, and the click does not wait out an action's whole time.
+#[tokio::test]
+async fn a_close_click_meeting_a_late_reload_does_not_wait_an_actions_whole_time() {
+    let (mut d, app) = app(false);
+    app.late_reload.store(true, Ordering::SeqCst);
+    let route = Route::new(&closed_recipe(), leave(json!({ GROUP: true })));
+    let timing = v2_lib::browser::timing::Timing { action_ms: 12_000, ..quick() };
+    let mut notes = Vec::new();
+    let began = std::time::Instant::now();
+    let out = go_to_module_noted(&mut d, &route, TripFrom::SignIn, &timing, &mut notes).await;
+    assert_eq!(out.map_err(|f| f.for_dialog()), Ok("/hr/leave".to_string()));
+    assert!(began.elapsed() < std::time::Duration::from_secs(8), "{:?}", began.elapsed());
 }

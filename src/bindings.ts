@@ -4305,6 +4305,13 @@ export type CaseRecord_Deserialize = {
 	 */
 	not_listed?: string[],
 	/**
+	 *  The application's own error messages that were closed while this case
+	 *  was prepared and run, counted by the recipe's name for each
+	 *  (`closed_errors`), a retry included. Said so that a closed message
+	 *  never hides a defect; the verdict is not changed by it.
+	 */
+	closed_errors?: { [key in string]: number },
+	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
 	 */
@@ -4399,6 +4406,13 @@ export type CaseRecord_Serialize = {
 	 *  nothing went unchecked.
 	 */
 	not_listed?: string[],
+	/**
+	 *  The application's own error messages that were closed while this case
+	 *  was prepared and run, counted by the recipe's name for each
+	 *  (`closed_errors`), a retry included. Said so that a closed message
+	 *  never hides a defect; the verdict is not changed by it.
+	 */
+	closed_errors?: { [key in string]: number },
 	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
@@ -7596,6 +7610,11 @@ export type PreconditionCheck_Deserialize = {
 	 */
 	not_listed?: string[],
 	/**
+	 *  The error messages closed while the case's data was looked at and
+	 *  built (`CaseRecord::closed_errors`).
+	 */
+	closed_errors?: { [key in string]: number },
+	/**
 	 *  The watched start was stopped (Close, Release) before it finished:
 	 *  the case is not Blocked, and nothing is said of it.
 	 */
@@ -7618,6 +7637,11 @@ export type PreconditionCheck_Serialize = {
 	 *  list (`CaseRecord::not_listed`), by name.
 	 */
 	not_listed?: string[],
+	/**
+	 *  The error messages closed while the case's data was looked at and
+	 *  built (`CaseRecord::closed_errors`).
+	 */
+	closed_errors?: { [key in string]: number },
 	/**
 	 *  The watched start was stopped (Close, Release) before it finished:
 	 *  the case is not Blocked, and nothing is said of it.
@@ -8511,6 +8535,8 @@ export type ReplayAnswer_Deserialize = {
 	 *  (`CaseRecord::not_listed`).
 	 */
 	not_listed: string[],
+	/**  The error messages closed during the replay (`CaseRecord::closed_errors`). */
+	closed_errors: { [key in string]: number },
 };
 
 /**
@@ -8532,6 +8558,8 @@ export type ReplayAnswer_Serialize = {
 	 *  (`CaseRecord::not_listed`).
 	 */
 	not_listed?: string[],
+	/**  The error messages closed during the replay (`CaseRecord::closed_errors`). */
+	closed_errors?: { [key in string]: number },
 };
 
 /**
@@ -9358,6 +9386,11 @@ export type SignInOutcome_Deserialize = {
 	/**  True when no form was touched: the saved session was still good. */
 	used_saved_session: boolean,
 	steps: ActionOutcome_Deserialize[],
+	/**
+	 *  The error messages closed for the case the watched pane is running,
+	 *  set by the command (`CaseRecord::closed_errors`).
+	 */
+	closed_errors?: { [key in string]: number },
 };
 
 export type SignInOutcome_Serialize = {
@@ -9366,6 +9399,11 @@ export type SignInOutcome_Serialize = {
 	/**  True when no form was touched: the saved session was still good. */
 	used_saved_session: boolean,
 	steps: ActionOutcome_Serialize[],
+	/**
+	 *  The error messages closed for the case the watched pane is running,
+	 *  set by the command (`CaseRecord::closed_errors`).
+	 */
+	closed_errors?: { [key in string]: number },
 };
 
 /**  What the review shows. No host, no query, no typed text. */
@@ -9999,6 +10037,8 @@ export type StepRun_Deserialize = {
 	 *  step (`runner::InRun::page_errors_seen`).
 	 */
 	page_errors_seen: number,
+	/**  The error messages closed during the step (`CaseRecord::closed_errors`). */
+	closed_errors: { [key in string]: number },
 };
 
 /**
@@ -10015,6 +10055,8 @@ export type StepRun_Serialize = {
 	 *  step (`runner::InRun::page_errors_seen`).
 	 */
 	page_errors_seen: number,
+	/**  The error messages closed during the step (`CaseRecord::closed_errors`). */
+	closed_errors?: { [key in string]: number },
 };
 
 /**  The actions that carry out one numbered step of a test case. */

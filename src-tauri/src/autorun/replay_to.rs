@@ -253,6 +253,9 @@ pub struct ReplayAnswer {
     /// (`CaseRecord::not_listed`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_listed: Vec<String>,
+    /// The error messages closed during the replay (`CaseRecord::closed_errors`).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed_errors: super::closed_errors::ClosedErrors,
 }
 
 impl ReplayAnswer {
@@ -260,12 +263,18 @@ impl ReplayAnswer {
     /// whose clean-up is step `cleanup` (`ReplayEnd::sentence_in`).
     pub fn with_tabs(end: ReplayEnd, tabs: Vec<ReplayedTab>, cleanup: Option<i32>) -> Self {
         let sentence = end.sentence_in(cleanup);
-        ReplayAnswer { end, sentence, tabs, built: Vec::new(), not_listed: Vec::new() }
+        ReplayAnswer { end, sentence, tabs, built: Vec::new(), not_listed: Vec::new(), closed_errors: Default::default() }
     }
 
     /// With what the replay built (`OneReplay::built`), however it ended.
     pub fn with_built(mut self, names: Vec<String>) -> Self {
         self.built = names;
+        self
+    }
+
+    /// With the error messages closed during it (`closed_errors::collecting`).
+    pub fn with_closed_errors(mut self, closed: super::closed_errors::ClosedErrors) -> Self {
+        self.closed_errors = closed;
         self
     }
 
@@ -903,7 +912,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
             false
         };
         if reused {
-            let (went, menu) = replay::trip_to_module_noted(d, root, &route, TripFrom::Elsewhere, timing, &who(id), Some(key)).await;
+            let (went, menu) = replay::trip_to_module_noted(d, root, &route, TripFrom::Elsewhere, timing, Some(&replay.cancel), &who(id), Some(key)).await;
             if !menu.is_empty() {
                 reuse.menu.extend(menu);
                 reuse.account = Some(key.to_string());
@@ -966,7 +975,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     }
     if reuse.went.is_none() {
         let from = if signed_now { TripFrom::SignIn } else { TripFrom::Elsewhere };
-        let (went, menu) = replay::trip_to_module_noted(d, root, &route, from, timing, &who(id), script.account.as_deref()).await;
+        let (went, menu) = replay::trip_to_module_noted(d, root, &route, from, timing, Some(&replay.cancel), &who(id), script.account.as_deref()).await;
         if !menu.is_empty() {
             reuse.menu.extend(menu);
             if reuse.account.is_none() {
@@ -975,6 +984,9 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
         }
         if closed(&went) {
             return ReplayEnd::BrowserGone { step: 1, why: None, outcomes: Vec::new() };
+        }
+        if went.detail == runner::AFTER_STOP {
+            return ReplayEnd::Stopped { step: 1 };
         }
         if !went.ok {
             return ReplayEnd::StoppedAt { phase: ReplayPhase::Area, step: 1, why: went.detail.clone(), outcomes: vec![went] };

@@ -1930,3 +1930,29 @@ test("what was built and not listed is said in the pane and kept on the record",
   expect(saved[0].cases[0].not_listed).toEqual(["Rating scale"]);
   expect(saved[0].cases[0].notice).toBeUndefined();
 });
+
+test("an error pop-up closed is said in the pane and counted on the record", async () => {
+  const saved: { cases: { closed_errors?: Record<string, number>; proposed: string }[] }[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "auto_run_load_script") {
+      return { case_id: 1, title: "s", steps: STEPS, needs_records: [{ setup: "Rating scale", why: "x" }] };
+    }
+    if (cmd === "auto_run_check_preconditions") {
+      return { blocked: null, notice: null, built: [], closed_errors: { "page load error": 2 } };
+    }
+    if (cmd === "auto_run_new_id") return "run-1";
+    if (cmd === "auto_run_save_run") saved.push((args as { run: (typeof saved)[number] }).run);
+    return null;
+  });
+  renderPane([{ id: 1, title: "Valid login" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  expect(
+    await screen.findByText(
+      "The application's own error message was closed during the run: page load error (2 times). The result was not changed",
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Passed" }));
+  await pressSave(/Save result/);
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].cases[0].closed_errors).toEqual({ "page load error": 2 });
+});

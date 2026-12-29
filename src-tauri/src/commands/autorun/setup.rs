@@ -54,7 +54,7 @@ pub async fn auto_run_check_preconditions(
         false,
     );
     let timing = crate::commands::autorun_replay::replay_timing(false);
-    Ok(supervised_setup(
+    let (mut check, closed) = crate::autorun::closed_errors::collecting(supervised_setup(
         &mut browsers,
         || crate::autorun::preconditions::for_run(&root, Some(secrets.as_ref()), db_read_access),
         &root,
@@ -65,8 +65,10 @@ pub async fn auto_run_check_preconditions(
         preparing.cancel(),
         crate::api_templates::runner::RUN_LIMIT,
         &crate::api_templates::runner::RETRY_PAUSES,
-    )
-    .await)
+    ))
+    .await;
+    check.closed_errors = closed;
+    Ok(check)
 }
 
 /// `lock`, unless `cancel` is set first.

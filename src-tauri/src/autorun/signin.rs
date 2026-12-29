@@ -5,7 +5,7 @@
 //! happens, no text that leaves here contains the password.
 
 use super::accounts::{find_account, Account};
-use super::recipe::{for_account, load_effective_recipe, RecipeStep, SignInRecipe, WhenVisible};
+use super::recipe::{for_account, load_effective_recipe, ClosePopup, RecipeStep, SignInRecipe, WhenVisible};
 use super::signin_inspect::visible_password_fields;
 use super::sessions::{forget_session, load_fresh_session, now_ms, save_session};
 use super::timing::{FRESH_LOGIN_WINDOW_MS, HOME_PROMPT_WINDOW_MS, PROMPT_WINDOW_MS};
@@ -28,6 +28,10 @@ pub struct SignInOutcome {
     /// True when no form was touched: the saved session was still good.
     pub used_saved_session: bool,
     pub steps: Vec<ActionOutcome>,
+    /// The error messages closed for the case the watched pane is running,
+    /// set by the command (`CaseRecord::closed_errors`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed_errors: super::closed_errors::ClosedErrors,
     /// True when this failed because the browser connection did, not the
     /// page - `run_step` (via `as_action_outcome`) must not then ask a
     /// browser that is not answering for a failure screenshot. Same
@@ -82,6 +86,9 @@ struct Run<'a> {
     steps: Vec<ActionOutcome>,
     appeared: Vec<String>,
     landed: Option<String>,
+    /// The recipe's pop-ups, set while `after_sign_in` runs: a prompt's
+    /// click there may close an error message, which is then counted.
+    popups: &'a [ClosePopup],
 }
 
 impl Run<'_> {
@@ -99,6 +106,7 @@ impl Run<'_> {
     }
     fn done(self, ok: bool, detail: String, used_saved_session: bool, harness: bool) -> SignInOutcome {
         SignInOutcome {
+            closed_errors: Default::default(),
             ok,
             detail: self.hide(&detail),
             used_saved_session,
@@ -1155,7 +1163,7 @@ async fn sign_in_core<D: Driver>(
     // The application's site, which a supervised browser's capture keeps
     // requests to - never the identity provider's.
     d.set_capture_site(Some(&recipe.start_url));
-    let mut run = Run { account: Some(account), steps: vec![], appeared: vec![], landed: None };
+    let mut run = Run { account: Some(account), steps: vec![], appeared: vec![], landed: None, popups: &[] };
     let go = Action::Navigate { url: recipe.start_url.clone() };
     let who = if account.label.trim().is_empty() { account.key.clone() } else { account.label.clone() };
 
@@ -1210,8 +1218,7 @@ async fn sign_in_core<D: Driver>(
                     // not. The page was signed in before it loaded, so its
                     // prompts come with the marker: the short window.
                     let prompts = Prompts::Together { window_ms: PROMPT_WINDOW_MS };
-                    if let Err((n, why, harness_failure)) =
-                        run_steps(d, &mut run, &recipe.after_sign_in, prompts, timing, &policy).await
+                    if let Err((n, why, harness_failure)) = after_sign_in(d, &mut run, recipe, prompts, timing, &policy).await
                     {
                         return run.done(
                             false,
@@ -1364,7 +1371,7 @@ async fn sign_in_core<D: Driver>(
     // A fresh login: PeoplesHR's "another active session" modal can come a
     // moment after the shell does, so the longer window.
     let prompts = Prompts::Together { window_ms: FRESH_LOGIN_WINDOW_MS };
-    let after = run_steps(d, &mut run, &recipe.after_sign_in, prompts, timing, &policy).await;
+    let after = after_sign_in(d, &mut run, recipe, prompts, timing, &policy).await;
 
     // Refused even now, after a fresh sign-in: said plainly, never saved.
     if session_refused(d).await.is_some() {
@@ -1415,12 +1422,31 @@ async fn sign_in_core<D: Driver>(
 pub async fn run_after_sign_in<D: Driver>(
     d: &mut D,
     steps: &[RecipeStep],
+    popups: &[ClosePopup],
     timing: &Timing,
     policy: &Policy,
 ) -> Result<(), (usize, String, bool)> {
-    let mut run = Run { account: None, steps: vec![], appeared: vec![], landed: None };
+    let mut run = Run { account: None, steps: vec![], appeared: vec![], landed: None, popups };
     let prompts = Prompts::Together { window_ms: HOME_PROMPT_WINDOW_MS };
-    run_steps(d, &mut run, steps, prompts, timing, policy).await
+    run_steps(d, &mut run, steps, prompts, timing, policy).await?;
+    super::popups::close_listed(d, popups, &[], timing, policy, "after signing in").await;
+    Ok(())
+}
+
+/// The recipe's `after_sign_in`, then each listed pop-up still up: the steps
+/// close one message box at most, and there may be several.
+async fn after_sign_in<'a, D: Driver>(
+    d: &mut D,
+    run: &mut Run<'a>,
+    recipe: &'a SignInRecipe,
+    prompts: Prompts<'_>,
+    timing: &Timing,
+    policy: &Policy,
+) -> Result<(), (usize, String, bool)> {
+    run.popups = &recipe.close_when_shown;
+    run_steps(d, run, &recipe.after_sign_in, prompts, timing, policy).await?;
+    super::popups::close_listed(d, &recipe.close_when_shown, &[], timing, policy, "after signing in").await;
+    Ok(())
 }
 
 /// How a run of recipe steps treats its optional (`when_visible`) steps.
@@ -1647,8 +1673,17 @@ async fn attempt_prompt<D: Driver>(
     policy: &Policy,
 ) -> Result<bool, (usize, String, bool)> {
     let short = attempt_timing(timing);
+    let mut cleared = false;
     while let Some(action) = w.then.get(state.done) {
+        // An error message up as the prompt's click is made may be the box
+        // it closes (`after_sign_in` closes one of any text): looked at
+        // before, counted if it went.
+        let up = super::popups::errors_up(d, run.popups).await;
+        let was_up = !up.is_empty();
         let out = execute_in(d, action, &short, &policy.as_runner()).await;
+        if out.ok {
+            super::popups::count_gone(d, up, timing).await;
+        }
         if in_the_way(&out) || (!out.ok && out.harness) {
             state.blocked = Some(out);
             return Ok(false);
@@ -1663,6 +1698,17 @@ async fn attempt_prompt<D: Driver>(
             // end carries it past if it stays gone.
             state.blocked = Some(out);
             return Ok(false);
+        } else if state.done == 0 && !cleared && was_up {
+            // Several messages at once, which the step's own click cannot
+            // tell apart: the listed ones are closed, and what is left of
+            // the step is looked at again. Once; then it fails as before.
+            cleared = true;
+            super::popups::close_listed(d, run.popups, &[], timing, policy, "after signing in").await;
+            if shown_now(d, &w.selector).await.map_err(|silent| silent_at(run, n, silent))? == Some(false) {
+                run.keep(ActionOutcome::passed(format!("step {n}: closed the error messages that were up")));
+                break;
+            }
+            continue;
         } else {
             run_action(d, run, n, action, timing, policy).await?;
         }

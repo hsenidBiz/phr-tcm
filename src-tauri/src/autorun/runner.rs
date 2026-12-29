@@ -1369,7 +1369,7 @@ async fn run_expanded_in<D: Driver>(
                             Some(rt) => {
                                 let who_key = who.key.clone();
                                 let who = format!("Auto Test, step {}", step.step_number);
-                                let went = nav::reach_module(d, rt, nav::TripFrom::SignIn, timing, &who, Some(&who_key)).await;
+                                let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::SignIn, timing, run.cancel, &who, Some(&who_key)).await;
                                 if !went.ok {
                                     blocked = Some(AFTER_UNREACHED);
                                 }
@@ -1386,7 +1386,7 @@ async fn run_expanded_in<D: Driver>(
             // A named area: its own route, read before the steps. Not
             // reaching it stops the step the same way.
             Action::ReturnToArea { .. } => {
-                let (went, stop) = return_to_area(d, action, &area, areas, step.step_number, account.as_deref(), timing).await;
+                let (went, stop) = return_to_area(d, action, &area, areas, step.step_number, account.as_deref(), timing, run.cancel).await;
                 blocked = stop;
                 went
             }
@@ -2050,7 +2050,7 @@ async fn guard_in<D: Driver>(
         // would; not reaching it stops the step the same way. A guard in
         // the `then` is boxed: the future is its own.
         let (out, stop) = match guarded {
-            Action::ReturnToArea { .. } => return_to_area(d, guarded, area, areas, here.step, account, timing).await,
+            Action::ReturnToArea { .. } => return_to_area(d, guarded, area, areas, here.step, account, timing, here.cancel).await,
             g if g.is_guard() => Box::pin(guarded_in_pass(d, here, g, area, areas, account, timing)).await,
             _ => plain(d, here, guarded, timing).await,
         };
@@ -2192,7 +2192,7 @@ async fn repeat_while_visible_in<D: Driver>(
                 return (ActionOutcome::failed(AFTER_STOP), Some(AFTER_STOP));
             }
             let (out, stop) = match step {
-                Action::ReturnToArea { .. } => return_to_area(d, step, area, areas, here.step, account, timing).await,
+                Action::ReturnToArea { .. } => return_to_area(d, step, area, areas, here.step, account, timing, here.cancel).await,
                 // The same helper a step uses: its target gets the page's load
                 // first, then one look, and a target that never shows passes.
                 // Boxed: the pass's own future stays small enough for a debug
@@ -2310,8 +2310,9 @@ fn return_to_area<'a, D: Driver>(
     step_number: i32,
     account: Option<&'a str>,
     timing: &'a Timing,
+    cancel: Option<&'a AtomicBool>,
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = (ActionOutcome, Option<&'static str>)> + 'a>> {
-    Box::pin(return_to_area_in(d, action, area, areas, step_number, account, timing))
+    Box::pin(return_to_area_in(d, action, area, areas, step_number, account, timing, cancel))
 }
 
 async fn return_to_area_in<D: Driver>(
@@ -2322,12 +2323,13 @@ async fn return_to_area_in<D: Driver>(
     step_number: i32,
     account: Option<&str>,
     timing: &Timing,
+    cancel: Option<&AtomicBool>,
 ) -> (ActionOutcome, Option<&'static str>) {
     let who = format!("Auto Test, step {step_number}");
     if let Some(name) = action.area_named() {
         return match named_route(areas, name) {
             Ok(rt) => {
-                let went = nav::reach_module(d, rt, nav::TripFrom::Elsewhere, timing, &who, account).await;
+                let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::Elsewhere, timing, cancel, &who, account).await;
                 let stop = (!went.ok).then_some(AFTER_NAMED_AREA_UNREACHED);
                 (went, stop)
             }
@@ -2336,7 +2338,7 @@ async fn return_to_area_in<D: Driver>(
     }
     match area {
         AreaRoute::To(rt) => {
-            let went = nav::reach_module(d, rt, nav::TripFrom::Elsewhere, timing, &who, account).await;
+            let went = nav::reach_module_stoppable(d, rt, nav::TripFrom::Elsewhere, timing, cancel, &who, account).await;
             let stop = (!went.ok).then_some(AFTER_AREA_UNREACHED);
             (went, stop)
         }

@@ -6183,8 +6183,9 @@ async fn a_start_whose_walk_fails_stays_started_and_says_why() {
 }
 
 /// The project's cookie banner, up when the start lands, is closed by the
-/// start itself: one more click than the same start in a project with no
-/// pop-ups list.
+/// start itself. This page's banner never goes, so it is tried once after
+/// the sign-in and once when the start lands: two more clicks than the same
+/// start in a project with no pop-ups list.
 #[tokio::test]
 async fn a_start_closes_the_projects_banner_before_it_answers() {
     let _leases = crate::serial::account_leases();
@@ -6203,7 +6204,7 @@ async fn a_start_closes_the_projects_banner_before_it_answers() {
         assert_eq!(status, 200, "{body}");
         browser.as_ref().unwrap().d.calls_to("Input.dispatchMouseEvent").iter().filter(|c| c["type"] == "mouseReleased").count()
     }
-    assert_eq!(mouse_releases(true).await, mouse_releases(false).await + 1);
+    assert_eq!(mouse_releases(true).await, mouse_releases(false).await + 2);
 }
 
 #[test]

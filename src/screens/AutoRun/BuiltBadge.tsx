@@ -31,3 +31,23 @@ export function NotListedBadge({ names }: { names?: string[] | null }) {
     </Badge>
   );
 }
+
+/** Times the application's own error message was closed, by the recipe's
+ * name for it (`CaseRecord.closed_errors`). */
+export type ClosedErrors = { [name in string]?: number } | null | undefined;
+
+/** As the report says it (`autorun::closed_errors::line`). */
+export const closedErrorsLine = (closed: ClosedErrors) => {
+  const each = Object.entries(closed ?? {}).map(([name, n]) => ((n ?? 0) > 1 ? `${name} (${n} times)` : name));
+  return `The application's own error message was closed during the run: ${each.join(", ")}. The result was not changed`;
+};
+
+/** Beside BuiltBadge. A warning: the verdict is whatever the checks said. */
+export function ClosedErrorsBadge({ closed }: { closed: ClosedErrors }) {
+  if (!closed || !Object.keys(closed).length) return null;
+  return (
+    <Badge className="shrink-0 bg-warning/15 text-warning" title={closedErrorsLine(closed)}>
+      Error pop-up closed
+    </Badge>
+  );
+}

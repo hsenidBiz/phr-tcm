@@ -23,7 +23,7 @@ use super::needs_build;
 use super::needs_records::RecordValues;
 use super::plan::Pause;
 use super::network::{Network, WaitEnd, MAX_NETWORK_RERUNS};
-use super::{store, CasePhases, CaseRecord, CaseScript, LocalRun, NetworkPauseRecord, ResetRecord, StepRecord, StepScript, RESET_CONTINUED, RESET_STOPPED};
+use super::{closed_errors, store, CasePhases, CaseRecord, CaseScript, LocalRun, NetworkPauseRecord, ResetRecord, StepRecord, StepScript, RESET_CONTINUED, RESET_STOPPED};
 use crate::api_templates::gate::StageDb;
 use crate::browser::actions::{Action, ActionOutcome};
 use crate::browser::cdp::Driver;
@@ -80,7 +80,7 @@ pub async fn trip_to_module<D: Driver>(
     who: &str,
     account: Option<&str>,
 ) -> ActionOutcome {
-    trip_to_module_noted(d, root, route, from, timing, who, account).await.0
+    trip_to_module_noted(d, root, route, from, timing, None, who, account).await.0
 }
 
 /// `trip_to_module`, with what the trip did on the way besides click the
@@ -92,6 +92,7 @@ pub async fn trip_to_module_noted<D: Driver>(
     route: &Route,
     from: nav::TripFrom,
     timing: &Timing,
+    cancel: Option<&AtomicBool>,
     who: &str,
     account: Option<&str>,
 ) -> (ActionOutcome, Vec<String>) {
@@ -101,13 +102,13 @@ pub async fn trip_to_module_noted<D: Driver>(
     if !route.home.start_url.trim().is_empty() {
         d.set_capture_site(Some(&route.home.start_url));
     }
-    let (mut out, notes) = nav::reach_module_noted(d, route, from, timing, who, account).await;
+    let (mut out, notes) = nav::reach_module_noted_stoppable(d, route, from, timing, cancel, who, account).await;
     // A save the module's page sent as it opened fails the case here,
     // before step 1 acts on it.
     if let Some(sentence) = d.take_save_blocked() {
         out = ActionOutcome::failed(sentence);
         out.screenshot = runner::picture(d, root).await;
-    } else if !out.ok && !out.harness {
+    } else if !out.ok && !out.harness && out.detail != AFTER_STOP {
         out.screenshot = runner::picture(d, root).await;
         // Read after the picture: taking it read every event the page had
         // sent by then - a save among them is the reason.
@@ -451,7 +452,8 @@ pub async fn run_case_reusing_db<D: Driver>(
     on_step: &mut (dyn FnMut(i32) + Send),
 ) -> CaseRecord {
     let mut cycles = None;
-    let mut record = run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, &mut cycles, on_step).await;
+    let (mut record, closed) = closed_errors::collecting(run_case_in(d, root, organization, project, lease, script, account, route, timing, cancel, record_video, reused, db, seeder, &mut cycles, on_step)).await;
+    record.closed_errors = closed;
     // The performance cycles the case made go while its browser still holds
     // the sign-in, whatever the case's result: the verdict is already made
     // and never changes for what happens here.
@@ -685,7 +687,7 @@ async fn run_case_in<D: Driver>(
             // the browser comes as it was left.
             let from = if signed_in == Some(true) { nav::TripFrom::SignIn } else { nav::TripFrom::Elsewhere };
             let reaching = Instant::now();
-            let out = trip_to_module(d, root, r, from, timing, &who(script.case_id), account).await;
+            let out = trip_to_module_noted(d, root, r, from, timing, Some(cancel), &who(script.case_id), account).await.0;
             area_took = ms(reaching.elapsed());
             // The app's own pages on the way may have re-issued the
             // sign-in's cookies.
@@ -694,6 +696,9 @@ async fn run_case_in<D: Driver>(
             }
             if save_guard::is_blocked(&out.detail) {
                 skip = Some(AFTER_FAILED_STEP);
+            } else if out.detail == AFTER_STOP {
+                skip = Some(AFTER_STOP);
+                stopped = true;
             } else if !out.ok {
                 skip = Some(AFTER_UNREACHED);
             }
@@ -935,6 +940,7 @@ async fn run_case_in<D: Driver>(
         notice: None,
         built: Vec::new(),
         not_listed: Vec::new(),
+        closed_errors: Default::default(),
         product_bugs: Vec::new(),
         page_errors_seen,
         phases: Some(CasePhases { sign_in_ms: sign_in_took, area_ms: area_took, steps_ms: steps_took, total_ms: ms(took), ..Default::default() }),
@@ -1017,6 +1023,7 @@ fn unrun(case_id: i32, title: &str, proposed: &str, reason: String) -> CaseRecor
         notice: None,
         built: Vec::new(),
         not_listed: Vec::new(),
+        closed_errors: Default::default(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: None,
     }
@@ -1079,15 +1086,17 @@ fn leave_for_network(
     run: &mut LocalRun,
     total: u32,
     built: Built,
+    closed: closed_errors::ClosedErrors,
     progress: &mut (dyn FnMut(ReplayProgress) + Send),
 ) -> Option<String> {
     let run_id = run.id.clone();
     for (k, rest) in cases.iter().enumerate().skip(from) {
         let mut record = left_unrun(root, rest, why.to_string(), format!("not run: {why}"));
-        // What was already built for the case the run stopped on.
+        // What was already built, and closed, for the case the run stopped on.
         if k == from {
             record.built = built.names();
             record.not_listed = built.not_listed();
+            record.closed_errors = closed.clone();
         }
         let count = record.steps.len() as u32;
         run.cases.push(record);
@@ -1115,6 +1124,7 @@ fn blocked_before_start(script: &CaseScript, account: Option<&str>, reason: Stri
         notice: None,
         built: Vec::new(),
         not_listed: Vec::new(),
+        closed_errors: Default::default(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: script.cleanup_step().map(|s| not_run(s, &why)),
     }
@@ -1610,9 +1620,13 @@ pub fn run_cases_planned<'a, B: Browsers, P: StageDb + DbRows, G: ResetGate>(
     gate: &'a mut G,
     progress: &'a mut (dyn FnMut(ReplayProgress) + Send),
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = Result<(), String>> + 'a>> {
-    Box::pin(run_cases_planned_in(
-        browsers, root, organization, project, run, cases, run_account, retry_transient, timing, cancel, precondition_db, resets, gate, progress,
-    ))
+    Box::pin(async move {
+        closed_errors::collecting(run_cases_planned_in(
+            browsers, root, organization, project, run, cases, run_account, retry_transient, timing, cancel, precondition_db, resets, gate, progress,
+        ))
+        .await
+        .0
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1723,7 +1737,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
             paused = true;
             let end = pause_for_network(gate, run, case.case_id, cancel).await;
             if let Some(why) = network_end_reason(end) {
-                if let Some(e) = leave_for_network(root, cases, i, why, run, total, Built::default(), &mut *progress) {
+                if let Some(e) = leave_for_network(root, cases, i, why, run, total, Built::default(), Default::default(), &mut *progress) {
                     save_error.get_or_insert(e);
                 }
                 break 'cases;
@@ -1747,6 +1761,10 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
         // Kept across the tries of this case: a later try finds what an
         // earlier one built, and the record still has to say so.
         let mut built = Built::default();
+        // What was closed for this case, over every try of it: its setups
+        // and builds, its sign-in, trip and steps.
+        closed_errors::take();
+        let mut closed = closed_errors::ClosedErrors::new();
         let record = loop {
             let record = match store::load_script(root, case_id) {
                 Err(why) => unrun(case_id, title, "", format!("the script could not be read: {why}")),
@@ -1902,6 +1920,8 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                 }
             };
             let mut record = record;
+            closed_errors::add(&mut closed, &closed_errors::take());
+            record.closed_errors = closed.clone();
             // A failure while the database server is silent is the network, not
             // the case: wait, then run the case again - a few times at most.
             // With the server answering (or nothing to check) the record stays
@@ -1918,7 +1938,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     paused = true;
                     let end = pause_for_network(gate, run, case_id, cancel).await;
                     if let Some(why) = network_end_reason(end) {
-                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, built.clone(), &mut *progress) {
+                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, built.clone(), closed.clone(), &mut *progress) {
                             save_error.get_or_insert(e);
                         }
                         break 'cases;

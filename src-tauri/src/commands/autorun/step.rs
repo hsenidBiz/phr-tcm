@@ -17,6 +17,9 @@ pub struct StepRun {
     /// How many page errors a `"page_errors": "flag"` script counted in the
     /// step (`runner::InRun::page_errors_seen`).
     pub page_errors_seen: u32,
+    /// The error messages closed during the step (`CaseRecord::closed_errors`).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed_errors: crate::autorun::closed_errors::ClosedErrors,
 }
 
 /// Run one step's actions in order and report every outcome. Actions after
@@ -109,7 +112,7 @@ pub async fn auto_run_step(
         noted: Some(&mut session.noted),
         ..Default::default()
     };
-    let outcomes = crate::autorun::runner::run_step_in_run(
+    let (outcomes, closed_errors) = crate::autorun::closed_errors::collecting(crate::autorun::runner::run_step_in_run(
         &mut session.cdp,
         &root,
         &organization,
@@ -121,8 +124,9 @@ pub async fn auto_run_step(
         None,
         area,
         &mut run,
-    )
-    .await?;
+    ))
+    .await;
+    let outcomes = outcomes?;
     let (tab, dialog, page_errors_seen) = (run.tab.take(), run.dialog.take(), run.page_errors_seen);
     drop(run);
     // A step that failed teaches the application's rules, with what came
@@ -142,5 +146,5 @@ pub async fn auto_run_step(
             case_id,
         );
     }
-    Ok(StepRun { outcomes, tab, dialog, page_errors_seen })
+    Ok(StepRun { outcomes, tab, dialog, page_errors_seen, closed_errors })
 }

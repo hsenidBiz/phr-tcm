@@ -1463,3 +1463,17 @@ test("a case whose build may not be on the Clean up list says so beside what was
   expect(within(caseCard(202)).queryByText("Not checked")).not.toBeInTheDocument();
   expect(within(caseCard(201)).queryByText("Not on Clean up list")).not.toBeInTheDocument();
 });
+
+test("a case that had an error pop-up closed says so, whatever its result", async () => {
+  renderReview({
+    ...RUN,
+    cases: RUN.cases.map((c) => (c.case_id === 202 ? { ...c, closed_errors: { "page load error": 1 } } : c)),
+  });
+
+  const label = (await waitFor(() => within(caseCard(202)).getByText("Error pop-up closed"))).parentElement!;
+  expect(label).toHaveAttribute(
+    "title",
+    "The application's own error message was closed during the run: page load error. The result was not changed",
+  );
+  expect(within(caseCard(201)).queryByText("Error pop-up closed")).not.toBeInTheDocument();
+});

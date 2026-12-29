@@ -34,7 +34,7 @@ import CaseVideo, { VideoUnavailableNote } from "./CaseVideo";
 import { caseTimeline } from "./videoTimeline";
 import { CaseChangedBadge } from "./CaseChanged";
 import NoticeBadge from "./NoticeBadge";
-import BuiltBadge, { NotListedBadge } from "./BuiltBadge";
+import BuiltBadge, { ClosedErrorsBadge, NotListedBadge } from "./BuiltBadge";
 import ProductBugBadge from "./ProductBugBadge";
 import { useAutoRunMode } from "./useAutoRunMode";
 import PageErrorsBadge from "./PageErrorsBadge";
@@ -351,6 +351,7 @@ export default function PastRuns({
                           <NoticeBadge notice={c.notice} />
                           <BuiltBadge built={c.built} />
                           <NotListedBadge names={c.not_listed} />
+                          <ClosedErrorsBadge closed={c.closed_errors} />
                           <ProductBugBadge bugs={c.product_bugs} />
                           <PageErrorsBadge seen={c.page_errors_seen} />
                           {c.verdict ? (

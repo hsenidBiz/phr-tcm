@@ -34,6 +34,7 @@ fn a_project_with_no_recipe_runs_unrestricted_and_one_with_a_recipe_does_not() {
 #[test]
 fn a_sign_in_reads_as_one_action_outcome() {
     let out = SignInOutcome {
+        closed_errors: Default::default(),
         ok: false,
         detail: "sign-in stopped at step 2: not found".into(),
         used_saved_session: false,
@@ -50,6 +51,7 @@ fn a_sign_in_reads_as_one_action_outcome() {
     // A harness failure carries over too - `run_step` must not then ask a
     // browser that already failed to answer for a screenshot.
     let harness_out = SignInOutcome {
+        closed_errors: Default::default(),
         ok: false,
         detail: "the browser did not answer: closed".into(),
         used_saved_session: false,

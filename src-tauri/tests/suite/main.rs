@@ -101,6 +101,7 @@ mod autorun_env_removed;
 mod autorun_env_roots;
 mod autorun_env_switch;
 mod autorun_close_popups;
+mod autorun_home_ready;
 mod autorun_bridge;
 mod autorun_built;
 mod autorun_case_values;

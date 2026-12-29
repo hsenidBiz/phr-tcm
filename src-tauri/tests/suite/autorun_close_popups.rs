@@ -490,6 +490,15 @@ async fn with_no_banner_up_nothing_is_clicked_and_a_zero_wait_is_one_look() {
 /// A page with message boxes, last on top: each is `(text, up)`, has its own
 /// `.bootbox-accept`, and covers what is under it.
 fn boxes_page(texts: &[&'static str]) -> (ScriptedDriver, Arc<Mutex<Vec<(&'static str, bool)>>>, Arc<Mutex<Vec<String>>>) {
+    boxes_page_ignoring(texts, 0)
+}
+
+/// `boxes_page`, whose first `ignored` clicks on an OK button do nothing (a
+/// message that is still fading in).
+fn boxes_page_ignoring(
+    texts: &[&'static str],
+    mut ignored: u32,
+) -> (ScriptedDriver, Arc<Mutex<Vec<(&'static str, bool)>>>, Arc<Mutex<Vec<String>>>) {
     let boxes = Arc::new(Mutex::new(texts.iter().map(|t| (*t, true)).collect::<Vec<_>>()));
     let clicks = Arc::new(Mutex::new(Vec::<String>::new()));
     let (b, c) = (boxes.clone(), clicks.clone());
@@ -544,7 +553,11 @@ fn boxes_page(texts: &[&'static str]) -> (ScriptedDriver, Arc<Mutex<Vec<(&'stati
             "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
                 c.lock().unwrap().push(probed.clone());
                 if let Some(i) = probed.strip_prefix("ok:").and_then(|n| n.parse::<usize>().ok()) {
-                    b.lock().unwrap()[i].1 = false;
+                    if ignored > 0 {
+                        ignored -= 1;
+                    } else {
+                        b.lock().unwrap()[i].1 = false;
+                    }
                 }
                 json!({})
             }
@@ -579,11 +592,10 @@ async fn save_clicks(d: &mut ScriptedDriver, dir: &std::path::Path, n: usize) ->
 async fn two_error_messages_are_closed_the_topmost_first() {
     let dir = project_with_the_built_ins_error_popup();
     let (mut d, boxes, clicks) = boxes_page(&[LOAD_ERROR, LOAD_ERROR]);
-    let out = save_clicks(&mut d, dir.path(), 2).await;
-    assert!(out.iter().all(|o| !o.detail.contains("could not be closed")), "{out:?}");
+    let out = save_clicks(&mut d, dir.path(), 1).await;
     assert_eq!(*clicks.lock().unwrap(), vec!["ok:1", "ok:0", "save"], "{out:?}");
     assert!(boxes.lock().unwrap().iter().all(|b| !b.1));
-    assert!(out[1].ok, "{out:?}");
+    assert!(out[0].ok, "{out:?}");
 }
 
 #[tokio::test]
@@ -616,4 +628,133 @@ async fn an_error_popup_is_not_waited_for_at_a_landing() {
     let closed = v2_lib::autorun::popups::close_shown_within(&mut d, &r, 5_000, &quick()).await;
     assert_eq!(closed, 1);
     assert!(began.elapsed() < std::time::Duration::from_secs(1), "{:?}", began.elapsed());
+}
+
+// ------------------------------------------- every error message, and counted
+
+use v2_lib::autorun::closed_errors::collecting;
+
+const ERR: &str = "page load error";
+
+#[tokio::test]
+async fn three_error_messages_are_all_closed_and_counted() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, boxes, clicks) = boxes_page(&[LOAD_ERROR, LOAD_ERROR, LOAD_ERROR]);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:2", "ok:1", "ok:0", "save"], "{out:?}");
+    assert!(boxes.lock().unwrap().iter().all(|b| !b.1));
+    assert_eq!(out[0].detail, "clicked #save (closed the page load error 3 times first)");
+    assert_eq!(closed.get(ERR), Some(&3));
+}
+
+#[tokio::test]
+async fn the_sixth_error_message_is_left_and_said() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, boxes, clicks) = boxes_page(&[LOAD_ERROR; 6]);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:5", "ok:4", "ok:3", "ok:2", "ok:1"], "{out:?}");
+    assert_eq!(boxes.lock().unwrap().iter().filter(|b| b.1).count(), 1);
+    assert!(out[0].detail.contains("still showing after it was closed 5 times"), "{}", out[0].detail);
+    assert_eq!(closed.get(ERR), Some(&5));
+}
+
+/// A click while the message is still fading in is ignored: it is clicked
+/// again until it goes, and counted once.
+#[tokio::test]
+async fn a_close_ignored_during_the_fade_is_clicked_again_and_counted_once() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page_ignoring(&[LOAD_ERROR], 1);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0", "ok:0", "save"], "{out:?}");
+    assert_eq!(closed.get(ERR), Some(&1));
+}
+
+/// Another pop-up is tried once, whatever its close did, and is not counted.
+#[tokio::test]
+async fn another_pop_up_whose_close_is_ignored_is_tried_once_and_not_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut entry = serde_json::to_value(&builtin_recipe().close_when_shown[1]).unwrap();
+    entry.as_object_mut().unwrap().remove("error");
+    save_recipe(dir.path(), "Acme", "Web", &recipe(with_popups(json!([entry])))).unwrap();
+    let (mut d, _boxes, clicks) = boxes_page_ignoring(&[LOAD_ERROR], u32::MAX);
+    let (out, closed) = collecting(save_clicks(&mut d, dir.path(), 1)).await;
+    assert_eq!(clicks.lock().unwrap().iter().filter(|c| *c == "ok:0").count(), 1, "{out:?}");
+    assert!(closed.is_empty(), "{closed:?}");
+}
+
+#[test]
+fn a_target_in_the_message_or_the_message_itself_is_left_to_the_action() {
+    use v2_lib::autorun::popups::aimed_at;
+    let p = builtin_recipe().close_when_shown[1].clone();
+    let target = |v: serde_json::Value| -> v2_lib::browser::locator::Target { serde_json::from_value(v).unwrap() };
+    let msg = serde_json::to_value(&p.shown).unwrap();
+    let wider = json!({ "css": ".bootbox.bootbox-alert" });
+    for inside in [
+        msg.clone(),
+        json!([msg.clone(), { "css": ".bootbox-body" }]),
+        json!([wider.clone(), { "role": "button", "name": "OK" }]),
+        wider.clone(),
+        json!(".bootbox.bootbox-alert .modal-body"),
+        serde_json::to_value(&p.close).unwrap(),
+    ] {
+        assert!(aimed_at(&[&target(inside.clone())], &p), "{inside}");
+    }
+    for outside in [json!({ "css": "#save" }), json!({ "css": ".bootbox.bootbox-confirm" }), json!({ "css": ".bootbox.bootbox-alerts" })] {
+        assert!(!aimed_at(&[&target(outside.clone())], &p), "{outside}");
+    }
+}
+
+#[tokio::test]
+async fn an_action_inside_the_message_leaves_it() {
+    let dir = project_with_the_built_ins_error_popup();
+    let (mut d, _boxes, clicks) = boxes_page(&[LOAD_ERROR]);
+    let p = builtin_recipe().close_when_shown[1].clone();
+    let inside = json!([serde_json::to_value(&p.shown).unwrap(), { "css": ".bootbox-accept" }]);
+    let click = action(json!({ "kind": "click", "selector": inside }));
+    let mut acc: Option<String> = None;
+    let (out, closed) = collecting(async {
+        run_step(&mut d, dir.path(), "Acme", "Web", &step(vec![click]), &quick(), &mut acc).await.unwrap()
+    })
+    .await;
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0"], "{out:?}");
+    assert!(!out[0].detail.contains("closed the"), "{}", out[0].detail);
+    assert!(closed.is_empty());
+}
+
+// ---------------------------------------------------------- after a sign-in
+
+async fn after_sign_in(d: &mut ScriptedDriver) -> v2_lib::autorun::closed_errors::ClosedErrors {
+    let entry = builtin_recipe().close_when_shown[1].clone();
+    let steps: Vec<v2_lib::autorun::recipe::RecipeStep> = serde_json::from_value(json!([
+        { "kind": "when_visible", "selector": { "css": ".bootbox-accept" }, "within_ms": 60,
+          "then": [ { "kind": "click", "selector": { "css": ".bootbox-accept" } } ] }
+    ]))
+    .unwrap();
+    let policy = v2_lib::browser::actions::Policy::open();
+    let popups = [entry];
+    let (out, closed) =
+        collecting(v2_lib::autorun::signin::run_after_sign_in(d, &steps, &popups, &quick(), &policy)).await;
+    assert!(out.is_ok(), "{out:?}");
+    closed
+}
+
+/// The sign-in's own step closes one message box of any text: one of the
+/// listed error messages closed that way is still counted.
+#[tokio::test]
+async fn an_error_message_the_sign_ins_own_step_closed_is_counted() {
+    let (mut d, _, clicks) = boxes_page(&[LOAD_ERROR]);
+    assert_eq!(after_sign_in(&mut d).await.get(ERR), Some(&1));
+    assert_eq!(*clicks.lock().unwrap(), vec!["ok:0"]);
+    // Another box it closed is nobody's error.
+    let (mut d, _, _) = boxes_page(&[OTHER]);
+    assert!(after_sign_in(&mut d).await.is_empty());
+}
+
+/// What that step leaves - it cannot tell several boxes apart - is closed
+/// after it.
+#[tokio::test]
+async fn several_messages_after_a_sign_in_are_all_closed() {
+    let (mut d, boxes, _) = boxes_page(&[LOAD_ERROR, LOAD_ERROR, LOAD_ERROR]);
+    assert_eq!(after_sign_in(&mut d).await.get(ERR), Some(&3));
+    assert!(boxes.lock().unwrap().iter().all(|b| !b.1));
 }
