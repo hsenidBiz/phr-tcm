@@ -1,11 +1,14 @@
 //! An area recorded without its side (Admin, Self Service) or its menu shape
 //! learns both from a trip that arrives (`autorun::area_learning`).
 //!
-//! The fake behaves as the application does: the side is kept on the server,
-//! the top bar's link offers the OTHER side (none for an account with one),
-//! the Group Menu Items control is in the page on the Admin side only and a
-//! change saves and reloads the home page, and a menu of the wrong shape
-//! lacks the item.
+//! The fake behaves as the application does: every menu item loads inside the
+//! home page, so the address is the home path before and after a trip (a
+//! variant with real addresses is kept); the menu is drawn closed on every
+//! load and `after_sign_in` opens it; the side is kept on the server; the top
+//! bar's link offers the OTHER side, to an account that may not use it too,
+//! which is only sent back; the Group Menu Items control is in the page on the
+//! Admin side only and a change saves and reloads the home page; and a menu of
+//! the wrong shape lacks the item.
 
 use crate::common::{quick, ready_probe, ScriptedDriver};
 use serde_json::{json, Value};
@@ -22,6 +25,9 @@ use v2_lib::browser::actions::{ActionOutcome, HIGHLIGHT_JS};
 use v2_lib::browser::cdp::{CdpError, Event};
 use v2_lib::browser::input::{FOCUS_JS, HAS_FOCUS_JS, PROBE_JS, SHOWN_JS};
 use v2_lib::browser::locator::VISIBLE_JS;
+use v2_lib::browser::timing::Timing;
+use v2_lib::autorun::area_learning::remembered_for;
+use v2_lib::cache::keys::{AREA_SEARCH_SHORT_TTL, AREA_SEARCH_TTL};
 
 const ORG: &str = "acme";
 const PROJECT: &str = "Web";
@@ -29,6 +35,9 @@ const GROUP: &str = "Group Menu Items";
 const ADMIN: &str = "Admin";
 const SS: &str = "Self Service";
 const AREA: &str = "Leave Requests";
+const HOME: &str = "/home/index";
+/// A second setting, for the recipe of `two_settings`.
+const SECOND: &str = "Compact Menu";
 
 /// The application, and where the area really is in it.
 #[derive(Debug, Clone)]
@@ -37,6 +46,21 @@ struct World {
     group: bool,
     /// The account may use both sides.
     two_sides: bool,
+    /// The link to the other side is shown to an account that may not use it.
+    link_for_all: bool,
+    /// The items move the address; without it every item loads in the home
+    /// page.
+    real: bool,
+    /// The menu is open: `after_sign_in` opens it on every load.
+    menu: bool,
+    /// The second setting, and what the area's menu needs of it.
+    second: bool,
+    area_second: Option<bool>,
+    /// How many more changes of the side and of the grouping are taken.
+    side_changes_left: usize,
+    group_changes_left: usize,
+    died: bool,
+    loads_after_death: usize,
     path: String,
     area_side: &'static str,
     /// The grouping the area's menu needs; `None` when it does not matter.
@@ -63,6 +87,18 @@ struct App {
     loads: Arc<Mutex<usize>>,
 }
 
+impl World {
+    fn right(&self) -> bool {
+        self.side == self.area_side
+            && self.area_group.map_or(true, |g| g == self.group)
+            && self.area_second.map_or(true, |g| g == self.second)
+    }
+    /// A new document: the menu closed, on the home page.
+    fn reload(&mut self) {
+        (self.menu, self.fresh, self.dialog, self.path) = (false, true, false, HOME.to_string());
+    }
+}
+
 impl App {
     fn now(&self) -> World {
         self.w.lock().unwrap().clone()
@@ -74,7 +110,7 @@ impl App {
     /// The goes from here on are counted alone, from the home page.
     fn count_again(&self) {
         let mut w = self.w.lock().unwrap();
-        (w.goes, w.fresh, w.path) = (vec![], true, "/".to_string());
+        (w.goes, w.fresh, w.path, w.menu) = (vec![], true, HOME.to_string(), true);
     }
 }
 
@@ -83,7 +119,16 @@ fn world(side: &'static str, group: bool, area_side: &'static str, area_group: O
         side,
         group,
         two_sides: true,
-        path: "/".to_string(),
+        path: HOME.to_string(),
+        link_for_all: true,
+        real: false,
+        menu: true,
+        second: false,
+        area_second: None,
+        side_changes_left: usize::MAX,
+        group_changes_left: usize::MAX,
+        died: false,
+        loads_after_death: 0,
         area_side,
         area_group,
         elsewhere: false,
@@ -96,6 +141,16 @@ fn world(side: &'static str, group: bool, area_side: &'static str, area_group: O
     }
 }
 
+/// The same application with a page of its own for each screen.
+fn real(mut w: World) -> World {
+    w.real = true;
+    w
+}
+
+fn real_world(side: &'static str, group: bool, area_side: &'static str, area_group: Option<bool>) -> World {
+    real(world(side, group, area_side, area_group))
+}
+
 fn said(side: &str, group: bool) -> String {
     format!("{side}/{}", if group { "grouped" } else { "flat" })
 }
@@ -103,7 +158,7 @@ fn said(side: &str, group: bool) -> String {
 fn app(world: World) -> (ScriptedDriver, App) {
     let app = App { w: Arc::new(Mutex::new(world)), on_go: Arc::new(Mutex::new(None)), loads: Arc::default() };
     let it = app.clone();
-    let mut sentinel = false;
+    let mut sentinels: std::collections::HashSet<String> = Default::default();
     let mut probed = String::new();
     let mut last_css = String::new();
     let mut d = ScriptedDriver::new(move |method, params| {
@@ -111,24 +166,26 @@ fn app(world: World) -> (ScriptedDriver, App) {
         let object = params["objectId"].as_str().unwrap_or("").to_string();
         Ok(match method {
             "Page.navigate" => {
-                sentinel = false;
+                sentinels.clear();
                 *it.loads.lock().unwrap() += 1;
                 let mut w = it.w.lock().unwrap();
-                w.dialog = false;
-                w.fresh = true;
-                w.path = v2_lib::autorun::nav::path_of(params["url"].as_str().unwrap_or(""));
+                if w.died {
+                    w.loads_after_death += 1;
+                }
+                w.reload();
                 json!({ "frameId": "F", "loaderId": "L" })
             }
             "Runtime.evaluate" if params["expression"] == "document" => json!({ "result": { "objectId": "doc" } }),
             "Runtime.evaluate" if params["expression"] == "location.href" => {
                 json!({ "result": { "value": format!("https://hr.example.internal{}", it.w.lock().unwrap().path) } })
             }
-            "Runtime.evaluate" if params["expression"] == "window.__tcmMenuSetup = true" => {
-                sentinel = true;
+            "Runtime.evaluate" if params["expression"].as_str().is_some_and(|e| e.ends_with(" = true")) => {
+                sentinels.insert(params["expression"].as_str().unwrap().trim_end_matches(" = true").to_string());
                 json!({ "result": { "value": true } })
             }
-            "Runtime.evaluate" if params["expression"] == "window.__tcmMenuSetup === true" => {
-                json!({ "result": { "value": sentinel } })
+            "Runtime.evaluate" if params["expression"].as_str().is_some_and(|e| e.ends_with(" === true")) => {
+                let name = params["expression"].as_str().unwrap().trim_end_matches(" === true");
+                json!({ "result": { "value": sentinels.contains(name) } })
             }
             "Runtime.evaluate" => json!({ "result": { "value": null } }),
             "Accessibility.getFullAXTree" => json!({ "nodes": [] }),
@@ -143,7 +200,8 @@ fn app(world: World) -> (ScriptedDriver, App) {
                 json!({ "result": { "value": probe } })
             }
             "Runtime.callFunctionOn" if f == CONTROL_STATE_JS => {
-                json!({ "result": { "value": it.w.lock().unwrap().group } })
+                let w = it.w.lock().unwrap();
+                json!({ "result": { "value": if object == "css:#Second" { w.second } else { w.group } } })
             }
             "Runtime.callFunctionOn" if f == VISIBLE_JS || f == SHOWN_JS || f == HIGHLIGHT_JS || f == HAS_FOCUS_JS => {
                 json!({ "result": { "value": true } })
@@ -165,15 +223,18 @@ fn app(world: World) -> (ScriptedDriver, App) {
                         w.goes.push(go);
                         new_go = Some(w.goes.len());
                     }
-                    let right = w.side == w.area_side && w.area_group.map_or(true, |g| g == w.group);
                     match last_css.as_str() {
-                        "#leave" if w.dies_at_go != 0 && w.goes.len() >= w.dies_at_go => return Err(CdpError::Closed),
-                        "#leave" => !w.signed_out && (right || w.elsewhere),
+                        "#leave" if w.dies_at_go != 0 && w.goes.len() >= w.dies_at_go => {
+                            w.died = true;
+                            return Err(CdpError::Closed);
+                        }
+                        "#leave" => !w.signed_out && w.menu && (w.right() || w.elsewhere),
+                        "#menu-closed" => !w.menu,
                         "#marker" => !w.signed_out,
                         // The link offers the other side.
-                        "#offer-ss" => w.two_sides && w.side == ADMIN,
-                        "#offer-admin" => w.two_sides && w.side == SS,
-                        "#SectionWiseMode" => w.side == ADMIN,
+                        "#offer-ss" => w.side == ADMIN && (w.two_sides || w.link_for_all),
+                        "#offer-admin" => w.side == SS && (w.two_sides || w.link_for_all),
+                        "#SectionWiseMode" | "#Second" => w.side == ADMIN,
                         "#closeprefs" => w.dialog,
                         "#nothing" => false,
                         _ => true,
@@ -191,23 +252,28 @@ fn app(world: World) -> (ScriptedDriver, App) {
                 match probed.as_str() {
                     "css:#prefslink" => w.dialog = true,
                     "css:#closeprefs" => w.dialog = false,
-                    "css:#SectionWiseMode" => {
+                    "css:#menu-toggle" => w.menu = true,
+                    "css:#SectionWiseMode" if w.group_changes_left > 0 => {
+                        w.group_changes_left -= 1;
                         w.group = !w.group;
-                        w.dialog = false;
-                        w.path = "/".to_string();
-                        w.fresh = true;
-                        sentinel = false;
+                        w.reload();
+                        sentinels.clear();
+                    }
+                    "css:#Second" => {
+                        w.second = !w.second;
+                        w.reload();
+                        sentinels.clear();
                     }
                     "css:#offer-admin" | "css:#offer-ss" => {
-                        w.side = if probed == "css:#offer-admin" { ADMIN } else { SS };
-                        w.path = "/".to_string();
-                        w.fresh = true;
-                        sentinel = false;
+                        // An account with one side is only sent back.
+                        if w.two_sides && w.side_changes_left > 0 {
+                            w.side_changes_left -= 1;
+                            w.side = if probed == "css:#offer-admin" { ADMIN } else { SS };
+                        }
+                        w.reload();
+                        sentinels.clear();
                     }
-                    "css:#leave" => {
-                        let right = w.side == w.area_side && w.area_group.map_or(true, |g| g == w.group);
-                        w.path = if right { "/hr/leave" } else { "/hr/other" }.to_string();
-                    }
+                    "css:#leave" if w.real => w.path = if w.right() { "/hr/leave" } else { "/hr/other" }.to_string(),
                     _ => {}
                 }
                 json!({})
@@ -225,7 +291,7 @@ fn app(world: World) -> (ScriptedDriver, App) {
 /// PeoplesHR's shape: each mode is shown by the link that offers the other.
 fn recipe() -> SignInRecipe {
     serde_json::from_value(json!({
-        "start_url": "https://hr.example.internal/",
+        "start_url": "https://hr.example.internal/home/index",
         "steps": [ { "kind": "click", "selector": { "css": "#go" } } ],
         "menu_preferences": {
             "read_closed": true,
@@ -237,20 +303,34 @@ fn recipe() -> SignInRecipe {
             { "name": ADMIN, "shown": { "css": "#offer-ss" }, "switch": { "css": "#offer-admin" } },
             { "name": SS, "shown": { "css": "#offer-admin" }, "switch": { "css": "#offer-ss" } }
         ],
-        "signed_in": { "css": "#marker" }
+        "signed_in": { "css": "#marker" },
+        "after_sign_in": [
+            { "kind": "when_visible", "selector": { "css": "#menu-closed" }, "within_ms": 100,
+              "then": [ { "kind": "click", "selector": { "css": "#menu-toggle" } } ] }
+        ]
     }))
     .unwrap()
 }
 
+/// The area as it was recorded in October: a starting page and no side.
 fn area(extra: Value) -> ModulePath {
     let mut v = json!({
-        "area": AREA, "module": "Leave", "clicks": [ { "css": "#leave" } ], "arrived": "/hr/leave",
+        "area": AREA, "module": "Leave", "clicks": [ { "css": "#leave" } ], "arrived": HOME, "start": HOME,
         "recorded": "2026-10-21T10:00:00Z"
     });
     for (k, val) in extra.as_object().unwrap() {
         v[k] = val.clone();
     }
     serde_json::from_value(v).unwrap()
+}
+
+/// The area of the application with real addresses.
+fn real_area(extra: Value) -> ModulePath {
+    let mut v = json!({ "arrived": "/hr/leave", "start": "" });
+    for (k, val) in extra.as_object().unwrap() {
+        v[k] = val.clone();
+    }
+    area(v)
 }
 
 /// A project folder holding the area, and the route a run makes to it.
@@ -289,8 +369,8 @@ fn learned(d: &ScriptedDriver, dir: &tempfile::TempDir, out: &ActionOutcome, sid
 
 #[tokio::test]
 async fn a_grouped_area_is_reached_from_a_flat_account_and_learned() {
-    let (mut d, app) = app(world(ADMIN, false, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(ADMIN, false, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     let before = saved(&dir);
     let (out, _) = run(&mut d, &route).await;
     learned(&d, &dir, &out, ADMIN, Some(true));
@@ -308,8 +388,8 @@ async fn a_grouped_area_is_reached_from_a_flat_account_and_learned() {
 
 #[tokio::test]
 async fn a_flat_area_is_reached_from_a_grouped_account_and_learned() {
-    let (mut d, app) = app(world(ADMIN, true, ADMIN, Some(false)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(ADMIN, true, ADMIN, Some(false)));
+    let (dir, route) = project(real_area(json!({})));
     let (out, _) = run(&mut d, &route).await;
     learned(&d, &dir, &out, ADMIN, Some(false));
     assert_eq!(app.goes(), ["Admin/grouped", "Admin/flat"]);
@@ -318,8 +398,8 @@ async fn a_flat_area_is_reached_from_a_grouped_account_and_learned() {
 
 #[tokio::test]
 async fn an_admin_area_is_reached_from_an_account_left_in_self_service() {
-    let (mut d, app) = app(world(SS, false, ADMIN, Some(false)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(SS, false, ADMIN, Some(false)));
+    let (dir, route) = project(real_area(json!({})));
     let (out, _) = run(&mut d, &route).await;
     learned(&d, &dir, &out, ADMIN, Some(false));
     assert_eq!(app.goes(), ["Self Service/flat", "Admin/flat"]);
@@ -328,8 +408,8 @@ async fn an_admin_area_is_reached_from_an_account_left_in_self_service() {
 
 #[tokio::test]
 async fn a_self_service_area_is_reached_from_an_admin_account() {
-    let (mut d, app) = app(world(ADMIN, true, SS, None));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(ADMIN, true, SS, None));
+    let (dir, route) = project(real_area(json!({})));
     let (out, _) = run(&mut d, &route).await;
     // No control on Self Service: no grouping is saved for it.
     learned(&d, &dir, &out, SS, None);
@@ -341,8 +421,8 @@ async fn a_self_service_area_is_reached_from_an_admin_account() {
 
 #[tokio::test]
 async fn both_wrong_is_found_on_the_other_side_with_the_setting_the_other_way() {
-    let (mut d, app) = app(world(SS, false, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(SS, false, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     let (out, _) = run(&mut d, &route).await;
     learned(&d, &dir, &out, ADMIN, Some(true));
     assert_eq!(app.goes(), ["Self Service/flat", "Admin/flat", "Admin/grouped"]);
@@ -350,8 +430,8 @@ async fn both_wrong_is_found_on_the_other_side_with_the_setting_the_other_way() 
 
 #[tokio::test]
 async fn the_area_is_taught_once_and_the_next_case_does_not_learn_again() {
-    let (mut d, app) = app(world(ADMIN, false, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(ADMIN, false, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     assert!(run(&mut d, &route).await.0.ok);
     let taught = file(&dir);
     // The account is left the other way again, and the next case of the same
@@ -369,8 +449,8 @@ async fn the_area_is_taught_once_and_the_next_case_does_not_learn_again() {
 
 #[tokio::test]
 async fn an_area_that_arrives_as_the_account_stands_learns_from_the_first_go() {
-    let (mut d, app) = app(world(ADMIN, true, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(ADMIN, true, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     let (out, _) = run(&mut d, &route).await;
     learned(&d, &dir, &out, ADMIN, Some(true));
     assert_eq!(app.goes(), ["Admin/grouped"]);
@@ -379,18 +459,19 @@ async fn an_area_that_arrives_as_the_account_stands_learns_from_the_first_go() {
 
 #[tokio::test]
 async fn a_known_area_is_taken_exactly_as_before() {
-    let known = area(json!({ "mode": ADMIN, "preferences": { GROUP: false } }));
+    let known = real_area(json!({ "mode": ADMIN, "preferences": { GROUP: false } }));
     let mut reads = Vec::new();
     for teaching in [true, false] {
         // The item is missing: the two goes of any area.
-        let (mut d, app) = app(world(ADMIN, false, SS, None));
+        let (mut d, app) = app(real_world(ADMIN, false, SS, None));
         let (dir, mut route) = project(known.clone());
         if !teaching {
             route.teach = None;
         }
         let before = file(&dir);
         let (out, _) = run(&mut d, &route).await;
-        assert!(out.detail.ends_with(TRIED_TWICE), "{}", out.detail);
+        let ends = format!("{TRIED_TWICE} It was opened on the Admin side with {GROUP} off, as saved with the area. {RECORD_AGAIN}");
+        assert!(out.detail.ends_with(&ends), "{}", out.detail);
         assert_eq!(app.goes(), ["Admin/flat", "Admin/flat"]);
         assert_eq!(file(&dir), before);
         reads.push(d.calls.iter().filter(|(_, p)| p["functionDeclaration"] == CONTROL_STATE_JS).count());
@@ -401,32 +482,32 @@ async fn a_known_area_is_taken_exactly_as_before() {
 
 #[tokio::test]
 async fn a_known_side_is_switched_to_and_only_the_menu_setting_is_searched() {
-    let (mut d, app) = app(world(SS, false, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({ "mode": ADMIN })));
+    let (mut d, app) = app(real_world(SS, false, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({ "mode": ADMIN })));
     let (out, _) = run(&mut d, &route).await;
     learned(&d, &dir, &out, ADMIN, Some(true));
-    // A trip that switches the side tries its clicks where it is, then from a
-    // fresh home page: both in the first go.
-    assert_eq!(app.goes(), ["Admin/flat", "Admin/flat", "Admin/grouped"]);
+    // The switch is followed by a load that opens the menu: one walk a go.
+    assert_eq!(app.goes(), ["Admin/flat", "Admin/grouped"]);
 }
 
 #[tokio::test]
 async fn a_known_side_that_is_not_enough_leaves_the_account_as_it_was_found() {
-    let mut w = world(SS, false, ADMIN, Some(true));
+    let mut w = real_world(SS, false, ADMIN, Some(true));
     w.area_side = "nowhere";
     let (mut d, app) = app(w);
-    let (_dir, route) = project(area(json!({ "mode": ADMIN })));
+    let (_dir, route) = project(real_area(json!({ "mode": ADMIN })));
     let (out, _) = run(&mut d, &route).await;
-    assert!(out.detail.ends_with(" The other menu setting was tried too."), "{}", out.detail);
-    assert_eq!(app.goes(), ["Admin/flat", "Admin/flat", "Admin/grouped"]);
+    let said = " The other menu setting was tried too. It was opened on the Admin side, as saved with the area.";
+    assert!(out.detail.contains(said), "{}", out.detail);
+    assert_eq!(app.goes(), ["Admin/flat", "Admin/grouped"]);
     assert_eq!((app.now().side, app.now().group), (SS, false));
 }
 
 #[tokio::test]
 async fn one_setting_recorded_is_always_applied_and_never_tried_the_other_way() {
     // The recorded grouping is the wrong one, the side is not known.
-    let (mut d, app) = app(world(ADMIN, false, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({ "preferences": { GROUP: false } })));
+    let (mut d, app) = app(real_world(ADMIN, false, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({ "preferences": { GROUP: false } })));
     let (out, _) = run(&mut d, &route).await;
     assert!(!out.ok);
     assert_eq!(app.goes(), ["Admin/flat", "Self Service/flat"]);
@@ -436,10 +517,10 @@ async fn one_setting_recorded_is_always_applied_and_never_tried_the_other_way() 
 
 #[tokio::test]
 async fn no_go_arrives_so_both_are_put_back_and_the_first_failure_is_the_answer() {
-    let mut w = world(SS, false, ADMIN, Some(true));
+    let mut w = real_world(SS, false, ADMIN, Some(true));
     w.area_side = "nowhere";
     let (mut d, app) = app(w);
-    let (dir, route) = project(area(json!({})));
+    let (dir, route) = project(real_area(json!({})));
     let before = file(&dir);
     let (out, _) = run(&mut d, &route).await;
     assert!(!out.ok && !out.harness);
@@ -450,6 +531,7 @@ async fn no_go_arrives_so_both_are_put_back_and_the_first_failure_is_the_answer(
     assert_eq!(file(&dir), before);
     holds_given_back(&d);
 
+    assert_eq!(remembered_for(&route, "admin"), Some(AREA_SEARCH_TTL));
     // Not searched again for this account: today's two goes.
     app.count_again();
     let holds = d.holds.len();
@@ -466,10 +548,10 @@ async fn no_go_arrives_so_both_are_put_back_and_the_first_failure_is_the_answer(
 
 #[tokio::test]
 async fn an_account_with_one_side_tries_only_the_menu_setting_and_saves_no_side() {
-    let mut w = world(ADMIN, false, ADMIN, Some(true));
-    w.two_sides = false;
+    let mut w = real_world(ADMIN, false, ADMIN, Some(true));
+    (w.two_sides, w.link_for_all) = (false, false);
     let (mut d, app) = app(w);
-    let (dir, route) = project(area(json!({})));
+    let (dir, route) = project(real_area(json!({})));
     let (out, _) = run(&mut d, &route).await;
     assert!(out.ok, "{}", out.detail);
     assert_eq!(app.goes(), ["Admin/flat", "Admin/grouped"]);
@@ -480,10 +562,10 @@ async fn an_account_with_one_side_tries_only_the_menu_setting_and_saves_no_side(
 
 #[tokio::test]
 async fn a_path_that_ends_elsewhere_is_searched_too_and_teaches_nothing_until_it_arrives() {
-    let mut w = world(SS, false, ADMIN, None);
+    let mut w = real_world(SS, false, ADMIN, None);
     w.elsewhere = true;
     let (mut d, app) = app(w);
-    let (dir, route) = project(area(json!({})));
+    let (dir, route) = project(real_area(json!({})));
     let (out, _) = run(&mut d, &route).await;
     learned(&d, &dir, &out, ADMIN, Some(false));
     assert_eq!(app.goes(), ["Self Service/flat", "Admin/flat"]);
@@ -515,8 +597,8 @@ async fn a_covered_item_is_not_a_wrong_menu() {
 async fn a_signed_out_page_is_not_a_wrong_menu() {
     let mut w = world(ADMIN, false, ADMIN, None);
     w.signed_out = true;
-    let (_, goes) = not_searched(w, |_| {}).await;
-    assert_eq!(goes, ["Admin/flat", "Admin/flat"]);
+    let (out, goes) = not_searched(w, |_| {}).await;
+    assert_eq!(goes, ["Admin/flat"], "{}", out.detail);
 }
 
 #[tokio::test]
@@ -548,8 +630,8 @@ async fn a_browser_that_dies_in_a_later_go_is_said_to_have_died() {
 
 #[tokio::test]
 async fn a_stop_in_a_later_go_ends_the_search_and_puts_the_account_back() {
-    let (mut d, app) = app(world(SS, false, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(SS, false, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     let before = file(&dir);
     let stop = Arc::new(AtomicBool::new(false));
     let pressed = stop.clone();
@@ -561,6 +643,7 @@ async fn a_stop_in_a_later_go_ends_the_search_and_puts_the_account_back() {
     let (out, _) =
         reach_module_noted_stoppable(&mut d, &route, TripFrom::SignIn, &quick(), Some(&stop), "test", Some("admin")).await;
     assert_eq!(out.detail, AFTER_STOP);
+    assert_eq!(remembered_for(&route, "admin"), None);
     assert_eq!(app.goes(), ["Self Service/flat", "Admin/flat"]);
     assert_eq!((app.now().side, app.now().group), (SS, false));
     assert_eq!(file(&dir), before);
@@ -569,11 +652,11 @@ async fn a_stop_in_a_later_go_ends_the_search_and_puts_the_account_back() {
 
 #[tokio::test]
 async fn an_area_changed_meanwhile_is_not_written() {
-    let (mut d, app) = app(world(ADMIN, true, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(ADMIN, true, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     let root = dir.path().to_path_buf();
     *app.on_go.lock().unwrap() = Some(Box::new(move |_| {
-        put_path(&root, ORG, PROJECT, area(json!({ "start": "/elsewhere" }))).unwrap();
+        put_path(&root, ORG, PROJECT, real_area(json!({ "start": "/elsewhere" }))).unwrap();
     }));
     let (out, _) = run(&mut d, &route).await;
     assert_eq!(out.detail, format!("Go to {AREA}"), "nothing was saved, so nothing is said");
@@ -583,10 +666,10 @@ async fn an_area_changed_meanwhile_is_not_written() {
 
 #[tokio::test]
 async fn the_first_of_two_lessons_wins() {
-    let (mut d, app) = app(world(ADMIN, true, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, app) = app(real_world(ADMIN, true, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     let root = dir.path().to_path_buf();
-    let theirs = area(json!({ "mode": SS, "preferences": { GROUP: false } }));
+    let theirs = real_area(json!({ "mode": SS, "preferences": { GROUP: false } }));
     *app.on_go.lock().unwrap() = Some(Box::new(move |_| {
         put_path(&root, ORG, PROJECT, theirs.clone()).unwrap();
     }));
@@ -598,8 +681,8 @@ async fn the_first_of_two_lessons_wins() {
 
 #[tokio::test]
 async fn every_menu_path_of_the_area_is_tried_in_each_go() {
-    let (mut d, app) = app(world(ADMIN, false, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({
+    let (mut d, app) = app(real_world(ADMIN, false, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({
         "clicks": [ { "css": "#nothing" } ],
         "variants": [ { "clicks": [ { "css": "#leave" } ], "arrived": "/hr/leave" } ]
     })));
@@ -610,8 +693,8 @@ async fn every_menu_path_of_the_area_is_tried_in_each_go() {
 
 #[tokio::test]
 async fn a_trip_that_is_only_a_check_teaches_nothing() {
-    let (mut d, _app) = app(world(ADMIN, true, ADMIN, Some(true)));
-    let (dir, route) = project(area(json!({})));
+    let (mut d, _app) = app(real_world(ADMIN, true, ADMIN, Some(true)));
+    let (dir, route) = project(real_area(json!({})));
     let before = file(&dir);
     let mut notes = Vec::new();
     go_to_module_noted(&mut d, &route, TripFrom::SignIn, &quick(), &mut notes).await.unwrap();
@@ -625,11 +708,272 @@ async fn a_trip_that_is_only_a_check_teaches_nothing() {
 async fn a_runs_route_teaches_the_environment_it_was_read_from() {
     let dir = tempfile::tempdir().unwrap();
     v2_lib::autorun::recipe::save_recipe(dir.path(), ORG, PROJECT, &recipe()).unwrap();
-    put_path(dir.path(), ORG, PROJECT, area(json!({}))).unwrap();
+    put_path(dir.path(), ORG, PROJECT, real_area(json!({}))).unwrap();
     let route = v2_lib::autorun::runner::discovery_area_route(dir.path(), ORG, PROJECT, Some(AREA)).unwrap();
     let at = route.teach.clone().expect("a run's route teaches");
     assert_eq!((at.root.as_path(), at.org.as_str(), at.project.as_str()), (dir.path(), ORG, PROJECT));
-    let (mut d, _app) = app(world(ADMIN, true, ADMIN, Some(true)));
+    let (mut d, _app) = app(real_world(ADMIN, true, ADMIN, Some(true)));
     assert!(run(&mut d, &route).await.0.ok);
     assert_eq!(saved(&dir).mode.as_deref(), Some(ADMIN));
+}
+
+// The application as it is: the address proves nothing.
+
+/// What the area learned, side and grouping.
+fn kept(dir: &tempfile::TempDir) -> (Option<String>, Option<bool>) {
+    let path = saved(dir);
+    (path.mode, path.preferences.get(GROUP).copied())
+}
+
+#[tokio::test]
+async fn an_item_on_both_sides_that_opens_on_the_wrong_one_teaches_nothing() {
+    let mut w = world(SS, false, ADMIN, None);
+    w.elsewhere = true;
+    let (mut d, app) = app(w);
+    let (dir, route) = project(area(json!({})));
+    let before = file(&dir);
+    let (out, _) = run(&mut d, &route).await;
+    assert_eq!(out.detail, format!("Go to {AREA}"));
+    assert_eq!(app.goes(), ["Self Service/flat"]);
+    assert_eq!(file(&dir), before);
+}
+
+#[tokio::test]
+async fn the_grouping_is_proven_alone() {
+    let (mut d, app) = app(world(ADMIN, false, ADMIN, Some(true)));
+    let (dir, route) = project(area(json!({})));
+    let (out, _) = run(&mut d, &route).await;
+    assert!(out.ok, "{}", out.detail);
+    assert_eq!(app.goes(), ["Admin/flat", "Admin/grouped"]);
+    assert_eq!(kept(&dir), (None, Some(true)));
+    assert_eq!(out.detail, format!("Go to {AREA} (\"{AREA}\" is reached with {GROUP} on; saved with the area)"));
+}
+
+#[tokio::test]
+async fn the_side_is_proven_alone() {
+    let (mut d, app) = app(world(SS, false, ADMIN, Some(false)));
+    let (dir, route) = project(area(json!({})));
+    let (out, _) = run(&mut d, &route).await;
+    assert!(out.ok, "{}", out.detail);
+    assert_eq!(app.goes(), ["Self Service/flat", "Admin/flat"]);
+    assert_eq!(kept(&dir), (Some(ADMIN.to_string()), None));
+}
+
+#[tokio::test]
+async fn both_are_proven_by_the_first_two_goes_against_the_third() {
+    for start in [json!({}), json!({ "start": "" })] {
+        let (mut d, app) = app(world(SS, false, ADMIN, Some(true)));
+        let (dir, route) = project(area(start));
+        let (out, _) = run(&mut d, &route).await;
+        assert!(out.ok, "{}", out.detail);
+        assert_eq!(app.goes(), ["Self Service/flat", "Admin/flat", "Admin/grouped"]);
+        assert_eq!(kept(&dir), (Some(ADMIN.to_string()), Some(true)));
+        holds_given_back(&d);
+    }
+}
+
+fn two_settings() -> SignInRecipe {
+    let mut v = serde_json::to_value(recipe()).unwrap();
+    v["menu_preferences"]["settings"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "name": SECOND, "control": { "css": "#Second" }, "on": false }));
+    serde_json::from_value(v).unwrap()
+}
+
+#[tokio::test]
+async fn a_go_that_differs_in_two_values_proves_neither_and_says_what_was_switched() {
+    let mut w = world(ADMIN, false, ADMIN, Some(true));
+    w.area_second = Some(true);
+    let (mut d, app) = app(w);
+    let (dir, mut route) = project(area(json!({})));
+    route = Route::new(&two_settings(), route.path).teaching(dir.path(), ORG, PROJECT);
+    let before = file(&dir);
+    let (out, _) = run(&mut d, &route).await;
+    assert!(out.ok, "{}", out.detail);
+    assert_eq!(app.goes().len(), 2, "{:?}", app.goes());
+    assert_eq!(file(&dir), before);
+    assert_eq!(
+        out.detail,
+        format!("Go to {AREA} (for this trip {SECOND} was turned on and {GROUP} was turned on)")
+    );
+}
+
+// The menu is closed on every load.
+
+#[tokio::test]
+async fn a_recorded_side_is_switched_to_and_the_first_go_finds_the_menu_open() {
+    for start in [json!({ "mode": ADMIN }), json!({ "mode": ADMIN, "start": "" })] {
+        let (mut d, app) = app(world(SS, false, ADMIN, None));
+        let (dir, route) = project(area(start));
+        let (out, _) = run(&mut d, &route).await;
+        assert_eq!(out.detail, format!("Go to {AREA} (switched from {SS} to {ADMIN} mode)"));
+        assert_eq!(app.goes(), ["Admin/flat"]);
+        drop(dir);
+    }
+}
+
+// An account that may not use the other side.
+
+const RECORD_AGAIN: &str = "If that is wrong, record the area again.";
+
+fn slow() -> Timing {
+    Timing { nav_ms: 10_000, ..quick() }
+}
+
+#[tokio::test]
+async fn a_refused_switch_is_said_at_once() {
+    let mut w = world(SS, false, ADMIN, None);
+    w.two_sides = false;
+    let (mut d, _app) = app(w);
+    let (_dir, route) = project(area(json!({ "mode": ADMIN })));
+    let began = std::time::Instant::now();
+    let (out, _) = reach_module_noted(&mut d, &route, TripFrom::SignIn, &slow(), "test", Some("admin")).await;
+    assert!(!out.ok && !out.harness);
+    assert!(began.elapsed().as_secs() < 8, "{:?}", began.elapsed());
+    let sentence = format!("This account could not be switched to the {ADMIN} side, which is saved with the area. {RECORD_AGAIN}");
+    assert!(out.detail.ends_with(&sentence), "{}", out.detail);
+    assert_eq!(out.detail.matches(RECORD_AGAIN).count(), 1, "{}", out.detail);
+    holds_given_back(&d);
+}
+
+#[tokio::test]
+async fn a_refused_switch_in_a_search_means_one_side() {
+    let mut w = world(ADMIN, false, ADMIN, Some(true));
+    w.two_sides = false;
+    w.area_side = "nowhere";
+    let (mut d, app) = app(w);
+    let (dir, route) = project(area(json!({})));
+    let (out, _) = reach_module_noted(&mut d, &route, TripFrom::SignIn, &slow(), "test", Some("admin")).await;
+    assert!(!out.ok);
+    assert!(out.detail.ends_with(" The other menu setting was tried too."), "{}", out.detail);
+    assert_eq!(app.goes(), ["Admin/flat", "Admin/grouped"]);
+    assert_eq!((app.now().side, app.now().group), (ADMIN, false));
+    assert_eq!(d.holds.iter().filter(|h| **h).count(), 3, "grouping there and back, one switch: {:?}", d.holds);
+    // Remembered: not searched again.
+    app.count_again();
+    let holds = d.holds.len();
+    let (out, _) = reach_module_noted(&mut d, &route, TripFrom::SignIn, &slow(), "test", Some("admin")).await;
+    assert!(out.detail.ends_with(TRIED_TWICE), "{}", out.detail);
+    assert_eq!(d.holds.len(), holds);
+    drop(dir);
+}
+
+// What was used is said.
+
+#[tokio::test]
+async fn a_failed_trip_says_what_was_recorded_and_used() {
+    let cases = [
+        (json!({ "mode": ADMIN, "preferences": { GROUP: false } }), "on the Admin side with Group Menu Items off"),
+        (json!({ "mode": ADMIN }), "on the Admin side"),
+        (json!({ "preferences": { GROUP: false } }), "with Group Menu Items off"),
+    ];
+    for (recorded, used) in cases {
+        let (mut d, _app) = app(world(ADMIN, false, "nowhere", None));
+        let (_dir, route) = project(area(recorded));
+        let (out, _) = run(&mut d, &route).await;
+        let sentence = format!("It was opened {used}, as saved with the area. {RECORD_AGAIN}");
+        assert!(out.detail.ends_with(&sentence), "{}", out.detail);
+        assert_eq!(out.detail.matches(RECORD_AGAIN).count(), 1, "{}", out.detail);
+    }
+}
+
+#[tokio::test]
+async fn a_dead_browser_or_a_signed_out_page_says_nothing_of_the_area() {
+    for (dies, signed_out) in [(1, false), (0, true)] {
+        let mut w = world(ADMIN, false, ADMIN, None);
+        (w.dies_at_go, w.signed_out) = (dies, signed_out);
+        let (mut d, _app) = app(w);
+        let (_dir, route) = project(area(json!({ "mode": ADMIN })));
+        let (out, _) = run(&mut d, &route).await;
+        assert!(!out.ok && !out.detail.contains(RECORD_AGAIN), "{}", out.detail);
+    }
+}
+
+// Limits and memory.
+
+#[tokio::test]
+async fn no_new_go_starts_after_the_time_limit() {
+    let (mut d, app) = app(world(ADMIN, false, "nowhere", None));
+    let (_dir, mut route) = project(area(json!({})));
+    route.teach.as_mut().unwrap().search_for = std::time::Duration::from_millis(300);
+    let timing = Timing { action_ms: 600, ..quick() };
+    let (out, _) = reach_module_noted(&mut d, &route, TripFrom::SignIn, &timing, "test", Some("admin")).await;
+    assert!(!out.ok);
+    assert_eq!(app.goes(), ["Admin/flat", "Admin/grouped"]);
+    assert_eq!((app.now().side, app.now().group), (ADMIN, false), "put back past the limit");
+}
+
+#[tokio::test]
+async fn a_covered_item_in_a_search_is_remembered_and_a_changed_area_is_searched_again() {
+    let (mut d, app) = app(world(ADMIN, false, "nowhere", None));
+    let (dir, route) = project(area(json!({})));
+    let w = app.w.clone();
+    *app.on_go.lock().unwrap() = Some(Box::new(move |n| {
+        if n == 2 {
+            w.lock().unwrap().covered = true;
+            w.lock().unwrap().area_side = ADMIN;
+        }
+    }));
+    let (out, _) = run(&mut d, &route).await;
+    assert!(!out.ok);
+    assert_eq!(app.goes().len(), 2, "{:?}", app.goes());
+    assert_eq!(remembered_for(&route, "admin"), Some(AREA_SEARCH_SHORT_TTL));
+    *app.on_go.lock().unwrap() = None;
+    {
+        let mut w = app.w.lock().unwrap();
+        (w.covered, w.area_side) = (false, "nowhere");
+    }
+    app.count_again();
+    run(&mut d, &route).await;
+    assert_eq!(app.goes(), ["Admin/flat", "Admin/flat"], "an early end is remembered");
+
+    // The area recorded again is another search.
+    let other_menu = json!({ "variants": [ { "clicks": [ { "css": "#nothing" } ], "arrived": HOME } ] });
+    put_path(dir.path(), ORG, PROJECT, area(other_menu)).unwrap();
+    let route = Route::new(&recipe(), saved(&dir)).teaching(dir.path(), ORG, PROJECT);
+    app.count_again();
+    run(&mut d, &route).await;
+    assert_eq!(app.goes().len(), 3, "{:?}", app.goes());
+}
+
+// Putting the account back.
+
+#[tokio::test]
+async fn a_dead_browser_is_not_reloaded_and_what_could_not_be_put_back_is_said() {
+    let mut w = world(SS, false, ADMIN, Some(true));
+    w.dies_at_go = 2;
+    let (mut d, app) = app(w);
+    let (_dir, route) = project(area(json!({})));
+    let (out, _) = run(&mut d, &route).await;
+    assert!(!out.ok && out.harness, "{}", out.detail);
+    assert_eq!(app.now().loads_after_death, 0);
+    assert!(out.detail.contains("The account could not be put back to the Self Service side."), "{}", out.detail);
+}
+
+#[tokio::test]
+async fn a_setting_that_will_not_go_back_is_said() {
+    let mut w = world(ADMIN, false, "nowhere", None);
+    w.two_sides = false;
+    w.link_for_all = false;
+    w.group_changes_left = 1;
+    let (mut d, _app) = app(w);
+    let (_dir, route) = project(area(json!({})));
+    let (out, _) = run(&mut d, &route).await;
+    assert!(out.detail.contains("Group Menu Items could not be put back to off for this account."), "{}", out.detail);
+}
+
+#[tokio::test]
+async fn an_area_file_that_lost_an_area_on_loading_is_not_written() {
+    let (mut d, _app) = app(world(ADMIN, false, ADMIN, Some(true)));
+    let (dir, route) = project(area(json!({})));
+    let mut json: Value = serde_json::from_str(&file(&dir)).unwrap();
+    let mut twin = json["modules"][0].clone();
+    twin["area"] = json!(AREA.to_uppercase());
+    json["modules"].as_array_mut().unwrap().push(twin);
+    std::fs::write(nav_path(dir.path(), ORG, PROJECT), json.to_string()).unwrap();
+    let before = file(&dir);
+    let (out, _) = run(&mut d, &route).await;
+    assert!(out.ok, "{}", out.detail);
+    assert_eq!(file(&dir), before);
 }

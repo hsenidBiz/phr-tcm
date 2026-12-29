@@ -316,14 +316,23 @@ pub fn nav_path(root: &Path, org: &str, project: &str) -> PathBuf {
 }
 
 pub fn load_nav(root: &Path, org: &str, project: &str) -> Result<NavFile, String> {
+    load_nav_counted(root, org, project).map(|(nav, _)| nav)
+}
+
+/// `load_nav`, with how many areas of the file it left out (`as_areas`):
+/// writing what it answers would take those out of the file.
+pub(super) fn load_nav_counted(root: &Path, org: &str, project: &str) -> Result<(NavFile, usize), String> {
     match std::fs::read_to_string(nav_path(root, org, project)) {
         Ok(s) => {
             let s = s.strip_prefix('\u{feff}').unwrap_or(&s);
             let nav: NavFile =
                 serde_json::from_str(s).map_err(|e| format!("the areas file is not readable: {e}"))?;
-            Ok(as_areas(nav, org, project, &nav_path(root, org, project)))
+            let written = nav.modules.len();
+            let nav = as_areas(nav, org, project, &nav_path(root, org, project));
+            let dropped = written - nav.modules.len();
+            Ok((nav, dropped))
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(NavFile::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((NavFile::default(), 0)),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -767,6 +776,7 @@ impl Route {
             root: root.to_path_buf(),
             org: org.to_string(),
             project: project.to_string(),
+            search_for: super::area_learning::SEARCH_LIMIT,
         });
         self
     }
@@ -1288,6 +1298,13 @@ pub(super) struct Trip<'a> {
     looking: bool,
     /// What the last path walked read before its clicks.
     pub(super) seen: super::area_learning::InForce,
+    /// The last path walked failed at a click that found nothing.
+    found_nothing: bool,
+    /// Where the last path walked arrived, and whether the page was there
+    /// already before its first click. Only kept while `looking`.
+    pub(super) landed: Option<(String, bool)>,
+    /// The application did not let the account switch to the area's side.
+    pub(super) refused: bool,
     /// The home page was waited for in vain once: it is not again.
     gave_up: bool,
     /// The messages that would not close: not tried again at a later click.
@@ -1296,7 +1313,17 @@ pub(super) struct Trip<'a> {
 
 impl<'a> Trip<'a> {
     fn new(cancel: Option<&'a AtomicBool>) -> Trip<'a> {
-        Trip { cancel, wrong_menu: false, looking: false, seen: Default::default(), gave_up: false, stuck: Vec::new() }
+        Trip {
+            cancel,
+            wrong_menu: false,
+            looking: false,
+            seen: Default::default(),
+            found_nothing: false,
+            landed: None,
+            refused: false,
+            gave_up: false,
+            stuck: Vec::new(),
+        }
     }
 
     pub(super) fn stop_asked(&self) -> bool {
@@ -1306,6 +1333,11 @@ impl<'a> Trip<'a> {
     /// Whether `f`, the go just made, failed as a wrong menu fails.
     pub(super) fn wrong_menu(&self, f: &PathFailure) -> bool {
         self.wrong_menu && !f.harness && matches!(f.at, Where::Click { .. })
+    }
+
+    /// Whether it failed so because a click found nothing.
+    pub(super) fn found_nothing(&self, f: &PathFailure) -> bool {
+        self.found_nothing && self.wrong_menu(f)
     }
 }
 
@@ -1325,7 +1357,7 @@ pub(super) async fn go_within<D: Driver>(
         return Err(failure);
     }
     let mut failures = vec![failure];
-    let mut wrong = vec![trip.wrong_menu];
+    let mut wrong = vec![(trip.wrong_menu, trip.found_nothing)];
     for (i, variant) in route.path.variants.iter().enumerate() {
         let home = load_home_said(d, &route.home, timing, notes).await;
         if !home.ok {
@@ -1352,7 +1384,7 @@ pub(super) async fn go_within<D: Driver>(
             Err(f) if f.harness || f.reason == super::runner::AFTER_STOP => return Err(f),
             Err(f) => {
                 failures.push(f);
-                wrong.push(trip.wrong_menu);
+                wrong.push((trip.wrong_menu, trip.found_nothing));
             }
         }
     }
@@ -1372,7 +1404,7 @@ pub(super) async fn go_within<D: Driver>(
             best = i;
         }
     }
-    trip.wrong_menu = wrong[best];
+    (trip.wrong_menu, trip.found_nothing) = wrong[best];
     Err(failures.swap_remove(best))
 }
 
@@ -1461,6 +1493,7 @@ async fn walk_primary<D: Driver>(
     // The mode the area was recorded in, on every trip, and first: a setting's
     // control may be on one side only. A switch changes the page, so the walk
     // starts as if from elsewhere.
+    trip.refused = false;
     let just_signed_in = from == TripFrom::SignIn;
     let mut from = from;
     let mut switched = false;
@@ -1471,16 +1504,32 @@ async fn walk_primary<D: Driver>(
             switched = true;
         }
         Ok(None) => {}
-        Err(reason) => return Err(PathFailure { at: Where::Home, reason, harness: false }),
+        Err(why) => {
+            trip.refused = matches!(why, super::menu_setup::ModeError::Refused { .. });
+            return Err(PathFailure { at: Where::Home, reason: why.to_string(), harness: false });
+        }
     }
+    let switched_side = switched;
+    let mut preferences_changed = false;
     if just_signed_in && route.home.menu_preferences.is_some() {
         match super::menu_setup::match_preferences(d, &route.home, &route.path.preferences, timing).await {
             Ok(done) => {
-                switched |= !done.is_empty();
+                preferences_changed = !done.is_empty();
+                switched |= preferences_changed;
                 notes.extend(done);
             }
             Err(why) => notes.push(format!("menu preferences could not be checked: {why}")),
         }
+    }
+    // A switch of sides loads the page with the menu closed, and only
+    // `after_sign_in` opens it: load home so it runs. A changed preference
+    // has done so already (`menu_setup`).
+    if switched_side && !preferences_changed && !route.home.after_sign_in.is_empty() {
+        let home = load_home_said(d, &route.home, timing, notes).await;
+        if !home.ok {
+            return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
+        }
+        from = TripFrom::SignIn;
     }
     // A switch empties the content again, wherever its address now reads.
     if switched {
@@ -1613,8 +1662,12 @@ async fn click_path<D: Driver>(
     trip: &mut Trip<'_>,
 ) -> Result<String, PathFailure> {
     trip.wrong_menu = false;
+    trip.found_nothing = false;
+    trip.landed = None;
+    let mut before = None;
     if trip.looking {
         trip.seen = super::area_learning::look(d, &route.home, timing).await;
+        before = page::eval_value(d, "location.href").await.ok().map(|v| path_of(v.as_str().unwrap_or("")));
     }
     let stuck = &mut trip.stuck;
     let policy = Policy::only(route.home.origins.clone());
@@ -1672,6 +1725,7 @@ async fn click_path<D: Driver>(
                 false => resolve(d, &click).await.ok().map(|found| found.len()),
             };
             trip.wrong_menu = matches == Some(0);
+            trip.found_nothing = trip.wrong_menu;
             if pins.is_none() && matches.is_some_and(|n| n > 1) {
                 if !reason.ends_with('.') {
                     reason.push('.');
@@ -1695,6 +1749,7 @@ async fn click_path<D: Driver>(
             Ok(v) => {
                 last = path_of(v.as_str().unwrap_or(""));
                 if last == route.path.arrived {
+                    trip.landed = trip.looking.then(|| (last.clone(), before.as_deref() == Some(last.as_str())));
                     return Ok(last);
                 }
             }
@@ -1853,9 +1908,9 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
         return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
     }
     if let Some(lesson) = lesson.as_mut() {
-        lesson.went(&trip);
+        lesson.went(&trip, &went);
         if went.is_ok() {
-            lesson.arrived(&trip, true, &mut notes);
+            lesson.arrived(&trip, d.home_path(), &mut notes);
         }
     }
     let wrong_menu = matches!(&went, Err(f) if trip.wrong_menu(f));
@@ -1867,11 +1922,16 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
     log_page(d, &format!("{who}, first try"), &first.detail);
     let reload = load_home_said(d, &route.home, timing, &mut notes).await;
     if let Some(lesson) = lesson.as_mut().filter(|_| reload.ok && wrong_menu) {
-        if let Some(out) = lesson.search(d, &mut trip, timing, &first, &mut notes).await {
+        if let Some(mut out) = lesson.search(d, &mut trip, timing, &first, &mut notes).await {
+            if !stopped_outcome(&out) {
+                super::area_learning::say_used(d, route, timing, &mut out, false).await;
+            }
             log_notes(&notes);
             return (out, notes);
         }
     }
+    // Whether the failure is one the area's recorded values may explain.
+    let mut explain = false;
     let mut second = if reload.ok {
         // Right after a fresh load the browser sits where a sign-in leaves
         // it: on the path's own first page, there is no going home again.
@@ -1880,8 +1940,9 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
             return (ActionOutcome::failed(super::runner::AFTER_STOP), notes);
         }
         if let Some(lesson) = lesson.as_ref().filter(|_| went.is_ok()) {
-            lesson.arrived(&trip, false, &mut notes);
+            lesson.arrived(&trip, d.home_path(), &mut notes);
         }
+        explain = matches!(&went, Err(f) if trip.wrong_menu(f) || trip.refused);
         reached_noted(module, went, &notes, account)
     } else {
         reached(module, Err(PathFailure { at: Where::Home, reason: reload.detail, harness: reload.harness }))
@@ -1889,8 +1950,15 @@ pub async fn reach_module_noted_stoppable<D: Driver>(
     if !second.ok {
         second.detail.push_str(TRIED_TWICE);
     }
+    if explain {
+        super::area_learning::say_used(d, route, timing, &mut second, trip.refused).await;
+    }
     log_notes(&notes);
     (second, notes)
+}
+
+fn stopped_outcome(out: &ActionOutcome) -> bool {
+    out.detail.starts_with(super::runner::AFTER_STOP)
 }
 
 fn stopped(went: &Result<String, PathFailure>) -> bool {

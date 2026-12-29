@@ -407,6 +407,31 @@ async fn settle_after_reload<D: Driver>(d: &mut D, home: &Home, timing: &Timing)
     Ok(())
 }
 
+/// How long a freshly loaded page may still show the old side before the
+/// switch counts as refused.
+const REFUSED_GRACE_MS: u64 = 2_000;
+
+const SIDE_SENTINEL_SET_JS: &str = "window.__tcmSideSwitch = true";
+const SIDE_SENTINEL_KEPT_JS: &str = "window.__tcmSideSwitch === true";
+
+/// Why a switch of sides did not happen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModeError {
+    /// The page loaded again, ready, and still showed the side it was on:
+    /// this account may not use the other.
+    Refused { to: String },
+    Failed(String),
+}
+
+impl std::fmt::Display for ModeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ModeError::Refused { to } => write!(f, "the application did not let this account switch to {to} mode"),
+            ModeError::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 /// The longest `read_mode` looks for a mode's marker.
 const MODE_LOOK_MS: u64 = 2_000;
 
@@ -440,7 +465,7 @@ pub async fn match_mode<D: Driver>(
     home: &Home,
     wanted: Option<&str>,
     timing: &Timing,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ModeError> {
     let Some(w) = wanted else { return Ok(None) };
     if home.modes.is_empty() {
         return Ok(None);
@@ -450,7 +475,7 @@ pub async fn match_mode<D: Driver>(
         if home.modes.iter().all(|m| m.built_in) {
             return Ok(None);
         }
-        return Err(format!("the area's mode {w} is not one the recipe names"));
+        return Err(ModeError::Failed(format!("the area's mode {w} is not one the recipe names")));
     };
     let Some(from) = read_mode(d, &home.modes, timing).await else { return Ok(None) };
     if from.eq_ignore_ascii_case(&target.name) {
@@ -461,7 +486,7 @@ pub async fn match_mode<D: Driver>(
     // the new mode are the app's own requests, held for exactly that stretch
     // and given back on every way out.
     d.hold_saves(true);
-    let switched = switch_and_wait(d, target, &from, timing).await;
+    let switched = switch_and_wait(d, home, target, &from, timing).await;
     d.hold_saves(false);
     switched?;
     Ok(Some(format!("switched from {from} to {} mode", target.name)))
@@ -469,17 +494,44 @@ pub async fn match_mode<D: Driver>(
 
 async fn switch_and_wait<D: Driver>(
     d: &mut D,
-    target: &super::recipe::MenuMode,
+    home: &Home,
+    target: &MenuMode,
     from: &str,
     timing: &Timing,
-) -> Result<(), String> {
+) -> Result<(), ModeError> {
+    let armed = page::eval_value(d, SIDE_SENTINEL_SET_JS).await.is_ok();
     let out = click(d, &target.switch, timing).await;
     if !out.ok {
-        return Err(format!("could not switch from {from} to {} mode ({})", target.name, out.detail));
+        let why = format!("could not switch from {from} to {} mode ({})", target.name, out.detail);
+        return Err(ModeError::Failed(why));
     }
-    let shown = expect(d, &target.shown, Check::Visible, timing.nav_ms, timing.poll_ms).await;
-    if !shown.ok {
-        return Err(format!("the page did not show {} mode after switching from {from}", target.name));
+    // An account that may not use a side is sent back: the page loads again,
+    // ready, and still shows the side it was on. After a short grace that is
+    // the answer, not something to wait out.
+    let was = home.modes.iter().find(|m| m.name.eq_ignore_ascii_case(from)).filter(|_| armed);
+    let limit = Instant::now() + Duration::from_millis(timing.nav_ms);
+    let mut back_since = None;
+    loop {
+        if expect(d, &target.shown, Check::Visible, 0, timing.poll_ms).await.ok {
+            return Ok(());
+        }
+        let back = match was {
+            Some(was) => {
+                let loaded = matches!(page::eval_value(d, SIDE_SENTINEL_KEPT_JS).await, Ok(v) if v.as_bool() != Some(true));
+                loaded
+                    && expect(d, &home.signed_in, home.signed_in_check(), 0, timing.poll_ms).await.ok
+                    && expect(d, &was.shown, Check::Visible, 0, timing.poll_ms).await.ok
+            }
+            None => false,
+        };
+        if !back {
+            back_since = None;
+        } else if back_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(REFUSED_GRACE_MS) {
+            return Err(ModeError::Refused { to: target.name.clone() });
+        }
+        if Instant::now() >= limit {
+            return Err(ModeError::Failed(format!("the page did not show {} mode after switching from {from}", target.name)));
+        }
+        d.idle(Duration::from_millis(timing.poll_ms)).await;
     }
-    Ok(())
 }
