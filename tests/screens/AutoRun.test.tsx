@@ -609,6 +609,8 @@ test("no path through this screen - load, selection, a supervised run or an unat
     "list_test_case_fields", // read-only: field discovery for module/preconditions refs
     "pbi_test_cases_full", // read-only: the case list itself, from ADO
     "auto_run_load_script",
+    "auto_run_case_changes", // read-only towards ADO: which scripted cases were edited since (reads ADO, writes local hashes)
+    "auto_run_changed_cases", // read-only: the same question as a supervised run starts
     "auto_run_load_scripts",
     "auto_run_load_divergences", // read-only, local: the case card's reported divergences
     "auto_run_needs_ruling", // read-only, local: whether a person must rule before the case runs

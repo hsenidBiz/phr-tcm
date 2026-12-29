@@ -895,6 +895,13 @@ export const commands = {
 	 */
 	cleared_defect?: ClearedDefect_Serialize | null,
 	/**
+	 *  Hashes of the test case the script was written for (`case_change`):
+	 *  a record of the script's own, never its words. Not part of what makes
+	 *  a save a change. Absent on a script saved before it existed, until it
+	 *  is read.
+	 */
+	written_for?: WrittenFor | null,
+	/**
 	 *  The person's "Flaky" mark: the case passes and fails on its own from run to run, so Auto Test's
 	 *  summaries count its failures apart (`flaky`). Set only by `store::set_flaky`; every save keeps the one
 	 *  on disk, like the defect mark. Changes nothing that is published to Azure DevOps.
@@ -916,7 +923,22 @@ export const commands = {
 	 *  window stays responsive while hundreds of files are read.
 	 */
 	autoRunLoadScripts: (caseIds: number[]) => typedError<ScriptLookup_Serialize[], string>(__TAURI_INVOKE("auto_run_load_scripts", { caseIds })),
-	autoRunSaveScript: (organization: string, project: string, script: CaseScript_Deserialize, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_script", { organization, project, script, environment })),
+	autoRunSaveScript: (organization: string, project: string, script: CaseScript_Deserialize, testCase: {
+	id: number,
+	steps: Step_Deserialize[],
+	preconditions: string | null,
+} | null, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_save_script", { organization, project, script, testCase, environment })),
+	/**  What the case list shows as changed. Older scripts are filled on the way. */
+	autoRunCaseChanges: (organization: string, project: string, cases: CaseNow_Deserialize[], preconditionsRef: string | null, environment: string) => typedError<CaseChanges, string>(__TAURI_INVOKE("auto_run_case_changes", { organization, project, cases, preconditionsRef, environment })),
+	/**  One case's change with its old wording, asked for when a person opens it. */
+	autoRunCaseOldWords: (organization: string, project: string, testCase: CaseNow_Deserialize, preconditionsRef: string | null, environment: string) => typedError<{
+	case_id: number,
+	steps: StepChange[],
+	preconditions: TextChange | null,
+} | null, string>(__TAURI_INVOKE("auto_run_case_old_words", { organization, project, testCase, preconditionsRef, environment })),
+	autoRunCaseStillFits: (organization: string, project: string, testCase: CaseNow_Deserialize, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_case_still_fits", { organization, project, testCase, environment })),
+	/**  Which of a run's cases had changed when it started. */
+	autoRunChangedCases: (organization: string, project: string, caseIds: number[], preconditionsRef: string | null, environment: string) => typedError<number[], string>(__TAURI_INVOKE("auto_run_changed_cases", { organization, project, caseIds, preconditionsRef, environment })),
 	/**
 	 *  A person's Clear on a case's suspected-defect mark: they have looked and
 	 *  decided it is not, or no longer, the application's fault. Removes the
@@ -1050,6 +1072,11 @@ export const commands = {
 	 *  any case. Left out when false, so older run files read the same.
 	 */
 	video_unavailable?: boolean,
+	/**
+	 *  The cases whose test case had changed since their script was written
+	 *  when the run started. Left out when there are none.
+	 */
+	changed_cases?: number[],
 } | null, string>(__TAURI_INVOKE("auto_run_load_run", { runId })),
 	/**
 	 *  Writes one run's report and opens it in the default browser. `ran_at` is
@@ -4052,6 +4079,27 @@ export type CaseBug = {
 	project: string,
 };
 
+export type CaseChange = {
+	case_id: number,
+	steps: StepChange[],
+	preconditions: TextChange | null,
+};
+
+/**  What comparing a list of cases with their scripts found. */
+export type CaseChanges = {
+	changes: CaseChange[],
+	/**
+	 *  Cases with a script here that could not be compared: nothing is known
+	 *  of them, changed or not.
+	 */
+	unread: number[],
+	/**
+	 *  Older scripts are still to be read and reading them is getting
+	 *  somewhere: ask again.
+	 */
+	more: boolean,
+};
+
 /**
  *  What copying one case would do, or did. Names only: nothing here holds a
  *  path, a password or a script body.
@@ -4141,6 +4189,32 @@ export type CaseNoteSaved = {
 	org: string,
 	case_id: number,
 	text: string,
+};
+
+/**
+ *  A case as the caller just read it. preconditions None: the project has no
+ *  field set.
+ */
+export type CaseNow = CaseNow_Serialize | CaseNow_Deserialize;
+
+/**
+ *  A case as the caller just read it. preconditions None: the project has no
+ *  field set.
+ */
+export type CaseNow_Deserialize = {
+	id: number,
+	steps: Step_Deserialize[],
+	preconditions: string | null,
+};
+
+/**
+ *  A case as the caller just read it. preconditions None: the project has no
+ *  field set.
+ */
+export type CaseNow_Serialize = {
+	id: number,
+	steps: Step_Serialize[],
+	preconditions: string | null,
 };
 
 /**
@@ -4515,6 +4589,13 @@ export type CaseScript_Deserialize = {
 	 */
 	cleared_defect?: ClearedDefect_Deserialize | null,
 	/**
+	 *  Hashes of the test case the script was written for (`case_change`):
+	 *  a record of the script's own, never its words. Not part of what makes
+	 *  a save a change. Absent on a script saved before it existed, until it
+	 *  is read.
+	 */
+	written_for?: WrittenFor | null,
+	/**
 	 *  The person's "Flaky" mark: the case passes and fails on its own from run to run, so Auto Test's
 	 *  summaries count its failures apart (`flaky`). Set only by `store::set_flaky`; every save keeps the one
 	 *  on disk, like the defect mark. Changes nothing that is published to Azure DevOps.
@@ -4701,6 +4782,13 @@ export type CaseScript_Serialize = {
 	 *  gone when a mark is set again. Every save keeps the one on disk, like the mark.
 	 */
 	cleared_defect?: ClearedDefect_Serialize | null,
+	/**
+	 *  Hashes of the test case the script was written for (`case_change`):
+	 *  a record of the script's own, never its words. Not part of what makes
+	 *  a save a change. Absent on a script saved before it existed, until it
+	 *  is read.
+	 */
+	written_for?: WrittenFor | null,
 	/**
 	 *  The person's "Flaky" mark: the case passes and fails on its own from run to run, so Auto Test's
 	 *  summaries count its failures apart (`flaky`). Set only by `store::set_flaky`; every save keeps the one
@@ -6365,6 +6453,11 @@ export type LocalRun_Deserialize = {
 	 *  any case. Left out when false, so older run files read the same.
 	 */
 	video_unavailable?: boolean,
+	/**
+	 *  The cases whose test case had changed since their script was written
+	 *  when the run started. Left out when there are none.
+	 */
+	changed_cases?: number[],
 };
 
 export type LocalRun_Serialize = {
@@ -6408,6 +6501,11 @@ export type LocalRun_Serialize = {
 	 *  any case. Left out when false, so older run files read the same.
 	 */
 	video_unavailable?: boolean,
+	/**
+	 *  The cases whose test case had changed since their script was written
+	 *  when the run started. Left out when there are none.
+	 */
+	changed_cases?: number[],
 };
 
 export type LocatorStep = LocatorStep_Serialize | LocatorStep_Deserialize;
@@ -8438,6 +8536,11 @@ export type ReplayProgress = {
 export type ReplaySetUp = {
 	scope: RunScope,
 	environment: string,
+	/**
+	 *  The project's prerequisites field, when one is set: with it the run
+	 *  also notes a case whose prerequisites changed.
+	 */
+	preconditions_ref?: string | null,
 };
 
 /**
@@ -9573,6 +9676,20 @@ export type StepAttachment_Serialize = {
 };
 
 /**
+ *  `step`: the number now, or the old number for Removed. `was_step`: the old
+ *  number, for Moved and Changed. `was` is filled only by [`with_old_words`].
+ */
+export type StepChange = {
+	kind: StepChangeKind,
+	step: number,
+	was_step: number | null,
+	was: WrittenStep | null,
+	now: WrittenStep | null,
+};
+
+export type StepChangeKind = "Changed" | "Added" | "Removed" | "Moved";
+
+/**
  *  A browser dialog a step met: its kind (`alert`, `confirm`, `prompt`,
  *  `beforeunload`) and its message, cut to 200 characters. Page text,
  *  never a secret.
@@ -10544,6 +10661,12 @@ export type TestTree = {
 	load_errors: string[],
 };
 
+/**  `was` is filled only by [`with_old_words`]. */
+export type TextChange = {
+	was: string | null,
+	now: string,
+};
+
 /**
  *  A single step inside a job - the level ADO's log view shows, and the
  *  level a failure is actually pinned to.
@@ -10997,6 +11120,34 @@ export type WritingStyle = {
 	enabled: boolean,
 	/**  Markdown, as the person wrote it. */
 	text: string,
+};
+
+/**  What a script keeps of the case it was written for. */
+export type WrittenFor = {
+	/**
+	 *  When the script was written (iso_stamp form): what an older script's
+	 *  hashes, and the old wording of a change, are read as of.
+	 */
+	as_of: string,
+	/**  The [`HASH_VERSION`] the hashes were made with. */
+	version: number,
+	/**  One hash per step. None: not read yet. */
+	steps: string[] | null,
+	/**
+	 *  None: the project has no field set, or it is not known, so it is
+	 *  never compared.
+	 */
+	preconditions: string | null,
+};
+
+/**
+ *  One step's words as compared: plain text with whitespace collapsed. Never
+ *  stored.
+ */
+export type WrittenStep = {
+	action: string,
+	expected: string,
+	shared: number | null,
 };
 
 /* Tauri Specta runtime */

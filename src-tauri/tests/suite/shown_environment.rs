@@ -325,7 +325,7 @@ fn body(file: &str, name: &str) -> String {
 #[test]
 fn every_click_that_changes_an_environments_data_names_the_environment() {
     const HELD: &str = "change_shown(";
-    let cases: [(&str, &str, &str); 35] = [
+    let cases: [(&str, &str, &str); 39] = [
         ("commands/autorun_signin_proposal.rs", "auto_run_approve_sign_in_proposal", "approve_shown("),
         ("commands/autorun_signin_proposal.rs", "auto_run_reject_sign_in_proposal", "reject_shown("),
         ("commands/autorun_divergence.rs", "auto_run_rule_divergence", "rule_shown("),
@@ -342,6 +342,10 @@ fn every_click_that_changes_an_environments_data_names_the_environment() {
         ("commands/autorun/scripts.rs", "auto_run_save_script", HELD),
         ("commands/autorun/scripts.rs", "auto_run_clear_suspected_defect", HELD),
         ("commands/autorun/scripts.rs", "auto_run_set_flaky", HELD),
+        ("commands/autorun/case_change.rs", "auto_run_case_still_fits", HELD),
+        ("commands/autorun/case_change.rs", "auto_run_case_changes", "environment_shown("),
+        ("commands/autorun/case_change.rs", "auto_run_case_old_words", "environment_shown("),
+        ("commands/autorun/case_change.rs", "auto_run_changed_cases", "environment_shown("),
         ("commands/autorun/scripts.rs", "auto_run_save_order", HELD),
         ("commands/autorun/scripts.rs", "auto_run_clear_order", HELD),
         ("commands/autorun/settings.rs", "auto_run_save_recipe", HELD),

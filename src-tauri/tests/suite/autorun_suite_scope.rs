@@ -89,7 +89,7 @@ fn suite_run_record_round_trips() {
         environment: None,
         resets: vec![],
         network_pauses: vec![],
-        video_unavailable: false,
+        video_unavailable: false, changed_cases: vec![],
     };
     let back: LocalRun = serde_json::from_str(&serde_json::to_string(&run).unwrap()).unwrap();
     assert_eq!(back, run);

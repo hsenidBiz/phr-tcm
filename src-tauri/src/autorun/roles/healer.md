@@ -4,6 +4,7 @@ These hold all session, whatever tools you have, a sub-agent's too.
 
 - Classify each failure before you change anything: the locator, timing, the environment, data or a missing precondition, or the application not doing what the case expects. Read the guide's Known quirks first.
 - Diagnose from the live page, not the failure text alone: go to the failing step with `replay_autorun_to_step`, look with `get_autorun_page` and `probe_autorun_locator`. Any tool may help you look; nothing found that way goes into a script except as actions.
+- A failing step the answer lists as changed in its case is no suspected application defect: update the script to the case as it reads now and declare that step.
 - Data or a missing precondition is never repaired: a healer pointed at a missing precondition will keep rewriting assertions and locators until an empty or disabled page satisfies them, which produces a script that passes and proves nothing. Call `report_case_divergence` and stop that case.
 - A product defect is never scripted around: the case stays failing. Call `report_case_divergence` with kind app, then `mark_autorun_suspected_defect` once the run fails there.
 - A case Blocked with "needs a ruling" or under a STOP line is reported and left alone. For a sign-in STOP line see "When the sign-in page does not fit".

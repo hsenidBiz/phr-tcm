@@ -52,6 +52,7 @@ mod autorun_scripts;
 mod autorun_try;
 mod bug_reads;
 mod call_env;
+mod case_changed;
 mod case_reads;
 mod db_tools;
 mod discovery;
@@ -87,6 +88,7 @@ pub use self::autorun_save::*;
 pub use self::autorun_scripts::*;
 pub use self::autorun_try::*;
 use self::bug_reads::bugs;
+pub(crate) use self::case_changed::*;
 pub use self::case_reads::*;
 pub use self::db_tools::*;
 pub use self::discovery::*;
@@ -841,7 +843,7 @@ pub async fn route_as(
         }
         // One saved script, and a delete that keeps it aside: files on this
         // machine only, never Azure DevOps.
-        ("GET", "/autorun-script") => autorun_script_read(target),
+        ("GET", "/autorun-script") => autorun_script_read(ctx, client, target).await,
         ("POST", "/autorun-script-delete") => autorun_script_delete(body),
         ("GET", "/autorun-page") => autorun_page(ctx, target, slot, &page_owner(caller)).await,
         // Read only: whether an unattended run is paused for the network.
@@ -1085,7 +1087,8 @@ pub async fn route_as(
         }
         ("GET", "/autorun-failures") => {
             release_rewritten_cases(ctx, client).await;
-            crate::autorun::roles::with_rules(autorun_failures(ctx, target), crate::autorun::roles::RULES_FAILURES)
+            let answer = autorun_failures(ctx, client, target).await;
+            crate::autorun::roles::with_rules(answer, crate::autorun::roles::RULES_FAILURES)
         }
         ("POST", "/autorun-quirk") => autorun_quirk(ctx, body),
         ("POST", "/autorun-quirk-retire") => autorun_quirk_retire(ctx, body),

@@ -17,7 +17,7 @@ import { RESULT_BUCKETS, type LastResult, type ResultBucket, type ResultFilter }
 
 /** Each filter's colours: outlined at rest, filled while pressed, and the
  * count badge's tint at rest. Tokens only, the ones `bucketTone` uses. */
-type PillName = ResultFilter | "Suspected defects" | "Has a script";
+type PillName = ResultFilter | "Suspected defects" | "Has a script" | "Case changed";
 
 const PILL_TONE: Record<PillName, { rest: string; on: string; badge: string }> = {
   All: { rest: "border-accent/60 text-accent", on: "border-accent bg-accent text-on-accent", badge: "bg-accent/15" },
@@ -29,6 +29,8 @@ const PILL_TONE: Record<PillName, { rest: string; on: string; badge: string }> =
   Flaky: { rest: "border-warning/60 text-warning", on: "border-warning bg-warning text-on-status", badge: "bg-warning/15" },
   // The case row's Suspected defect badge is warning-toned; the pill matches it.
   "Suspected defects": { rest: "border-warning/60 text-warning", on: "border-warning bg-warning text-on-status", badge: "bg-warning/15" },
+  // Warning-toned, like the case row's Case changed badge.
+  "Case changed": { rest: "border-warning/60 text-warning", on: "border-warning bg-warning text-on-status", badge: "bg-warning/15" },
   // Not a result: the screen's own accent, like All.
   "Has a script": { rest: "border-accent/60 text-accent", on: "border-accent bg-accent text-on-accent", badge: "bg-accent/15" },
 };
@@ -174,6 +176,20 @@ export function SuspectedDefectToggle({
       count={count}
       disabled={disabled}
       title="Only the cases marked as a suspected application defect"
+      onClick={onToggle}
+    />
+  );
+}
+
+/** Only the scripted cases whose test case changed since the script was
+ * written. Works with the other pills. */
+export function CaseChangedToggle({ on, count, onToggle }: { on: boolean; count: number; onToggle: () => void }) {
+  return (
+    <Pill
+      filter="Case changed"
+      on={on}
+      count={count}
+      title="Only the cases whose test case changed after the script was written"
       onClick={onToggle}
     />
   );

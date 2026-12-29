@@ -78,6 +78,10 @@ pub struct ReplayCase {
 pub struct ReplaySetUp {
     pub scope: crate::autorun::RunScope,
     pub environment: String,
+    /// The project's prerequisites field, when one is set: with it the run
+    /// also notes a case whose prerequisites changed.
+    #[serde(default)]
+    pub preconditions_ref: Option<String>,
 }
 
 /// What a person reads when a browser started and never answered.
@@ -307,7 +311,7 @@ pub async fn auto_run_replay(
     retry_transient: bool,
     db_read_access: bool,
 ) -> Result<LocalRun, String> {
-    let ReplaySetUp { scope, environment } = set_up;
+    let ReplaySetUp { scope, environment, preconditions_ref } = set_up;
     let db_read_access = crate::autorun::preconditions::read_access(db_read_access);
     let _claim = OneAtATime::claim().ok_or_else(|| {
         crate::autorun::sign_in_check::going_sentence("an unattended run is already going - wait for it, or stop it first")
@@ -343,6 +347,20 @@ pub async fn auto_run_replay(
         .iter()
         .map(|c| CaseToRun { case_id: c.case_id, title: c.title.clone(), module: c.module.clone() })
         .collect();
+    // Noted once, before the first case. It never blocks the run: signed
+    // out, offline or slow, the run goes on without the marks.
+    if let Ok(token) = crate::state::get_fresh_token(&app).await {
+        let client = crate::ado::AdoClient::new(token);
+        run.changed_cases = super::autorun::changed_cases_at(
+            &client,
+            &root,
+            &organization,
+            &project,
+            &selected,
+            preconditions_ref.as_deref(),
+        )
+        .await;
+    }
     // The order and its reset points, worked out again here from the
     // scripts on disk and the PBI's own order: the reset points are never
     // taken on the webview's word.
@@ -437,6 +455,7 @@ pub fn new_replay_run(scope: &crate::autorun::RunScope, id: String, started_at: 
     let (pbi_id, suite) = scope.run_fields();
     LocalRun {
         video_unavailable: false,
+        changed_cases: vec![],
         suite,
         id,
         pbi_id,

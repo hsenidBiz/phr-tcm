@@ -1,6 +1,7 @@
 //! Saved scripts, suspected defects, flaky marks, bugs, the run plan and its order.
 
 use crate::autorun::store;
+use crate::autorun::case_change::{CaseNow, WrittenFor};
 use crate::autorun::CaseScript;
 use super::*;
 use crate::commands::run_environment::change_shown;
@@ -30,10 +31,14 @@ pub fn auto_run_save_script(
     organization: String,
     project: String,
     script: CaseScript,
+    // Not `case`: that is a reserved word in the generated TypeScript.
+    test_case: Option<CaseNow>,
     environment: String,
 ) -> Result<(), String> {
     let root = root(&app)?;
-    change_shown(&root, &environment, || save_script_from_editor(&root, &organization, &project, script))
+    change_shown(&root, &environment, || {
+        save_script_from_editor_for(&root, &organization, &project, script, test_case.as_ref())
+    })
 }
 
 /// Said by a save or an import that names no organization or project.
@@ -56,7 +61,19 @@ pub fn save_script_from_editor(
     root: &std::path::Path,
     organization: &str,
     project: &str,
+    script: CaseScript,
+) -> Result<(), String> {
+    save_script_from_editor_for(root, organization, project, script, None)
+}
+
+/// [`save_script_from_editor`] with the test case the editor showed, which
+/// the saved script is then written for.
+pub fn save_script_from_editor_for(
+    root: &std::path::Path,
+    organization: &str,
+    project: &str,
     mut script: CaseScript,
+    case: Option<&CaseNow>,
 ) -> Result<(), String> {
     require_project(organization, project)?;
     // A person saving from the editor is a fresh start for the assistant's
@@ -101,6 +118,7 @@ pub fn save_script_from_editor(
         cleared_defect: None,
         flaky: None,
         cleanup: Vec::new(),
+        written_for: None,
     });
     let CaseScript {
         // The editor's own.
@@ -123,8 +141,8 @@ pub fn save_script_from_editor(
         // (`store::save_scripts_atomically`).
         suspected_defect: _,
         // Every save stamps its own time, and its project and whether it
-        // was checked, below.
-        saved_at: _,
+        // was checked, below. The stored one dates a script with no hashes.
+        saved_at,
         organization: _,
         project: _,
         checked: _,
@@ -147,7 +165,16 @@ pub fn save_script_from_editor(
         fail_on_unexpected_dialog,
         page_errors,
         ignore_page_errors,
+        // What the editor showed, or else the stored script's.
+        written_for,
     } = stored;
+    script.written_for = case
+        .filter(|c| c.id == script.case_id)
+        .map(|c| WrittenFor::of(c, crate::applog::iso_stamp()))
+        .or(written_for)
+        .or_else(|| saved_at.map(WrittenFor::unread));
+    // The store stamps the time itself, and must not read one the webview sent.
+    script.saved_at = None;
     script.setup = setup;
     script.cleanup = if script.cleanup.is_empty() { Vec::new() } else { cleanup };
     script.unfired_guards = unfired_guards

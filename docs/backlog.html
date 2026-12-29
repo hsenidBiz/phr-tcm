@@ -115,6 +115,15 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">"Case changed" check for Auto Test scripts (2.5.3-beta.29)</span><span class="status todo">Built, hand checks owed</span></div>
+    <p>Marks a script whose test case was edited in Azure DevOps after the script was written, and lists the steps that differ. Design: <code>docs/superpowers/specs/2026-12-29-case-changed-design.md</code>. Reading a case as it was at an earlier time has only been tried against a stand-in server.</p>
+    <ul>
+      <li>Edit one step of a scripted case in Azure DevOps, refresh Auto Test: the badge shows, and the open case lists that step with its old and new words.</li>
+      <li>The same for a script saved before this release, and for a case whose prerequisites field is Markdown (no false "Prerequisites changed").</li>
+      <li>Known limits: an edit inside a shared step is not noticed, and turning a paragraph into bullets counts as a change.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">A check that something is shown, in the case's own words</span><span class="status todo">Your decision</span></div>
     <p>It still saves without that text having been seen on the app. Should it be refused until it has been seen? Scripts that rely on it today would be refused the next time they are saved.</p>
   </div>

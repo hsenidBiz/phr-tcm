@@ -51,13 +51,20 @@ pub(crate) async fn test_cases(
                 client.load_step_attachments(&ctx.org, &mut cases).await;
             }
             let Some(ids) = ids else {
-                return (200, case_page(&cases, limit, offset, titles_only).to_string());
+                let mut out = case_page(&cases, limit, offset, titles_only);
+                if !titles_only {
+                    mark_changed_records(ctx, &cases, &mut out);
+                }
+                return (200, out.to_string());
             };
             let mut picked: Vec<_> = cases.into_iter().filter(|c| ids.contains(&c.id)).collect();
             picked.sort_by_key(|c| ids.iter().position(|&i| i == c.id).unwrap_or(usize::MAX));
             let not_on_pbi: Vec<i32> =
                 ids.iter().copied().filter(|i| !picked.iter().any(|c| c.id == *i)).collect();
             let mut out = case_page(&picked, limit, offset, titles_only);
+            if !titles_only {
+                mark_changed_records(ctx, &picked, &mut out);
+            }
             if !not_on_pbi.is_empty() {
                 out["not_on_pbi"] = serde_json::json!(not_on_pbi);
                 out["note_not_on_pbi"] = serde_json::json!(format!(
@@ -73,7 +80,11 @@ pub(crate) async fn test_cases(
                 }
                 // The batch read answers in id order; give back the order asked.
                 cases.sort_by_key(|c| ids.iter().position(|&i| i == c.id).unwrap_or(usize::MAX));
-                (200, case_page(&cases, limit, offset, titles_only).to_string())
+                let mut out = case_page(&cases, limit, offset, titles_only);
+                if !titles_only {
+                    mark_changed_records(ctx, &cases, &mut out);
+                }
+                (200, out.to_string())
             }
             // ADO refuses the whole batch when any id is not a work item.
             Err(crate::ado::AdoError::NotFound) => (

@@ -118,7 +118,7 @@ async fn a_run_stays_inside_half_a_threads_default_stack() {
     d.stack_from = Some(stack_mark());
     let mut browsers = One { driver: Some(d), returned: None };
     let mut run = LocalRun {
-        video_unavailable: false,
+        video_unavailable: false, changed_cases: vec![],
         suite: None,
         id: "run-1".into(),
         pbi_id: 42,

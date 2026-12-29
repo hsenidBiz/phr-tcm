@@ -11,7 +11,7 @@ import { useSetUpEnvironment } from "../../hooks/useSetUpEnvironment";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "../../lib/toast";
-import { commands, type Action, type CaseScript, type NeededRecord, type Precondition, type StepScript } from "../../bindings";
+import { commands, type Action, type CaseChange, type CaseNow_Deserialize, type CaseScript, type NeededRecord, type Precondition, type StepScript } from "../../bindings";
 import { useEnvironments } from "../../lib/environments";
 import { loadScript } from "../../lib/scriptBatch";
 import { Button } from "../../components/ui/button";
@@ -44,6 +44,7 @@ import { plural } from "../../lib/plural";
 import { sameAreaName } from "../../lib/areaName";
 import { floorOf, type CheckState } from "./floor";
 import { noteKind, noteTag, uncheckedExpectations, uncheckedParts } from "./unchecked";
+import { CaseChangeList, forgetCaseChange } from "./CaseChanged";
 import CopyCaseDialog from "./CopyCaseDialog";
 import SetupSection from "./SetupSection";
 import { canPutBack, preconditionText, putBackPreconditions, repairText } from "./preconditionRepairs";
@@ -89,6 +90,15 @@ type ScriptEditorProps = {
   /** Basic mode: the script is shown as text, with nothing to change, save
    * or copy. */
   readOnly?: boolean;
+  /** The case as loaded. */
+  testCase?: CaseNow_Deserialize;
+  /** Whether that case has been compared with the script. Only then is it
+   * sent with a save, which marks the script as written for it: a change
+   * never shown here must not be cleared. */
+  compared?: boolean;
+  /** How it differs from the case the script was written for. */
+  change?: CaseChange;
+  preconditionsRef?: string | null;
   onClose: () => void;
 };
 
@@ -99,6 +109,10 @@ function ScriptEditorBody({
   org,
   project,
   readOnly = false,
+  testCase,
+  compared = false,
+  change,
+  preconditionsRef = null,
   onClose,
   onPulled,
 }: ScriptEditorProps & { onPulled: () => void }) {
@@ -324,12 +338,13 @@ function ScriptEditorBody({
       ...(existing.data?.ignore_page_errors?.length ? { ignore_page_errors: existing.data.ignore_page_errors } : {}),
       // Kept records the case needs are the assistant's to declare; the editor carries them through.
       ...(keptNeeds.length ? { needs_records: keptNeeds } : {}),
-    }, setUpIn());
+    }, compared && testCase ? testCase : null, setUpIn());
     if (r.status === "error") {
       toast.error(`Could not save the script: ${r.error}`);
       return;
     }
     toast.success("Script saved.");
+    await forgetCaseChange(queryClient, caseId);
     await queryClient.invalidateQueries({ queryKey: ["autorun-script", caseId] });
     onClose();
   };
@@ -462,6 +477,10 @@ function ScriptEditorBody({
           </div>
         )}
       </div>
+
+      {testCase && change && (
+        <CaseChangeList org={org} project={project} testCase={testCase} preconditionsRef={preconditionsRef} change={change} />
+      )}
 
       {existing.data && (existing.data.repairs ?? 0) > 0 && (
         <p className="text-xs text-warning">

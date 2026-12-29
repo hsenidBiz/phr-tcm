@@ -1,6 +1,9 @@
 //! Saving Auto Test scripts: parsing a save request, checking it and writing it.
 
 use super::*;
+use crate::autorun::case_change::{CaseNow, WrittenFor};
+use crate::autorun::store::RecordRule;
+use crate::commands::autorun::written_as_of;
 
 /// The body keys `save_autorun_script` reads. Anything else is named
 /// back rather than dropped - a misspelled "edits" that was silently
@@ -103,6 +106,8 @@ pub(crate) fn parse_save_request(
     }
     if let serde_json::Value::Array(items) = &mut scripts_value {
         for script in items.iter_mut().filter_map(|s| s.as_object_mut()) {
+            // What a script was written for is the app's to say.
+            script.remove("written_for");
             let Some(nested) = script.remove("edits") else { continue };
             let case_id = script.get("case_id").cloned();
             let list = match nested {
@@ -488,6 +493,10 @@ pub async fn save_autorun_scripts_carrying(
 
     // Gate 1: what this bundle does to the scripts already on disk.
     let mut prepared: Vec<crate::autorun::CaseScript> = Vec::with_capacity(scripts.len());
+    // What each script keeps of its case, settled once the cases are read.
+    let mut records: Vec<(i32, Record)> = Vec::with_capacity(scripts.len());
+    // What the write must hold each saved script's record to.
+    let mut rules: Vec<(i32, RecordRule)> = Vec::new();
     let mut lines: Vec<String> = Vec::with_capacity(scripts.len());
     let mut repair_sources: Vec<crate::autorun::quirks::QuirkSource> = Vec::new();
     // Cases whose repair changes the step their suspected-defect mark is
@@ -558,6 +567,33 @@ pub async fn save_autorun_scripts_carrying(
         let existing = existing.map(|old| crate::autorun::needs_records::forgive_stale(old, &root, &ctx.org, &ctx.project));
         // Never what was sent: the list a save leaves is the one it works out below, from the old one.
         script.unfired_guards = existing.as_ref().map(|old| old.unfired_guards.clone()).unwrap_or_default();
+        // Another organization's script says nothing about this case.
+        let old = existing.as_ref().filter(|old| match &old.organization {
+            Some(o) => o.eq_ignore_ascii_case(ctx.org.trim()),
+            None => legacy,
+        });
+        records.push((
+            sent.case_id,
+            match old {
+                None => Record::New,
+                Some(old) => {
+                    // The store reads this when there is no record: it must
+                    // be the saved script's, never the sent one's.
+                    script.saved_at = old.saved_at.clone();
+                    let written = old.written_for.clone().or_else(|| old.saved_at.clone().map(WrittenFor::unread));
+                    match declared.filter(|_| !unchanged_script(old, sent)) {
+                        Some(e) => {
+                            rules.push((sent.case_id, RecordRule::Unmoved(old.written_for.clone())));
+                            Record::Repaired(written, e.steps.clone(), e.precondition.is_some())
+                        }
+                        None => {
+                            rules.push((sent.case_id, RecordRule::Keep));
+                            Record::Kept(written)
+                        }
+                    }
+                }
+            },
+        ));
         match existing {
             // A re-send that changes nothing is not a repair. The count
             // is of changes made without a person looking, so an
@@ -801,6 +837,46 @@ pub async fn save_autorun_scripts_carrying(
         return (400, short.join("\n"));
     }
 
+    // What each script is now written for, and what of its case it still
+    // lacks. Said outside the notes, so their cap never drops it.
+    let mut still_stale: Vec<String> = Vec::new();
+    // A repair of a script with no hashes yet is judged against the case as
+    // it read when that script was written. A read that fails leaves it
+    // unread, to be filled later.
+    let preconditions_ref = ctx.preconditions_ref.as_deref();
+    let unread: Vec<_> = records
+        .iter()
+        .filter_map(|(case_id, record)| match record {
+            Record::Repaired(Some(w), ..) if w.known().is_none() => Some((*case_id, w.as_of.clone())),
+            _ => None,
+        })
+        .map(|(id, as_of)| async move { (id, written_as_of(client, &ctx.org, id, as_of, preconditions_ref).await) })
+        .collect();
+    let read_back: Vec<(i32, Option<WrittenFor>)> =
+        futures::StreamExt::collect(futures::StreamExt::buffered(futures::stream::iter(unread), crate::ado::READ_CONCURRENCY))
+            .await;
+    for (case_id, record) in records {
+        let (Some(script), Some(case)) =
+            (prepared.iter_mut().find(|s| s.case_id == case_id), cases.iter().find(|c| c.id == case_id))
+        else {
+            continue;
+        };
+        let now = CaseNow::from_case(case, ctx.preconditions_ref.is_some());
+        script.written_for = match record {
+            Record::New => Some(WrittenFor::of(&now, crate::applog::iso_stamp())),
+            Record::Kept(written) => written,
+            Record::Repaired(written, steps, preconditions) => read_back
+                .iter()
+                .find(|(id, _)| *id == case_id)
+                .and_then(|(_, then)| then.clone())
+                .or(written)
+                .map(|w| {
+                crate::autorun::case_change::after_repair(&w, &now, &steps, preconditions, crate::applog::iso_stamp())
+            }),
+        };
+        still_stale.extend(script.written_for.as_ref().and_then(|w| still_to_update(w, &now)));
+    }
+
     // The environment's test name prefix, for the note on a record a script
     // relies on without declaring it, and for the values a check may carry
     // that the case never held.
@@ -1011,7 +1087,7 @@ pub async fn save_autorun_scripts_carrying(
                 script.unfired_guards = list;
             }
         }
-        match crate::autorun::store::save_scripts_checked(&root, &to_write, &read) {
+        match crate::autorun::store::save_scripts_settled(&root, &to_write, &read, &rules) {
             Ok(()) => Ok(notes),
             Err(crate::autorun::store::SaveScriptsError::Invalid(e)) => Err(SaveRefusal::Other(400, e)),
             Err(changed @ crate::autorun::store::SaveScriptsError::Changed { .. }) => {
@@ -1090,6 +1166,7 @@ pub async fn save_autorun_scripts_carrying(
     if dry_run {
         let blocked = blocked_by_divergence_lines(&root, ctx, &prepared);
         let said = std::iter::once(dry_run_answer(prepared.len(), &lines))
+            .chain(still_stale)
             .chain(precondition_lines)
             .chain(unchecked_lines)
             .chain(given_up_lines)
@@ -1101,6 +1178,7 @@ pub async fn save_autorun_scripts_carrying(
     crate::applog::info(format!("AI saved {} auto-run script(s)", prepared.len()));
 
     let mut report = vec![format!("saved {} script(s): {}", prepared.len(), lines.join(", "))];
+    report.extend(still_stale);
     report.extend(precondition_lines);
     report.extend(unchecked_lines);
     report.extend(given_up_lines);
@@ -1262,6 +1340,17 @@ pub(crate) fn blocked_by_divergence_lines(
             ))
         })
         .collect()
+}
+
+/// What a saved script keeps of its case (`autorun::case_change`).
+enum Record {
+    /// Written from the case as it reads now.
+    New,
+    /// Nothing of the script changed: what was saved stays.
+    Kept(Option<WrittenFor>),
+    /// A change to a saved script is a repair, whole rewrite or not: the
+    /// declared steps, and a precondition edit, say what now follows the case.
+    Repaired(Option<WrittenFor>, Vec<i32>, bool),
 }
 
 /// The most notes one save answers with before saying how many more.

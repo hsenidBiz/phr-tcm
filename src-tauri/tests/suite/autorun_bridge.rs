@@ -2503,7 +2503,7 @@ async fn a_click_that_navigates_is_recorded_under_the_page_it_was_on() {
 // --------------------------------------------------------- the read routes
 
 fn failed_run(id: &str, case_id: i32) -> LocalRun {
-    LocalRun { video_unavailable: false, suite: None,
+    LocalRun { video_unavailable: false, changed_cases: vec![], suite: None,
         id: id.to_string(),
         pbi_id: 42,
         started_at: "1700000000000".to_string(),
@@ -3922,7 +3922,7 @@ fn scripted(case_id: i32) -> CaseScript {
         needs_state: Default::default(),
         saved_at: None,
         fail_on_unexpected_dialog: false,
-        page_errors: None, ignore_page_errors: vec![], organization: None, project: None, checked: false, checks: 0, given_up: Vec::new(), unfired_guards: Vec::new(), cleared_defect: None, flaky: None, cleanup: Vec::new(),
+        page_errors: None, ignore_page_errors: vec![], organization: None, project: None, checked: false, checks: 0, given_up: Vec::new(), unfired_guards: Vec::new(), cleared_defect: None, written_for: None, flaky: None, cleanup: Vec::new(),
     }
 }
 

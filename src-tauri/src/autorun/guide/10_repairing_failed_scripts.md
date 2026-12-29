@@ -5,6 +5,16 @@ each failed action as its own JSON, says what the page actually did, and
 points at the picture when there is one. Fix what it describes, not what
 you assume broke.
 
+When a test case was edited after its script was written,
+`get_autorun_script` adds `case_changed` and `get_autorun_failures` lists
+the changed steps of each failed case, with the old and new words where
+they can be read; `get_test_cases` marks the case `script_case_changed`.
+`case_changed` is not part of the script. Update a changed step to the case
+as it reads now and declare it in `edits`: that clears it, and the save
+names the steps still to update. Changed prerequisites clear only with a
+`precondition` edit; a person clears the rest with "Script still fits".
+A failure at a changed step is not a suspected application defect.
+
 Replay to the failing step before trying fixes. `replay_autorun_to_step`,
 with the case and its failing step, runs that case's saved steps before it
 in the supervised browser and stops there. Its answer carries the page, so

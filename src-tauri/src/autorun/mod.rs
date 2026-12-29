@@ -19,6 +19,7 @@ pub mod case_text;
 pub mod claims;
 pub mod case_values;
 pub mod by_auto_run;
+pub mod case_change;
 pub mod cleanup;
 pub mod defects;
 pub mod divergences;
@@ -418,6 +419,12 @@ pub struct CaseScript {
     /// gone when a mark is set again. Every save keeps the one on disk, like the mark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleared_defect: Option<ClearedDefect>,
+    /// Hashes of the test case the script was written for (`case_change`):
+    /// a record of the script's own, never its words. Not part of what makes
+    /// a save a change. Absent on a script saved before it existed, until it
+    /// is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_for: Option<case_change::WrittenFor>,
     /// The person's "Flaky" mark: the case passes and fails on its own from run to run, so Auto Test's
     /// summaries count its failures apart (`flaky`). Set only by `store::set_flaky`; every save keeps the one
     /// on disk, like the defect mark. Changes nothing that is published to Azure DevOps.
@@ -967,6 +974,10 @@ pub struct LocalRun {
     /// any case. Left out when false, so older run files read the same.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub video_unavailable: bool,
+    /// The cases whose test case had changed since their script was written
+    /// when the run started. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_cases: Vec<i32>,
 }
 
 impl LocalRun {

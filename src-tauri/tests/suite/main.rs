@@ -206,6 +206,8 @@ mod bugreport;
 mod bugs;
 mod cache;
 mod cache_large;
+mod case_change;
+mod case_change_bridge;
 mod capture_redact;
 mod case_markdown;
 mod case_priority;

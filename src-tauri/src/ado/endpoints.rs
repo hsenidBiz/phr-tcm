@@ -1253,23 +1253,7 @@ impl AdoClient {
         if ids.is_empty() {
             return Ok(vec![]);
         }
-        let mut field_list = vec![
-            "System.Id",
-            "System.Title",
-            "System.Tags",
-            "Microsoft.VSTS.TCM.AutomationStatus",
-            "Microsoft.VSTS.TCM.Steps",
-            "Microsoft.VSTS.Common.Priority",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect::<Vec<_>>();
-        if let Some(m) = module_ref {
-            field_list.push(m.to_string());
-        }
-        if let Some(p) = preconditions_ref {
-            field_list.push(p.to_string());
-        }
+        let fields = full_case_fields(module_ref, preconditions_ref);
 
         let mut cases = Vec::with_capacity(ids.len());
         let urls: Vec<String> = ids.chunks(Self::WORKITEM_BATCH_SIZE)
@@ -1284,44 +1268,42 @@ impl AdoClient {
                     self.base_url,
                     organization,
                     ids_csv,
-                    field_list.join(",")
+                    fields
                 )
             })
             .collect();
         for fetched in self.get_json_all(urls).await? {
             for w in fetched["value"].as_array().cloned().unwrap_or_default() {
-                let f = &w["fields"];
-                let str_of = |key: &str| f[key].as_str().unwrap_or_default().to_string();
-                let steps_xml = str_of("Microsoft.VSTS.TCM.Steps");
-                // Both readings from one parse of the field.
-                let (steps, legacy) = crate::steps_xml::parse_steps_readings(&steps_xml);
-                let preconditions_stored = preconditions_ref.map(|p| super::StoredText {
-                    value: str_of(p),
-                    markdown: stores_markdown(&w, p),
-                });
-                let (preconditions, preconditions_legacy) = prereq_readings(preconditions_stored.as_ref());
-                cases.push(TestCaseFull {
-                    id: w["id"].as_i64().unwrap_or_default() as i32,
-                    title: str_of("System.Title"),
-                    tags: str_of("System.Tags"),
-                    automation_status: {
-                        let s = str_of("Microsoft.VSTS.TCM.AutomationStatus");
-                        if s.is_empty() { "Not Automated".to_string() } else { s }
-                    },
-                    priority: parse_priority(&f["Microsoft.VSTS.Common.Priority"]),
-                    steps_legacy: (legacy != steps).then_some(legacy),
-                    steps,
-                    step_ids: crate::steps_xml::parse_step_ids(&steps_xml),
-                    steps_xml,
-                    module_value: module_ref.map(str_of).unwrap_or_default(),
-                    preconditions,
-                    preconditions_legacy,
-                    preconditions_stored,
-                    attachments_read: false,
-                });
+                cases.push(case_from_row(&w, module_ref, preconditions_ref));
             }
         }
         Ok(cases)
+    }
+
+    /// One test case as it read at `as_of` (`applog::iso_stamp` form), read
+    /// only. `None` when Azure DevOps has nothing for it then.
+    pub async fn get_test_case_as_of(
+        &self,
+        organization: &str,
+        id: i32,
+        as_of: &str,
+        preconditions_ref: Option<&str>,
+    ) -> Result<Option<TestCaseFull>, AdoError> {
+        let url = format!(
+            "{}/{}/_apis/wit/workitems?ids={id}&fields={}&asOf={}&api-version=7.1",
+            self.base_url,
+            percent_encode_segment(organization),
+            full_case_fields(None, preconditions_ref),
+            percent_encode_segment(as_of)
+        );
+        match self.get_json(url).await {
+            Ok(data) => Ok(data["value"]
+                .as_array()
+                .and_then(|rows| rows.iter().find(|w| w["id"].as_i64() == Some(i64::from(id))))
+                .map(|w| case_from_row(&naming_old_format(w, preconditions_ref), None, preconditions_ref))),
+            Err(AdoError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// The text of each of `ids` and the project it is in, read only. An id
@@ -1940,6 +1922,54 @@ fn query_value(query: &str, key: &str) -> Option<String> {
     })
 }
 
+/// The fields a full test case is read with.
+fn full_case_fields(module_ref: Option<&str>, preconditions_ref: Option<&str>) -> String {
+    [
+        "System.Id",
+        "System.Title",
+        "System.Tags",
+        "Microsoft.VSTS.TCM.AutomationStatus",
+        "Microsoft.VSTS.TCM.Steps",
+        "Microsoft.VSTS.Common.Priority",
+    ]
+    .into_iter()
+    .chain(module_ref)
+    .chain(preconditions_ref)
+    .collect::<Vec<_>>()
+    .join(",")
+}
+
+/// One row of a work items read as a full test case.
+fn case_from_row(w: &serde_json::Value, module_ref: Option<&str>, preconditions_ref: Option<&str>) -> TestCaseFull {
+    let f = &w["fields"];
+    let str_of = |key: &str| f[key].as_str().unwrap_or_default().to_string();
+    let steps_xml = str_of("Microsoft.VSTS.TCM.Steps");
+    // Both readings from one parse of the field.
+    let (steps, legacy) = crate::steps_xml::parse_steps_readings(&steps_xml);
+    let preconditions_stored =
+        preconditions_ref.map(|p| super::StoredText { value: str_of(p), markdown: stores_markdown(w, p) });
+    let (preconditions, preconditions_legacy) = prereq_readings(preconditions_stored.as_ref());
+    TestCaseFull {
+        id: w["id"].as_i64().unwrap_or_default() as i32,
+        title: str_of("System.Title"),
+        tags: str_of("System.Tags"),
+        automation_status: {
+            let s = str_of("Microsoft.VSTS.TCM.AutomationStatus");
+            if s.is_empty() { "Not Automated".to_string() } else { s }
+        },
+        priority: parse_priority(&f["Microsoft.VSTS.Common.Priority"]),
+        steps_legacy: (legacy != steps).then_some(legacy),
+        steps,
+        step_ids: crate::steps_xml::parse_step_ids(&steps_xml),
+        steps_xml,
+        module_value: module_ref.map(str_of).unwrap_or_default(),
+        preconditions,
+        preconditions_legacy,
+        preconditions_stored,
+        attachments_read: false,
+    }
+}
+
 pub(crate) fn percent_encode_segment(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -2181,6 +2211,49 @@ fn stores_markdown(w: &serde_json::Value, field: &str) -> bool {
         formats.iter().any(|(k, v)| {
             k.eq_ignore_ascii_case(field) && v.as_str().is_some_and(|f| f.eq_ignore_ascii_case("markdown"))
         })
+    })
+}
+
+/// A row of a historical read, ready for [`case_from_row`]. It is not known
+/// that such a read reports `multilineFieldsFormat`, so prerequisites it
+/// names no format for, holding no HTML tag or entity, are taken as Markdown:
+/// read as HTML they would never match the same field read today.
+fn naming_old_format(w: &serde_json::Value, preconditions_ref: Option<&str>) -> serde_json::Value {
+    let mut row = w.clone();
+    let Some(field) = preconditions_ref else { return row };
+    let named = w["multilineFieldsFormat"]
+        .as_object()
+        .is_some_and(|formats| formats.keys().any(|k| k.eq_ignore_ascii_case(field)));
+    let value = w["fields"][field].as_str().unwrap_or_default();
+    if !named && !holds_html_tag(value) && !holds_html_entity(value) {
+        row["multilineFieldsFormat"][field] = serde_json::json!("markdown");
+    }
+    row
+}
+
+/// `<name>`, `</name>` or `<name ...>`: not a lone `<`, nor a `<https://...>` link.
+fn holds_html_tag(text: &str) -> bool {
+    text.split('<').skip(1).any(|after| {
+        let name = after.strip_prefix('/').unwrap_or(after);
+        let rest = name.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+        name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && rest.starts_with(|c: char| c == '>' || c == '/' || c.is_whitespace())
+            && rest.contains('>')
+    })
+}
+
+/// `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&nbsp;` or a numeric `&#39;`: not a bare `&`.
+fn holds_html_entity(text: &str) -> bool {
+    text.split('&').skip(1).any(|after| {
+        let Some((name, _)) = after.split_once(';') else { return false };
+        let digits = |d: &str, radix: u32| !d.is_empty() && d.chars().all(|c| c.is_digit(radix));
+        match name.strip_prefix('#') {
+            Some(number) => match number.strip_prefix(['x', 'X']) {
+                Some(hex) => digits(hex, 16),
+                None => digits(number, 10),
+            },
+            None => matches!(name, "amp" | "lt" | "gt" | "quot" | "nbsp"),
+        }
     })
 }
 

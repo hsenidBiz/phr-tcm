@@ -1742,7 +1742,7 @@ pub const STAND_FRESH_MS: u64 = 10 * 60 * 1000;
 /// `no_save`, the account, the area, the setup, the preconditions, the
 /// dialog and page-error choices. Only the bookkeeping a save or a run
 /// writes (repairs, the last repair, the precondition repairs, when it
-/// was saved, a suspected defect) is left out.
+/// was saved, a suspected defect, the test case's hashes) is left out.
 pub fn run_fingerprint(script: &CaseScript, before: i32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut shaped = script.clone();
@@ -1753,6 +1753,7 @@ pub fn run_fingerprint(script: &CaseScript, before: i32) -> u64 {
     shaped.saved_at = None;
     shaped.suspected_defect = None;
     shaped.flaky = None;
+    shaped.written_for = None;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(&shaped).unwrap_or_default().hash(&mut h);
     h.finish()
@@ -1774,6 +1775,7 @@ pub fn settings_fingerprint(script: &CaseScript) -> u64 {
     shaped.saved_at = None;
     shaped.suspected_defect = None;
     shaped.flaky = None;
+    shaped.written_for = None;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(&shaped).unwrap_or_default().hash(&mut h);
     h.finish()
