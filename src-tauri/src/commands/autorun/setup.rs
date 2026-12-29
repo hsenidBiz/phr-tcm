@@ -79,7 +79,7 @@ pub async fn auto_run_check_preconditions(
     Ok(checked)
 }
 
-/// The supervised browser making way for a setup that signs in as `key`
+/// The supervised browser making way for a fixture run that signs in as `key`
 /// (`setup::make_way`). The main browser always makes way, as it always did
 /// (it only lets go of an account it holds); an extra browser does only when
 /// it holds `key` - the account is held by one browser at a time, so that is

@@ -25,10 +25,10 @@
 //! fixture ids and names, output names, setup names and the runner's own
 //! sentences.
 
-use super::fixture_build::{run_before_case, BeforeCase};
+use super::fixture_build::{self, run_before_case, BeforeCase, For};
 use super::kept_browser::KeptBrowser;
 use super::nav::module_key;
-use super::needs_build::{MakeWay, MayBuild, STOPPED};
+use super::needs_build::{MakeWay, MayBuild};
 use super::needs_records::{Build, RecordValues, RunMemory};
 use super::replay::Browsers;
 use crate::api_templates::here::Here;
@@ -48,12 +48,6 @@ use std::time::Duration;
 /// The Blocked sentence for a shared fixture with no successful run.
 pub fn not_built(name: &str) -> String {
     format!("fixture {name} has not been built - run it from API Templates, Fixtures")
-}
-
-/// The Blocked sentence for a shared fixture that never ran and whose
-/// first build, for this case or an earlier one of the run, did not work.
-fn not_built_because(name: &str, why: &str) -> String {
-    format!("{}, and building it failed: {why}", not_built(name))
 }
 
 /// The Blocked sentence for a setup whose fixture run failed: the
@@ -457,32 +451,13 @@ pub fn current(root: &Path, org: &str, project: &str, setup: &Setup) -> Result<C
 }
 
 /// `fixture` with its step templates as saved now.
-fn with_templates(root: &Path, org: &str, project: &str, fixture: Fixture) -> Current {
+pub(super) fn with_templates(root: &Path, org: &str, project: &str, fixture: Fixture) -> Current {
     let templates: Vec<Option<ApiTemplate>> = fixture
         .steps
         .iter()
         .map(|s| template_store::load(root, org, project, &s.template).ok().flatten())
         .collect();
     Current { fixture, templates }
-}
-
-/// The shared fixtures among `fixtures` that have no outputs, as saved now:
-/// the ones a start builds first. `Err` is `not_built` for one that is not
-/// saved, which nothing can build.
-fn never_built(
-    root: &Path,
-    org: &str,
-    project: &str,
-    fixtures: &BTreeMap<String, FixtureValues>,
-) -> Result<Vec<Current>, String> {
-    fixtures
-        .iter()
-        .filter(|(_, values)| values.outputs.is_none())
-        .map(|(id, values)| {
-            let saved = fixture_store::load(root, org, project, id).ok().flatten();
-            saved.map(|f| with_templates(root, org, project, f)).ok_or_else(|| not_built(&values.name))
-        })
-        .collect()
 }
 
 /// What a case start hands on: its script with every fixture value filled
@@ -642,7 +617,8 @@ pub async fn prepare_case_within<B: Browsers>(
 /// 3. a first build of each shared fixture that never ran, once per run
 ///    (`run_before_case`), then the values are read again. None of it when
 ///    the case's own setup would be refused. A failed build is `not_built`
-///    with why, and is remembered once it reached the application;
+///    with why, and is remembered once it reached the application
+///    (`fixture_build::build_shared`);
 /// 4. its setup's fixture run (`run_before_case`): what it makes is recorded
 ///    as test-made with this case's id. A failed run is `setup_failed`, and
 ///    one `cancel` stopped between its steps is
@@ -672,9 +648,8 @@ async fn prepare_case_inside<B: Browsers>(
     retry_pauses: &[Duration],
     clock: Clock,
 ) -> Result<Prepared, String> {
-    let mut built = Vec::new();
     if !uses_fixtures(script) {
-        return Ok(Prepared { script: script.clone(), setup_outputs: BTreeMap::new(), built });
+        return Ok(Prepared { script: script.clone(), setup_outputs: BTreeMap::new(), built: Vec::new() });
     }
     let id = script.case_id;
 
@@ -684,13 +659,19 @@ async fn prepare_case_inside<B: Browsers>(
     };
 
     let mut fixtures = fixture_values(root, org, project, &script.steps);
-    let may_build = data.may == MayBuild::Yes
-        && !script.no_save
-        && crate::environments::active(root).is_ok_and(|e| e.test_environment);
-    let to_build = if may_build { never_built(root, org, project, &fixtures)? } else { Vec::new() };
+    let may_build = data.may == MayBuild::Yes && !script.no_save && fixture_build::on_a_test_environment(root);
+    let to_build =
+        if may_build { fixture_build::never_built(root, org, project, &fixtures)? } else { Vec::new() };
     let coming: BTreeSet<&str> = to_build.iter().map(|now| now.fixture.id.as_str()).collect();
     // Before the setup has run: what would Block the case already.
     let blocked_already = |fixtures: &BTreeMap<String, FixtureValues>, coming: &BTreeSet<&str>| {
+        // One this run built whose values are not there was not "never built".
+        let unread = fixtures
+            .iter()
+            .find(|(id, f)| f.outputs.is_none() && data.memory.fixture_build_of(id) == Some(Build::Built));
+        if let Some((_, f)) = unread {
+            return Err(fixture_build::built_unread(&f.name));
+        }
         let mut known = fixture_vars(fixtures);
         known.extend(record_vars(&script.steps, data.records));
         let shared = substitute_steps(&script.steps, &known)?;
@@ -700,68 +681,29 @@ async fn prepare_case_inside<B: Browsers>(
 
     // Nothing is built for a case whose own setup would be refused: it is
     // Blocked with that refusal below.
-    let setup_would_start = setup.as_ref().is_none_or(|now| {
-        fixture_run::ready_to_run(root, org, project, &now.fixture, Some(&now.templates)).is_ok()
-    });
-    if !to_build.is_empty() && setup_would_start {
-        let failed_before = to_build.iter().find_map(|now| match data.memory.fixture_build_of(&now.fixture.id) {
-            Some(Build::Failed(why)) => Some(why),
-            _ => None,
-        });
-        if let Some(why) = failed_before.or_else(|| super::divergences::needs_ruling(root, org, project, id)) {
-            return Err(why);
-        }
-        for now in &to_build {
-            let f = &now.fixture;
-            // Built already in this run, with no value to show for it.
-            if data.memory.fixture_build_of(&f.id).is_some() {
-                continue;
-            }
-            if cancel.load(Ordering::SeqCst) {
-                return Err(STOPPED.to_string());
-            }
-            // Boxed: the sign-in and the template runner are large futures.
-            let ran = Box::pin(run_before_case(
-                browsers,
-                kept.as_deref_mut(),
-                root,
-                org,
-                project,
-                now,
-                id,
-                "shared",
-                "the fixture build",
-                timing,
-                cancel,
-                way,
-                limit,
-                retry_pauses,
-                clock,
-            ))
-            .await;
-            // A stop is nobody's failure: nothing about it is remembered.
-            if cancel.load(Ordering::SeqCst) {
-                return Err(STOPPED.to_string());
-            }
-            match ran {
-                BeforeCase::Busy => return Err(not_built_because(&f.name, API_TEMPLATE_BUSY)),
-                BeforeCase::Refused { why, .. } => return Err(not_built_because(&f.name, &why)),
-                BeforeCase::Stopped => return Err(STOPPED.to_string()),
-                BeforeCase::Ran { report, .. } if report.ok => {
-                    data.memory.note_fixture_build(f.id.clone(), Build::Built);
-                    built.push(f.name.clone());
-                }
-                BeforeCase::Ran { report, .. } => {
-                    let why = not_built_because(&f.name, &report.message());
-                    // One refused before the application was touched (the
-                    // account busy, no browser) is tried again.
-                    if report.steps.first().is_some_and(|step| !step.unreached) {
-                        data.memory.note_fixture_build(f.id.clone(), Build::Failed(why.clone()));
-                    }
-                    return Err(why);
-                }
-            }
-        }
+    let mut built = Vec::new();
+    if !to_build.is_empty()
+        && setup.as_ref().is_none_or(|now| {
+            fixture_run::ready_to_run(root, org, project, &now.fixture, Some(&now.templates)).is_ok()
+        })
+    {
+        built = fixture_build::build_shared(
+            browsers,
+            kept.as_deref_mut(),
+            root,
+            org,
+            project,
+            &to_build,
+            id,
+            data.memory,
+            timing,
+            cancel,
+            way,
+            limit,
+            retry_pauses,
+            clock,
+        )
+        .await?;
         fixtures = fixture_values(root, org, project, &script.steps);
         blocked_already(&fixtures, &BTreeSet::new())?;
     }
@@ -776,8 +718,7 @@ async fn prepare_case_inside<B: Browsers>(
             project,
             now,
             id,
-            "setup",
-            "the setup",
+            For::Setup,
             timing,
             cancel,
             way,
@@ -797,6 +738,8 @@ async fn prepare_case_inside<B: Browsers>(
                 return Err(setup_blocked(&before, &report.message()));
             }
             BeforeCase::Ran { report, .. } => setup_outputs = report.outputs,
+            // Looked for only on a shared build.
+            BeforeCase::BuiltElsewhere | BeforeCase::NotATestEnvironment => {}
         }
     }
 
@@ -983,13 +926,13 @@ pub fn view(root: &Path, org: &str, project: &str, script: &CaseScript) -> Resul
     }))
 }
 
-/// Before a supervised setup signs in as `key`: when the supervised browser
+/// Before a supervised start's fixture run signs in as `key`: when the supervised browser
 /// is signed in as that account, its session is ended (the
-/// `expire_session` action) and its lease let go, so the setup can sign in
-/// as it. PeoplesHR keeps one session per user, so the setup's sign-in
+/// `expire_session` action) and its lease let go, so the run can sign in
+/// as it. PeoplesHR keeps one session per user, so that sign-in
 /// would end it anyway. The case's own sign-in follows as usual. A browser
-/// signed in as another account is left alone. Called only from
-/// `prepare_case`'s `before_run`, once the setup will run.
+/// signed in as another account is left alone. Called only as a start's
+/// `MakeWay`, once the fixture (a setup, or a shared build) will run.
 pub async fn make_way<D: crate::browser::cdp::Driver>(
     d: &mut D,
     account: &mut Option<String>,
@@ -1003,12 +946,12 @@ pub async fn make_way<D: crate::browser::cdp::Driver>(
     let ended = crate::browser::actions::execute_with(d, &crate::browser::actions::Action::ExpireSession, timing).await;
     if !ended.ok {
         crate::applog::info(format!(
-            "the Auto Test browser's session as {key} could not be ended before a setup; its lease is let go all the same"
+            "the Auto Test browser's session as {key} could not be ended before a fixture run; its lease is let go all the same"
         ));
     }
     *account = None;
     lease.let_go();
-    crate::applog::info(format!("the Auto Test browser let go of {key} for a setup"));
+    crate::applog::info(format!("the Auto Test browser let go of {key} for a fixture run"));
 }
 
 /// The stop for a supervised start's setup: set by Close (`stop`), heard

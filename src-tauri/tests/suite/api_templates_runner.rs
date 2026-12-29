@@ -61,7 +61,10 @@ pub(crate) struct Script {
     pub(crate) navigated: String,
     /// What `Network.getCookies` answers (its `cookies` array); `None` is
     /// an empty jar.
-    cookies: Option<Value>,
+    pub(crate) cookies: Option<Value>,
+    /// Set as a `FETCH_FN` call arrives: a person pressing Stop while a
+    /// request is out.
+    pub(crate) stop_on_fetch: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// `Network.getCookies` fails, as a browser that refuses it does.
     cookies_fail: bool,
     /// The `urls` of every `Network.getCookies` call, in order.
@@ -107,6 +110,9 @@ impl Driver for App {
             let (hang, reply) = {
                 let mut s = self.script.lock().unwrap();
                 s.fetched.push(args);
+                if let Some(stop) = &s.stop_on_fetch {
+                    stop.store(true, Ordering::SeqCst);
+                }
                 let past = s.hang_after.is_some_and(|k| s.fetched.len() > k);
                 if s.fetch_gives_up {
                     return Err(CdpError::Timeout { what: "Runtime.callFunctionOn".to_string(), ms: 35_000 });

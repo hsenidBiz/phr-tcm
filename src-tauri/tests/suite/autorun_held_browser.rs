@@ -876,7 +876,9 @@ async fn release_refuses_while_a_fixture_cleanup_or_setup_run_holds_its_browser(
     assert!(before(fixture_run, "claim()", "run_fixture_in("), "a case's setup runs in the kept browser unclaimed");
     // The case's own setup and a shared fixture's first build both go through it.
     let prepare = body_of(setup, "async fn prepare_case_inside");
-    assert_eq!(prepare.matches("run_before_case(").count(), 2);
+    assert!(prepare.contains("run_before_case("), "a case's setup runs outside the claimed path");
+    assert!(prepare.contains("fixture_build::build_shared("), "a shared build is gone");
+    assert!(body_of(before_case, "async fn build_shared").contains("run_before_case("), "a shared build runs unclaimed");
     assert!(body_of(setup, "pub async fn check_supervised").contains("prepare_case_within("));
     let autorun = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
     assert!(body_of(&autorun, "pub async fn auto_run_check_preconditions").contains("supervised_setup("));
