@@ -9,6 +9,7 @@
 //! opens the browser or calls Azure DevOps: the command hands it the open
 //! supervised session.
 
+use super::needs_build::MakeWay;
 use super::lease::{CookieCheck, Held};
 use super::nav::{Route, TripFrom};
 use super::db_check::{DbRows, DbSource};
@@ -669,6 +670,21 @@ pub async fn replay_to_checked<D: Driver, P: StageDb + DbRows, B: Browsers>(
     .await
 }
 
+/// The browser a replay runs in, making way for a fixture that signs in as
+/// the account it holds (`setup::make_way`).
+struct Watched<'a, D> {
+    d: &'a mut D,
+    account: &'a mut Option<String>,
+    lease: &'a mut Held,
+    timing: &'a Timing,
+}
+
+impl<D: Driver> MakeWay for Watched<'_, D> {
+    async fn make_way(&mut self, key: String) {
+        setup::make_way(self.d, self.account, self.lease, &key, self.timing).await;
+    }
+}
+
 /// `replay_to_checked`, also learning back the tab each step it ran was
 /// in when that was not `main` (`tabs`, in step order) - the failing step's
 /// too - so the pane says `in tab <name>` beside them as it does for a
@@ -754,10 +770,11 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     // setup will run, this browser's session is ended and its lease let
     // go first (`setup::make_way`). Close stops the setup between its
     // template steps.
-    let (way_d, way_account, way_lease) = (&mut *d, &mut *account, &mut *lease);
-    let make_way = |key: String| async move { setup::make_way(way_d, way_account, way_lease, &key, timing).await };
+    let mut way = Watched { d: &mut *d, account: &mut *account, lease: &mut *lease, timing };
+    let data = setup::CaseData::none();
     let prepared =
-        setup::prepare_case_hooked(setup_browsers, root, organization, project, &script, timing, &replay.cancel, make_way).await;
+        setup::prepare_case_hooked(setup_browsers, root, organization, project, &script, &data, timing, &replay.cancel, &mut way)
+            .await;
     let script = match prepared {
         Ok(prepared) => {
             setup::remember(id, prepared.setup_outputs);

@@ -62,9 +62,14 @@ pub struct RunMemory {
     /// it came to (`needs_build`). Only ever locked inside `build_of` and
     /// `note_build`, never across an await.
     builds: std::sync::Mutex<BTreeMap<String, Build>>,
+    /// By a shared fixture's id: what this run's one build of it came to
+    /// (`setup`). Apart from `builds`: a fixture's id and a setup's name may
+    /// read the same. Locked as `builds` is.
+    fixtures: std::sync::Mutex<BTreeMap<String, Build>>,
 }
 
-/// What a run's one build of a setup's record came to.
+/// What a run's one build of a setup's record, or of a shared fixture, came
+/// to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Build {
     Built,
@@ -78,6 +83,12 @@ impl RunMemory {
     }
     pub(crate) fn note_build(&self, key: String, build: Build) {
         self.builds.lock().unwrap_or_else(|e| e.into_inner()).insert(key, build);
+    }
+    pub(crate) fn fixture_build_of(&self, id: &str) -> Option<Build> {
+        self.fixtures.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+    pub(crate) fn note_fixture_build(&self, id: String, build: Build) {
+        self.fixtures.lock().unwrap_or_else(|e| e.into_inner()).insert(id, build);
     }
     pub(crate) fn is_unanswered(&self) -> bool {
         self.unanswered.load(std::sync::atomic::Ordering::SeqCst)

@@ -13,10 +13,11 @@
 //! Every save path checks the names (`check_saved`, by way of
 //! `nav::check_project_rules`). When a case starts - unattended,
 //! supervised, or replayed to a step - `prepare_case` runs after its
-//! preconditions and before its browser signs in: the shared fixtures'
-//! outputs, the setup's fixture run (in a browser of its own, closed and
-//! its lease released before it returns), then the values put into a COPY
-//! of the script. The saved script is never
+//! preconditions and before its browser signs in: a first build of any
+//! shared fixture that never ran (where the run may, `CaseData`), the shared
+//! fixtures' outputs, the setup's fixture run (each in a browser of its own,
+//! closed and its lease released before it returns, or in the kept browser),
+//! then the values put into a COPY of the script. The saved script is never
 //! changed. A case that cannot start is Blocked with one sentence, and
 //! nothing of it signs in.
 //!
@@ -26,13 +27,14 @@
 
 use super::kept_browser::{close_kept, KeptBrowser};
 use super::nav::module_key;
-use super::needs_records::RecordValues;
+use super::needs_build::{MakeWay, MayBuild, STOPPED};
+use super::needs_records::{Build, RecordValues, RunMemory};
 use super::replay::Browsers;
 use super::replay_to::signed_in_here_why;
 use crate::api_templates::here::{self, Here, HereFailure, TrySource};
 use super::{CaseScript, Setup, StepScript};
 use crate::api_templates::fixture::Fixture;
-use crate::api_templates::fixture_run::{self, no_such_fixture, run_fixture_for, run_fixture_in, Clock};
+use crate::api_templates::fixture_run::{self, no_such_fixture, run_fixture_for, run_fixture_in, Clock, FixtureReport};
 use crate::api_templates::runner::{claim, API_TEMPLATE_BUSY, RETRY_PAUSES, RUN_LIMIT};
 use crate::api_templates::{exec, fixture_store, store as template_store, ApiTemplate};
 use crate::browser::timing::Timing;
@@ -40,11 +42,18 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 /// The Blocked sentence for a shared fixture with no successful run.
 pub fn not_built(name: &str) -> String {
     format!("fixture {name} has not been built - run it from API Templates, Fixtures")
+}
+
+/// The Blocked sentence for a shared fixture that never ran and whose
+/// first build, for this case or an earlier one of the run, did not work.
+fn not_built_because(name: &str, why: &str) -> String {
+    format!("{}, and building it failed: {why}", not_built(name))
 }
 
 /// The Blocked sentence for a setup whose fixture run failed: the
@@ -393,12 +402,16 @@ fn fixture_vars(fixtures: &BTreeMap<String, FixtureValues>) -> BTreeMap<String, 
 /// The Blocked sentence for the first of our placeholders still in
 /// `steps`, if any. `setup`: the sentence for a `{{setup.` left over;
 /// `None` before the setup has run, when a `{{setup.` does not count yet.
+/// `coming`: the shared fixtures about to be built, which do not count yet
+/// either.
 fn leftover(
     steps: &[StepScript],
     fixtures: &BTreeMap<String, FixtureValues>,
     setup: Option<fn(&str) -> String>,
+    coming: &BTreeSet<&str>,
 ) -> Option<String> {
     refs(steps).into_iter().find_map(|r| match r {
+        Ref::Fixture { id, .. } if coming.contains(id.as_str()) => None,
         Ref::Fixture { id, .. } => Some(not_built(fixtures.get(&id).map_or(id.as_str(), |f| f.name.as_str()))),
         Ref::Setup { output } => setup.map(|say| say(&output)),
         Ref::Record { setup, field } => Some(no_record_value(setup.trim(), field.trim())),
@@ -423,7 +436,7 @@ pub fn resolve(
         vars.insert(format!("setup.{output}"), v.clone());
     }
     let steps = substitute_steps(&script.steps, &vars)?;
-    if let Some(why) = leftover(&steps, fixtures, Some(setup_gave_none)) {
+    if let Some(why) = leftover(&steps, fixtures, Some(setup_gave_none), &BTreeSet::new()) {
         return Err(why);
     }
     Ok(CaseScript { steps, ..script.clone() })
@@ -440,12 +453,36 @@ pub struct Current {
 /// sentence for a fixture that is not saved or does not read.
 pub fn current(root: &Path, org: &str, project: &str, setup: &Setup) -> Result<Current, String> {
     let fixture = fixture_store::load(root, org, project, &setup.fixture)?.ok_or_else(|| no_such_fixture(&setup.fixture))?;
+    Ok(with_templates(root, org, project, fixture))
+}
+
+/// `fixture` with its step templates as saved now.
+fn with_templates(root: &Path, org: &str, project: &str, fixture: Fixture) -> Current {
     let templates: Vec<Option<ApiTemplate>> = fixture
         .steps
         .iter()
         .map(|s| template_store::load(root, org, project, &s.template).ok().flatten())
         .collect();
-    Ok(Current { fixture, templates })
+    Current { fixture, templates }
+}
+
+/// The shared fixtures among `fixtures` that have no outputs, as saved now:
+/// the ones a start builds first. `Err` is `not_built` for one that is not
+/// saved, which nothing can build.
+fn never_built(
+    root: &Path,
+    org: &str,
+    project: &str,
+    fixtures: &BTreeMap<String, FixtureValues>,
+) -> Result<Vec<Current>, String> {
+    fixtures
+        .iter()
+        .filter(|(_, values)| values.outputs.is_none())
+        .map(|(id, values)| {
+            let saved = fixture_store::load(root, org, project, id).ok().flatten();
+            saved.map(|f| with_templates(root, org, project, f)).ok_or_else(|| not_built(&values.name))
+        })
+        .collect()
 }
 
 /// What a case start hands on: its script with every fixture value filled
@@ -454,47 +491,71 @@ pub fn current(root: &Path, org: &str, project: &str, setup: &Setup) -> Result<C
 pub struct Prepared {
     pub script: CaseScript,
     pub setup_outputs: BTreeMap<String, Value>,
+    /// The names of the shared fixtures this start built.
+    pub built: Vec<String>,
 }
 
-/// `prepare_case_within` with the template runner's own limits and
-/// nothing to do just before the setup runs.
+/// What a case's start has from the run around it.
+pub struct CaseData<'a> {
+    /// The records found or built for the case's `{{record...}}`.
+    pub records: &'a RecordValues,
+    /// What the run has built, or failed to.
+    pub memory: &'a RunMemory,
+    /// Whether this start may build a shared fixture that never ran.
+    pub may: MayBuild,
+}
+
+static NO_RECORDS: RecordValues = RecordValues { values: BTreeMap::new() };
+static NOTHING_REMEMBERED: LazyLock<RunMemory> = LazyLock::new(RunMemory::default);
+
+impl CaseData<'static> {
+    /// For a start with no records and no run to remember a build: it
+    /// builds nothing.
+    pub fn none() -> Self {
+        CaseData { records: &NO_RECORDS, memory: &NOTHING_REMEMBERED, may: MayBuild::No("nothing is built here") }
+    }
+}
+
+/// `prepare_case_within` with the template runner's own limits and no
+/// watched browser to make way.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_case<B: Browsers>(
     browsers: &mut B,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
 ) -> Result<Prepared, String> {
-    prepare_case_hooked(browsers, root, org, project, script, timing, cancel, |_| std::future::ready(())).await
+    let mut way = |_: String| std::future::ready(());
+    prepare_case_hooked(browsers, root, org, project, script, data, timing, cancel, &mut way).await
 }
 
 /// `prepare_case_within` with the template runner's own limits.
 #[allow(clippy::too_many_arguments)]
-pub async fn prepare_case_hooked<B: Browsers, H, Fut>(
+pub async fn prepare_case_hooked<B: Browsers>(
     browsers: &mut B,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-    before_run: H,
-) -> Result<Prepared, String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
+    way: &mut impl MakeWay,
+) -> Result<Prepared, String> {
     prepare_case_within(
         browsers,
         root,
         org,
         project,
         script,
+        data,
         timing,
         cancel,
-        before_run,
+        way,
         RUN_LIMIT,
         &RETRY_PAUSES,
         Clock::now_local(),
@@ -505,19 +566,20 @@ where
 /// `prepare_case_within` for an unattended run's case, with the signed-in
 /// browser the case before kept (`kept`, see `kept_browser`) given in:
 ///
-/// - a setup whose fixture runs as the kept browser's account runs IN that
-///   browser, under the lease the kept browser already holds and with no
-///   sign-in; the one-at-a-time template slot is taken as for any setup.
-///   Passing, the browser stays kept for the case; failing, it is closed;
-/// - a setup of another account closes the kept browser first and runs in
+/// - a fixture (the case's setup, or a shared one being built) that runs as
+///   the kept browser's account runs IN that browser, under the lease the
+///   kept browser already holds and with no sign-in; the one-at-a-time
+///   template slot is taken as for any of them. Passing, the browser stays
+///   kept for the case; failing, it is closed;
+/// - a fixture of another account closes the kept browser first and runs in
 ///   a browser of its own, as `prepare_case` does;
 /// - a kept browser that no longer stands signed in is closed, and the
-///   setup runs in its own;
-/// - a case with no setup (or none that runs) leaves `kept` as it is. Only
-///   a case Blocked IN the browser (its setup failed there) counts as
-///   "Blocked before": that closes it. A case blocked before it touched the
-///   browser (a fixture not saved, one not built, the template slot busy, a
-///   refused run) leaves it kept for the next case.
+///   fixture runs in its own;
+/// - a case that runs no fixture leaves `kept` as it is. Only a case Blocked
+///   IN the browser (its fixture failed there) counts as "Blocked before":
+///   that closes it. A case blocked before it touched the browser (a fixture
+///   not saved, one not built, the template slot busy, a refused run) leaves
+///   it kept for the next case.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_case_kept<B: Browsers>(
     browsers: &mut B,
@@ -526,9 +588,11 @@ pub async fn prepare_case_kept<B: Browsers>(
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
 ) -> Result<Prepared, String> {
+    let mut way = |_: String| std::future::ready(());
     prepare_case_inside(
         browsers,
         Some(kept),
@@ -536,9 +600,10 @@ pub async fn prepare_case_kept<B: Browsers>(
         org,
         project,
         script,
+        data,
         timing,
         cancel,
-        |_| std::future::ready(()),
+        &mut way,
         RUN_LIMIT,
         &RETRY_PAUSES,
         Clock::now_local(),
@@ -548,24 +613,21 @@ pub async fn prepare_case_kept<B: Browsers>(
 
 /// `prepare_case_inside` with no kept browser.
 #[allow(clippy::too_many_arguments)]
-pub async fn prepare_case_within<B: Browsers, H, Fut>(
+pub async fn prepare_case_within<B: Browsers>(
     browsers: &mut B,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-    before_run: H,
+    way: &mut impl MakeWay,
     limit: Duration,
     retry_pauses: &[Duration],
     clock: Clock,
-) -> Result<Prepared, String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    prepare_case_inside(browsers, None, root, org, project, script, timing, cancel, before_run, limit, retry_pauses, clock).await
+) -> Result<Prepared, String> {
+    prepare_case_inside(browsers, None, root, org, project, script, data, timing, cancel, way, limit, retry_pauses, clock).await
 }
 
 /// Whether the setup of `account` may run in the kept browser: it is kept
@@ -598,48 +660,178 @@ async fn kept_serves<B: Browsers>(
     }
 }
 
+/// What one fixture run in front of a case came to.
+enum BeforeCase {
+    /// The one-at-a-time template slot is taken: nothing was looked at.
+    Busy,
+    /// The run's own checks refused it: no browser. `before` is what was
+    /// known of the fixture on this environment.
+    Refused { before: Here, why: String },
+    /// Stopped before it started.
+    Stopped,
+    Ran { before: Here, report: Box<FixtureReport> },
+}
+
+/// Runs a fixture in front of case `id`: the case's setup, or a shared
+/// fixture's first build. It holds the one-at-a-time template slot, makes
+/// the run's own checks, then runs in the kept browser when it is the
+/// fixture's account and still signed in, and otherwise in a browser of its
+/// own, after `way` has let go of the account. A kept browser it failed in
+/// is closed. `what` names the fixture in the app log ("setup", "shared"),
+/// and `after` what ran in the kept browser.
+#[allow(clippy::too_many_arguments)]
+async fn run_before_case<B: Browsers>(
+    browsers: &mut B,
+    kept: Option<&mut Option<KeptBrowser<B::D>>>,
+    root: &Path,
+    org: &str,
+    project: &str,
+    now: &Current,
+    id: i32,
+    what: &str,
+    after: &str,
+    timing: &Timing,
+    cancel: &AtomicBool,
+    way: &mut impl MakeWay,
+    limit: Duration,
+    retry_pauses: &[Duration],
+    clock: Clock,
+) -> BeforeCase {
+    let mut kept = kept;
+    let Some(_claim) = claim() else {
+        return BeforeCase::Busy;
+    };
+    // The templates read with the fixture, never read again: what runs is
+    // exactly what was checked.
+    let f = &now.fixture;
+    let state = here::load_state(root, org, project);
+    let before = here::fixture_here(&state, f, &|id| now.templates.iter().flatten().find(|t| t.id == id).cloned());
+    if let Err(refused) = fixture_run::ready_to_run(root, org, project, f, Some(&now.templates)) {
+        if refused.counts {
+            let failure = HereFailure { at: crate::applog::stamp(), step: None, detail: Some(refused.why.clone()), reason: None };
+            here::note_fixture_run(root, org, project, f, &refused.templates, false, Some(failure), TrySource::Plain);
+        }
+        return BeforeCase::Refused { before, why: refused.why };
+    }
+    if cancel.load(Ordering::SeqCst) {
+        return BeforeCase::Stopped;
+    }
+    // The kept browser, when it is the fixture's own account and still
+    // signed in; otherwise it is closed here and the fixture opens its own.
+    let in_kept = match kept.as_deref_mut() {
+        Some(slot) => kept_serves(browsers, slot, root, org, project, &f.account, timing).await,
+        None => false,
+    };
+    let report = match kept.as_deref_mut().and_then(|slot| slot.as_mut()).filter(|_| in_kept) {
+        // The lease the kept browser holds is the account's: none is taken
+        // again, and nothing signs in.
+        Some(k) => {
+            Box::pin(run_fixture_in(
+                &mut k.driver,
+                root,
+                org,
+                project,
+                f,
+                timing,
+                limit,
+                retry_pauses,
+                clock,
+                Some(id),
+                Some(&now.templates),
+                Some(cancel),
+                TrySource::Plain,
+            ))
+            .await
+        }
+        None => {
+            way.make_way(f.account.clone()).await;
+            Box::pin(run_fixture_for(
+                browsers,
+                root,
+                org,
+                project,
+                f,
+                timing,
+                limit,
+                retry_pauses,
+                clock,
+                Some(id),
+                Some(&now.templates),
+                Some(cancel),
+                TrySource::Plain,
+            ))
+            .await
+        }
+    };
+    if in_kept && !report.ok {
+        // A browser a fixture failed in is not kept for the case.
+        if let Some(slot) = kept.as_deref_mut() {
+            close_kept(browsers, slot).await;
+        }
+    }
+    if in_kept && report.ok {
+        // The fixture's pages may have re-issued the sign-in's session
+        // cookie: the print is taken again under the same guard a case's
+        // steps use, so the case's own check of the browser finds it the
+        // same. One that cannot be taken again keeps the old print, and the
+        // case's check then opens a fresh browser.
+        if let Some(k) = kept.as_deref_mut().and_then(|slot| slot.as_mut()) {
+            if let Ok(recipe) = super::recipe::load_effective_recipe(root, org, project) {
+                let _ = super::replay_to::retake_if_same_sign_in(&mut k.driver, &recipe, &f.account, &mut k.lease, timing, id, after).await;
+            }
+        }
+    }
+    let outcome = if report.ok { "ran" } else { "failed" };
+    crate::applog::info(format!("case {id}: {what} fixture {} {outcome}, {} made", f.id, report.made.len()));
+    let report = Box::new(report);
+    BeforeCase::Ran { before, report }
+}
+
 /// Everything a case needs from fixtures before it signs in, in order:
 ///
 /// 1. its setup's fixture as saved now: one that is not saved is
 ///    `setup_failed`, and nothing opens;
-/// 2. its shared fixtures' current outputs: one never built is
-///    `not_built`, and nothing opens;
-/// 3. its setup's fixture run, in a browser from `browsers` holding the
-///    one-at-a-time template slot: what it makes is recorded as test-made
-///    with this case's id, and its browser is closed and its lease
-///    released before this returns. A failed run is `setup_failed`, and
+/// 2. its shared fixtures' current outputs: one that is not saved, or that
+///    this start may not build (`data.may`, a test environment, a script
+///    that may save) and never ran, is `not_built`, and nothing opens. So is
+///    a record a step names that `data.records` does not hold, one an earlier
+///    case of the run failed to build, and a case awaiting a ruling;
+/// 3. a first build of each shared fixture that never ran, once per run
+///    (`run_before_case`), then the values are read again. None of it when
+///    the case's own setup would be refused. A failed build is `not_built`
+///    with why, and is remembered once it reached the application;
+/// 4. its setup's fixture run (`run_before_case`): what it makes is recorded
+///    as test-made with this case's id. A failed run is `setup_failed`, and
 ///    one `cancel` stopped between its steps is
 ///    `setup failed: the run was stopped`;
-/// 4. the values into a copy of the script (`resolve`).
+/// 5. the values into a copy of the script (`resolve`).
 ///
-/// `before_run` is called with the fixture's account once every check that
-/// can still Block has passed (the setup's fixture, the shared fixtures, the
-/// one-at-a-time slot and the run's own checks before it signs in), just
-/// before the setup's browser opens: where a supervised browser makes way
-/// (`make_way`). It is never called for a case that will not run its setup.
+/// A fixture's browser is closed and its lease released before this returns,
+/// unless it is the kept one. `way` is given a fixture's account once every
+/// check that can still Block has passed, just before that fixture's browser
+/// opens: where a supervised browser makes way (`make_way`). It is never
+/// called for a fixture that will not run.
 ///
 /// A script that uses no fixture comes back as it is, and nothing is read.
 #[allow(clippy::too_many_arguments)]
-async fn prepare_case_inside<B: Browsers, H, Fut>(
+async fn prepare_case_inside<B: Browsers>(
     browsers: &mut B,
     mut kept: Option<&mut Option<KeptBrowser<B::D>>>,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-    before_run: H,
+    way: &mut impl MakeWay,
     limit: Duration,
     retry_pauses: &[Duration],
     clock: Clock,
-) -> Result<Prepared, String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
+) -> Result<Prepared, String> {
+    let mut built = Vec::new();
     if !uses_fixtures(script) {
-        return Ok(Prepared { script: script.clone(), setup_outputs: BTreeMap::new() });
+        return Ok(Prepared { script: script.clone(), setup_outputs: BTreeMap::new(), built });
     }
     let id = script.case_id;
 
@@ -648,116 +840,126 @@ where
         Some(s) => Some(current(root, org, project, s).map_err(|why| setup_failed(&why))?),
     };
 
-    let fixtures = fixture_values(root, org, project, &script.steps);
-    // No record is looked up here yet: one a step needs blocks the case
-    // before anything is made for it.
-    let records = RecordValues::default();
-    let mut known = fixture_vars(&fixtures);
-    known.extend(record_vars(&script.steps, &records));
-    let shared = substitute_steps(&script.steps, &known)?;
-    if let Some(why) = leftover(&shared, &fixtures, None) {
-        return Err(why);
-    }
+    let mut fixtures = fixture_values(root, org, project, &script.steps);
+    let may_build = data.may == MayBuild::Yes
+        && !script.no_save
+        && crate::environments::active(root).is_ok_and(|e| e.test_environment);
+    let to_build = if may_build { never_built(root, org, project, &fixtures)? } else { Vec::new() };
+    let coming: BTreeSet<&str> = to_build.iter().map(|now| now.fixture.id.as_str()).collect();
+    // Before the setup has run: what would Block the case already.
+    let blocked_already = |fixtures: &BTreeMap<String, FixtureValues>, coming: &BTreeSet<&str>| {
+        let mut known = fixture_vars(fixtures);
+        known.extend(record_vars(&script.steps, data.records));
+        let shared = substitute_steps(&script.steps, &known)?;
+        leftover(&shared, fixtures, None, coming).map_or(Ok(()), Err)
+    };
+    blocked_already(&fixtures, &coming)?;
 
-    let mut setup_outputs = BTreeMap::new();
-    if let Some(now) = setup {
-        let Some(_claim) = claim() else {
-            return Err(setup_failed(API_TEMPLATE_BUSY));
-        };
-        // The templates read with the fixture, never read again: what runs
-        // is exactly what was checked.
-        let f = &now.fixture;
-        let state = here::load_state(root, org, project);
-        let before = here::fixture_here(&state, f, &|id| now.templates.iter().flatten().find(|t| t.id == id).cloned());
-        if let Err(refused) = fixture_run::ready_to_run(root, org, project, f, Some(&now.templates)) {
-            if refused.counts {
-                let failure = HereFailure { at: crate::applog::stamp(), step: None, detail: Some(refused.why.clone()), reason: None };
-                here::note_fixture_run(root, org, project, f, &refused.templates, false, Some(failure), TrySource::Plain);
-            }
-            return Err(setup_blocked(&before, &refused.why));
+    // Nothing is built for a case whose own setup would be refused: it is
+    // Blocked with that refusal below.
+    let setup_would_start = setup.as_ref().is_none_or(|now| {
+        fixture_run::ready_to_run(root, org, project, &now.fixture, Some(&now.templates)).is_ok()
+    });
+    if !to_build.is_empty() && setup_would_start {
+        let failed_before = to_build.iter().find_map(|now| match data.memory.fixture_build_of(&now.fixture.id) {
+            Some(Build::Failed(why)) => Some(why),
+            _ => None,
+        });
+        if let Some(why) = failed_before.or_else(|| super::divergences::needs_ruling(root, org, project, id)) {
+            return Err(why);
         }
-        if cancel.load(Ordering::SeqCst) {
-            return Err(setup_failed(fixture_run::RUN_STOPPED));
-        }
-        // The kept browser, when it is the setup's own account and still
-        // signed in; otherwise it is closed here and the setup opens its own.
-        let in_kept = match kept.as_deref_mut() {
-            Some(slot) => kept_serves(browsers, slot, root, org, project, &f.account, timing).await,
-            None => false,
-        };
-        let report = match kept.as_deref_mut().and_then(|slot| slot.as_mut()).filter(|_| in_kept) {
-            // The lease the kept browser holds is the account's: none is
-            // taken again, and nothing signs in.
-            Some(k) => {
-                Box::pin(run_fixture_in(
-                    &mut k.driver,
-                    root,
-                    org,
-                    project,
-                    f,
-                    timing,
-                    limit,
-                    retry_pauses,
-                    clock,
-                    Some(id),
-                    Some(&now.templates),
-                    Some(cancel),
-                    TrySource::Plain,
-                ))
-                .await
+        for now in &to_build {
+            let f = &now.fixture;
+            // Built already in this run, with no value to show for it.
+            if data.memory.fixture_build_of(&f.id).is_some() {
+                continue;
             }
-            None => {
-                before_run(f.account.clone()).await;
-                Box::pin(run_fixture_for(
-                    browsers,
-                    root,
-                    org,
-                    project,
-                    f,
-                    timing,
-                    limit,
-                    retry_pauses,
-                    clock,
-                    Some(id),
-                    Some(&now.templates),
-                    Some(cancel),
-                    TrySource::Plain,
-                ))
-                .await
+            if cancel.load(Ordering::SeqCst) {
+                return Err(STOPPED.to_string());
             }
-        };
-        if in_kept && !report.ok {
-            // A browser a setup failed in is not kept for the case.
-            if let Some(slot) = kept.as_deref_mut() {
-                close_kept(browsers, slot).await;
+            // Boxed: the sign-in and the template runner are large futures.
+            let ran = Box::pin(run_before_case(
+                browsers,
+                kept.as_deref_mut(),
+                root,
+                org,
+                project,
+                now,
+                id,
+                "shared",
+                "the fixture build",
+                timing,
+                cancel,
+                way,
+                limit,
+                retry_pauses,
+                clock,
+            ))
+            .await;
+            // A stop is nobody's failure: nothing about it is remembered.
+            if cancel.load(Ordering::SeqCst) {
+                return Err(STOPPED.to_string());
             }
-        }
-        if in_kept && report.ok {
-            // The setup's pages may have re-issued the sign-in's session
-            // cookie: the print is taken again under the same guard a case's
-            // steps use, so the case's own check of the browser finds it the
-            // same. One that cannot be taken again keeps the old print, and
-            // the case's check then opens a fresh browser.
-            if let Some(k) = kept.as_deref_mut().and_then(|slot| slot.as_mut()) {
-                if let Ok(recipe) = super::recipe::load_effective_recipe(root, org, project) {
-                    let _ = super::replay_to::retake_if_same_sign_in(&mut k.driver, &recipe, &f.account, &mut k.lease, timing, id, "the setup").await;
+            match ran {
+                BeforeCase::Busy => return Err(not_built_because(&f.name, API_TEMPLATE_BUSY)),
+                BeforeCase::Refused { why, .. } => return Err(not_built_because(&f.name, &why)),
+                BeforeCase::Stopped => return Err(STOPPED.to_string()),
+                BeforeCase::Ran { report, .. } if report.ok => {
+                    data.memory.note_fixture_build(f.id.clone(), Build::Built);
+                    built.push(f.name.clone());
+                }
+                BeforeCase::Ran { report, .. } => {
+                    let why = not_built_because(&f.name, &report.message());
+                    // One refused before the application was touched (the
+                    // account busy, no browser) is tried again.
+                    if report.steps.first().is_some_and(|step| !step.unreached) {
+                        data.memory.note_fixture_build(f.id.clone(), Build::Failed(why.clone()));
+                    }
+                    return Err(why);
                 }
             }
         }
-        if !report.ok {
-            crate::applog::info(format!("case {id}: setup fixture {} failed, {} made", f.id, report.made.len()));
-            if report.failed.as_deref() == Some(fixture_run::RUN_STOPPED) {
-                return Err(setup_failed(&report.message()));
-            }
-            return Err(setup_blocked(&before, &report.message()));
-        }
-        crate::applog::info(format!("case {id}: setup fixture {} ran, {} made", f.id, report.made.len()));
-        setup_outputs = report.outputs;
+        fixtures = fixture_values(root, org, project, &script.steps);
+        blocked_already(&fixtures, &BTreeSet::new())?;
     }
 
-    let resolved = resolve(script, &fixtures, &setup_outputs, &records)?;
+    let mut setup_outputs = BTreeMap::new();
+    if let Some(now) = &setup {
+        let ran = Box::pin(run_before_case(
+            browsers,
+            kept.as_deref_mut(),
+            root,
+            org,
+            project,
+            now,
+            id,
+            "setup",
+            "the setup",
+            timing,
+            cancel,
+            way,
+            limit,
+            retry_pauses,
+            clock,
+        ))
+        .await;
+        match ran {
+            BeforeCase::Busy => return Err(setup_failed(API_TEMPLATE_BUSY)),
+            BeforeCase::Refused { before, why } => return Err(setup_blocked(&before, &why)),
+            BeforeCase::Stopped => return Err(setup_failed(fixture_run::RUN_STOPPED)),
+            BeforeCase::Ran { before, report } if !report.ok => {
+                if report.failed.as_deref() == Some(fixture_run::RUN_STOPPED) {
+                    return Err(setup_failed(&report.message()));
+                }
+                return Err(setup_blocked(&before, &report.message()));
+            }
+            BeforeCase::Ran { report, .. } => setup_outputs = report.outputs,
+        }
+    }
+
+    let resolved = resolve(script, &fixtures, &setup_outputs, data.records)?;
     check_filled_inputs(root, org, project, script.area_name(), &script.steps, &[], &script.steps, &resolved.steps)?;
-    Ok(Prepared { script: resolved, setup_outputs })
+    Ok(Prepared { script: resolved, setup_outputs, built })
 }
 
 /// The run-time half of the seen check for every locator that held a data
@@ -836,7 +1038,7 @@ pub fn resolve_step_in(root: &Path, org: &str, project: &str, slot: u16, case_id
         step.clone()
     } else {
         let (steps, fixtures) = fill_supervised(root, org, project, case_id, one)?;
-        if let Some(why) = leftover(&steps, &fixtures, Some(start_again)) {
+        if let Some(why) = leftover(&steps, &fixtures, Some(start_again), &BTreeSet::new()) {
             return Err(why);
         }
         steps.into_iter().next().unwrap_or_else(|| step.clone())
@@ -978,26 +1180,23 @@ pub fn stop() {
 /// The supervised start's part: case `case_id`'s fixtures prepared as an
 /// unattended case's are, with what its setup gave kept for its steps
 /// (`remember`); what an earlier start gave is let go first (`forget`).
-/// `before_run` is `prepare_case`'s: where the supervised browser makes
-/// way (`make_way`), only once the setup will run. Close stops it between
+/// `way` is `prepare_case`'s: where the supervised browser makes way
+/// (`make_way`), only once a fixture will run. Close stops it between
 /// template steps (`stop`). `Some` is the Blocked sentence. A case with no
 /// script has nothing to prepare.
 #[allow(clippy::too_many_arguments)]
-pub async fn check_supervised<B: Browsers, H, Fut>(
+pub async fn check_supervised<B: Browsers>(
     browsers: &mut B,
     root: &Path,
     org: &str,
     project: &str,
     case_id: i32,
+    data: &CaseData<'_>,
     timing: &Timing,
-    before_run: H,
+    way: &mut impl MakeWay,
     limit: Duration,
     retry_pauses: &[Duration],
-) -> Option<String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
+) -> Option<String> {
     forget(case_id);
     CANCEL.store(false, Ordering::SeqCst);
     let script = match super::store::load_script(root, case_id) {
@@ -1011,9 +1210,10 @@ where
         org,
         project,
         &script,
+        data,
         timing,
         &CANCEL,
-        before_run,
+        way,
         limit,
         retry_pauses,
         Clock::now_local(),

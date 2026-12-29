@@ -124,8 +124,10 @@ pub async fn supervised_setup<B: crate::autorun::replay::Browsers>(
         organization,
         project,
         case_id,
+        // Nothing is built for a watched start yet: no records, no run.
+        &crate::autorun::setup::CaseData::none(),
         timing,
-        |key| make_way_for_setup(key, timing),
+        &mut |key: String| make_way_for_setup(key, timing),
         limit,
         retry_pauses,
     )

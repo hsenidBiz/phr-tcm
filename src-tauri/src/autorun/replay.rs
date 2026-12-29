@@ -1263,7 +1263,7 @@ async fn one_go<B: Browsers>(
     let rerun;
     let go = if saved.setup.is_some() {
         close_kept(browsers, kept).await;
-        match setup::prepare_case(browsers, go.root, go.organization, go.project, saved, go.timing, go.cancel).await {
+        match setup::prepare_case(browsers, go.root, go.organization, go.project, saved, &setup::CaseData::none(), go.timing, go.cancel).await {
             Ok(prepared) => {
                 rerun = prepared.script;
                 Go { script: &rerun, ..*go }
@@ -1736,7 +1736,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                     // A setup of the kept browser's account
                                     // runs in that browser; any other closes
                                     // it first (`prepare_case_kept`).
-                                    Box::pin(setup::prepare_case_kept(browsers, &mut kept, root, organization, project, &script, timing, cancel))
+                                    Box::pin(setup::prepare_case_kept(browsers, &mut kept, root, organization, project, &script, &setup::CaseData::none(), timing, cancel))
                                         .await
                                         .map(|prepared| (path, prepared.script))
                                 }
@@ -1781,7 +1781,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                 Some(why) if !cancel.load(Ordering::SeqCst) => {
                                     // The second go is always in a fresh browser.
                                     close_kept(browsers, &mut kept).await;
-                                    match setup::prepare_case(browsers, root, organization, project, &script, timing, cancel).await {
+                                    match setup::prepare_case(browsers, root, organization, project, &script, &setup::CaseData::none(), timing, cancel).await {
                                         Err(not) => transient::retry_not_started(first, &not),
                                         Ok(again) => {
                                             let go = Go { script: &again.script, ..go };
