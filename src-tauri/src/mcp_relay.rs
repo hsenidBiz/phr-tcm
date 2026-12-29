@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 
+use crate::autorun::agents::AgentKey;
+use crate::autorun::recent_calls;
 use crate::mcp::{self, BridgeCall, RelayedIdentity};
 use crate::mcp_session::{SessionBook, IDLE_RESET_MS};
 
@@ -88,13 +90,30 @@ pub fn answer(body: &str, id: RelayedIdentity, call: BridgeCall) -> Result<Strin
     if let Ok((_, agent)) = mcp::take_agent_arg(&message["params"]["arguments"]) {
         book.tick(agent.as_deref(), now);
     }
+    let going = begin_recording(message, &id.agent_id, now);
     let text = message.to_string();
     let reply = mcp::with_relayed_identity(id, || mcp::handle_message_shared(&text, mcp::PROXY_VERSION, call, &book));
     let reply = match reply {
         Some(r) => serde_json::from_str::<serde_json::Value>(&r).map_err(|_| ANSWER_NOT_JSON.to_string())?,
         None => serde_json::Value::Null,
     };
+    if let Some(going) = going {
+        let worked = reply.get("error").is_none() && reply["result"]["isError"] != serde_json::Value::Bool(true);
+        going.finish(worked, now_ms());
+    }
     Ok(serde_json::json!({ "reply": reply }).to_string())
+}
+
+/// The Assistants card's record of a tool call about to run, filed under the key `agents::note_call`
+/// files its caller under. None for any other message, a notification, a refused `agent` argument or
+/// a name the app offers no tool by. Dropped unfinished, it reads as failed.
+fn begin_recording(message: &serde_json::Value, agent_id: &str, now_ms: u64) -> Option<recent_calls::Going> {
+    if message["method"].as_str() != Some("tools/call") || message["id"].is_null() {
+        return None;
+    }
+    let (_, name) = mcp::take_agent_arg(&message["params"]["arguments"]).ok()?;
+    let key = AgentKey { id: agent_id.to_string(), name };
+    recent_calls::begin(&key, message["params"]["name"].as_str()?, now_ms)
 }
 
 /// 16 lowercase hex digits naming the tool list the app would answer now: a hash of the `result` of a

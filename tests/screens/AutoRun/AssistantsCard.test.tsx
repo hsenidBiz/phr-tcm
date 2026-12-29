@@ -63,6 +63,7 @@ function agent(over: Partial<AgentView> = {}): AgentView {
     changed_for_testing: false,
     saves_blocked: false,
     can_stop: false,
+    recent_calls: [],
     ...over,
   };
 }
@@ -472,4 +473,16 @@ test("Stop replay and End discovery do not share an icon", async () => {
   const icon = (name: string) => screen.getByRole("button", { name }).querySelector("svg")?.getAttribute("class");
   expect(icon("Stop Assistant 1's replay")).toBeTruthy();
   expect(icon("Stop Assistant 1's replay")).not.toBe(icon("End discovery for Assistant 1"));
+});
+
+test("each row lists its own recent tool calls, closed to one line", async () => {
+  await mount([
+    agent({ recent_calls: [{ id: 2, tool: "get_guide", started_ms: 0, duration_ms: 90, outcome: "done" }] }),
+    agent({ label: "Assistant 2", slot: 1 }),
+  ]);
+  const button = screen.getByRole("button", { name: /Used 1 tool/ });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getAllByRole("button", { name: /Use(d|ing) / })).toHaveLength(1);
+  fireEvent.click(button);
+  expect(screen.getByRole("list", { name: "Recent tool calls" })).toHaveTextContent("get_guide");
 });

@@ -12,6 +12,7 @@
 //! by), the views the Assistants card shows and the card's commands.
 
 use crate::autorun::agents::{self, AgentKey, Caller};
+use crate::autorun::recent_calls::{self, RecentCall};
 use crate::autorun::slots::{SlotNo, SLOT_COUNT};
 use crate::commands::autorun::{session_slot, Session};
 use std::sync::Mutex;
@@ -623,6 +624,13 @@ pub async fn on_sweep(s: &agents::Sweep) {
 /// releases run side by side, so the sweep takes one wait at most however
 /// many extra browsers are let go.
 pub async fn on_sweep_within(s: &agents::Sweep, wait: std::time::Duration) {
+    // An assistant no longer listed keeps no record of its tool calls. One
+    // that called again since the sweep looked is listed, and keeps them.
+    for key in s.newly_gone.iter().chain(&s.quiet).chain(&s.forgotten) {
+        if !agents::is_live(key) {
+            recent_calls::forget(key);
+        }
+    }
     let mut releases: Vec<(SlotNo, AgentKey)> = Vec::new();
     for key in &s.past_grace {
         crate::ai_bridge::forget_writing_jobs_of(&key.id);
@@ -705,6 +713,8 @@ pub struct AgentView {
     pub saves_blocked: bool,
     /// Its slot runs an assistant's replay or a batch, which Stop ends.
     pub can_stop: bool,
+    /// Its last few tool calls, newest first: names and outcomes only.
+    pub recent_calls: Vec<RecentCall>,
 }
 
 /// What was last read from a slot's session. A busy slot (a replay, a step,
@@ -796,6 +806,7 @@ pub fn agent_views(now_ms: u64) -> Vec<AgentView> {
                 changed_for_testing: false,
                 saves_blocked: false,
                 can_stop: false,
+                recent_calls: recent_calls::of(&info.key),
             };
             let Some(n) = slot_of(&info.key) else { return base };
             let facts = slot_facts(n);

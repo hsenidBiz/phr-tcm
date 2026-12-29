@@ -577,6 +577,11 @@ const demoAgents: AgentView[] = [
     changed_for_testing: false,
     saves_blocked: false,
     can_stop: true,
+    recent_calls: [
+      { id: 3, tool: "replay_autorun_to_step", started_ms: Date.now(), duration_ms: null, outcome: "running" },
+      { id: 2, tool: "get_autorun_script", started_ms: Date.now(), duration_ms: 320, outcome: "done" },
+      { id: 1, tool: "get_guide", started_ms: Date.now(), duration_ms: 140, outcome: "done" },
+    ],
   },
   {
     label: "Assistant 2",
@@ -590,6 +595,10 @@ const demoAgents: AgentView[] = [
     changed_for_testing: false,
     saves_blocked: false,
     can_stop: false,
+    recent_calls: [
+      { id: 5, tool: "try_autorun_action", started_ms: Date.now(), duration_ms: 2400, outcome: "failed" },
+      { id: 4, tool: "get_autorun_page", started_ms: Date.now(), duration_ms: 510, outcome: "done" },
+    ],
   },
 ];
 

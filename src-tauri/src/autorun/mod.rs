@@ -63,6 +63,7 @@ pub mod script_notes;
 pub mod publish;
 pub mod pw_rules;
 pub mod quirks;
+pub mod recent_calls;
 pub mod recipe;
 pub mod backup_import;
 pub mod env_copy;

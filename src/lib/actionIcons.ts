@@ -108,6 +108,11 @@ export {
   // Halting an assistant's script replay (Auto Test's Assistants card): a
   // circled stop, so it reads apart from IconStop, which ends a discovery.
   CircleStop as IconStopReplay,
+  // One of an assistant's recent tool calls (Auto Test's Assistants card),
+  // by how it stands: still running, worked, or did not.
+  LoaderCircle as IconCallRunning,
+  Check as IconCallDone,
+  CircleAlert as IconCallFailed,
   Unplug as IconUnregister,
   // Wiping saved script FILES for a PBI's cases (Auto Test, dev builds only).
   FileX2 as IconClearScripts,

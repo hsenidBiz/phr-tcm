@@ -1918,6 +1918,7 @@ mod card {
                 "idle_minutes",
                 "label",
                 "own_browser",
+                "recent_calls",
                 "saves_blocked",
                 "slot"
             ]

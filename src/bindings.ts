@@ -3246,6 +3246,8 @@ export type AgentView = {
 	saves_blocked: boolean,
 	/**  Its slot runs an assistant's replay or a batch, which Stop ends. */
 	can_stop: boolean,
+	/**  Its last few tool calls, newest first: names and outcomes only. */
+	recent_calls: RecentCall[],
 };
 
 /**  One answer the person wrote for question `q`. */
@@ -4066,6 +4068,8 @@ export type BuildStage = {
 	finished: string,
 	jobs: BuildJob[],
 };
+
+export type CallOutcome = "running" | "done" | "failed";
 
 /**  A bug filed from a run's review for one case (`CaseRecord::bugs`). */
 export type CaseBug = {
@@ -8071,6 +8075,19 @@ export type Quirk_Serialize = {
 	from: string,
 	/**  What the line is; none for a note filed without one. */
 	class?: QuirkClass | null,
+};
+
+/**
+ *  One tool call, as the card shows it. No value in it moves by itself: the
+ *  webview counts a running call's time from `started_ms`.
+ */
+export type RecentCall = {
+	/**  Unique while the app runs; tells the rows apart. */
+	id: number,
+	tool: string,
+	started_ms: number | null,
+	duration_ms: number | null,
+	outcome: CallOutcome,
 };
 
 export type RecipeStep = RecipeStep_Serialize | RecipeStep_Deserialize;
