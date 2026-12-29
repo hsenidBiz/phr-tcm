@@ -737,7 +737,7 @@ pub(super) fn tools_list(disabled: Vec<String>, db_no_ask: bool, unlocked: bool,
         },
         {
             "name": "list_setups",
-            "description": "This project's saved setups: each name, what it builds, its inputs, which find rules it has (database, browser) and when it last found or built a record. Look here before you build a precondition by hand.",
+            "description": "This project's saved setups: each name, what it builds, the account it was recorded with (an account key), its inputs, which find rules it has (database, browser) and when it last found or built a record. Look here before you build a precondition by hand.",
             "inputSchema": schema(serde_json::json!({}), &[]),
         },
         {

@@ -677,10 +677,16 @@ fn collect_refs(actions: &[crate::browser::actions::Action], out: &mut Refs) {
 }
 
 /// Two saved setups are the same when they differ only in the bookkeeping
-/// (when saved or last used).
+/// (when saved or last used). A setup saved before accounts were kept names
+/// none, which is no difference.
 fn same_setup(a: &super::setups::SavedSetup, b: &super::setups::SavedSetup) -> bool {
     let bare = |s: &super::setups::SavedSetup| super::setups::SavedSetup { saved_at: 0, last_used_at: 0, version: 0, changes: 0, ..s.clone() };
-    bare(a) == bare(b)
+    let mut a = bare(a);
+    let mut b = bare(b);
+    if a.account.is_none() || b.account.is_none() {
+        (a.account, b.account) = (None, None);
+    }
+    a == b
 }
 
 fn same<T: serde::Serialize>(a: &T, b: &T) -> bool {
@@ -810,14 +816,7 @@ fn gather_case(
     let recipe_added = brought.is_some();
     let recipe_address = brought.filter(|a| !a.trim().is_empty());
 
-    // The account keys, and the API data that is named but not copied.
-    let have = accounts::load_accounts_for(target, target_env_id).unwrap_or_default();
-    let mut missing_accounts: Vec<String> = Vec::new();
-    for key in &refs.accounts {
-        if !key.is_empty() && !have.iter().any(|x| x.key == *key) && !missing_accounts.contains(key) {
-            missing_accounts.push(key.clone());
-        }
-    }
+    // The API data that is named but not copied.
     let mut missing_api: Vec<String> = Vec::new();
     let mut note = |id: &str, absent: bool| {
         if absent && !id.trim().is_empty() && !missing_api.iter().any(|m| m == id) {
@@ -859,6 +858,16 @@ fn gather_case(
                 (None, Some(_)) => {}
                 (None, None) => note(n.setup.trim(), true),
             }
+        }
+    }
+
+    // The account keys, a brought setup's among them.
+    refs.accounts.extend(setups.iter().filter_map(|s| s.account.clone()));
+    let have = accounts::load_accounts_for(target, target_env_id).unwrap_or_default();
+    let mut missing_accounts: Vec<String> = Vec::new();
+    for key in &refs.accounts {
+        if !key.is_empty() && !have.iter().any(|x| x.key == *key) && !missing_accounts.contains(key) {
+            missing_accounts.push(key.clone());
         }
     }
 

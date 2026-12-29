@@ -32,6 +32,7 @@ use v2_lib::autorun::setup::{
     self, check_saved, not_built, prepare_case, prepare_case_within, resolve, FixtureValues, NOT_WORKED_HERE,
 };
 use v2_lib::autorun::{store, test_made, CaseScript, LocalRun, NeededRecord, Setup};
+use v2_lib::browser::actions::Action;
 use v2_lib::browser::cdp::{CdpError, Driver, Event};
 
 const CLOCK: Clock = Clock { year: 2026, month: 10, day: 6, hour: 14, minute: 30, second: 0 };
@@ -1374,4 +1375,22 @@ fn a_record_placeholder_is_a_data_placeholder_to_the_seen_check() {
     assert!(v2_lib::autorun::seen_check::is_data_placeholder("record.Rating scale.id"));
     assert!(v2_lib::autorun::seen_check::is_data_placeholder(" record.X.id "));
     assert!(!v2_lib::autorun::seen_check::is_data_placeholder("records.X.id"));
+}
+
+#[test]
+fn a_setups_name_never_hides_what_its_record_fills() {
+    let sc = script(
+        1,
+        None,
+        json!([{ "step_number": 1, "actions": [
+            { "kind": "fill", "selector": { "css": "#a" }, "value": "{{record.Training session.name}}" },
+            check("{{record.Password policy.id}}")
+        ] }]),
+    );
+    let mut records = found("Training session", Some("4"), "AUTOTEST session");
+    records.insert("Password policy", FoundRecord { id: Some("9".into()), name: "AUTOTEST policy".into() });
+    let out = resolve(&sc, &BTreeMap::new(), &BTreeMap::new(), &records).unwrap();
+    let actions = &out.steps[0].actions;
+    assert!(matches!(&actions[0], Action::Fill { sensitive: false, .. }), "{:?}", actions[0]);
+    assert!(matches!(&actions[1], Action::CheckText { sensitive: false, .. }), "{:?}", actions[1]);
 }

@@ -364,7 +364,9 @@ pub fn validate(sql: &str, e: Result<Expect, String>, timeout_ms: Option<u32>) -
             Ctx::Comment | Ctx::Ident => return Err(OPAQUE_PLACEHOLDER.to_string()),
             Ctx::Code => {}
         }
-        if !name.starts_with("noted.") && secret_name(name) {
+        // A record gives only an id or a test-prefixed name, and its
+        // placeholder carries the setup's NAME, which is no secret's.
+        if !name.starts_with("noted.") && !name.starts_with("record.") && secret_name(name) {
             return Err(format!(
                 "expect_database cannot put {{{{{name}}}}} in its SQL - it holds a secret and the SQL is logged"
             ));

@@ -332,9 +332,13 @@ fn holds_secret_placeholder(action: &serde_json::Map<String, Value>) -> bool {
     fields.iter().filter_map(|f| action.get(*f).and_then(Value::as_str)).any(secret_placeholder_in)
 }
 
-/// Does this text name one of our placeholders by a secret-looking name?
+/// Does this text name one of our placeholders by a secret-looking name? A
+/// record's never does: it gives only an id or a test-prefixed name, and the
+/// name in the placeholder is the setup's.
 fn secret_placeholder_in(v: &str) -> bool {
-    exec::placeholders(v).into_iter().any(|name| parse(&name).is_some() && super::capture_redact::secret_name(&name))
+    exec::placeholders(v).into_iter().any(|name| {
+        matches!(parse(&name), Some(Ref::Fixture { .. } | Ref::Setup { .. })) && super::capture_redact::secret_name(&name)
+    })
 }
 
 /// `steps` with every string value's placeholders that `vars` names filled
