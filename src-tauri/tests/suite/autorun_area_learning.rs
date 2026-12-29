@@ -90,6 +90,12 @@ struct World {
     late_link: usize,
     /// A pop-up on the Admin side that will not close.
     popup: bool,
+    /// Its close button takes it away.
+    popup_closes: bool,
+    /// Every element clicked, by its css.
+    clicked: Vec<String>,
+    /// The home page's late content is there.
+    content: bool,
     /// Pressed as the side is switched back the second time.
     stop_at_second_switch: Option<Arc<AtomicBool>>,
     offers_clicked: usize,
@@ -175,6 +181,9 @@ fn world(side: &'static str, group: bool, area_side: &'static str, area_group: O
         slow_look: false,
         late_link: 0,
         popup: false,
+        popup_closes: false,
+        clicked: vec![],
+        content: false,
         stop_at_second_switch: None,
         offers_clicked: 0,
         area_side,
@@ -310,7 +319,7 @@ fn app(world: World) -> (ScriptedDriver, App) {
                             let here = if w.side == w.area_side { w.right() && !w.no_right } else { w.other_has_item };
                             !w.signed_out && w.menu && !slow && (here || w.elsewhere)
                         }
-                        "#content" => false,
+                        "#content" => w.content,
                         "#menu-closed" => !w.menu,
                         "#marker" => !w.signed_out,
                         // The link offers the other side.
@@ -336,6 +345,10 @@ fn app(world: World) -> (ScriptedDriver, App) {
                     if let Some(stop) = w.stop_at_second_switch.as_ref().filter(|_| w.offers_clicked == 2) {
                         stop.store(true, Ordering::SeqCst);
                     }
+                }
+                w.clicked.push(probed.trim_start_matches("css:").to_string());
+                if probed == "css:#popup-x" && w.popup_closes {
+                    w.popup = false;
                 }
                 match probed.as_str() {
                     "css:#prefslink" => w.dialog = true,
@@ -1072,7 +1085,7 @@ async fn an_area_file_that_lost_an_area_on_loading_is_not_written() {
 // A menu item may be missing for other reasons than a wrong menu.
 
 fn found_on(side: &str, missed: &str) -> String {
-    format!("Opened on the {side} side: its menu item was not found on the {missed} side. If this is the wrong screen, record the area again.")
+    format!("\"{AREA}\" was opened on the {side} side: its menu item was not found on the {missed} side. If this is the wrong screen, record the area again.")
 }
 
 /// The account has no right to the item; the other side has one of the name.
@@ -1309,7 +1322,7 @@ async fn only_what_was_really_in_force_is_named() {
 // Round 3: one rule for what a case says, one for the account.
 
 fn no_side_saved(side: &str) -> String {
-    format!("Opened on the {side} side; the area has no side saved.")
+    format!("\"{AREA}\" was opened on the {side} side; the area has no side saved.")
 }
 
 /// The same project somewhere else: everything the session remembers is gone,
@@ -1475,7 +1488,9 @@ async fn an_arrival_on_the_other_side_blocks_saving_a_remembered_one() {
 
 // Closing fixes.
 
-const SIDE_UNREAD: &str = "The side could not be read; the area has no side saved.";
+const SIDE_UNREAD: &str = "The side for \"Leave Requests\" could not be read; the area has no side saved.";
+/// Said for an area whose saved side could not be looked for.
+const SAVED_UNREAD: &str = "The side for \"Leave Requests\" could not be read; the area is saved for the Admin side.";
 
 #[tokio::test]
 async fn a_side_link_that_is_slow_to_show_is_waited_for_before_the_clicks() {
@@ -1591,4 +1606,224 @@ fn a_stopped_replays_answer_keeps_what_could_not_be_put_back() {
     let answer = ReplayAnswer::with_tabs(ReplayEnd::Stopped { step: 2 }, vec![], None).with_said(said);
     assert!(answer.sentence.ends_with(". the side could not be put back"), "{}", answer.sentence);
     assert_eq!(answer.side_notes, [SIDE_UNREAD]);
+}
+
+// The final fix wave.
+
+/// The kept browser's trip: from a page already in use.
+async fn kept_go(d: &mut ScriptedDriver, route: &Route) -> ActionOutcome {
+    reach_module_noted(d, route, TripFrom::Elsewhere, &quick(), "test", Some("admin")).await.0
+}
+
+#[tokio::test]
+async fn a_kept_browser_sets_a_recorded_setting_before_its_first_go() {
+    for same_name in [false, true] {
+        let mut w = real_world(ADMIN, false, ADMIN, Some(true));
+        w.elsewhere = same_name;
+        let (mut d, app) = app(w);
+        let (_dir, route) = project(real_area(json!({ "mode": ADMIN, "preferences": { GROUP: true } })));
+        let out = kept_go(&mut d, &route).await;
+        assert!(out.ok, "{same_name}: {}", out.detail);
+        assert_eq!(app.goes(), ["Admin/grouped"], "{same_name}");
+        assert_eq!(d.holds, [true, false], "{same_name}: held for the change alone");
+    }
+}
+
+#[tokio::test]
+async fn a_recorded_setting_that_already_matches_costs_one_read_and_no_load() {
+    let (mut d, app) = app(real_world(ADMIN, true, ADMIN, Some(true)));
+    let (_dir, route) = project(real_area(json!({ "mode": ADMIN, "preferences": { GROUP: true } })));
+    let out = kept_go(&mut d, &route).await;
+    assert!(out.ok, "{}", out.detail);
+    assert_eq!(*app.loads.lock().unwrap(), 0);
+    assert!(d.holds.is_empty(), "{:?}", d.holds);
+    let reads = d.calls.iter().filter(|(_, p)| p["functionDeclaration"] == CONTROL_STATE_JS).count();
+    assert_eq!(reads, 1);
+}
+
+#[tokio::test]
+async fn an_area_saved_for_a_side_that_cannot_be_read_says_so_on_the_case() {
+    let mut w = world(ADMIN, false, ADMIN, None);
+    (w.two_sides, w.link_for_all) = (false, false);
+    let (mut d, _app) = app(w);
+    let (dir, route) = project(area(json!({ "mode": ADMIN, "preferences": { GROUP: false } })));
+    let script: CaseScript = serde_json::from_value(json!({
+        "case_id": 7, "title": "t", "area": AREA,
+        "steps": [ { "step_number": 1, "actions": [ { "kind": "return_to_area" } ] } ]
+    }))
+    .unwrap();
+    let mut lease = Held::supervised();
+    let cancel = AtomicBool::new(false);
+    let record = v2_lib::autorun::replay::run_case_as(
+        &mut d, dir.path(), ORG, PROJECT, &mut lease, &script, None, Some(&route), &quick(), &cancel, false, &mut |_| {},
+    )
+    .await;
+    assert_eq!(record.notice.as_deref(), Some(SAVED_UNREAD), "{record:?}");
+}
+
+fn slow_home(mut recipe: serde_json::Value) -> SignInRecipe {
+    recipe["home_ready"] = json!({ "shown": { "css": "#content" }, "within_ms": 3600 });
+    serde_json::from_value(recipe).unwrap()
+}
+
+/// One trip in a browser of its own (a page already waited for is not waited
+/// for again): the outcome, the goes made and how long it took.
+async fn fresh_trip(route: &Route, w: World) -> (ActionOutcome, Vec<String>, u128) {
+    let (mut d, app) = app(w);
+    let began = std::time::Instant::now();
+    let out = run_as(&mut d, route, Some("admin")).await;
+    (out, app.goes(), began.elapsed().as_millis())
+}
+
+#[tokio::test]
+async fn a_home_page_that_was_slow_on_a_trip_that_arrived_is_waited_for_less_and_still_learned_from() {
+    let (dir, _route) = project(area(json!({})));
+    let route = Route::new(&slow_home(serde_json::to_value(recipe()).unwrap()), saved(&dir)).teaching(dir.path(), ORG, PROJECT);
+    let there = || world(ADMIN, false, ADMIN, None);
+    let (out, _, first) = fresh_trip(&route, there()).await;
+    assert!(out.ok, "{}", out.detail);
+    let (_, _, second) = fresh_trip(&route, there()).await;
+    assert!(first >= 3600 && (3000..3500).contains(&second), "{first} {second}");
+
+    // Running out of the short wait does not stop a search.
+    let (out, goes, _) = fresh_trip(&route, world(ADMIN, false, SS, None)).await;
+    assert!(out.ok && goes.len() > 2, "{} {goes:?}", out.detail);
+
+    // Content seen again: the next wait is the whole one.
+    let mut shown = there();
+    shown.content = true;
+    fresh_trip(&route, shown).await;
+    let (_, _, after) = fresh_trip(&route, there()).await;
+    assert!(after >= 3600, "{after}");
+}
+
+#[tokio::test]
+async fn a_failure_after_a_stop_was_asked_for_is_a_stop() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut w = world(ADMIN, false, ADMIN, None);
+    w.covered = true;
+    let (mut d, app) = app(w);
+    let asked = stop.clone();
+    *app.on_go.lock().unwrap() = Some(Box::new(move |_| asked.store(true, Ordering::SeqCst)));
+    let (_dir, route) = project(area(json!({ "mode": ADMIN, "preferences": { GROUP: false } })));
+    let (out, _) =
+        reach_module_noted_stoppable(&mut d, &route, TripFrom::SignIn, &quick(), Some(&stop), "test", Some("admin")).await;
+    assert_eq!(out.detail, AFTER_STOP);
+}
+
+#[tokio::test]
+async fn a_side_found_by_a_search_past_an_unreadable_setting_is_kept_for_that_account_only() {
+    let mut w = world(SS, false, ADMIN, None);
+    w.unreadable = true;
+    let (mut d, app) = app(w);
+    let (dir, route) = project(area(json!({})));
+    let out = run_as(&mut d, &route, Some("admin")).await;
+    assert!(out.ok, "{}", out.detail);
+    assert_eq!(saved(&dir).mode, None);
+    again(&app, SS);
+    assert!(run_as(&mut d, &route, Some("admin")).await.ok);
+    assert_eq!(app.goes(), ["Admin/flat"], "the account goes straight there");
+    // A second account's proof of the same side saves nothing from that one.
+    again(&app, SS);
+    run_as(&mut d, &route, Some("other")).await;
+    assert_eq!(saved(&dir).mode, None);
+}
+
+fn error_box() -> serde_json::Value {
+    let mut recipe = serde_json::to_value(recipe()).unwrap();
+    recipe["close_when_shown"] =
+        json!([ { "name": "page load error", "error": true, "shown": { "css": "#popup" }, "close": { "css": "#popup-x" } } ]);
+    recipe
+}
+
+#[tokio::test]
+async fn a_message_up_is_closed_before_the_side_is_switched_and_before_a_setting_is_changed() {
+    for (preferences, before) in [(json!({}), "#offer-ss"), (json!({ GROUP: true }), "#userimg")] {
+        let mode = if preferences == json!({}) { SS } else { ADMIN };
+        let mut w = world(ADMIN, false, mode, None);
+        (w.popup, w.popup_closes) = (true, true);
+        let (mut d, app) = app(w);
+        let (dir, _route) = project(area(json!({ "mode": mode, "preferences": preferences })));
+        let recipe: SignInRecipe = serde_json::from_value(error_box()).unwrap();
+        let route = Route::new(&recipe, saved(&dir)).teaching(dir.path(), ORG, PROJECT);
+        run_as(&mut d, &route, Some("admin")).await;
+        let clicked = app.now().clicked;
+        let at = |css: &str| clicked.iter().position(|c| c == css);
+        assert!(at("#popup-x").is_some() && at("#popup-x") < at(before), "{before}: {clicked:?}");
+    }
+}
+
+// ---- an unattended run that runs a case twice, or not at all --------------
+
+struct Drivers(std::collections::VecDeque<ScriptedDriver>);
+
+impl v2_lib::autorun::replay::Browsers for Drivers {
+    type D = ScriptedDriver;
+    async fn open(&mut self) -> Result<Self::D, String> {
+        self.0.pop_front().ok_or_else(|| "no browser left".to_string())
+    }
+    async fn close(&mut self, _d: Self::D) {}
+}
+
+/// The network is there before the case, gone after its first go.
+struct Drops {
+    asked: usize,
+    wait: v2_lib::autorun::network::WaitEnd,
+}
+
+impl v2_lib::autorun::replay::ResetGate for Drops {
+    async fn wait(&mut self, _reset: &v2_lib::autorun::plan::Pause, _remaining: &[i32], _cancel: &AtomicBool) -> bool {
+        true
+    }
+    async fn network(&mut self) -> v2_lib::autorun::network::Network {
+        use v2_lib::autorun::network::Network;
+        self.asked += 1;
+        if self.asked == 2 { Network::Unreachable } else { Network::Reachable }
+    }
+    async fn wait_for_network(&mut self, _before: i32, _cancel: &AtomicBool) -> v2_lib::autorun::network::WaitEnd {
+        self.wait
+    }
+}
+
+/// One failing case at the sideless area, run on `sides` in turn; its record's
+/// notice.
+async fn dropped_run(sides: &[&'static str], wait: v2_lib::autorun::network::WaitEnd) -> Option<String> {
+    use v2_lib::autorun::preconditions::{NoDb, PreconditionDb, NEED_DB};
+    let _leases = crate::serial::account_leases();
+    let (dir, _route) = project(area(json!({})));
+    let root = dir.path();
+    v2_lib::autorun::recipe::save_recipe(root, ORG, PROJECT, &recipe()).unwrap();
+    v2_lib::autorun::accounts::save_accounts(root, &[crate::common::account()]).unwrap();
+    let script: CaseScript = serde_json::from_value(json!({
+        "case_id": 7, "title": "t", "area": AREA, "account": "admin",
+        "steps": [ { "step_number": 1, "actions": [ { "kind": "expect_visible", "selector": { "css": "#nothing" } } ] } ]
+    }))
+    .unwrap();
+    v2_lib::autorun::store::save_script(root, &script).unwrap();
+    let mut browsers = Drivers(sides.iter().map(|&s| app(world(s, false, s, None)).0).collect());
+    let mut run: v2_lib::autorun::LocalRun = serde_json::from_value(json!({
+        "id": "wave", "pbi_id": 1, "started_at": "1", "cases": [], "mode": "unattended"
+    }))
+    .unwrap();
+    let cases = [v2_lib::autorun::replay::CaseToRun { case_id: 7, title: "t".into(), module: None }];
+    let mut gate = Drops { asked: 0, wait };
+    v2_lib::autorun::replay::run_cases_planned(
+        &mut browsers, root, ORG, PROJECT, &mut run, &cases, None, false, &quick(), &AtomicBool::new(false),
+        &PreconditionDb::<NoDb>::Missing(NEED_DB.to_string()), &[], &mut gate, &mut |_| {},
+    )
+    .await
+    .unwrap();
+    run.cases.last().unwrap().notice.clone()
+}
+
+#[tokio::test]
+async fn a_rerun_case_says_only_the_side_its_last_try_used() {
+    let notice = dropped_run(&[ADMIN, SS], v2_lib::autorun::network::WaitEnd::Resumed).await;
+    assert_eq!(notice.as_deref(), Some(no_side_saved(SS).as_str()));
+}
+
+#[tokio::test]
+async fn a_case_left_for_the_network_still_says_the_side() {
+    let notice = dropped_run(&[ADMIN], v2_lib::autorun::network::WaitEnd::GaveUp).await;
+    assert_eq!(notice.as_deref(), Some(no_side_saved(ADMIN).as_str()));
 }

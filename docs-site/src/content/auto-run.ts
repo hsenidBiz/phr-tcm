@@ -1108,7 +1108,7 @@ export const autoRun: Screen = {
       tips: [
         "An area keeps the side of the site it was recorded on (Admin or Self Service) and whether **Group Menu Items** was on. A run sets the account that way before it goes there. When it cannot get there, the failure says which side and setting it used: if that is wrong, record the area again.",
         "An area recorded before the app kept these learns them from runs. When its menu item is not there, the run tries the same way again, then the other **Group Menu Items** setting, then the other side of the site, starting no new try after 90 seconds. It saves only what it can prove. A side it had to search for is kept for that account until the app closes, or for 12 hours, and is saved with the area once a second account finds the same.",
-        "Until an area's side is saved, each case that goes there says which side it was opened on, such as **Opened on the Self Service side**. If that is the wrong screen, **Re-record** the area: recording it again always settles it. When a run tries other ways and none works, it puts the account back as it was, or says on the case that it could not.",
+        "Until an area's side is saved, each case that goes there says which side it was opened on, such as **“Leave Requests” was opened on the Self Service side**. If that is the wrong screen, **Re-record** the area: recording it again always settles it. When a run tries other ways and none works, it puts the account back as it was, or says on the case that it could not.",
         "Before its first click a run waits, at most 30 seconds, for the home page to finish loading, and it waits out the busy cover some screens show.",
       ],
     },

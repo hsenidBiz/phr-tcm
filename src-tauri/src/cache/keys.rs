@@ -39,6 +39,12 @@ pub fn area_side_proofs(environment: &str, org: &str, project: &str, area: &str,
     format!("area-side-proofs:{environment}|{org}|{project}|{area}|{way:x}")
 }
 
+/// An environment's home page that was slow to fill for a project.
+pub fn home_slow(environment: &str, org: &str, project: &str) -> String {
+    format!("home-slow:{environment}|{org}|{project}")
+}
+pub const HOME_SLOW_TTL: Duration = Duration::from_secs(30 * 60);
+
 /// An account whose pages offer no side link, for any area of the project.
 pub fn area_no_side(environment: &str, org: &str, project: &str, account: &str) -> String {
     format!("area-no-side:{environment}|{org}|{project}|{account}")

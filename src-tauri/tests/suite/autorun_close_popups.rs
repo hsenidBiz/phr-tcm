@@ -286,8 +286,8 @@ async fn a_close_that_fails_leaves_the_actions_own_failure_and_says_so() {
     );
     assert!(out[0].detail.contains("(the cookie banner was showing and could not be closed: "), "{}", out[0].detail);
     assert!(seen.clicks().is_empty());
-    // The look, and the banner's boxes for whether the action is inside it.
-    assert_eq!(seen.looks_for("#cookieBanner.show"), 2, "one check, no retry");
+    // The one look.
+    assert_eq!(seen.looks_for("#cookieBanner.show"), 1, "one check, no retry");
 }
 
 /// A script written before the runner did this still guards the banner
@@ -922,4 +922,79 @@ async fn another_message_over_the_stuck_one_is_still_closed() {
     let first_aside = clicks.iter().position(|c| c == "aside:0").expect("the first action ran");
     assert_eq!(clicks[first_aside..], ["aside:0", "ok:1", "aside:0"], "{out:?}");
     assert_eq!(closed.get(ERR), Some(&1));
+}
+
+/// `banner_page` whose x is only there once `x_after` has been clicked, and
+/// whose banner, where `inside`, holds every element of the page.
+fn odd_banner(x_after: Option<&'static str>, inside: bool) -> (ScriptedDriver, Seen) {
+    let banner = Arc::new(AtomicBool::new(true));
+    let clicks = Arc::new(Mutex::new(Vec::<String>::new()));
+    let looks = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Seen { clicks: clicks.clone(), looks: looks.clone(), banner: banner.clone() };
+    let mut last = String::new();
+    let d = ScriptedDriver::new(move |method, params| {
+        let f = params["functionDeclaration"].as_str().unwrap_or("");
+        let up = banner.load(Ordering::SeqCst);
+        Ok(match method {
+            "Runtime.evaluate" if params["expression"] == "document" => json!({ "result": { "objectId": "doc" } }),
+            "Runtime.callFunctionOn" if f == v2_lib::browser::input::PROBE_JS => json!({ "result": { "value": common::ready_probe() } }),
+            "Runtime.callFunctionOn" if f == v2_lib::autorun::popups::INSIDE_JS => json!({ "result": { "value": inside } }),
+            "Runtime.callFunctionOn"
+                if f == v2_lib::browser::locator::VISIBLE_JS || f == v2_lib::browser::input::SHOWN_JS || f == v2_lib::browser::input::HAS_FOCUS_JS =>
+            {
+                json!({ "result": { "value": true } })
+            }
+            "Runtime.callFunctionOn" if params["arguments"][0]["value"].is_string() && params["objectId"] == "doc" => {
+                last = params["arguments"][0]["value"].as_str().unwrap().to_string();
+                looks.lock().unwrap().push(last.clone());
+                json!({ "result": { "objectId": "arr" } })
+            }
+            "Runtime.getProperties" => {
+                let x = up && x_after.is_none_or(|a| clicks.lock().unwrap().iter().any(|c| c == a));
+                let there = match last.as_str() {
+                    "#cookieBanner.show" => up,
+                    "#btnCookieClose" => x,
+                    "#missing" | ".bootbox.bootbox-alert" => false,
+                    _ => true,
+                };
+                json!({ "result": if there { vec![json!({ "name": "0", "value": { "objectId": "el" } })] } else { vec![] } })
+            }
+            "Runtime.callFunctionOn" => json!({ "result": { "value": "text" } }),
+            "Runtime.evaluate" => json!({ "result": { "value": { "origin": "https://hr.example.internal", "entries": [] } } }),
+            "Input.dispatchMouseEvent" if params["type"] == "mouseReleased" => {
+                clicks.lock().unwrap().push(last.clone());
+                if last == "#btnCookieClose" {
+                    banner.store(false, Ordering::SeqCst);
+                }
+                json!({})
+            }
+            _ => json!({}),
+        })
+    });
+    (d, seen)
+}
+
+/// Still sliding in at the first action: its close fails, and is tried again
+/// before the next.
+#[tokio::test]
+async fn an_ordinary_pop_up_whose_close_failed_is_tried_again_before_the_next_action() {
+    let dir = project_with_banner();
+    let (mut d, seen) = odd_banner(Some("#save"), false);
+    let mut acc: Option<String> = None;
+    let a = action(json!({ "kind": "click", "selector": { "css": "#save" } }));
+    let b = action(json!({ "kind": "click", "selector": { "css": "#next" } }));
+    let out = run_step(&mut d, dir.path(), "Acme", "Web", &step(vec![a, b]), &quick(), &mut acc).await.unwrap();
+    assert!(out.iter().all(|o| o.ok), "{out:?}");
+    assert_eq!(seen.clicks(), ["#save", "#btnCookieClose", "#next"]);
+}
+
+#[tokio::test]
+async fn an_ordinary_pop_up_as_wide_as_the_page_is_still_closed() {
+    let dir = project_with_banner();
+    let (mut d, seen) = odd_banner(None, true);
+    let mut acc: Option<String> = None;
+    let a = action(json!({ "kind": "click", "selector": { "css": "#save" } }));
+    let out = run_step(&mut d, dir.path(), "Acme", "Web", &step(vec![a]), &quick(), &mut acc).await.unwrap();
+    assert!(out[0].ok, "{:?}", out[0]);
+    assert_eq!(seen.clicks(), ["#btnCookieClose", "#save"]);
 }

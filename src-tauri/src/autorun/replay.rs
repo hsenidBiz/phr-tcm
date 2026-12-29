@@ -1100,6 +1100,7 @@ fn leave_for_network(
     total: u32,
     built: Built,
     closed: closed_errors::ClosedErrors,
+    said: &area_learning::Said,
     progress: &mut (dyn FnMut(ReplayProgress) + Send),
 ) -> Option<String> {
     let run_id = run.id.clone();
@@ -1110,6 +1111,7 @@ fn leave_for_network(
             record.built = built.names();
             record.not_listed = built.not_listed();
             record.closed_errors = closed.clone();
+            record.notice = area_learning::on_notice(record.notice.take(), said);
         }
         let count = record.steps.len() as u32;
         run.cases.push(record);
@@ -1749,7 +1751,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
             paused = true;
             let end = pause_for_network(gate, run, case.case_id, cancel).await;
             if let Some(why) = network_end_reason(end) {
-                if let Some(e) = leave_for_network(root, cases, i, why, run, total, Built::default(), Default::default(), &mut *progress) {
+                if let Some(e) = leave_for_network(root, cases, i, why, run, total, Built::default(), Default::default(), &Default::default(), &mut *progress) {
                     save_error.get_or_insert(e);
                 }
                 break 'cases;
@@ -1777,9 +1779,13 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
         // and builds, its sign-in, trip and steps.
         closed_errors::take();
         let mut closed = closed_errors::ClosedErrors::new();
+        // What the case is told of the side: its setups' and builds' trips over
+        // every try, and the trips of the last try alone.
         area_learning::take();
-        let mut trips_said = area_learning::Said::default();
+        let mut prepared_said = area_learning::Said::default();
+        let mut tried_said;
         let record = loop {
+            tried_said = area_learning::Said::default();
             let record = match store::load_script(root, case_id) {
                 Err(why) => unrun(case_id, title, "", format!("the script could not be read: {why}")),
                 Ok(None) => unrun(case_id, title, "", "this case has no script on this machine".into()),
@@ -1851,6 +1857,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                         }
                     };
                     let data = setup::CaseData { records: &records, memory: &needs_memory, may };
+                    prepared_said.add(&area_learning::take());
                     let mut record = match ready {
                         // A Stop while the case's data was prepared is a
                         // stop, not a case that could not start.
@@ -1877,6 +1884,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                             let first = one_go(browsers, &go, &script, &at, progress, &mut kept, decision.is_ok(), &mut built)
                                 .await
                                 .unwrap_or_else(|why| unrun(case_id, title, "Blocked", format!("the browser did not open: {why}")));
+                            tried_said = area_learning::take();
                             // One more go, from sign-in in a fresh browser, for a
                             // failure that looked transient - once, never again,
                             // and never after a stop. It gets a fresh draft: the
@@ -1894,7 +1902,9 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                 Some(why) if !cancel.load(Ordering::SeqCst) => {
                                     // The second go is always in a fresh browser.
                                     close_kept(browsers, &mut kept).await;
-                                    match setup::prepare_case(browsers, root, organization, project, &script, &data, timing, cancel).await {
+                                    let again = setup::prepare_case(browsers, root, organization, project, &script, &data, timing, cancel).await;
+                                    prepared_said.add(&area_learning::take());
+                                    match again {
                                         Err(not) => {
                                             built.add_fixtures(&not.built);
                                             built.add_not_listed(&not.not_listed);
@@ -1906,6 +1916,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                             let go = Go { script: &again.script, ..go };
                                             match one_go(browsers, &go, &script, &at, progress, &mut kept, false, &mut built).await {
                                                 Ok(second) => {
+                                                    tried_said = area_learning::take();
                                                     // The first go's video is of a try that is no longer the record.
                                                     if let Some(v) = first.video.as_deref() {
                                                         store::discard_video(root, v);
@@ -1938,8 +1949,11 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
             let mut record = record;
             closed_errors::add(&mut closed, &closed_errors::take());
             record.closed_errors = closed.clone();
-            trips_said.add(&area_learning::take());
-            record.notice = area_learning::on_notice(record.notice.take(), &trips_said);
+            // A case that did not get as far as its browser said it preparing.
+            prepared_said.add(&area_learning::take());
+            let mut said = prepared_said.clone();
+            said.add(&tried_said);
+            record.notice = area_learning::on_notice(record.notice.take(), &said);
             // A failure while the database server is silent is the network, not
             // the case: wait, then run the case again - a few times at most.
             // With the server answering (or nothing to check) the record stays
@@ -1956,7 +1970,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     paused = true;
                     let end = pause_for_network(gate, run, case_id, cancel).await;
                     if let Some(why) = network_end_reason(end) {
-                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, built.clone(), closed.clone(), &mut *progress) {
+                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, built.clone(), closed.clone(), &said, &mut *progress) {
                             save_error.get_or_insert(e);
                         }
                         break 'cases;

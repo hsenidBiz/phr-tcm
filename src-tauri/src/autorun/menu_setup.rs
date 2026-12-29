@@ -154,6 +154,8 @@ pub async fn read_preferences<D: Driver>(
 pub(super) struct Touched {
     /// The side the account was switched from.
     pub(super) side: Option<String>,
+    /// A side that was wanted while the page showed none.
+    pub(super) unread: Option<String>,
     pub(super) settings: BTreeMap<String, bool>,
 }
 
@@ -197,6 +199,7 @@ pub(super) async fn match_preferences_noting<D: Driver>(
     if prefs.read_closed {
         return match_closed(d, home, prefs, wanted, timing, touched).await;
     }
+    close_messages(d, home, &prefs.open.iter().collect::<Vec<_>>(), timing, "before a preference change").await;
     open_dialog(d, prefs, timing).await?;
 
     // What differs, read before anything is clicked.
@@ -268,8 +271,16 @@ async fn match_closed<D: Driver>(
     if differ.is_empty() {
         return Ok(Vec::new());
     }
+    close_messages(d, home, &prefs.open.iter().collect::<Vec<_>>(), timing, "before a preference change").await;
     open_or_put_away(d, prefs, timing).await?;
     change_held(d, home, prefs, &differ, timing, touched).await
+}
+
+/// A listed pop-up over the page is closed before a click that changes the
+/// account: one that covered the control would read as the control failing.
+async fn close_messages<D: Driver>(d: &mut D, home: &Home, targets: &[&Target], timing: &Timing, before: &str) {
+    let policy = Policy::only(home.origins.clone());
+    super::popups::close_listed(d, &home.popups, targets, timing, &policy, before).await;
 }
 
 /// `open_dialog` that does not leave a half-opened one over the page.
@@ -514,7 +525,10 @@ pub(super) async fn match_mode_noting<D: Driver>(
         }
         return Err(ModeError::Failed(format!("the area's mode {w} is not one the recipe names")));
     };
-    let Some(from) = read_mode(d, &home.modes, timing).await else { return Ok(None) };
+    let Some(from) = read_mode(d, &home.modes, timing).await else {
+        touched.unread = Some(target.name.clone());
+        return Ok(None);
+    };
     if from.eq_ignore_ascii_case(&target.name) {
         return Ok(None);
     }
@@ -523,6 +537,7 @@ pub(super) async fn match_mode_noting<D: Driver>(
     // the new mode are the app's own requests, held for exactly that stretch
     // and given back on every way out.
     touched.side.get_or_insert_with(|| from.clone());
+    close_messages(d, home, &[&target.switch], timing, "before a side switch").await;
     d.hold_saves(true);
     let switched = switch_and_wait(d, home, target, &from, timing).await;
     d.hold_saves(false);

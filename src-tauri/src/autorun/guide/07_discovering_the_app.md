@@ -107,7 +107,7 @@ You open and drive a browser of your own to find what a script needs:
   menu item is missing, a run or discovery tries the same way again, then
   the other Group Menu Items setting, then the other side; only what that
   proves is saved. Until a side is saved, the answer or the case's notice
-  says which side it was opened on ("Opened on the Self Service side ..."):
+  says which side it was opened on ('"Leave Requests" was opened on the Self Service side ...'):
   pass that sentence on to the person. When the screen is the wrong one, or
   a failed trip says "It was opened ..., as saved with the area" and that is
   wrong, ask the person to record the area again in Auto Test (**Re-record**):

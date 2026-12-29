@@ -355,11 +355,17 @@ pub async fn close_but<D: Driver>(
 ) -> Closed {
     let mut closed = Closed::default();
     for p in popups {
-        if aimed_at(targets, p) || !up(d, p).await || stays(d, p, known).await || inside(d, targets, p).await {
+        if aimed_at(targets, p) || !up(d, p).await {
+            continue;
+        }
+        // Only the application's error message is left alone once it would
+        // not close, or for a target inside it: an ordinary pop-up is tried
+        // again before every action, as its `shown` may be as wide as the page.
+        if p.error && (stays(d, p, known).await || inside(d, targets, p).await) {
             continue;
         }
         let (count, notes) = close_up(d, p, timing, policy, before, known).await;
-        if notes.iter().any(|n| is_close_failure(n)) {
+        if p.error && notes.iter().any(|n| is_close_failure(n)) {
             let top = close_controls(d, p).await.last().copied();
             closed.stuck.push((p.name.trim().to_string(), top));
         }

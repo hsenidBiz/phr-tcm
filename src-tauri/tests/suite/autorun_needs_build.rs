@@ -1040,7 +1040,7 @@ async fn a_builds_trip_keeps_the_sentence_about_the_side_for_the_case() {
     let mut b = Fake::with(vec![app()]);
     let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
     let notice = r.check.notice.unwrap_or_default();
-    assert!(notice.contains("Opened on the Admin side; the area has no side saved."), "{notice} {:?}", r.check.blocked);
+    assert!(notice.contains("\"Leave\" was opened on the Admin side; the area has no side saved."), "{notice} {:?}", r.check.blocked);
 }
 
 #[tokio::test]
@@ -1055,5 +1055,5 @@ async fn a_setups_own_return_to_area_keeps_the_sentence_too() {
     let mut b = Fake::with(vec![app()]);
     let r = ready(root, &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &script(json!({})), &RunMemory::default()).await;
     let notice = r.check.notice.unwrap_or_default();
-    assert!(notice.contains("Opened on the Admin side; the area has no side saved."), "{notice} {:?}", r.check.blocked);
+    assert!(notice.contains("\"Leave\" was opened on the Admin side; the area has no side saved."), "{notice} {:?}", r.check.blocked);
 }

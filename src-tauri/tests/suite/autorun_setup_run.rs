@@ -834,5 +834,5 @@ async fn a_builds_trip_to_an_area_with_no_side_says_which_it_used() {
     let (status, body) = run(&mut b, root, Some(&Rows::none()), json!({ "name": NAME })).await;
     assert_eq!(status, 200, "{body}");
     let said = parsed(&body)["area_note"].as_str().unwrap_or_default().to_string();
-    assert!(said.contains("Opened on the Admin side; the area has no side saved."), "{body}");
+    assert!(said.contains("\"Leave\" was opened on the Admin side; the area has no side saved."), "{body}");
 }

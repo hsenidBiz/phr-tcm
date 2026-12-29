@@ -89,6 +89,13 @@ impl Place {
         agreed
     }
 
+    /// A side this account's next trip goes to, proving nothing to others.
+    pub(super) fn keep_side(&self, account: &str, side: &str) {
+        if !account.is_empty() {
+            crate::cache::session_put(&self.side_key(account), side.to_string());
+        }
+    }
+
     /// Any account's arrival, proving or not: one on another side keeps a
     /// side from being saved on the proofs.
     pub(super) fn arrived_on(&self, account: &str, side: &str) {

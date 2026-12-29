@@ -1325,6 +1325,8 @@ pub(super) struct Trip<'a> {
     pub(super) control_missing: bool,
     /// The home page was waited for in vain once: it is not again.
     gave_up: bool,
+    /// The short wait for a home page known to be slow ran out.
+    short_out: bool,
     /// The messages that would not close: not tried again at a later click.
     stuck: Vec<super::popups::Stuck>,
 }
@@ -1346,6 +1348,7 @@ impl<'a> Trip<'a> {
             control_of_side: Vec::new(),
             control_missing: false,
             gave_up: false,
+            short_out: false,
             stuck: Vec::new(),
         }
     }
@@ -1473,12 +1476,28 @@ async fn wait_for_home<D: Driver>(
     trip: &mut Trip<'_>,
     after_switch: bool,
 ) -> Result<(), PathFailure> {
-    if trip.gave_up {
+    let stopped = || PathFailure { at: Where::Home, reason: super::runner::AFTER_STOP.to_string(), harness: false };
+    if trip.stop_asked() {
+        return Err(stopped());
+    }
+    if trip.gave_up || trip.short_out {
         return Ok(());
     }
-    trip.gave_up = super::home_ready::wait(d, &route.home, timing, trip.cancel, after_switch)
-        .await
-        .map_err(|_| PathFailure { at: Where::Home, reason: super::runner::AFTER_STOP.to_string(), harness: false })?;
+    let slow = route.teach.as_ref().is_some_and(super::home_ready::is_slow);
+    let cap = slow.then_some(super::home_ready::SLOW_WAIT);
+    match super::home_ready::wait(d, &route.home, timing, trip.cancel, after_switch, cap).await {
+        Err(_) => return Err(stopped()),
+        // Running out of the short wait is not giving up: the search and the
+        // contrast go on as for a page that came.
+        Ok(super::home_ready::Waited::RanOut) if slow => trip.short_out = true,
+        Ok(super::home_ready::Waited::RanOut) => trip.gave_up = true,
+        Ok(super::home_ready::Waited::Came) => {
+            if let Some(at) = &route.teach {
+                super::home_ready::forget_slow(at);
+            }
+        }
+        Ok(super::home_ready::Waited::NotWaited) => {}
+    }
     Ok(())
 }
 
@@ -1524,6 +1543,7 @@ async fn walk_primary<D: Driver>(
     // control may be on one side only. A switch changes the page, so the walk
     // starts as if from elsewhere.
     trip.refused = false;
+    trip.touched.unread = None;
     let just_signed_in = from == TripFrom::SignIn;
     let mut from = from;
     let mut switched = false;
@@ -1576,7 +1596,11 @@ async fn walk_primary<D: Driver>(
         }
     }
     let mut preferences_changed = false;
-    if just_signed_in && route.home.menu_preferences.is_some() {
+    // A setting read where it stands costs one look, so what the area records
+    // is set on every trip; a dialog that has to be opened to be read is only
+    // opened right after a sign-in.
+    let read_closed = route.home.menu_preferences.as_ref().is_some_and(|p| p.read_closed);
+    if (just_signed_in || read_closed) && route.home.menu_preferences.is_some() {
         let wanted = &route.path.preferences;
         match super::menu_setup::match_preferences_noting(d, &route.home, wanted, timing, &mut trip.touched).await {
             Ok(done) => {
@@ -1586,6 +1610,15 @@ async fn walk_primary<D: Driver>(
             }
             Err(why) => notes.push(format!("menu preferences could not be checked: {why}")),
         }
+    }
+    // A setting changed on a page already in use: the walk starts from a home
+    // page opened as after a switch of sides.
+    if preferences_changed && !just_signed_in && read_closed {
+        let home = load_home_said(d, &route.home, timing, notes).await;
+        if !home.ok {
+            return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });
+        }
+        from = TripFrom::SignIn;
     }
     // A switch of sides loads the page with the menu closed, and only
     // `after_sign_in` opens it: load home so it runs. A changed preference

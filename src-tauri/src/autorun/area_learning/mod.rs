@@ -127,12 +127,13 @@ pub(super) async fn shows_none<D: Driver>(d: &mut D, home: &Home, timing: &Timin
     !seen.unread && settings.iter().all(|n| !seen.settings.contains_key(n))
 }
 
-/// Ends the sentence of a case that arrived at an area with no side saved.
-const NO_SIDE_SAVED: &str = "the area has no side saved.";
-const FOUND_ELSEWHERE: &str = "If this is the wrong screen, record the area again.";
-
-/// Said where the page showed no side on arriving at an area with none.
-const SIDE_UNREAD: &str = "The side could not be read; the area has no side saved.";
+/// On a case whose trip arrived where the area's saved side could not be
+/// looked for: it may be on either side.
+fn saved_side_unread(area: &str, side: &str, notes: &mut Vec<String>) {
+    let sentence = format!("The side for \"{area}\" could not be read; the area is saved for the {side} side.");
+    said::note_side(&sentence);
+    notes.push(sentence);
+}
 
 /// The look before a path's first click, for a side still wanted on the case:
 /// a slow page is waited for briefly (`read_mode` holds it to 2 s), while the
@@ -224,9 +225,11 @@ fn other_side(home: &Home, side: &str) -> Option<String> {
 }
 
 /// Said on a case whose trip went to a side the area does not record.
-fn found_on(home: &Home, side: &str) -> Option<String> {
+fn found_on(home: &Home, area: &str, side: &str) -> Option<String> {
     let missed = other_side(home, side)?;
-    Some(format!("Opened on the {side} side: its menu item was not found on the {missed} side. {FOUND_ELSEWHERE}"))
+    Some(format!(
+        "\"{area}\" was opened on the {side} side: its menu item was not found on the {missed} side. If this is the wrong screen, record the area again."
+    ))
 }
 
 /// What a failed trip to an area with recorded values ends with: what was
@@ -486,17 +489,25 @@ impl Lesson {
                 false
             }
         };
+        // Past a control that did not say, nothing is proved: the side the
+        // search found is this account's alone.
+        if let Some(side) = now.side.as_deref().filter(|_| sideless && now.unread && searched.is_some()) {
+            if as_taught(&self.at, path).mode.is_none() {
+                self.place().keep_side(&self.account, side);
+            }
+        }
+        let area = path.name();
         let remembered = self.chosen.as_ref().filter(|c| c.remembered).map(|c| c.side.as_str());
         let told = match searched.or(remembered) {
-            Some(side) => found_on(&self.route.home, side),
+            Some(side) => found_on(&self.route.home, area, side),
             None if sideless && as_taught(&self.at, path).mode.is_none() => Some(match now.side.as_deref() {
-                Some(side) => format!("Opened on the {side} side; {NO_SIDE_SAVED}"),
+                Some(side) => format!("\"{area}\" was opened on the {side} side; the area has no side saved."),
                 None => {
                     // Waited for and still not there: not waited for again.
                     if trip.side_waited {
                         self.place().note_no_side(&self.account);
                     }
-                    SIDE_UNREAD.to_string()
+                    format!("The side for \"{area}\" could not be read; the area has no side saved.")
                 }
             }),
             None => None,

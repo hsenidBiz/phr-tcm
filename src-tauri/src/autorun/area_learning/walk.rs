@@ -31,6 +31,18 @@ pub(in crate::autorun) async fn walk<D: Driver>(
         trip.side_wanted = lesson.side_wanted();
     }
     let mut out = two_goes(d, &mut route, lesson.as_mut(), &mut trip, from, timing, who, account, &mut notes).await;
+    // A failure after a Stop was asked for is the Stop's.
+    if !out.ok && !out.harness && trip.stop_asked() {
+        out = ActionOutcome::failed(crate::autorun::runner::AFTER_STOP);
+    }
+    if out.ok {
+        if let Some(side) = trip.touched.unread.as_deref() {
+            super::saved_side_unread(route.path.name(), side, &mut notes);
+        }
+        if let Some(at) = route.teach.as_ref().filter(|_| trip.timed_out()) {
+            crate::autorun::home_ready::note_slow(at);
+        }
+    }
     if let Some(lesson) = lesson.as_ref() {
         lesson.put_back_changed(d, &trip, timing, &mut out).await;
     }
