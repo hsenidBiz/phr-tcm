@@ -7,6 +7,7 @@ use v2_lib::ai_bridge::BridgeContext;
 use v2_lib::autorun::case_change::{CaseNow, WrittenFor};
 use v2_lib::autorun::store::{load_script, save_run, save_script, set_root};
 use v2_lib::autorun::{CaseScript, LocalRun};
+use v2_lib::commands::autorun::case_changes_at;
 use v2_lib::steps_xml::{build_steps_xml, Step};
 use wiremock::matchers::{method, path, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -212,16 +213,58 @@ async fn a_dry_run_stores_nothing() {
     assert_eq!(std::fs::read(&file).unwrap(), before);
 }
 
+const OLD_SAVE: &str = "2026-01-02T03:04:05Z";
+
+/// The saved script as one from before the hashes: only when it was written.
+fn make_older(root: &std::path::Path) {
+    let older = CaseScript { written_for: None, saved_at: Some(OLD_SAVE.into()), ..stored(root) };
+    save_script(root, &older).unwrap();
+}
+
+async fn as_of_reads(server: &MockServer) -> usize {
+    server.received_requests().await.unwrap().iter().filter(|r| r.url.query().unwrap_or("").contains("asOf=")).count()
+}
+
 #[tokio::test]
-async fn an_older_script_stays_unread_after_a_repair() {
+async fn a_repair_of_an_older_script_is_judged_against_the_case_it_was_written_for() {
     let dir = tempfile::tempdir().unwrap();
     let _root = crate::serial::autorun();
-    let (_server, client) = written_then_edited(dir.path(), &[2], "Signed out").await;
-    let older = CaseScript { written_for: None, saved_at: Some("2026-01-02T03:04:05Z".into()), ..stored(dir.path()) };
-    save_script(dir.path(), &older).unwrap();
+    let (server, client) = written_then_edited(dir.path(), &[2, 5], "Signed out").await;
+    make_older(dir.path());
+    let line = format!("{CHANGED}; still to update: step 5");
+    let mut dry = repair(&[2]);
+    dry["dry_run"] = serde_json::json!(true);
+    let out = save(dir.path(), &client, &dry).await;
+    assert!(out.lines().any(|l| l == line), "{out}");
+    assert_eq!(stored(dir.path()).written_for, None, "a dry run stores nothing");
+
+    serve(&server, &[2, 5], "Signed out").await;
+    let out = save(dir.path(), &client, &repair(&[2])).await;
+    assert!(out.lines().any(|l| l == line), "{out}");
+    assert_eq!(as_of_reads(&server).await, 1);
+    let written = kept(dir.path());
+    assert_eq!(written.as_of, OLD_SAVE);
+    let now = case_now(&[2, 5], "Signed out");
+    let found = case_changes_at(None, dir.path(), "acme", &[now], Some(PREC)).await;
+    assert_eq!(found[0].steps.iter().map(|s| s.step).collect::<Vec<_>>(), [5]);
+}
+
+#[tokio::test]
+async fn an_older_script_stays_unread_when_its_old_case_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let _root = crate::serial::autorun();
+    let (server, client) = written_then_edited(dir.path(), &[2], "Signed out").await;
+    make_older(dir.path());
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(query_param_is_missing("asOf"))
+        .respond_with(answer(&[2], "Signed out"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
     let out = save(dir.path(), &client, &repair(&[3])).await;
     assert!(!out.contains("changed after this script"), "{out}");
-    assert_eq!(kept(dir.path()), WrittenFor::unread("2026-01-02T03:04:05Z".into()));
+    assert_eq!(kept(dir.path()), WrittenFor::unread(OLD_SAVE.into()));
     // And the reads claim nothing for it.
     let (status, out) = route(&ctx(), Some(&client), "GET", "/autorun-script?case_id=7", "", "1.0.0").await;
     assert_eq!(status, 200);
@@ -252,6 +295,23 @@ async fn reading_a_script_leaves_the_text_out_and_adds_case_changed() {
     serve(&server, &[2], "Signed out").await;
     save_script(dir.path(), &CaseScript { organization: Some("other".into()), ..stored(dir.path()) }).unwrap();
     assert_eq!(read().await.get("case_changed"), None);
+}
+
+#[tokio::test]
+async fn a_script_sent_back_with_case_changed_is_saved_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let _root = crate::serial::autorun();
+    let (_server, client) = written_then_edited(dir.path(), &[2], "Signed out").await;
+    let (status, out) = route(&ctx(), Some(&client), "GET", "/autorun-script?case_id=7", "", "1.0.0").await;
+    assert_eq!(status, 200, "{out}");
+    let read: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(read.get("case_changed").is_some(), "{out}");
+    let before = kept(dir.path());
+    let out = save(dir.path(), &client, &serde_json::json!({ "scripts": [read] })).await;
+    assert!(out.starts_with("saved 1 script(s): case 7 (unchanged)"), "{out}");
+    let file = std::fs::read_to_string(dir.path().join("scripts").join("case-7.json")).unwrap();
+    assert!(!file.contains("case_changed"), "{file}");
+    assert_eq!(kept(dir.path()), before);
 }
 
 fn failed_run() -> LocalRun {

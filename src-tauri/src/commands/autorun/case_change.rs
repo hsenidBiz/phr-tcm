@@ -24,6 +24,28 @@ pub(crate) fn script_here(root: &Path, organization: &str, case_id: i32) -> Opti
     (!elsewhere).then_some(script)
 }
 
+/// What a script written at `as_of` was written for: the case as it read
+/// then, hashed. None when Azure DevOps has nothing for it then, or the read
+/// fails or takes longer than [`READ_WITHIN`].
+pub(crate) async fn written_as_of(
+    client: &AdoClient,
+    organization: &str,
+    id: i32,
+    as_of: String,
+    preconditions_ref: Option<&str>,
+) -> Option<WrittenFor> {
+    let read = client.get_test_case_as_of(organization, id, &as_of, preconditions_ref);
+    let why = match tokio::time::timeout(READ_WITHIN, read).await {
+        Ok(Ok(then)) => {
+            return then.map(|then| WrittenFor::of(&CaseNow::from_case(&then, preconditions_ref.is_some()), as_of))
+        }
+        Ok(Err(e)) => e.user_text(),
+        Err(_) => "the read took too long".to_string(),
+    };
+    crate::applog::warn(format!("Auto Test: case {id} could not be read as of its script's save: {why}"));
+    None
+}
+
 /// What changed in each case since its script was written, in the order
 /// given. A script with no hashes yet is read once as of when it was written
 /// and filled; signed out (`client` None), only what is known is compared.
@@ -51,28 +73,18 @@ pub async fn case_changes_at(
         let reads: Vec<_> = unread
             .into_iter()
             .map(|(at, id, as_of)| async move {
-                let then = client.get_test_case_as_of(organization, id, &as_of, preconditions_ref).await;
-                (at, id, as_of, then)
+                (at, id, written_as_of(client, organization, id, as_of, preconditions_ref).await)
             })
             .collect();
         let mut reads = stream::iter(reads).buffered(READ_CONCURRENCY);
-        while let Some((at, id, as_of, then)) = reads.next().await {
-            match then {
-                Ok(Some(then)) => {
-                    let filled = WrittenFor::of(&CaseNow::from_case(&then, preconditions_ref.is_some()), as_of);
-                    // Refused once another environment is active.
-                    match store::set_written_for(root, id, filled.clone(), true) {
-                        Ok(true) => written[at].1 = Some(filled),
-                        Ok(false) => {}
-                        Err(e) => crate::applog::warn(format!(
-                            "Auto Test: case {id}'s script could not be told what it was written for: {e}"
-                        )),
-                    }
-                }
-                Ok(None) => {}
+        while let Some((at, id, filled)) = reads.next().await {
+            let Some(filled) = filled else { continue };
+            // Refused once another environment is active.
+            match store::set_written_for(root, id, filled.clone(), true) {
+                Ok(true) => written[at].1 = Some(filled),
+                Ok(false) => {}
                 Err(e) => crate::applog::warn(format!(
-                    "Auto Test: case {id} could not be read as of its script's save: {}",
-                    e.user_text()
+                    "Auto Test: case {id}'s script could not be told what it was written for: {e}"
                 )),
             }
         }

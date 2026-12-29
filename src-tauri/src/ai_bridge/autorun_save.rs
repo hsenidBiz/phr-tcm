@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::autorun::case_change::{CaseNow, WrittenFor};
+use crate::commands::autorun::written_as_of;
 
 /// The body keys `save_autorun_script` reads. Anything else is named
 /// back rather than dropped - a misspelled "edits" that was silently
@@ -829,6 +830,21 @@ pub async fn save_autorun_scripts_carrying(
     // What each script is now written for, and what of its case it still
     // lacks. Said outside the notes, so their cap never drops it.
     let mut still_stale: Vec<String> = Vec::new();
+    // A repair of a script with no hashes yet is judged against the case as
+    // it read when that script was written. A read that fails leaves it
+    // unread, to be filled later.
+    let preconditions_ref = ctx.preconditions_ref.as_deref();
+    let unread: Vec<_> = records
+        .iter()
+        .filter_map(|(case_id, record)| match record {
+            Record::Repaired(Some(w), ..) if w.known().is_none() => Some((*case_id, w.as_of.clone())),
+            _ => None,
+        })
+        .map(|(id, as_of)| async move { (id, written_as_of(client, &ctx.org, id, as_of, preconditions_ref).await) })
+        .collect();
+    let read_back: Vec<(i32, Option<WrittenFor>)> =
+        futures::StreamExt::collect(futures::StreamExt::buffered(futures::stream::iter(unread), crate::ado::READ_CONCURRENCY))
+            .await;
     for (case_id, record) in records {
         let (Some(script), Some(case)) =
             (prepared.iter_mut().find(|s| s.case_id == case_id), cases.iter().find(|c| c.id == case_id))
@@ -839,7 +855,12 @@ pub async fn save_autorun_scripts_carrying(
         script.written_for = match record {
             Record::New => Some(WrittenFor::of(&now, crate::applog::iso_stamp())),
             Record::Kept(written) => written,
-            Record::Repaired(written, steps, preconditions) => written.map(|w| {
+            Record::Repaired(written, steps, preconditions) => read_back
+                .iter()
+                .find(|(id, _)| *id == case_id)
+                .and_then(|(_, then)| then.clone())
+                .or(written)
+                .map(|w| {
                 crate::autorun::case_change::after_repair(&w, &now, &steps, preconditions, crate::applog::iso_stamp())
             }),
         };

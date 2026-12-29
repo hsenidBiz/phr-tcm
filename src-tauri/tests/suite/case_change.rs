@@ -649,4 +649,9 @@ async fn an_old_reading_without_a_format_or_tags_is_read_as_markdown() {
     // An HTML value, or a format the answer names, reads as before.
     assert_eq!(read(row_with("<div>Signed out</div>", None)).await.preconditions, "Signed out");
     assert_eq!(read(row_with("Signed &amp; ready", Some("html"))).await.preconditions, "Signed & ready");
+    // An entity marks an HTML value too, tags or not; a bare & does not.
+    for (value, shown) in [("Q&amp;A", "Q&A"), ("a &lt; b", "a < b"), ("it&#39;s", "it's"), ("it&#x27;s", "it's")] {
+        assert_eq!(read(row_with(value, None)).await.preconditions, shown, "{value}");
+    }
+    assert_eq!(read(row_with("Q&A; R&D\n**bold**", None)).await.preconditions, "Q&A; R&D\n**bold**");
 }

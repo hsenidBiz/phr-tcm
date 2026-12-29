@@ -2216,15 +2216,16 @@ fn stores_markdown(w: &serde_json::Value, field: &str) -> bool {
 
 /// A row of a historical read, ready for [`case_from_row`]. It is not known
 /// that such a read reports `multilineFieldsFormat`, so prerequisites it
-/// names no format for, holding no HTML tag, are taken as Markdown: read as
-/// HTML they would never match the same field read today.
+/// names no format for, holding no HTML tag or entity, are taken as Markdown:
+/// read as HTML they would never match the same field read today.
 fn naming_old_format(w: &serde_json::Value, preconditions_ref: Option<&str>) -> serde_json::Value {
     let mut row = w.clone();
     let Some(field) = preconditions_ref else { return row };
     let named = w["multilineFieldsFormat"]
         .as_object()
         .is_some_and(|formats| formats.keys().any(|k| k.eq_ignore_ascii_case(field)));
-    if !named && !holds_html_tag(w["fields"][field].as_str().unwrap_or_default()) {
+    let value = w["fields"][field].as_str().unwrap_or_default();
+    if !named && !holds_html_tag(value) && !holds_html_entity(value) {
         row["multilineFieldsFormat"][field] = serde_json::json!("markdown");
     }
     row
@@ -2238,6 +2239,21 @@ fn holds_html_tag(text: &str) -> bool {
         name.starts_with(|c: char| c.is_ascii_alphabetic())
             && rest.starts_with(|c: char| c == '>' || c == '/' || c.is_whitespace())
             && rest.contains('>')
+    })
+}
+
+/// `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&nbsp;` or a numeric `&#39;`: not a bare `&`.
+fn holds_html_entity(text: &str) -> bool {
+    text.split('&').skip(1).any(|after| {
+        let Some((name, _)) = after.split_once(';') else { return false };
+        let digits = |d: &str, radix: u32| !d.is_empty() && d.chars().all(|c| c.is_digit(radix));
+        match name.strip_prefix('#') {
+            Some(number) => match number.strip_prefix(['x', 'X']) {
+                Some(hex) => digits(hex, 16),
+                None => digits(number, 10),
+            },
+            None => matches!(name, "amp" | "lt" | "gt" | "quot" | "nbsp"),
+        }
     })
 }
 
