@@ -67,6 +67,9 @@ impl FixtureReport {
     }
 }
 
+/// The warning of a run whose made things are not on the test-made list.
+pub const NOT_RECORDED: &str = "what this run made could not be recorded as test-made - see Settings, Logs";
+
 /// The warning for a made thing whose name does not start with the test
 /// prefix: it is recorded all the same.
 pub fn prefix_warning(kind: &str, name: &str) -> String {
@@ -392,8 +395,25 @@ fn begin(
     Ok((templates, first, ran))
 }
 
+/// Waits for `work` unless a stop is asked for first: `None` then, with
+/// `work` dropped.
+async fn unless_stopped<T>(cancel: Option<&AtomicBool>, work: impl std::future::Future<Output = T>) -> Option<T> {
+    let Some(cancel) = cancel else { return Some(work.await) };
+    let stop = async {
+        while !cancel.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::select! {
+        biased;
+        () = stop => None,
+        done = work => Some(done),
+    }
+}
+
 /// Every step of `f`, in one browser signed in once. `prefix` stands for
-/// `{{prefix}}`.
+/// `{{prefix}}`. A stop ends the wait for the account, and is heard again
+/// before the browser opens and before the sign-in.
 #[allow(clippy::too_many_arguments)]
 async fn run_steps<B: Browsers>(
     browsers: &mut B,
@@ -414,8 +434,14 @@ async fn run_steps<B: Browsers>(
         Err(ran) => return ran,
     };
 
+    let stopped = || cancel.is_some_and(|c| c.load(Ordering::SeqCst));
     // One lease for the whole run, held until the browser is closed.
-    let _lease = match account_lease(root, &f.account, timing).await {
+    let waited = unless_stopped(cancel, account_lease(root, &f.account, timing)).await;
+    let Some(lease) = waited.filter(|_| !stopped()) else {
+        ran.failed = Some((Some(1), RUN_STOPPED.to_string()));
+        return ran;
+    };
+    let _lease = match lease {
         Ok(l) => l,
         Err(why) => {
             let report = stopped_before_sign_in(&first, false, why);
@@ -438,6 +464,11 @@ async fn run_steps<B: Browsers>(
         }
     };
 
+    if stopped() {
+        ran.failed = Some((Some(1), RUN_STOPPED.to_string()));
+        browsers.close(d).await;
+        return ran;
+    }
     let session = open_session(&mut d, root, &first, timing, limit).await;
     run_template_steps(&mut d, root, org, project, f, timing, limit, retry_pauses, clock, cancel, &templates, &first, session, &mut ran)
         .await;
@@ -760,7 +791,7 @@ fn record_run(
     }
     if let Err(e) = test_made::record(root, &made) {
         applog::warn(format!("fixture {}: run {run_id}: what it made could not be recorded as test-made: {e}", f.id));
-        warnings.push("what this run made could not be recorded as test-made - see Settings, Logs".to_string());
+        warnings.push(NOT_RECORDED.to_string());
     }
 
     let (refused, templates) = (ran.refused, ran.templates);

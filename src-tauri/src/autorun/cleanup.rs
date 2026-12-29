@@ -524,6 +524,10 @@ async fn delete_grouped<B: Browsers, F: FnMut(CleanupProgress)>(
 /// writes them as it verifies each create).
 pub const EXPLORE_MADE: &str = "explore";
 
+/// TestMade.fixture of everything a run built for a case that needed it
+/// (`needs_build`). No fixture may take this id.
+pub const SETUP_MADE: &str = "saved-setup";
+
 /// Said when an undo is asked for with a session id that is not an explore
 /// session's.
 pub const NOT_A_SESSION: &str = "that is not an explore session, so nothing was deleted";

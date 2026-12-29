@@ -1,39 +1,51 @@
 //! Scripts that use fixtures: the design doc's section 2.
 //!
-//! A step's values may hold two kinds of placeholder:
+//! A step's values may hold three kinds of placeholder:
 //!
 //! - `{{fixture.<id>.<output>}}`: a shared draft, the fixture's current
 //!   output (its newest successful run), read when the case starts;
 //! - `{{setup.<output>}}`: the case's own draft, an output of the run of
-//!   the script's `setup` fixture, made fresh on every run of the case.
+//!   the script's `setup` fixture, made fresh on every run of the case;
+//! - `{{record.<setup>.<id|name>}}`: the record a saved setup's find rule
+//!   found, for a setup the script names in `needs_records`
+//!   (`needs_records::RecordValues`).
 //!
 //! Every save path checks the names (`check_saved`, by way of
 //! `nav::check_project_rules`). When a case starts - unattended,
 //! supervised, or replayed to a step - `prepare_case` runs after its
-//! preconditions and before its browser signs in: the shared fixtures'
-//! outputs, the setup's fixture run (in a browser of its own, closed and
-//! its lease released before it returns), then the values put into a COPY
-//! of the script. The saved script is never
+//! preconditions and before its browser signs in: a first build of any
+//! shared fixture that never ran (where the run may, `CaseData`), the shared
+//! fixtures' outputs, the setup's fixture run (each in a browser of its own,
+//! closed and its lease released before it returns, or in the kept browser),
+//! then the values put into a COPY of the script. The saved script is never
 //! changed. A case that cannot start is Blocked with one sentence, and
 //! nothing of it signs in.
 //!
 //! No sentence here carries a host, a query string or a secret: only
-//! fixture ids and names, output names and the runner's own sentences.
+//! fixture ids and names, output names, setup names and the runner's own
+//! sentences.
 
-use super::kept_browser::{close_kept, KeptBrowser};
+use super::case_start::{self, Built};
+use super::fixture_build::{self, run_before_case, BeforeCase, For};
+use super::kept_browser::KeptBrowser;
+use super::nav::module_key;
+use super::needs_build::{self, MakeWay, MayBuild};
+use super::needs_records::{Build, RecordValues, RunMemory};
+use super::preconditions::{PreconditionCheck, PreconditionDb};
 use super::replay::Browsers;
-use super::replay_to::signed_in_here_why;
-use crate::api_templates::here::{self, Here, HereFailure, TrySource};
+use crate::api_templates::here::Here;
 use super::{CaseScript, Setup, StepScript};
 use crate::api_templates::fixture::Fixture;
-use crate::api_templates::fixture_run::{self, no_such_fixture, run_fixture_for, run_fixture_in, Clock};
-use crate::api_templates::runner::{claim, API_TEMPLATE_BUSY, RETRY_PAUSES, RUN_LIMIT};
+use crate::api_templates::fixture_run::{self, no_such_fixture, Clock};
+use crate::api_templates::gate::StageDb;
+use crate::api_templates::runner::{API_TEMPLATE_BUSY, RETRY_PAUSES, RUN_LIMIT};
 use crate::api_templates::{exec, fixture_store, store as template_store, ApiTemplate};
 use crate::browser::timing::Timing;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 /// The Blocked sentence for a shared fixture with no successful run.
@@ -101,11 +113,29 @@ pub fn no_fixture_output(id: &str, output: &str) -> String {
     format!("{{{{fixture.{id}.{output}}}}}: there is no such fixture output")
 }
 
+/// The Blocked sentence for a step still holding a record placeholder: the
+/// setup's find rule gave no such value.
+pub fn no_record_value(setup: &str, field: &str) -> String {
+    format!("the record of setup \"{setup}\" gave no {field} - check its find rule")
+}
+
+/// Save-time: a record placeholder whose setup the script does not declare.
+pub fn record_not_declared(written: &str, setup: &str) -> String {
+    format!("{written}: add {setup} to needs_records, so the run looks for its record")
+}
+
+/// Save-time: a record placeholder asking for something a record does not give.
+pub fn record_field_unknown(written: &str) -> String {
+    format!("{written}: a record gives id or name")
+}
+
 /// One placeholder this module owns, by its parts.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Ref {
     Fixture { id: String, output: String },
     Setup { output: String },
+    /// `setup` and `field` as written, so the name can be put together again.
+    Record { setup: String, field: String },
 }
 
 /// The placeholder `name` (inside the braces, trimmed) as one of ours.
@@ -113,6 +143,11 @@ fn parse(name: &str) -> Option<Ref> {
     if let Some(rest) = name.strip_prefix("fixture.") {
         let (id, output) = rest.split_once('.').unwrap_or((rest, ""));
         return Some(Ref::Fixture { id: id.to_string(), output: output.to_string() });
+    }
+    if let Some(rest) = name.strip_prefix("record.") {
+        // At the LAST dot: a setup's name may hold one.
+        let (setup, field) = rest.rsplit_once('.').unwrap_or((rest, ""));
+        return Some(Ref::Record { setup: setup.to_string(), field: field.to_string() });
     }
     name.strip_prefix("setup.").map(|output| Ref::Setup { output: output.to_string() })
 }
@@ -147,14 +182,45 @@ fn refs(steps: &[StepScript]) -> Vec<Ref> {
         .collect()
 }
 
-/// Whether a script uses a fixture at all: a setup, or a placeholder.
+/// The setup of the first record placeholder in `steps`, if any.
+pub fn record_used(steps: &[StepScript]) -> Option<String> {
+    refs(steps).into_iter().find_map(|r| match r {
+        Ref::Record { setup, .. } => Some(setup.trim().to_string()),
+        _ => None,
+    })
+}
+
+/// The values `records` give for the record placeholders in `steps`, under
+/// each name as the step writes it: the setup is matched as `find_setup`
+/// matches it. A record with no such value gives nothing.
+fn record_vars(steps: &[StepScript], records: &RecordValues) -> BTreeMap<String, Value> {
+    refs(steps)
+        .into_iter()
+        .filter_map(|r| {
+            let Ref::Record { setup, field } = r else { return None };
+            let found = records.get(&setup)?;
+            let value = match field.trim() {
+                // An empty or NULL cell is no id.
+                "id" => found.id.as_deref().filter(|id| !id.trim().eq_ignore_ascii_case("NULL"))?,
+                "name" => found.name.as_str(),
+                _ => return None,
+            };
+            (!value.trim().is_empty())
+                .then(|| (format!("record.{setup}.{field}"), Value::String(value.to_string())))
+        })
+        .collect()
+}
+
+/// Whether a script uses a fixture or a record at all: a setup, or a
+/// placeholder.
 pub fn uses_fixtures(script: &CaseScript) -> bool {
     script.setup.is_some() || !refs(&script.steps).is_empty()
 }
 
 /// Every problem with one script's fixture names against the project's
-/// fixtures, one sentence each, in order: the setup first, then each
-/// placeholder. `Ok` is fit to save.
+/// fixtures, and with its record names against its own `needs_records`, one
+/// sentence each, in order: the setup first, then each placeholder. `Ok` is
+/// fit to save.
 pub fn check_saved(script: &CaseScript, fixtures: &[Fixture]) -> Result<(), Vec<String>> {
     let mut problems = Vec::new();
     let find = |id: &str| fixtures.iter().find(|f| f.id == id);
@@ -177,6 +243,18 @@ pub fn check_saved(script: &CaseScript, fixtures: &[Fixture]) -> Result<(), Vec<
                 Some(Some(f)) if !f.outputs.contains_key(&output) => problems.push(no_setup_output(&f.name, &output)),
                 Some(Some(_)) => {}
             },
+            Ref::Record { setup, field } => {
+                let written = match field.as_str() {
+                    "" => format!("{{{{record.{setup}}}}}"),
+                    field => format!("{{{{record.{setup}.{field}}}}}"),
+                };
+                if !matches!(field.trim(), "id" | "name") {
+                    problems.push(record_field_unknown(&written));
+                }
+                if !script.needs_records.iter().any(|n| module_key(&n.setup) == module_key(&setup)) {
+                    problems.push(record_not_declared(&written, setup.trim()));
+                }
+            }
         }
     }
     if problems.is_empty() {
@@ -261,9 +339,13 @@ fn holds_secret_placeholder(action: &serde_json::Map<String, Value>) -> bool {
     fields.iter().filter_map(|f| action.get(*f).and_then(Value::as_str)).any(secret_placeholder_in)
 }
 
-/// Does this text name one of our placeholders by a secret-looking name?
+/// Does this text name one of our placeholders by a secret-looking name? A
+/// record's never does: it gives only an id or a test-prefixed name, and the
+/// name in the placeholder is the setup's.
 fn secret_placeholder_in(v: &str) -> bool {
-    exec::placeholders(v).into_iter().any(|name| parse(&name).is_some() && super::capture_redact::secret_name(&name))
+    exec::placeholders(v).into_iter().any(|name| {
+        matches!(parse(&name), Some(Ref::Fixture { .. } | Ref::Setup { .. })) && super::capture_redact::secret_name(&name)
+    })
 }
 
 /// `steps` with every string value's placeholders that `vars` names filled
@@ -317,34 +399,42 @@ fn fixture_vars(fixtures: &BTreeMap<String, FixtureValues>) -> BTreeMap<String, 
 
 /// The Blocked sentence for the first of our placeholders still in
 /// `steps`, if any. `setup`: the sentence for a `{{setup.` left over;
-/// `None` before the setup has run, when only a `{{fixture.` counts.
+/// `None` before the setup has run, when a `{{setup.` does not count yet.
+/// `coming`: the shared fixtures about to be built, which do not count yet
+/// either.
 fn leftover(
     steps: &[StepScript],
     fixtures: &BTreeMap<String, FixtureValues>,
     setup: Option<fn(&str) -> String>,
+    coming: &BTreeSet<&str>,
 ) -> Option<String> {
     refs(steps).into_iter().find_map(|r| match r {
+        Ref::Fixture { id, .. } if coming.contains(id.as_str()) => None,
         Ref::Fixture { id, .. } => Some(not_built(fixtures.get(&id).map_or(id.as_str(), |f| f.name.as_str()))),
         Ref::Setup { output } => setup.map(|say| say(&output)),
+        Ref::Record { setup, field } => Some(no_record_value(setup.trim(), field.trim())),
     })
 }
 
 /// A copy of `script` with every `{{fixture.<id>.<output>}}` replaced by
-/// that fixture's current output and every `{{setup.<output>}}` by the
-/// setup run's, in every string value its steps carry. `Err` is the
-/// Blocked sentence for a placeholder left with no value: `not_built` for
-/// a fixture, `setup_gave_none` for the setup.
+/// that fixture's current output, every `{{setup.<output>}}` by the setup
+/// run's and every `{{record.<setup>.<field>}}` by what `records` holds for
+/// that setup, in every string value its steps carry. `Err` is the Blocked
+/// sentence for a placeholder left with no value: `not_built` for a
+/// fixture, `setup_gave_none` for the setup, `no_record_value` for a record.
 pub fn resolve(
     script: &CaseScript,
     fixtures: &BTreeMap<String, FixtureValues>,
     setup_outputs: &BTreeMap<String, Value>,
+    records: &RecordValues,
 ) -> Result<CaseScript, String> {
     let mut vars = fixture_vars(fixtures);
+    vars.extend(record_vars(&script.steps, records));
     for (output, v) in setup_outputs {
         vars.insert(format!("setup.{output}"), v.clone());
     }
     let steps = substitute_steps(&script.steps, &vars)?;
-    if let Some(why) = leftover(&steps, fixtures, Some(setup_gave_none)) {
+    if let Some(why) = leftover(&steps, fixtures, Some(setup_gave_none), &BTreeSet::new()) {
         return Err(why);
     }
     Ok(CaseScript { steps, ..script.clone() })
@@ -361,12 +451,17 @@ pub struct Current {
 /// sentence for a fixture that is not saved or does not read.
 pub fn current(root: &Path, org: &str, project: &str, setup: &Setup) -> Result<Current, String> {
     let fixture = fixture_store::load(root, org, project, &setup.fixture)?.ok_or_else(|| no_such_fixture(&setup.fixture))?;
+    Ok(with_templates(root, org, project, fixture))
+}
+
+/// `fixture` with its step templates as saved now.
+pub(super) fn with_templates(root: &Path, org: &str, project: &str, fixture: Fixture) -> Current {
     let templates: Vec<Option<ApiTemplate>> = fixture
         .steps
         .iter()
         .map(|s| template_store::load(root, org, project, &s.template).ok().flatten())
         .collect();
-    Ok(Current { fixture, templates })
+    Current { fixture, templates }
 }
 
 /// What a case start hands on: its script with every fixture value filled
@@ -375,47 +470,95 @@ pub fn current(root: &Path, org: &str, project: &str, setup: &Setup) -> Result<C
 pub struct Prepared {
     pub script: CaseScript,
     pub setup_outputs: BTreeMap<String, Value>,
+    /// The names of the shared fixtures this start built.
+    pub built: Vec<String>,
+    /// Those whose build may have left a record off the Clean up list.
+    pub not_listed: Vec<String>,
 }
 
-/// `prepare_case_within` with the template runner's own limits and
-/// nothing to do just before the setup runs.
+/// A start that was not prepared: the Blocked sentence, and the shared
+/// fixtures it had already built, so their names are not lost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotPrepared {
+    pub why: String,
+    pub built: Vec<String>,
+    /// Those whose build may have left a record off the Clean up list.
+    pub not_listed: Vec<String>,
+}
+
+/// `prepare_case_inside`'s answer as a start hands it on.
+fn prepared(
+    inside: Result<(CaseScript, BTreeMap<String, Value>), String>,
+    built: Vec<String>,
+    not_listed: Vec<String>,
+) -> Result<Prepared, NotPrepared> {
+    match inside {
+        Ok((script, setup_outputs)) => Ok(Prepared { script, setup_outputs, built, not_listed }),
+        Err(why) => Err(NotPrepared { why, built, not_listed }),
+    }
+}
+
+/// What a case's start has from the run around it.
+pub struct CaseData<'a> {
+    /// The records found or built for the case's `{{record...}}`.
+    pub records: &'a RecordValues,
+    /// What the run has built, or failed to.
+    pub memory: &'a RunMemory,
+    /// Whether this start may build a shared fixture that never ran.
+    pub may: MayBuild,
+}
+
+static NO_RECORDS: LazyLock<RecordValues> = LazyLock::new(RecordValues::default);
+static NOTHING_REMEMBERED: LazyLock<RunMemory> = LazyLock::new(RunMemory::default);
+
+impl CaseData<'static> {
+    /// For a start with no records and no run to remember a build: it
+    /// builds nothing.
+    pub fn none() -> Self {
+        CaseData { records: &NO_RECORDS, memory: &NOTHING_REMEMBERED, may: MayBuild::No("nothing is built here") }
+    }
+}
+
+/// `prepare_case_within` with the template runner's own limits and no
+/// watched browser to make way.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_case<B: Browsers>(
     browsers: &mut B,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-) -> Result<Prepared, String> {
-    prepare_case_hooked(browsers, root, org, project, script, timing, cancel, |_| std::future::ready(())).await
+) -> Result<Prepared, NotPrepared> {
+    let mut way = |_: String| std::future::ready(());
+    prepare_case_hooked(browsers, root, org, project, script, data, timing, cancel, &mut way).await
 }
 
 /// `prepare_case_within` with the template runner's own limits.
 #[allow(clippy::too_many_arguments)]
-pub async fn prepare_case_hooked<B: Browsers, H, Fut>(
+pub async fn prepare_case_hooked<B: Browsers>(
     browsers: &mut B,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-    before_run: H,
-) -> Result<Prepared, String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
+    way: &mut impl MakeWay,
+) -> Result<Prepared, NotPrepared> {
     prepare_case_within(
         browsers,
         root,
         org,
         project,
         script,
+        data,
         timing,
         cancel,
-        before_run,
+        way,
         RUN_LIMIT,
         &RETRY_PAUSES,
         Clock::now_local(),
@@ -426,19 +569,20 @@ where
 /// `prepare_case_within` for an unattended run's case, with the signed-in
 /// browser the case before kept (`kept`, see `kept_browser`) given in:
 ///
-/// - a setup whose fixture runs as the kept browser's account runs IN that
-///   browser, under the lease the kept browser already holds and with no
-///   sign-in; the one-at-a-time template slot is taken as for any setup.
-///   Passing, the browser stays kept for the case; failing, it is closed;
-/// - a setup of another account closes the kept browser first and runs in
+/// - a fixture (the case's setup, or a shared one being built) that runs as
+///   the kept browser's account runs IN that browser, under the lease the
+///   kept browser already holds and with no sign-in; the one-at-a-time
+///   template slot is taken as for any of them. Passing, the browser stays
+///   kept for the case; failing, it is closed;
+/// - a fixture of another account closes the kept browser first and runs in
 ///   a browser of its own, as `prepare_case` does;
 /// - a kept browser that no longer stands signed in is closed, and the
-///   setup runs in its own;
-/// - a case with no setup (or none that runs) leaves `kept` as it is. Only
-///   a case Blocked IN the browser (its setup failed there) counts as
-///   "Blocked before": that closes it. A case blocked before it touched the
-///   browser (a fixture not saved, one not built, the template slot busy, a
-///   refused run) leaves it kept for the next case.
+///   fixture runs in its own;
+/// - a case that runs no fixture leaves `kept` as it is. Only a case Blocked
+///   IN the browser (its fixture failed there) counts as "Blocked before":
+///   that closes it. A case blocked before it touched the browser (a fixture
+///   not saved, one not built, the template slot busy, a refused run) leaves
+///   it kept for the next case.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_case_kept<B: Browsers>(
     browsers: &mut B,
@@ -447,120 +591,105 @@ pub async fn prepare_case_kept<B: Browsers>(
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-) -> Result<Prepared, String> {
-    prepare_case_inside(
+) -> Result<Prepared, NotPrepared> {
+    let mut way = |_: String| std::future::ready(());
+    let (mut built, mut not_listed) = (Vec::new(), Vec::new());
+    let inside = prepare_case_inside(
         browsers,
         Some(kept),
         root,
         org,
         project,
         script,
+        data,
         timing,
         cancel,
-        |_| std::future::ready(()),
+        &mut way,
         RUN_LIMIT,
         &RETRY_PAUSES,
         Clock::now_local(),
+        &mut built,
+        &mut not_listed,
     )
-    .await
+    .await;
+    prepared(inside, built, not_listed)
 }
 
 /// `prepare_case_inside` with no kept browser.
 #[allow(clippy::too_many_arguments)]
-pub async fn prepare_case_within<B: Browsers, H, Fut>(
+pub async fn prepare_case_within<B: Browsers>(
     browsers: &mut B,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-    before_run: H,
+    way: &mut impl MakeWay,
     limit: Duration,
     retry_pauses: &[Duration],
     clock: Clock,
-) -> Result<Prepared, String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
-    prepare_case_inside(browsers, None, root, org, project, script, timing, cancel, before_run, limit, retry_pauses, clock).await
-}
-
-/// Whether the setup of `account` may run in the kept browser: it is kept
-/// for that account and still stands signed in as it. Any other kept
-/// browser is closed here (never two signed-in browsers), so the setup runs
-/// in one of its own.
-async fn kept_serves<B: Browsers>(
-    browsers: &mut B,
-    kept: &mut Option<KeptBrowser<B::D>>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    account: &str,
-    timing: &Timing,
-) -> bool {
-    let Some(k) = kept.as_mut() else { return false };
-    if k.ended.account.as_deref() != Some(account) {
-        close_kept(browsers, kept).await;
-        return false;
-    }
-    let checked =
-        signed_in_here_why(&mut k.driver, root, org, project, account, &Some(account.to_string()), &k.lease, timing).await;
-    match checked {
-        Ok(()) => true,
-        Err(why) => {
-            crate::applog::info(format!("the browser the case before kept is not used for a setup: {}", why.reason()));
-            close_kept(browsers, kept).await;
-            false
-        }
-    }
+) -> Result<Prepared, NotPrepared> {
+    let (mut built, mut not_listed) = (Vec::new(), Vec::new());
+    let inside = prepare_case_inside(
+        browsers, None, root, org, project, script, data, timing, cancel, way, limit, retry_pauses, clock, &mut built,
+        &mut not_listed,
+    )
+    .await;
+    prepared(inside, built, not_listed)
 }
 
 /// Everything a case needs from fixtures before it signs in, in order:
 ///
 /// 1. its setup's fixture as saved now: one that is not saved is
 ///    `setup_failed`, and nothing opens;
-/// 2. its shared fixtures' current outputs: one never built is
-///    `not_built`, and nothing opens;
-/// 3. its setup's fixture run, in a browser from `browsers` holding the
-///    one-at-a-time template slot: what it makes is recorded as test-made
-///    with this case's id, and its browser is closed and its lease
-///    released before this returns. A failed run is `setup_failed`, and
+/// 2. its shared fixtures' current outputs: one that is not saved, or that
+///    this start may not build (`data.may`, a test environment, a script
+///    that may save) and never ran, is `not_built`, and nothing opens. So is
+///    a record a step names that `data.records` does not hold, one an earlier
+///    case of the run failed to build, and a case awaiting a ruling;
+/// 3. a first build of each shared fixture that never ran, once per run
+///    (`run_before_case`), then the values are read again. None of it when
+///    the case's own setup would be refused. A failed build is `not_built`
+///    with why, and is remembered once it reached the application
+///    (`fixture_build::build_shared`);
+/// 4. its setup's fixture run (`run_before_case`): what it makes is recorded
+///    as test-made with this case's id. A failed run is `setup_failed`, and
 ///    one `cancel` stopped between its steps is
 ///    `setup failed: the run was stopped`;
-/// 4. the values into a copy of the script (`resolve`).
+/// 5. the values into a copy of the script (`resolve`).
 ///
-/// `before_run` is called with the fixture's account once every check that
-/// can still Block has passed (the setup's fixture, the shared fixtures, the
-/// one-at-a-time slot and the run's own checks before it signs in), just
-/// before the setup's browser opens: where a supervised browser makes way
-/// (`make_way`). It is never called for a case that will not run its setup.
+/// A fixture's browser is closed and its lease released before this returns,
+/// unless it is the kept one. `way` is given a fixture's account once every
+/// check that can still Block has passed, just before that fixture's browser
+/// opens: where a supervised browser makes way (`make_way`). It is never
+/// called for a fixture that will not run.
 ///
 /// A script that uses no fixture comes back as it is, and nothing is read.
 #[allow(clippy::too_many_arguments)]
-async fn prepare_case_inside<B: Browsers, H, Fut>(
+async fn prepare_case_inside<B: Browsers>(
     browsers: &mut B,
     mut kept: Option<&mut Option<KeptBrowser<B::D>>>,
     root: &Path,
     org: &str,
     project: &str,
     script: &CaseScript,
+    data: &CaseData<'_>,
     timing: &Timing,
     cancel: &AtomicBool,
-    before_run: H,
+    way: &mut impl MakeWay,
     limit: Duration,
     retry_pauses: &[Duration],
     clock: Clock,
-) -> Result<Prepared, String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
+    built: &mut Vec<String>,
+    not_listed: &mut Vec<String>,
+) -> Result<(CaseScript, BTreeMap<String, Value>), String> {
     if !uses_fixtures(script) {
-        return Ok(Prepared { script: script.clone(), setup_outputs: BTreeMap::new() });
+        return Ok((script.clone(), BTreeMap::new()));
     }
     let id = script.case_id;
 
@@ -569,111 +698,95 @@ where
         Some(s) => Some(current(root, org, project, s).map_err(|why| setup_failed(&why))?),
     };
 
-    let fixtures = fixture_values(root, org, project, &script.steps);
-    let shared = substitute_steps(&script.steps, &fixture_vars(&fixtures))?;
-    if let Some(why) = leftover(&shared, &fixtures, None) {
-        return Err(why);
+    let mut fixtures = fixture_values(root, org, project, &script.steps);
+    let may_build = data.may == MayBuild::Yes && !script.no_save && fixture_build::on_a_test_environment(root);
+    let to_build =
+        if may_build { fixture_build::never_built(root, org, project, &fixtures)? } else { Vec::new() };
+    let coming: BTreeSet<&str> = to_build.iter().map(|now| now.fixture.id.as_str()).collect();
+    // Before the setup has run: what would Block the case already.
+    let blocked_already = |fixtures: &BTreeMap<String, FixtureValues>, coming: &BTreeSet<&str>| {
+        // One this run built whose values are not there was not "never built".
+        let unread = fixtures
+            .iter()
+            .find(|(id, f)| f.outputs.is_none() && data.memory.fixture_build_of(id) == Some(Build::Built));
+        if let Some((_, f)) = unread {
+            return Err(fixture_build::built_unread(&f.name));
+        }
+        let mut known = fixture_vars(fixtures);
+        known.extend(record_vars(&script.steps, data.records));
+        let shared = substitute_steps(&script.steps, &known)?;
+        leftover(&shared, fixtures, None, coming).map_or(Ok(()), Err)
+    };
+    blocked_already(&fixtures, &coming)?;
+
+    // Nothing is built for a case whose own setup would be refused: it is
+    // Blocked with that refusal below.
+    if !to_build.is_empty()
+        && setup.as_ref().is_none_or(|now| {
+            fixture_run::ready_to_run(root, org, project, &now.fixture, Some(&now.templates)).is_ok()
+        })
+    {
+        fixture_build::build_shared(
+            browsers,
+            kept.as_deref_mut(),
+            root,
+            org,
+            project,
+            &to_build,
+            id,
+            data.memory,
+            timing,
+            cancel,
+            way,
+            limit,
+            retry_pauses,
+            clock,
+            built,
+            not_listed,
+        )
+        .await?;
+        fixtures = fixture_values(root, org, project, &script.steps);
+        blocked_already(&fixtures, &BTreeSet::new())?;
     }
 
     let mut setup_outputs = BTreeMap::new();
-    if let Some(now) = setup {
-        let Some(_claim) = claim() else {
-            return Err(setup_failed(API_TEMPLATE_BUSY));
-        };
-        // The templates read with the fixture, never read again: what runs
-        // is exactly what was checked.
-        let f = &now.fixture;
-        let state = here::load_state(root, org, project);
-        let before = here::fixture_here(&state, f, &|id| now.templates.iter().flatten().find(|t| t.id == id).cloned());
-        if let Err(refused) = fixture_run::ready_to_run(root, org, project, f, Some(&now.templates)) {
-            if refused.counts {
-                let failure = HereFailure { at: crate::applog::stamp(), step: None, detail: Some(refused.why.clone()), reason: None };
-                here::note_fixture_run(root, org, project, f, &refused.templates, false, Some(failure), TrySource::Plain);
-            }
-            return Err(setup_blocked(&before, &refused.why));
-        }
-        if cancel.load(Ordering::SeqCst) {
-            return Err(setup_failed(fixture_run::RUN_STOPPED));
-        }
-        // The kept browser, when it is the setup's own account and still
-        // signed in; otherwise it is closed here and the setup opens its own.
-        let in_kept = match kept.as_deref_mut() {
-            Some(slot) => kept_serves(browsers, slot, root, org, project, &f.account, timing).await,
-            None => false,
-        };
-        let report = match kept.as_deref_mut().and_then(|slot| slot.as_mut()).filter(|_| in_kept) {
-            // The lease the kept browser holds is the account's: none is
-            // taken again, and nothing signs in.
-            Some(k) => {
-                Box::pin(run_fixture_in(
-                    &mut k.driver,
-                    root,
-                    org,
-                    project,
-                    f,
-                    timing,
-                    limit,
-                    retry_pauses,
-                    clock,
-                    Some(id),
-                    Some(&now.templates),
-                    Some(cancel),
-                    TrySource::Plain,
-                ))
-                .await
-            }
-            None => {
-                before_run(f.account.clone()).await;
-                Box::pin(run_fixture_for(
-                    browsers,
-                    root,
-                    org,
-                    project,
-                    f,
-                    timing,
-                    limit,
-                    retry_pauses,
-                    clock,
-                    Some(id),
-                    Some(&now.templates),
-                    Some(cancel),
-                    TrySource::Plain,
-                ))
-                .await
-            }
-        };
-        if in_kept && !report.ok {
-            // A browser a setup failed in is not kept for the case.
-            if let Some(slot) = kept.as_deref_mut() {
-                close_kept(browsers, slot).await;
-            }
-        }
-        if in_kept && report.ok {
-            // The setup's pages may have re-issued the sign-in's session
-            // cookie: the print is taken again under the same guard a case's
-            // steps use, so the case's own check of the browser finds it the
-            // same. One that cannot be taken again keeps the old print, and
-            // the case's check then opens a fresh browser.
-            if let Some(k) = kept.as_deref_mut().and_then(|slot| slot.as_mut()) {
-                if let Ok(recipe) = super::recipe::load_effective_recipe(root, org, project) {
-                    let _ = super::replay_to::retake_if_same_sign_in(&mut k.driver, &recipe, &f.account, &mut k.lease, timing, id, "the setup").await;
+    if let Some(now) = &setup {
+        let ran = Box::pin(run_before_case(
+            browsers,
+            kept.as_deref_mut(),
+            root,
+            org,
+            project,
+            now,
+            id,
+            For::Setup,
+            timing,
+            cancel,
+            way,
+            limit,
+            retry_pauses,
+            clock,
+        ))
+        .await;
+        match ran {
+            BeforeCase::Busy => return Err(setup_failed(API_TEMPLATE_BUSY)),
+            BeforeCase::Refused { before, why } => return Err(setup_blocked(&before, &why)),
+            BeforeCase::Stopped => return Err(setup_failed(fixture_run::RUN_STOPPED)),
+            BeforeCase::Ran { before, report } if !report.ok => {
+                if report.failed.as_deref() == Some(fixture_run::RUN_STOPPED) {
+                    return Err(setup_failed(&report.message()));
                 }
+                return Err(setup_blocked(&before, &report.message()));
             }
+            BeforeCase::Ran { report, .. } => setup_outputs = report.outputs,
+            // Looked for only on a shared build.
+            BeforeCase::BuiltElsewhere | BeforeCase::NotATestEnvironment => {}
         }
-        if !report.ok {
-            crate::applog::info(format!("case {id}: setup fixture {} failed, {} made", f.id, report.made.len()));
-            if report.failed.as_deref() == Some(fixture_run::RUN_STOPPED) {
-                return Err(setup_failed(&report.message()));
-            }
-            return Err(setup_blocked(&before, &report.message()));
-        }
-        crate::applog::info(format!("case {id}: setup fixture {} ran, {} made", f.id, report.made.len()));
-        setup_outputs = report.outputs;
     }
 
-    let resolved = resolve(script, &fixtures, &setup_outputs)?;
+    let resolved = resolve(script, &fixtures, &setup_outputs, data.records)?;
     check_filled_inputs(root, org, project, script.area_name(), &script.steps, &[], &script.steps, &resolved.steps)?;
-    Ok(Prepared { script: resolved, setup_outputs })
+    Ok((resolved, setup_outputs))
 }
 
 /// The run-time half of the seen check for every locator that held a data
@@ -713,18 +826,20 @@ fn check_filled_inputs(
 }
 
 /// Keeps what case `case_id`'s setup gave at its supervised start (or its
-/// replay to a step), replacing what an earlier start gave, for the steps
+/// replay to a step), and the records found or built for it then, replacing
+/// what an earlier start gave, for the steps
 /// a person then runs one at a time. Memory only, in the cache's session
 /// tier: signing in as someone else clears it, and the case is started
 /// again.
-pub fn remember(case_id: i32, outputs: BTreeMap<String, Value>) {
+pub fn remember(case_id: i32, outputs: BTreeMap<String, Value>, records: RecordValues) {
     crate::cache::session_put(&crate::cache::keys::setup_outputs(case_id), outputs);
+    crate::cache::session_put(&crate::cache::keys::setup_records(case_id), records);
 }
 
-/// Lets go of what case `case_id`'s setup gave at an earlier supervised
-/// start: a start that ends Blocked or in an error leaves nothing stale.
+/// Lets go of what case `case_id`'s setup gave, and of its records, at an
+/// earlier supervised start: a start that ends Blocked or in an error leaves nothing stale.
 pub fn forget(case_id: i32) {
-    remember(case_id, BTreeMap::new());
+    remember(case_id, BTreeMap::new(), RecordValues::default());
 }
 
 /// What case `case_id`'s setup gave at its last supervised start, if it is
@@ -752,7 +867,7 @@ pub fn resolve_step_in(root: &Path, org: &str, project: &str, slot: u16, case_id
         step.clone()
     } else {
         let (steps, fixtures) = fill_supervised(root, org, project, case_id, one)?;
-        if let Some(why) = leftover(&steps, &fixtures, Some(start_again)) {
+        if let Some(why) = leftover(&steps, &fixtures, Some(start_again), &BTreeSet::new()) {
             return Err(why);
         }
         steps.into_iter().next().unwrap_or_else(|| step.clone())
@@ -772,8 +887,14 @@ pub fn resolve_step_in(root: &Path, org: &str, project: &str, slot: u16, case_id
     Ok(filled)
 }
 
+/// The records case `case_id`'s last supervised start found or built, if
+/// they are still kept.
+fn remembered_records(case_id: i32) -> Option<RecordValues> {
+    crate::cache::session_fresh(&crate::cache::keys::setup_records(case_id), crate::cache::keys::SETUP_OUTPUTS_TTL)
+}
+
 /// `steps` with shared fixtures' current outputs and what case `case_id`'s
-/// setup gave at its supervised start (`remember`) put in, and the
+/// setup gave, and its records, at its supervised start (`remember`) put in, and the
 /// fixtures they name. A value still missing is left as written.
 fn fill_supervised(
     root: &Path,
@@ -784,6 +905,9 @@ fn fill_supervised(
 ) -> Result<(Vec<StepScript>, BTreeMap<String, FixtureValues>), String> {
     let fixtures = fixture_values(root, org, project, steps);
     let mut vars = fixture_vars(&fixtures);
+    if let Some(records) = remembered_records(case_id) {
+        vars.extend(record_vars(steps, &records));
+    }
     if let Some(given) = remembered(case_id) {
         for (output, v) in given {
             vars.insert(format!("setup.{output}"), v.clone());
@@ -854,13 +978,13 @@ pub fn view(root: &Path, org: &str, project: &str, script: &CaseScript) -> Resul
     }))
 }
 
-/// Before a supervised setup signs in as `key`: when the supervised browser
+/// Before a supervised start's fixture run signs in as `key`: when the supervised browser
 /// is signed in as that account, its session is ended (the
-/// `expire_session` action) and its lease let go, so the setup can sign in
-/// as it. PeoplesHR keeps one session per user, so the setup's sign-in
+/// `expire_session` action) and its lease let go, so the run can sign in
+/// as it. PeoplesHR keeps one session per user, so that sign-in
 /// would end it anyway. The case's own sign-in follows as usual. A browser
-/// signed in as another account is left alone. Called only from
-/// `prepare_case`'s `before_run`, once the setup will run.
+/// signed in as another account is left alone. Called only as a start's
+/// `MakeWay`, once the fixture (a setup, or a shared build) will run.
 pub async fn make_way<D: crate::browser::cdp::Driver>(
     d: &mut D,
     account: &mut Option<String>,
@@ -874,72 +998,105 @@ pub async fn make_way<D: crate::browser::cdp::Driver>(
     let ended = crate::browser::actions::execute_with(d, &crate::browser::actions::Action::ExpireSession, timing).await;
     if !ended.ok {
         crate::applog::info(format!(
-            "the Auto Test browser's session as {key} could not be ended before a setup; its lease is let go all the same"
+            "the Auto Test browser's session as {key} could not be ended before a fixture run; its lease is let go all the same"
         ));
     }
     *account = None;
     lease.let_go();
-    crate::applog::info(format!("the Auto Test browser let go of {key} for a setup"));
+    crate::applog::info(format!("the Auto Test browser let go of {key} for a fixture run"));
 }
 
-/// The stop for a supervised start's setup: set by Close (`stop`), heard
-/// between the setup's template steps. Each start clears it.
-pub static CANCEL: AtomicBool = AtomicBool::new(false);
-
-/// Ask a supervised start's setup that is running, if any, to stop.
+/// Ask a supervised start that is preparing, if any, to stop: set by Close
+/// and Release, heard between template steps and during a build.
 pub fn stop() {
-    CANCEL.store(true, Ordering::SeqCst);
+    case_start::stop_preparing();
 }
 
-/// The supervised start's part: case `case_id`'s fixtures prepared as an
-/// unattended case's are, with what its setup gave kept for its steps
-/// (`remember`); what an earlier start gave is let go first (`forget`).
-/// `before_run` is `prepare_case`'s: where the supervised browser makes
-/// way (`make_way`), only once the setup will run. Close stops it between
-/// template steps (`stop`). `Some` is the Blocked sentence. A case with no
-/// script has nothing to prepare.
+/// The supervised start's part: case `case_id`'s preconditions checked, its
+/// missing records built (`needs_build::ready_case`) and its fixtures
+/// prepared, as an unattended case's are. What its setup gave and its records
+/// are kept for its steps (`remember`); what an earlier start gave is let go
+/// first (`forget`). `db` gives the place preconditions are asked, looked at
+/// only when the script has some, or needed records. `way` is where the
+/// supervised browser makes way (`make_way`), only once a build or a fixture
+/// will run. `cancel` is this start's own stop (`case_start::Preparing`): a
+/// stopped start answers `stopped`, never `blocked`. A case with no script
+/// has nothing to prepare.
 #[allow(clippy::too_many_arguments)]
-pub async fn check_supervised<B: Browsers, H, Fut>(
+pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
     browsers: &mut B,
+    db: impl FnOnce() -> PreconditionDb<D>,
     root: &Path,
     org: &str,
     project: &str,
     case_id: i32,
     timing: &Timing,
-    before_run: H,
+    cancel: &AtomicBool,
+    way: &mut W,
     limit: Duration,
     retry_pauses: &[Duration],
-) -> Option<String>
-where
-    H: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = ()>,
-{
+) -> PreconditionCheck {
     forget(case_id);
-    CANCEL.store(false, Ordering::SeqCst);
     let script = match super::store::load_script(root, case_id) {
         Ok(Some(s)) => s,
-        Ok(None) => return None,
-        Err(why) => return Some(why),
+        Ok(None) => return PreconditionCheck::default(),
+        Err(why) => return PreconditionCheck { blocked: Some(why), ..Default::default() },
     };
-    let prepared = prepare_case_within(
-        browsers,
-        root,
-        org,
-        project,
-        &script,
-        timing,
-        &CANCEL,
-        before_run,
-        limit,
-        retry_pauses,
-        Clock::now_local(),
-    )
-    .await;
-    match prepared {
-        Ok(prepared) => {
-            remember(case_id, prepared.setup_outputs);
-            None
-        }
-        Err(why) => Some(why),
+    let memory = RunMemory::default();
+    let may = case_start::may_build(&script, false);
+    let mut built = Built::default();
+    let mut check = PreconditionCheck::default();
+    let mut records = RecordValues::default();
+    if !script.preconditions.is_empty() || !script.needs_records.is_empty() {
+        let db = db();
+        let run = format!("start-{case_id}");
+        // Boxed: a build holds the sign-in and the step runner.
+        let ready = Box::pin(needs_build::ready_case(
+            browsers, None, &db, root, org, project, &script, None, &run, may, &memory, timing, cancel, way,
+        ))
+        .await;
+        built.add_records(&ready.check.built);
+        built.add_not_listed(&ready.check.not_listed);
+        check = ready.check;
+        records = ready.records;
     }
+    if check.blocked.is_none() {
+        let data = CaseData { records: &records, memory: &memory, may };
+        let prepared = prepare_case_within(
+            browsers,
+            root,
+            org,
+            project,
+            &script,
+            &data,
+            timing,
+            cancel,
+            way,
+            limit,
+            retry_pauses,
+            Clock::now_local(),
+        )
+        .await;
+        match prepared {
+            Ok(prepared) => {
+                built.add_fixtures(&prepared.built);
+                built.add_not_listed(&prepared.not_listed);
+                remember(case_id, prepared.setup_outputs, records);
+            }
+            Err(not) => {
+                built.add_fixtures(&not.built);
+                built.add_not_listed(&not.not_listed);
+                check.blocked = Some(not.why);
+            }
+        }
+    }
+    if cancel.load(Ordering::SeqCst) {
+        // A stop is nobody's failure: the case is not Blocked, and nothing
+        // of it is kept.
+        forget(case_id);
+        check = PreconditionCheck { stopped: true, ..Default::default() };
+    }
+    check.built = built.names();
+    check.not_listed = built.not_listed();
+    check
 }

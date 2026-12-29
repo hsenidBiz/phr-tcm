@@ -294,8 +294,8 @@ for an error the case is about.
 
 Some cases rely on a record built beforehand: a performance cycle set up
 and published, a leave type with its rules. Add a precondition whenever a
-script relies on such a record, so a run where the record is missing says
-so before step 1 instead of failing halfway with a locator that was never
+script relies on such a record and no setup can find it (see "Where a case's data
+comes from" below), so a run where the record is missing says so before step 1 instead of failing halfway with a locator that was never
 wrong:
 
     { "case_id": 502, "title": "...", "preconditions": [
@@ -321,7 +321,7 @@ precondition's stage check on the active environment's database, so it
 needs a database chosen. When every stage is done the case runs.
 Otherwise it is Blocked before step 1, and never signs in, with one of:
 
-    precondition not met: Publish for 274 (Performance cycle wizard) - the case opens a published cycle
+    precondition not met: Publish for 274 (Performance cycle wizard) - the case opens a published cycle. A new record gets a new id, so this value cannot be built: give the script a setup
     precondition could not be checked: the check for Publish could not be run - see the activity folder in Settings, Logs
     preconditions need a database chosen on the AI Bridge tab
 
@@ -344,21 +344,41 @@ sentence per problem, counting preconditions from 1:
 A save also notes a script that names a test record and declares no
 precondition, in a `case N: note: ...` line. It never refuses the save.
 
-**Kept records.** A record the case relies on that earlier work left in place
-(a rating scale, a competency tree) and the case does not make is declared in
-`needs_records`, each entry a saved setup whose database find rule looks for it:
+**Where a case's data comes from.**
+
+- Data the case uses up (it edits, submits or deletes it) comes from the
+  script's own `setup` (see "Drafts a case needs").
+- A record it only reads is declared in `needs_records`, and its steps use
+  `{{record.<setup>.id}}` or `{{record.<setup>.name}}`, never a name typed in.
+- The run looks first and builds only what is missing, on a test environment.
+- Every input of such a setup is `unique`, or a run cannot build it.
+- A fixed `preconditions` value is the last choice: it cannot be built.
+
+**Kept records.** A record the case only reads that earlier work left in place
+(a rating scale, a competency tree) is declared in `needs_records`, each
+entry a saved setup whose database find rule looks for it:
 
     "needs_records": [ { "setup": "Rating scale", "why": "the AUTOTEST rating scale" } ]
 
 Before the case signs in, the run asks each setup's find rule on the active
-environment's database (read only). A record that is not there makes the case
-Blocked, not failed halfway:
+environment's database (read only). A missing record is then built, once per
+run: a browser of its own signs in as the setup's account (the case's own
+when the setup names none), runs the setup's actions, and the find rule is
+asked again. What it builds is on the Clean up list, and the case says what
+was built. Nothing is built on an environment not marked as a test
+environment, or for a case that must not save (`no_save`). A record that is
+not there and is not built makes the case Blocked, not failed halfway:
 
-    the case needs the AUTOTEST rating scale (setup "Rating scale"), which is not there - run_setup Rating scale builds it
+    the case needs the AUTOTEST rating scale (setup "Rating scale"), which is not there - run_setup Rating scale builds it; it is built only on an environment marked as a test environment
 
-While the Database Access module is off nothing is asked and the case goes on,
-saying `records not checked: database read access is off`. A save refuses
-a setup that is not saved, or has no database find rule; a script that relies on
+A build that fails Blocks every case that needs it, with why. Once it has
+reached the application it is not tried again in that run.
+
+While the Database Access module is off nothing is asked or built and the case
+goes on, saying `records not checked: database read access is off`; a case
+whose steps use `{{record...}}` is Blocked, as there is no value to put in.
+A save refuses a setup that is not saved, or has no database find rule, and a
+`{{record...}}` whose setup is not in `needs_records`; a script that relies on
 a record and declares neither this nor a precondition only gets a note.
 A repair keeps every saved `needs_records` entry as it is (it may add new ones); a person changes or removes one in the app.
 

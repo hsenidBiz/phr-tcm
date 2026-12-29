@@ -1047,7 +1047,7 @@ fn a_component_given_a_secret_input_stays_hidden_once_expanded() {
         sensitive: false,
     }]);
     sc.setup = Some(serde_json::from_value(json!({ "fixture": "own" })).unwrap());
-    let resolved = resolve(&sc, &BTreeMap::new(), &[("password".to_string(), json!("S3cret-pw"))].into()).unwrap();
+    let resolved = resolve(&sc, &BTreeMap::new(), &[("password".to_string(), json!("S3cret-pw"))].into(), &Default::default()).unwrap();
     let (out, _) = expand_actions(&file, &resolved.steps[0].actions).unwrap();
     assert!(matches!(&out[0], Action::Fill { value, sensitive: true, .. } if value == "S3cret-pw"), "{:?}", out[0]);
     assert_eq!(Say::of(&out[0]).label, TYPE_HIDDEN);
@@ -1086,9 +1086,30 @@ fn a_secret_input_is_hidden_in_a_repeat_while_visible_as_well() {
         sensitive: false,
     }]);
     sc.setup = Some(serde_json::from_value(json!({ "fixture": "own" })).unwrap());
-    let resolved = resolve(&sc, &BTreeMap::new(), &[("api_token".to_string(), json!("tok-123"))].into()).unwrap();
+    let resolved = resolve(&sc, &BTreeMap::new(), &[("api_token".to_string(), json!("tok-123"))].into(), &Default::default()).unwrap();
     let (out, _) = expand_actions(&file, &resolved.steps[0].actions).unwrap();
     let Action::RepeatWhileVisible { then, .. } = &out[0] else { panic!("{:?}", out[0]) };
     assert!(matches!(&then[0], Action::Fill { value, sensitive: true, .. } if value == "tok-123"), "{:?}", then[0]);
     assert_eq!(Say::of(&then[0]).label, TYPE_HIDDEN);
+}
+
+/// A record placeholder names its setup, spaces and all: given to a
+/// component whose SQL takes the input, it stays bare for the run to bind.
+#[test]
+fn a_record_given_to_a_components_sql_is_left_for_the_run_to_quote() {
+    use v2_lib::autorun::components::{expand_actions, ComponentFile};
+    let c = made(
+        "Check it",
+        json!([{ "name": "id", "kind": "text", "description": "" }]),
+        json!([{ "kind": "expect_database", "sql": "SELECT 1 FROM dbo.Scale WHERE Id = {{id}}", "exists": true }]),
+    );
+    let file = ComponentFile { components: vec![c] };
+    let sc = script(1, vec![Action::UseComponent {
+        component: "Check it".into(),
+        inputs: given(json!({ "id": "{{record.Rating scale v1.2.id}}" })),
+        sensitive: false,
+    }]);
+    let (out, _) = expand_actions(&file, &sc.steps[0].actions).unwrap();
+    let Action::ExpectDatabase { sql, .. } = &out[0] else { panic!("{:?}", out[0]) };
+    assert_eq!(sql, "SELECT 1 FROM dbo.Scale WHERE Id = {{record.Rating scale v1.2.id}}");
 }

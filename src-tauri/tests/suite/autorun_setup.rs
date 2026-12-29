@@ -9,6 +9,7 @@
 
 use crate::api_templates_runner::{answer, rig, App, Rig, ORG, PAGE, PROJECT, QUICK_PAUSES};
 use crate::common::{self, account, quick, ScriptedDriver};
+use v2_lib::autorun::kept_browser::{Ended, KeptBrowser};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -23,19 +24,31 @@ use v2_lib::autorun::accounts::{save_accounts, Account};
 use v2_lib::autorun::edits::{check_edits, SETUP_KEPT};
 use v2_lib::autorun::lease::{self, Held};
 use v2_lib::autorun::nav::{check_project_rules, save_nav, ModulePath, NavFile};
+use v2_lib::autorun::needs_records::RecordValues;
+use v2_lib::autorun::setup_find::FoundRecord;
 use v2_lib::autorun::preconditions::{NoDb, PreconditionDb};
 use v2_lib::autorun::replay::{run_cases, Browsers, CaseToRun};
 use v2_lib::autorun::replay_to::{replay_to_checked, ReplayEnd, ReplayRequest, ReplayState};
 use v2_lib::autorun::setup::{
-    self, check_saved, not_built, prepare_case, prepare_case_within, resolve, FixtureValues, NOT_WORKED_HERE,
+    self, check_saved, not_built, prepare_case, prepare_case_kept, prepare_case_within, resolve, CaseData, FixtureValues, Prepared,
+    NOT_WORKED_HERE,
 };
-use v2_lib::autorun::{store, test_made, CaseScript, LocalRun, Setup};
+use v2_lib::autorun::needs_build::{MakeWay, MayBuild, STOPPED};
+use v2_lib::autorun::needs_records::RunMemory;
+use v2_lib::api_templates::runner::{claim, API_TEMPLATE_BUSY};
+use v2_lib::autorun::{store, test_made, CaseScript, LocalRun, NeededRecord, Setup};
+use v2_lib::browser::actions::Action;
 use v2_lib::browser::cdp::{CdpError, Driver, Event};
 
 const CLOCK: Clock = Clock { year: 2026, month: 10, day: 6, hour: 14, minute: 30, second: 0 };
 const ACCOUNT: &str = "setupper";
 /// A stop nobody asks for.
 static NO_STOP: AtomicBool = AtomicBool::new(false);
+
+/// A start with no watched browser to make way.
+fn nothing_to_make_way(_: String) -> std::future::Ready<()> {
+    std::future::ready(())
+}
 
 fn proven(mut t: ApiTemplate) -> ApiTemplate {
     t.proven = Some(Proven {
@@ -215,7 +228,7 @@ fn fixture_and_setup_values_are_put_into_a_copy() {
         "shared".to_string(),
         FixtureValues { name: "Shared".into(), outputs: Some([("cycle_id".to_string(), json!(100))].into()) },
     )]);
-    let out = resolve(&sc, &fixtures, &[("cycle_id".to_string(), json!(274))].into()).unwrap();
+    let out = resolve(&sc, &fixtures, &[("cycle_id".to_string(), json!(274))].into(), &Default::default()).unwrap();
     let text = serde_json::to_string(&out.steps).unwrap();
     assert!(text.contains("/hr/cycle/100"), "{text}");
     assert!(text.contains("draft 274"), "{text}");
@@ -230,7 +243,7 @@ fn a_fixture_never_built_blocks_with_the_sentence() {
     let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}")] }]));
     let fixtures = BTreeMap::from([("shared".to_string(), FixtureValues { name: "Shared draft".into(), outputs: None })]);
     assert_eq!(
-        resolve(&sc, &fixtures, &BTreeMap::new()),
+        resolve(&sc, &fixtures, &BTreeMap::new(), &Default::default()),
         Err("fixture Shared draft has not been built - run it from API Templates, Fixtures".to_string())
     );
     assert_eq!(not_built("Shared draft"), "fixture Shared draft has not been built - run it from API Templates, Fixtures");
@@ -241,12 +254,12 @@ async fn an_unbuilt_shared_fixture_blocks_the_case_before_anything_opens() {
     let _slot = crate::serial::api_template_run();
     let mut r = setup_rig(vec![]);
     let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}")] }]));
-    let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &quick(), &NO_STOP).await;
-    assert_eq!(got.map(|p| p.script), Err(not_built("Fixture shared")));
+    let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &CaseData::none(), &quick(), &NO_STOP).await;
+    assert_eq!(got.map(|p| p.script).map_err(|not| not.why), Err(not_built("Fixture shared")));
     assert_eq!(r.browsers.opened, 0);
 
     build_shared(r.root.path());
-    let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &quick(), &NO_STOP).await.unwrap();
+    let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &CaseData::none(), &quick(), &NO_STOP).await.unwrap();
     assert!(serde_json::to_string(&got.script.steps).unwrap().contains("\"100\""));
     assert_eq!(r.browsers.opened, 0, "a shared draft opens nothing");
 }
@@ -545,15 +558,16 @@ async fn a_failed_setup_blocks_with_the_fixtures_sentence() {
         ORG,
         PROJECT,
         &sc,
+        &CaseData::none(),
         &quick(),
         &NO_STOP,
-        |_| std::future::ready(()),
+        &mut nothing_to_make_way,
         RUN_LIMIT,
         &QUICK_PAUSES,
         CLOCK,
     )
     .await;
-    let why = got.unwrap_err();
+    let why = got.unwrap_err().why;
     assert!(why.starts_with("setup failed: ") && why.contains("(step 1: "), "{why}");
     assert_eq!((r.browsers.opened, r.browsers.closed), (1, 1));
     let env = v2_lib::environments::active_id(r.root.path()).unwrap();
@@ -586,9 +600,10 @@ async fn a_setup_value_filled_into_a_locator_must_fit_what_was_seen() {
             ORG,
             PROJECT,
             &sc,
+            &CaseData::none(),
             &quick(),
             &NO_STOP,
-            |_| std::future::ready(()),
+            &mut nothing_to_make_way,
             RUN_LIMIT,
             &QUICK_PAUSES,
             CLOCK,
@@ -597,7 +612,7 @@ async fn a_setup_value_filled_into_a_locator_must_fit_what_was_seen() {
         .map(|p| p.script.steps);
         if blocked {
             assert_eq!(
-                got,
+                got.map_err(|not| not.why),
                 Err("Step 1: div[data-cycle-id=\"draft-7\"], as filled in, does not fit what was seen on the live app. Explore that screen again with discovery, or check the value the setup or fixture gives.".to_string())
             );
         } else {
@@ -643,9 +658,10 @@ async fn a_setup_value_typed_then_looked_for_runs_unblocked() {
         ORG,
         PROJECT,
         &sc,
+        &CaseData::none(),
         &quick(),
         &NO_STOP,
-        |_| std::future::ready(()),
+        &mut nothing_to_make_way,
         RUN_LIMIT,
         &QUICK_PAUSES,
         CLOCK,
@@ -657,7 +673,7 @@ async fn a_setup_value_typed_then_looked_for_runs_unblocked() {
 
     // One supervised step at a time: step 2 alone, with step 1 filled in
     // from what the start gave.
-    setup::remember(41, prepared.setup_outputs.clone());
+    setup::remember(41, prepared.setup_outputs.clone(), RecordValues::default());
     let step = setup::resolve_step(&root, ORG, PROJECT, 41, &sc.steps[1]).expect("step 2 runs on its own too");
     assert_eq!(serde_json::to_value(&step).unwrap()["actions"][0]["selector"]["text"], json!("Draft AUTOTEST cycle Pending"));
     setup::forget(41);
@@ -682,7 +698,7 @@ async fn a_setup_runs_what_is_saved_now_after_any_change() {
     t.description = "makes a cycle, described again".into();
     template_store::save(&root, ORG, PROJECT, &t).unwrap();
 
-    let got = prepare_case(&mut r.browsers, &root, ORG, PROJECT, &sc, &quick(), &NO_STOP).await.unwrap();
+    let got = prepare_case(&mut r.browsers, &root, ORG, PROJECT, &sc, &CaseData::none(), &quick(), &NO_STOP).await.unwrap();
     assert_eq!(serde_json::to_value(&got.script.steps).unwrap()[0]["actions"][0]["value"], json!("274"));
     assert_eq!((r.browsers.opened, r.browsers.closed), (1, 1));
 }
@@ -746,7 +762,7 @@ async fn a_replay_to_a_step_runs_the_setup_first() {
     let mut held = Held::supervised();
 
     // What an earlier start gave, which the replay replaces.
-    setup::remember(9, [("cycle_id".to_string(), json!(1))].into());
+    setup::remember(9, [("cycle_id".to_string(), json!(1))].into(), RecordValues::default());
     // Never approved, with an old approval file that matches nothing.
     let (old, text) = old_approval_file(&root, 9);
     let step2 = store::load_script(&root, 9).unwrap().unwrap().steps[1].clone();
@@ -1037,9 +1053,10 @@ async fn close_answers_at_once_and_stops_a_running_setup() {
     let mut r = hanging_setup();
     let root = r.root.path().to_path_buf();
     let timing = quick();
+    let preparing = v2_lib::autorun::case_start::Preparing::begin().unwrap();
     let began = Instant::now();
     let (blocked, closed_in) = tokio::join!(
-        supervised_setup(&mut r.browsers, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
+        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, preparing.cancel(), SHORT_STEP, &QUICK_PAUSES),
         async {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             let at = Instant::now();
@@ -1051,7 +1068,7 @@ async fn close_answers_at_once_and_stops_a_running_setup() {
         }
     );
     assert!(closed_in < std::time::Duration::from_millis(300), "{closed_in:?}");
-    assert_eq!(blocked.as_deref(), Some("setup failed: the run was stopped"));
+    assert!(blocked.stopped && blocked.blocked.is_none(), "{blocked:?}");
     assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
     assert_eq!((r.browsers.opened, r.browsers.closed), (1, 1), "the setup's browser is closed");
 }
@@ -1067,8 +1084,9 @@ async fn the_supervised_browser_question_is_answered_during_a_setup() {
     let mut r = hanging_setup();
     let root = r.root.path().to_path_buf();
     let timing = quick();
+    let preparing = v2_lib::autorun::case_start::Preparing::begin().unwrap();
     let (blocked, open) = tokio::join!(
-        supervised_setup(&mut r.browsers, &root, ORG, PROJECT, 22, &timing, SHORT_STEP, &QUICK_PAUSES),
+        supervised_setup(&mut r.browsers, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, &root, ORG, PROJECT, 22, &timing, preparing.cancel(), SHORT_STEP, &QUICK_PAUSES),
         async {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             tokio::time::timeout(std::time::Duration::from_millis(300), supervised_session_is_open())
@@ -1078,7 +1096,7 @@ async fn the_supervised_browser_question_is_answered_during_a_setup() {
     );
     assert!(!open);
     // Nobody stopped it: the hanging step ran into its limit.
-    let why = blocked.unwrap();
+    let why = blocked.blocked.unwrap();
     assert!(why.starts_with("setup failed: ") && why.contains("(step 1: "), "{why}");
 }
 
@@ -1191,14 +1209,15 @@ async fn prepare(r: &mut Rig, sc: &CaseScript) -> Result<v2_lib::autorun::setup:
         ORG,
         PROJECT,
         sc,
+        &CaseData::none(),
         &quick(),
         &NO_STOP,
-        |_| std::future::ready(()),
+        &mut nothing_to_make_way,
         RUN_LIMIT,
         &QUICK_PAUSES,
         CLOCK,
     )
-    .await
+    .await.map_err(|not| not.why)
 }
 
 fn own_here(r: &Rig) -> Here {
@@ -1265,4 +1284,964 @@ async fn a_plain_setup_run_never_rewrites_the_fixture() {
     let before = std::fs::read(&file).unwrap();
     prepare(&mut r, &setup_script(34)).await.unwrap_err();
     assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+// ---- the record a saved setup finds ------------------------------------------
+
+fn found(setup: &str, id: Option<&str>, name: &str) -> RecordValues {
+    let mut records = RecordValues::default();
+    records.insert(setup, FoundRecord { id: id.map(str::to_string), name: name.to_string() });
+    records
+}
+
+fn needing(mut sc: CaseScript, setup: &str) -> CaseScript {
+    sc.needs_records = vec![NeededRecord { setup: setup.to_string(), why: "the record".to_string() }];
+    sc
+}
+
+#[test]
+fn a_records_id_and_name_are_put_in_wherever_a_step_holds_a_value() {
+    let sc = script(
+        1,
+        None,
+        json!([{ "step_number": 1, "actions": [
+            { "kind": "click", "selector": { "role": "row", "name": "{{record.Rating scale v1.2.name}}" } },
+            { "kind": "click", "selector": { "css": "[data-id=\"{{record.rating  SCALE v1.2.id}}\"]" } },
+            { "kind": "fill", "selector": { "css": "#a" }, "value": "{{ record.Rating scale v1.2.id }}" },
+            { "kind": "expect_database", "sql": "SELECT 1 FROM dbo.Scale WHERE Id = {{record.Rating scale v1.2.id}}", "exists": true }
+        ] }]),
+    );
+    // The name is matched as `find_setup` matches it: case and spacing.
+    let records = found(" rating   Scale V1.2 ", Some("4"), "AUTOTEST Scale");
+    let out = resolve(&sc, &BTreeMap::new(), &BTreeMap::new(), &records).unwrap();
+    let actions = serde_json::to_value(&out.steps[0].actions).unwrap();
+    assert_eq!(actions[0]["selector"]["name"], "AUTOTEST Scale");
+    assert_eq!(actions[1]["selector"]["css"], "[data-id=\"4\"]");
+    assert_eq!(actions[2]["value"], "4");
+    assert_eq!(actions[3]["sql"], "SELECT 1 FROM dbo.Scale WHERE Id = N'4'");
+}
+
+#[test]
+fn a_record_placeholder_with_no_value_blocks_the_case() {
+    let said = |field: &str| Err(format!("the record of setup \"Rating scale\" gave no {field} - check its find rule"));
+    let with_id = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(resolve(&with_id, &BTreeMap::new(), &BTreeMap::new(), &RecordValues::default()), said("id"));
+    // A find rule may answer with no id.
+    let records = found("Rating scale", None, "AUTOTEST Scale");
+    assert_eq!(resolve(&with_id, &BTreeMap::new(), &BTreeMap::new(), &records), said("id"));
+    let with_name = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.name}}")] }]));
+    let records = found("Rating scale", Some("4"), "  ");
+    assert_eq!(resolve(&with_name, &BTreeMap::new(), &BTreeMap::new(), &records), said("name"));
+}
+
+#[tokio::test]
+async fn a_case_with_no_record_value_is_blocked_before_its_setup_runs() {
+    let _slot = crate::serial::api_template_run();
+    let mut r = setup_rig(vec![]);
+    let sc = script(1, Some("own"), json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    let got = prepare_case(&mut r.browsers, r.root.path(), ORG, PROJECT, &sc, &CaseData::none(), &quick(), &NO_STOP).await;
+    assert_eq!(
+        got.map(|p| p.script).map_err(|not| not.why),
+        Err("the record of setup \"Rating scale\" gave no id - check its find rule".to_string())
+    );
+    assert_eq!(r.browsers.opened, 0);
+}
+
+#[test]
+fn a_step_run_by_hand_is_blocked_too_never_typed_as_text() {
+    let r = setup_rig(vec![]);
+    let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(
+        setup::resolve_step(r.root.path(), ORG, PROJECT, 1, &sc.steps[0]),
+        Err("the record of setup \"Rating scale\" gave no id - check its find rule".to_string())
+    );
+}
+
+#[test]
+fn a_record_is_refused_at_save_unless_needs_records_names_its_setup() {
+    let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(
+        check_saved(&sc, &[]),
+        Err(vec![
+            "{{record.Rating scale.id}}: add Rating scale to needs_records, so the run looks for its record".to_string()
+        ])
+    );
+    assert_eq!(check_saved(&needing(sc, "rating  SCALE"), &[]), Ok(()));
+}
+
+#[test]
+fn a_record_gives_only_an_id_or_a_name() {
+    let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.colour}}")] }]));
+    assert_eq!(
+        check_saved(&needing(sc, "Rating scale"), &[]),
+        Err(vec!["{{record.Rating scale.colour}}: a record gives id or name".to_string()])
+    );
+}
+
+/// A record needs no fixture: a project with none saves such a script.
+#[test]
+fn a_record_placeholder_saves_in_a_project_with_no_fixtures() {
+    let dir = tempfile::tempdir().unwrap();
+    let sc = script(5, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    assert_eq!(setup::check_saved_all(dir.path(), ORG, PROJECT, &[needing(sc, "Rating scale")]), Ok(()));
+}
+
+#[test]
+fn a_record_placeholder_is_a_data_placeholder_to_the_seen_check() {
+    assert!(v2_lib::autorun::seen_check::is_data_placeholder("record.Rating scale.id"));
+    assert!(v2_lib::autorun::seen_check::is_data_placeholder(" record.X.id "));
+    assert!(!v2_lib::autorun::seen_check::is_data_placeholder("records.X.id"));
+}
+
+#[test]
+fn a_setups_name_never_hides_what_its_record_fills() {
+    let sc = script(
+        1,
+        None,
+        json!([{ "step_number": 1, "actions": [
+            { "kind": "fill", "selector": { "css": "#a" }, "value": "{{record.Training session.name}}" },
+            check("{{record.Password policy.id}}")
+        ] }]),
+    );
+    let mut records = found("Training session", Some("4"), "AUTOTEST session");
+    records.insert("Password policy", FoundRecord { id: Some("9".into()), name: "AUTOTEST policy".into() });
+    let out = resolve(&sc, &BTreeMap::new(), &BTreeMap::new(), &records).unwrap();
+    let actions = &out.steps[0].actions;
+    assert!(matches!(&actions[0], Action::Fill { sensitive: false, .. }), "{:?}", actions[0]);
+    assert!(matches!(&actions[1], Action::CheckText { sensitive: false, .. }), "{:?}", actions[1]);
+}
+
+// ---- a shared fixture built the first time a case needs it ------------------
+
+/// The account of the shared fixture, where it has one of its own.
+const SHARER: &str = "sharer";
+
+/// One page per browser asked for; `log` keeps the order of what happened.
+struct Pool {
+    pages: std::collections::VecDeque<App>,
+    opened: usize,
+    log: Arc<Mutex<Vec<String>>>,
+    /// Set as a browser opens: a person pressing Stop just then.
+    stop_on_open: Option<Arc<AtomicBool>>,
+}
+
+impl Browsers for Pool {
+    type D = App;
+    async fn open(&mut self) -> Result<App, String> {
+        let page = self.pages.pop_front().ok_or_else(|| "no browser left".to_string())?;
+        self.opened += 1;
+        self.log.lock().unwrap().push("open".into());
+        if let Some(stop) = &self.stop_on_open {
+            stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(page)
+    }
+    async fn close(&mut self, _d: App) {
+        self.log.lock().unwrap().push("close".into());
+    }
+}
+
+fn pool(r: &Rig, pages: usize) -> Pool {
+    Pool { pages: (0..pages).map(|_| r.another_page()).collect(), opened: 0, log: Arc::default(), stop_on_open: None }
+}
+
+fn set_test_environment(root: &std::path::Path, on: bool) {
+    v2_lib::environments::load_or_init(root, None).unwrap();
+    let mut env = v2_lib::environments::active(root).unwrap();
+    env.test_environment = on;
+    let db = env.db_id.clone();
+    v2_lib::environments::save_env(root, env, &[db]).unwrap();
+}
+
+/// `setup_rig` on a test environment.
+fn build_rig(responses: Vec<Value>) -> Rig {
+    let r = setup_rig(responses);
+    set_test_environment(r.root.path(), true);
+    r
+}
+
+fn shared_script(case_id: i32) -> CaseScript {
+    script(case_id, None, json!([{ "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}")] }]))
+}
+
+/// A start of `sc` that may build, noting each account the watched browser
+/// is asked to let go of.
+async fn start_case(
+    browsers: &mut Pool,
+    r: &Rig,
+    sc: &CaseScript,
+    memory: &RunMemory,
+    may: MayBuild,
+    cancel: &AtomicBool,
+) -> Result<Prepared, String> {
+    let records = RecordValues::default();
+    let data = CaseData { records: &records, memory, may };
+    let log = browsers.log.clone();
+    let mut way = move |key: String| {
+        log.lock().unwrap().push(format!("way {key}"));
+        std::future::ready(())
+    };
+    start_with(browsers, r, sc, &data, cancel, &mut way).await
+}
+
+async fn start_with(
+    browsers: &mut Pool,
+    r: &Rig,
+    sc: &CaseScript,
+    data: &CaseData<'_>,
+    cancel: &AtomicBool,
+    way: &mut impl MakeWay,
+) -> Result<Prepared, String> {
+    prepare_case_within(
+        browsers,
+        r.root.path(),
+        ORG,
+        PROJECT,
+        sc,
+        data,
+        &quick(),
+        cancel,
+        way,
+        RUN_LIMIT,
+        &QUICK_PAUSES,
+        CLOCK,
+    )
+    .await
+    .map_err(|not| not.why)
+}
+
+fn first_value(p: &Prepared) -> Value {
+    serde_json::to_value(&p.script.steps).unwrap()[0]["actions"][0]["value"].clone()
+}
+
+fn not_built_because(name: &str, why: &str) -> String {
+    format!("{}, and building it failed: {why}", not_built(name))
+}
+
+#[tokio::test]
+async fn a_shared_fixture_never_built_is_built_once_and_both_cases_get_it() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle()]);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+
+    let first = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap();
+    assert_eq!((first_value(&first), first.built), (json!("274"), vec!["Fixture shared".to_string()]));
+    let second = start_case(&mut b, &r, &shared_script(2), &memory, MayBuild::Yes, &NO_STOP).await.unwrap();
+    assert_eq!((first_value(&second), second.built), (json!("274"), vec![]));
+    assert_eq!(b.opened, 1, "a fixture that was built is never run again");
+    let made = test_made::list(r.root.path());
+    assert_eq!(made.len(), 1, "{made:?}");
+    assert_eq!((made[0].fixture.as_str(), made[0].case_id), ("shared", Some(1)));
+}
+
+#[tokio::test]
+async fn a_failed_build_blocks_every_case_that_needs_it_and_is_not_tried_again() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![answer(500, json!({ "error": "no" })), the_cycle()]);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+
+    let first = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert!(first.starts_with(&not_built_because("Fixture shared", "step 1: ")), "{first}");
+    b.log.lock().unwrap().clear();
+    let second = start_case(&mut b, &r, &shared_script(2), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert_eq!(second, first);
+    assert_eq!(b.opened, 1);
+    assert!(b.log.lock().unwrap().is_empty(), "nothing opens and nothing makes way for a case already Blocked");
+}
+
+#[tokio::test]
+async fn a_build_nobody_may_make_says_todays_sentence_and_opens_nothing() {
+    let _slot = crate::serial::api_template_run();
+    let r = build_rig(vec![]);
+    let mut b = pool(&r, 1);
+    let memory = RunMemory::default();
+    let todays = Err(not_built("Fixture shared"));
+
+    let got = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::No("not here"), &NO_STOP).await;
+    assert_eq!(got.map(|p| p.script), todays);
+    let mut no_save = shared_script(1);
+    no_save.no_save = true;
+    let got = start_case(&mut b, &r, &no_save, &memory, MayBuild::Yes, &NO_STOP).await;
+    assert_eq!(got.map(|p| p.script), todays);
+    set_test_environment(r.root.path(), false);
+    let got = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await;
+    assert_eq!(got.map(|p| p.script), todays);
+    set_test_environment(r.root.path(), true);
+    let got = start_with(&mut b, &r, &shared_script(1), &CaseData::none(), &NO_STOP, &mut nothing_to_make_way).await;
+    assert_eq!(got.map(|p| p.script), todays, "a caller with no run data builds nothing");
+    assert_eq!(b.opened, 0);
+    assert!(b.log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_build_refused_before_the_application_is_touched_is_not_remembered() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle()]);
+    let mut b = pool(&r, 0);
+    let memory = RunMemory::default();
+    let sc = shared_script(1);
+
+    let held = claim().expect("the run slot is free");
+    let got = start_case(&mut b, &r, &sc, &memory, MayBuild::Yes, &NO_STOP).await;
+    assert_eq!(got.map(|p| p.script), Err(not_built_because("Fixture shared", API_TEMPLATE_BUSY)));
+    drop(held);
+
+    // No browser to be had.
+    let why = start_case(&mut b, &r, &sc, &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert!(why.starts_with(&not_built_because("Fixture shared", "step 1: ")), "{why}");
+    assert!(why.contains("the browser did not open"), "{why}");
+
+    b.pages.push_back(r.another_page());
+    let got = start_case(&mut b, &r, &sc, &memory, MayBuild::Yes, &NO_STOP).await.expect("it is tried again");
+    assert_eq!(got.built, vec!["Fixture shared"]);
+}
+
+#[tokio::test]
+async fn a_stop_during_a_build_is_not_a_failure() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle()]);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    let sc = shared_script(1);
+    let cancel = AtomicBool::new(false);
+    let records = RecordValues::default();
+    let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
+    let mut stop = |_: String| {
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        std::future::ready(())
+    };
+    let got = start_with(&mut b, &r, &sc, &data, &cancel, &mut stop).await;
+    assert_eq!(got.map(|p| p.script), Err(STOPPED.to_string()));
+
+    b.pages = [r.another_page()].into();
+    let got = start_case(&mut b, &r, &sc, &memory, MayBuild::Yes, &NO_STOP).await.expect("a stop is not remembered");
+    assert_eq!(got.built, vec!["Fixture shared"]);
+}
+
+/// The shared fixture first, then the case's own setup, and the watched
+/// browser makes way for each account in turn.
+#[tokio::test]
+async fn a_shared_fixture_is_built_before_the_cases_own_setup() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle(), answer(200, json!({ "cycleId": 275, "cycleName": "AUTOTEST cycle" }))]);
+    let root = r.root.path();
+    save_accounts(root, &[account(), Account { key: ACCOUNT.into(), ..account() }, Account { key: SHARER.into(), ..account() }])
+        .unwrap();
+    let mut shared = fixture("shared");
+    shared.account = SHARER.into();
+    fixture_store::save(root, ORG, PROJECT, &shared).unwrap();
+    let sc = script(
+        1,
+        Some("own"),
+        json!([{ "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}} then {{setup.cycle_id}}")] }]),
+    );
+    let mut b = pool(&r, 2);
+
+    let got = start_case(&mut b, &r, &sc, &RunMemory::default(), MayBuild::Yes, &NO_STOP).await.unwrap();
+    assert_eq!(first_value(&got), json!("274 then 275"));
+    assert_eq!(got.built, vec!["Fixture shared"], "a setup's own draft is not a build");
+    assert_eq!(*b.log.lock().unwrap(), vec!["way sharer", "open", "close", "way setupper", "open", "close"]);
+}
+
+/// Every refusal that needs no browser comes before the first build.
+#[tokio::test]
+async fn nothing_is_built_for_a_case_already_known_to_be_blocked() {
+    use v2_lib::autorun::divergences::{report_in, update, DivergenceKind};
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![]);
+    let root = r.root.path();
+    let mut b = pool(&r, 1);
+    let memory = RunMemory::default();
+    let steps = |second: &str| {
+        json!([{ "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}"), check(second)] }])
+    };
+
+    let unsaved = script(1, None, steps("{{fixture.zz.cycle_id}}"));
+    let got = start_case(&mut b, &r, &unsaved, &memory, MayBuild::Yes, &NO_STOP).await;
+    assert_eq!(got.map(|p| p.script), Err(not_built("zz")));
+
+    let no_setup_fixture = script(1, Some("nowhere"), steps("x"));
+    let why = start_case(&mut b, &r, &no_setup_fixture, &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert!(why.starts_with("setup failed: "), "{why}");
+
+    let no_record = script(1, None, steps("{{record.Rating scale.id}}"));
+    let got = start_case(&mut b, &r, &no_record, &memory, MayBuild::Yes, &NO_STOP).await;
+    assert_eq!(
+        got.map(|p| p.script),
+        Err("the record of setup \"Rating scale\" gave no id - check its find rule".to_string())
+    );
+
+    // The case's own setup would be refused before its browser.
+    let mut ghost = fixture("own");
+    ghost.account = "ghost".into();
+    fixture_store::save(root, ORG, PROJECT, &ghost).unwrap();
+    let why = start_case(&mut b, &r, &script(1, Some("own"), steps("x")), &memory, MayBuild::Yes, &NO_STOP)
+        .await
+        .unwrap_err();
+    assert!(why.starts_with("setup failed: ") && why.contains(NOT_WORKED_HERE), "{why}");
+
+    update(root, ORG, PROJECT, |list| {
+        report_in(list, 7, 1, "exactly 4 levels", "6 levels", DivergenceKind::Data, 1_700_000_000_000).map(|_| ())
+    })
+    .unwrap();
+    let why = start_case(&mut b, &r, &shared_script(7), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert!(why.starts_with("needs a ruling: step 1:"), "{why}");
+
+    assert_eq!(b.opened, 0);
+    assert!(b.log.lock().unwrap().is_empty(), "{:?}", b.log.lock().unwrap());
+}
+
+/// The records the run found reach the steps through the start's data.
+#[tokio::test]
+async fn the_runs_records_reach_the_steps() {
+    let r = setup_rig(vec![]);
+    let mut b = pool(&r, 0);
+    let records = found("Rating scale", Some("4"), "AUTOTEST Scale");
+    let memory = RunMemory::default();
+    let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
+    let sc = script(1, None, json!([{ "step_number": 1, "actions": [check("{{record.Rating scale.id}}")] }]));
+    let got = start_with(&mut b, &r, &sc, &data, &NO_STOP, &mut nothing_to_make_way).await.unwrap();
+    assert_eq!(first_value(&got), json!("4"));
+}
+
+// ---- what a build refuses, and what it remembers ----------------------------
+
+/// Writes a fixture file as it is, past the rules `save` checks.
+fn write_fixture(root: &std::path::Path, f: &Fixture) {
+    let dir = fixture_store::fixtures_dir(root, ORG, PROJECT);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(format!("{}.json", f.id)), serde_json::to_string(f).unwrap()).unwrap();
+}
+
+fn using(case_id: i32, ids: &[&str]) -> CaseScript {
+    let actions: Vec<Value> = ids.iter().map(|id| check(&format!("{{{{fixture.{id}.cycle_id}}}}"))).collect();
+    script(case_id, None, json!([{ "step_number": 1, "actions": actions }]))
+}
+
+/// The accounts `setup_rig` saves, and `sharer` with `password`.
+fn with_sharer(root: &std::path::Path, password: Option<&str>) {
+    let mut sharer = Account { key: SHARER.into(), ..account() };
+    if let Some(p) = password {
+        sharer.password = p.into();
+    }
+    save_accounts(root, &[account(), Account { key: ACCOUNT.into(), ..account() }, sharer]).unwrap();
+}
+
+fn shared_as(root: &std::path::Path, who: &str) {
+    let mut f = fixture("shared");
+    f.account = who.into();
+    fixture_store::save(root, ORG, PROJECT, &f).unwrap();
+}
+
+async fn refused(r: &Rig, ids: &[&str]) -> String {
+    let mut b = pool(r, 2);
+    let why = start_case(&mut b, r, &using(1, ids), &RunMemory::default(), MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert_eq!(b.opened, 0, "{why}");
+    assert!(b.log.lock().unwrap().is_empty(), "{why}");
+    why
+}
+
+#[tokio::test]
+async fn a_fixture_whose_records_would_lack_the_test_prefix_is_not_built() {
+    let _slot = crate::serial::api_template_run();
+    let r = build_rig(vec![]);
+    let mut f = fixture("shared");
+    f.creates[0].name = f.creates[0].id.clone();
+    write_fixture(r.root.path(), &f);
+    assert_eq!(
+        refused(&r, &["shared"]).await,
+        not_built_because(
+            "Fixture shared",
+            "what it names as created would not carry the test prefix - open it in API Templates and correct it"
+        )
+    );
+}
+
+/// Step 2 creates too, and nothing lists what it makes. With one fixture that
+/// may be built beside it, that one is not built either.
+#[tokio::test]
+async fn a_fixture_that_makes_an_unlisted_record_is_not_built_and_nor_is_any_beside_it() {
+    let _slot = crate::serial::api_template_run();
+    let r = build_rig(vec![]);
+    let mut f = fixture("zz");
+    f.steps.push(f.steps[0].clone());
+    fixture_store::save(r.root.path(), ORG, PROJECT, &f).unwrap();
+    assert_eq!(
+        refused(&r, &["shared", "zz"]).await,
+        not_built_because(
+            "Fixture zz",
+            "step 2 makes a record it does not name for Clean up, so it must be run from API Templates"
+        )
+    );
+}
+
+#[tokio::test]
+async fn nothing_is_built_when_a_later_fixture_would_be_refused() {
+    let _slot = crate::serial::api_template_run();
+    let r = build_rig(vec![]);
+    let mut ghost = fixture("zz");
+    ghost.account = "ghost".into();
+    fixture_store::save(r.root.path(), ORG, PROJECT, &ghost).unwrap();
+    let why = refused(&r, &["shared", "zz"]).await;
+    assert!(why.starts_with(&not_built_because("Fixture zz", "")), "{why}");
+}
+
+/// Another run built the second fixture, or the environment stopped being a
+/// test one, after the start was checked: each is looked at again before its
+/// build. `way` for the first build is where that happens here.
+#[tokio::test]
+async fn each_build_looks_again_once_it_holds_the_slot() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    for built_elsewhere in [true, false] {
+        let r = build_rig(vec![the_cycle(), answer(200, json!({ "cycleId": 275, "cycleName": "AUTOTEST cycle" }))]);
+        let root = r.root.path().to_path_buf();
+        fixture_store::save(&root, ORG, PROJECT, &fixture("zz")).unwrap();
+        let mut b = pool(&r, 2);
+        let (records, memory) = (RecordValues::default(), RunMemory::default());
+        let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
+        let mut way = |_: String| {
+            if built_elsewhere {
+                let run = FixtureRun {
+                    at: "2026-10-05 10:00:00".into(),
+                    ok: true,
+                    failed_step: None,
+                    detail: None,
+                    outputs: [("cycle_id".to_string(), json!(55))].into(),
+                };
+                fixture_store::append_run(&root, ORG, PROJECT, "zz", run).unwrap();
+            } else {
+                set_test_environment(&root, false);
+            }
+            std::future::ready(())
+        };
+        let got = start_with(&mut b, &r, &using(1, &["shared", "zz"]), &data, &NO_STOP, &mut way).await;
+        if built_elsewhere {
+            let got = got.expect("the values that are there now are used");
+            assert_eq!(got.built, vec!["Fixture shared"]);
+            assert_eq!(serde_json::to_value(&got.script.steps).unwrap()[0]["actions"][1]["value"], json!("55"));
+        } else {
+            assert_eq!(got.map(|p| p.script), Err(not_built("Fixture zz")));
+        }
+        assert_eq!(b.opened, 1);
+    }
+}
+
+/// The sentence says why in a few words: nothing the run captured, nothing
+/// the application answered and no address.
+#[tokio::test]
+async fn a_failed_builds_sentence_carries_no_value_and_no_answer() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle(), answer(500, json!({ "error": "see https://hr.example.internal/x sekrit" }))]);
+    let mut f = fixture("shared");
+    f.steps.push(f.steps[0].clone());
+    f.creates.push(Creates { kind: "cycle".into(), id: "{{steps.2.cycleId}}".into(), name: "{{steps.2.cycleName}}".into() });
+    fixture_store::save(r.root.path(), ORG, PROJECT, &f).unwrap();
+    let mut b = pool(&r, 1);
+    let why = start_case(&mut b, &r, &shared_script(1), &RunMemory::default(), MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert!(why.starts_with(&not_built_because("Fixture shared", "step 2: failed at Cycle setup: ")), "{why}");
+    for leaked in ["://", "sekrit", "274", "created", "AUTOTEST"] {
+        assert!(!why.contains(leaked), "{leaked}: {why}");
+    }
+}
+
+#[tokio::test]
+async fn a_failed_sign_in_is_remembered_and_the_next_case_does_not_sign_in() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![]);
+    with_sharer(r.root.path(), Some("wrong"));
+    shared_as(r.root.path(), SHARER);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    let first = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert!(first.starts_with(&not_built_because("Fixture shared", "step 1: ")), "{first}");
+    let second = start_case(&mut b, &r, &shared_script(2), &memory, MayBuild::Yes, &NO_STOP).await;
+    assert_eq!(second.map(|p| p.script), Err(first));
+    assert_eq!(b.opened, 1);
+}
+
+#[tokio::test]
+async fn a_busy_account_is_not_remembered() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle()]);
+    with_sharer(r.root.path(), None);
+    shared_as(r.root.path(), SHARER);
+    let env = v2_lib::environments::active_id(r.root.path()).unwrap();
+    let mut b = pool(&r, 1);
+    let memory = RunMemory::default();
+
+    let held = lease::try_acquire(&env, SHARER, lease::Holder::Template).unwrap();
+    let why = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert!(why.starts_with(&not_built_because("Fixture shared", "step 1: ")) && why.contains(SHARER), "{why}");
+    assert_eq!(b.opened, 0);
+    drop(held);
+
+    let got = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.expect("tried again");
+    assert_eq!(got.built, vec!["Fixture shared"]);
+}
+
+/// Stopped while a request is out and refused: the step ran, and nothing of
+/// it is remembered.
+#[tokio::test]
+async fn a_stop_inside_a_step_is_not_remembered() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![answer(500, json!({ "error": "no" })), the_cycle()]);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    let cancel = Arc::new(AtomicBool::new(false));
+    r.script.lock().unwrap().stop_on_fetch = Some(cancel.clone());
+    let got = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &cancel).await;
+    assert_eq!(got.map(|p| p.script), Err(STOPPED.to_string()));
+    r.script.lock().unwrap().stop_on_fetch = None;
+    let got = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.expect("tried again");
+    assert_eq!(got.built, vec!["Fixture shared"]);
+}
+
+/// A Stop ends the wait for the account, and is heard again before the
+/// browser opens and before it signs in.
+#[tokio::test]
+async fn a_stop_ends_a_builds_wait_and_nothing_signs_in() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![]);
+    with_sharer(r.root.path(), None);
+    shared_as(r.root.path(), SHARER);
+    let env = v2_lib::environments::active_id(r.root.path()).unwrap();
+    let mut b = pool(&r, 1);
+    let (records, memory) = (RecordValues::default(), RunMemory::default());
+    let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
+    let patient = v2_lib::browser::timing::Timing { lease_wait_ms: 60_000, ..quick() };
+    let cancel = AtomicBool::new(false);
+
+    let held = lease::try_acquire(&env, SHARER, lease::Holder::Template).unwrap();
+    let sc = shared_script(1);
+    let began = Instant::now();
+    let mut way = nothing_to_make_way;
+    let waiting = prepare_case_within(
+        &mut b, r.root.path(), ORG, PROJECT, &sc, &data, &patient, &cancel, &mut way, RUN_LIMIT, &QUICK_PAUSES, CLOCK,
+    );
+    let stop = async {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let (got, ()) = tokio::join!(waiting, stop);
+    assert_eq!(got.map(|p| p.script).map_err(|not| not.why), Err(STOPPED.to_string()));
+    assert!(began.elapsed() < std::time::Duration::from_secs(20), "the wait was not ended");
+    assert_eq!(b.opened, 0);
+    drop(held);
+
+    // Stopped as the browser opens: it closes without going anywhere.
+    let cancel = Arc::new(AtomicBool::new(false));
+    b.stop_on_open = Some(cancel.clone());
+    let got = start_with(&mut b, &r, &sc, &data, &cancel, &mut nothing_to_make_way).await;
+    assert_eq!(got.map(|p| p.script), Err(STOPPED.to_string()));
+    assert_eq!(*b.log.lock().unwrap(), vec!["open", "close"]);
+    assert_eq!(r.script.lock().unwrap().navigated, "", "nothing signed in");
+    assert!(!lease::is_held(&env, SHARER));
+}
+
+#[tokio::test]
+async fn two_shared_fixtures_in_one_case_are_built_in_turn() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle(), answer(200, json!({ "cycleId": 275, "cycleName": "AUTOTEST cycle" }))]);
+    fixture_store::save(r.root.path(), ORG, PROJECT, &fixture("zz")).unwrap();
+    let mut b = pool(&r, 2);
+    let got = start_case(&mut b, &r, &using(1, &["zz", "shared"]), &RunMemory::default(), MayBuild::Yes, &NO_STOP)
+        .await
+        .unwrap();
+    assert_eq!(got.built, vec!["Fixture shared", "Fixture zz"]);
+    let steps = serde_json::to_value(&got.script.steps).unwrap();
+    assert_eq!((&steps[0]["actions"][0]["value"], &steps[0]["actions"][1]["value"]), (&json!("275"), &json!("274")));
+    assert_eq!(b.opened, 2);
+}
+
+/// The fixture was built and its history could not give the values back.
+#[tokio::test]
+async fn a_build_whose_values_cannot_be_read_says_so() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle()]);
+    let history = fixture_store::fixture_runs_dir(r.root.path(), ORG, PROJECT).join("shared.runs.json");
+    // A folder where the history file goes: it cannot be written or read.
+    std::fs::create_dir_all(&history).unwrap();
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    let unread = Err("fixture Fixture shared was built in this run, but its values could not be read - see Settings, Logs".to_string());
+    for case_id in [1, 2] {
+        let got = start_case(&mut b, &r, &shared_script(case_id), &memory, MayBuild::Yes, &NO_STOP).await;
+        assert_eq!(got.map(|p| p.script), unread);
+    }
+    assert_eq!(b.opened, 1);
+}
+
+// ---- builds through an unattended case's start -------------------------------
+
+/// The browser the case before kept, signed in as `key` and holding it.
+async fn kept_as(r: &Rig, key: &str) -> Option<KeptBrowser<App>> {
+    let (inner, state) = common::stateful_app(false, None);
+    state.signed_in.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut driver = App { inner, script: r.script.clone() };
+    r.script.lock().unwrap().cookies = Some(json!([
+        { "name": "sid", "value": "abc", "domain": "hr.example.internal", "path": "/", "httpOnly": true, "session": true }
+    ]));
+    let mut held = Held::new(lease::Holder::Case { run: String::new() }, quick().lease_wait());
+    held.hold(r.root.path(), key).await.unwrap();
+    let origins = v2_lib::autorun::recipe::load_effective_recipe(r.root.path(), ORG, PROJECT).unwrap().origins();
+    held.note_sign_in(v2_lib::browser::session::cookie_print(&mut driver, &origins).await);
+    Some(KeptBrowser {
+        driver,
+        lease: held,
+        ended: Ended {
+            account: Some(key.into()),
+            proposed: "Passed".into(),
+            stopped: false,
+            signed_in_ok: true,
+            script_signs_in: false,
+            no_save: false,
+        },
+    })
+}
+
+async fn start_kept(
+    b: &mut Pool,
+    kept: &mut Option<KeptBrowser<App>>,
+    r: &Rig,
+    sc: &CaseScript,
+) -> Result<Prepared, String> {
+    let (records, memory) = (RecordValues::default(), RunMemory::default());
+    let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
+    prepare_case_kept(b, kept, r.root.path(), ORG, PROJECT, sc, &data, &quick(), &NO_STOP).await.map_err(|not| not.why)
+}
+
+#[tokio::test]
+async fn a_build_of_the_kept_browsers_account_runs_in_it() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let _held = crate::serial::held_browsers();
+    let _l = crate::serial::account_leases();
+    let r = build_rig(vec![the_cycle()]);
+    let mut kept = kept_as(&r, ACCOUNT).await;
+    let mut b = pool(&r, 0);
+    let got = start_kept(&mut b, &mut kept, &r, &shared_script(1)).await.unwrap();
+    assert_eq!(got.built, vec!["Fixture shared"]);
+    assert!(kept.is_some());
+    assert!(b.log.lock().unwrap().is_empty(), "no other browser was opened or closed");
+}
+
+#[tokio::test]
+async fn a_build_of_another_account_closes_the_kept_browser_first() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let _held = crate::serial::held_browsers();
+    let _l = crate::serial::account_leases();
+    let r = build_rig(vec![the_cycle()]);
+    with_sharer(r.root.path(), None);
+    shared_as(r.root.path(), SHARER);
+    let mut kept = kept_as(&r, ACCOUNT).await;
+    let mut b = pool(&r, 1);
+    start_kept(&mut b, &mut kept, &r, &shared_script(1)).await.unwrap();
+    assert!(kept.is_none());
+    assert_eq!(*b.log.lock().unwrap(), vec!["close", "open", "close"]);
+}
+
+#[tokio::test]
+async fn a_build_that_fails_in_the_kept_browser_closes_it() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let _held = crate::serial::held_browsers();
+    let _l = crate::serial::account_leases();
+    let r = build_rig(vec![answer(500, json!({ "error": "no" }))]);
+    let mut kept = kept_as(&r, ACCOUNT).await;
+    let mut b = pool(&r, 0);
+    start_kept(&mut b, &mut kept, &r, &shared_script(1)).await.unwrap_err();
+    assert!(kept.is_none());
+    assert_eq!(*b.log.lock().unwrap(), vec!["close"]);
+    let env = v2_lib::environments::active_id(r.root.path()).unwrap();
+    assert!(!lease::is_held(&env, ACCOUNT));
+}
+
+#[tokio::test]
+async fn two_builds_and_the_cases_own_setup_share_the_kept_browser() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let _held = crate::serial::held_browsers();
+    let _l = crate::serial::account_leases();
+    let cycle = |id: i32| answer(200, json!({ "cycleId": id, "cycleName": "AUTOTEST cycle" }));
+    let r = build_rig(vec![cycle(1), cycle(2), cycle(3)]);
+    fixture_store::save(r.root.path(), ORG, PROJECT, &fixture("zz")).unwrap();
+    let sc = script(
+        1,
+        Some("own"),
+        json!([{ "step_number": 1, "actions": [
+            check("{{fixture.shared.cycle_id}} {{fixture.zz.cycle_id}} {{setup.cycle_id}}")
+        ] }]),
+    );
+    let mut kept = kept_as(&r, ACCOUNT).await;
+    let mut b = pool(&r, 0);
+    let got = start_kept(&mut b, &mut kept, &r, &sc).await.unwrap();
+    assert_eq!(first_value(&got), json!("1 2 3"));
+    assert_eq!(got.built, vec!["Fixture shared", "Fixture zz"]);
+    assert!(kept.is_some());
+    assert!(b.log.lock().unwrap().is_empty());
+}
+
+/// The case's own setup, stopped while it waits for its account, says what a
+/// stopped setup always said.
+#[tokio::test]
+async fn a_stopped_setup_waiting_for_its_account_keeps_its_sentence() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![]);
+    let env = v2_lib::environments::active_id(r.root.path()).unwrap();
+    let mut b = pool(&r, 0);
+    let patient = v2_lib::browser::timing::Timing { lease_wait_ms: 60_000, ..quick() };
+    let cancel = AtomicBool::new(false);
+    let held = lease::try_acquire(&env, ACCOUNT, lease::Holder::Template).unwrap();
+    let (sc, data) = (setup_script(1), CaseData::none());
+    let mut way = nothing_to_make_way;
+    let waiting = prepare_case_within(
+        &mut b, r.root.path(), ORG, PROJECT, &sc, &data, &patient, &cancel, &mut way, RUN_LIMIT, &QUICK_PAUSES, CLOCK,
+    );
+    let stop = async {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let (got, ()) = tokio::join!(waiting, stop);
+    assert_eq!(got.map(|p| p.script).map_err(|not| not.why), Err("setup failed: the run was stopped".to_string()));
+    assert_eq!(own_here(&r), Here::Unconfirmed, "a stop says nothing about the fixture");
+    drop(held);
+}
+
+/// A shared fixture never built is built by each of the three starts, and
+/// each says so.
+#[tokio::test]
+async fn each_start_builds_a_shared_fixture_and_names_it() {
+    let _claims = crate::serial::autorun();
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let _leases = crate::serial::account_leases();
+    let named = vec!["Fixture shared".to_string()];
+    let ready = |case_id: i32| {
+        let r = build_rig(vec![the_cycle(), answer(200, json!({ "cycleId": 275, "cycleName": "AUTOTEST cycle" }))]);
+        let sc = admin_case(r.root.path(), case_id, json!([
+            { "step_number": 1, "actions": [check("{{fixture.shared.cycle_id}}")] },
+            { "step_number": 2, "actions": [check("{{fixture.shared.cycle_id}}")] }
+        ]));
+        store::save_script(r.root.path(), &sc).unwrap();
+        r
+    };
+
+    // Unattended.
+    let r = ready(31);
+    let mut b = pool(&r, 2);
+    let mut run = v2_lib::autorun::LocalRun {
+        video_unavailable: false,
+        changed_cases: vec![],
+        suite: None,
+        id: "run-shared".into(),
+        pbi_id: 42,
+        started_at: "1700000000000".into(),
+        cases: vec![],
+        mode: "unattended".into(),
+        published: None,
+        environment: None,
+        resets: vec![],
+        network_pauses: vec![],
+    };
+    let cases = [(31, "case 31".to_string())];
+    v2_lib::autorun::replay::run_selection(&mut b, r.root.path(), ORG, PROJECT, &mut run, &cases, &quick(), &NO_STOP, &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!(run.cases[0].built, named, "{:?}", run.cases[0]);
+
+    // Watched.
+    let r = ready(32);
+    let mut b = pool(&r, 1);
+    let check = v2_lib::commands::autorun::supervised_setup(
+        &mut b,
+        || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff },
+        r.root.path(),
+        ORG,
+        PROJECT,
+        32,
+        &quick(),
+        &NO_STOP,
+        SHORT_STEP,
+        &QUICK_PAUSES,
+    )
+    .await;
+    assert_eq!(check.built, named, "{check:?}");
+
+    // Replay to a step.
+    let r = ready(33);
+    let mut b = pool(&r, 1);
+    let (mut d, _app) = common::menu_app(&[("link", "Leave", "/hr/leave")], "/hr/home/index", 0);
+    let request = ReplayRequest { case_id: 33, step: 2, db_read_access: false };
+    let (mut account, mut held, mut guarded, state) = (None, Held::supervised(), None, ReplayState::new());
+    let end = replay_to_checked(
+        &mut d, &mut b, r.root.path(), ORG, PROJECT, &request, &mut account, &mut held, &mut guarded, true, &quick(),
+        &state, || -> PreconditionDb<NoDb> { PreconditionDb::ReadingOff }, |_, _| {},
+    )
+    .await;
+    assert_eq!(state.built(), named, "{end:?}");
+}
+
+/// After a wait for the network, a sign-in that failed is tried again; a
+/// build that sent a request is not.
+#[tokio::test]
+async fn a_network_wait_forgets_only_a_build_that_sent_nothing() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![]);
+    with_sharer(r.root.path(), Some("wrong"));
+    shared_as(r.root.path(), SHARER);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    memory.network_back();
+    start_case(&mut b, &r, &shared_script(2), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert_eq!(b.opened, 2, "it signs in again");
+
+    let r = build_rig(vec![answer(500, json!({ "error": "no" })), the_cycle()]);
+    let mut b = pool(&r, 2);
+    let memory = RunMemory::default();
+    let first = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    memory.network_back();
+    let second = start_case(&mut b, &r, &shared_script(2), &memory, MayBuild::Yes, &NO_STOP).await.unwrap_err();
+    assert_eq!(second, first);
+    assert_eq!(b.opened, 1);
+}
+
+/// What a shared build made and could not list is said on the case.
+#[tokio::test]
+async fn a_shared_build_that_cannot_list_what_it_made_says_so() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let r = build_rig(vec![the_cycle()]);
+    std::fs::create_dir_all(test_made::path(r.root.path())).unwrap();
+    let mut b = pool(&r, 1);
+    let records = RecordValues::default();
+    let memory = RunMemory::default();
+    let data = CaseData { records: &records, memory: &memory, may: MayBuild::Yes };
+    let mut way = nothing_to_make_way;
+    let got = prepare_case_within(
+        &mut b, r.root.path(), ORG, PROJECT, &shared_script(1), &data, &quick(), &NO_STOP, &mut way, RUN_LIMIT,
+        &QUICK_PAUSES, CLOCK,
+    )
+    .await
+    .expect("the case still starts");
+    assert_eq!(got.not_listed, vec!["Fixture shared".to_string()]);
 }

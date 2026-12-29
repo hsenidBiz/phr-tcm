@@ -62,6 +62,10 @@ pub struct SavedSetup {
     pub description: String,
     #[serde(default)]
     pub area: Option<String>,
+    /// The account key the explore session that recorded it was signed in
+    /// as. Never a login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub inputs: Vec<SetupInput>,
     pub actions: Vec<Action>,
     pub find: FindRule,
@@ -648,6 +652,7 @@ pub fn build_setup(asked: &SaveAsked, from: &SaveFrom) -> Result<Built, Vec<Stri
             name,
             description,
             area,
+            account: Some(from.session.account.clone()).filter(|a| !a.trim().is_empty()),
             inputs,
             actions,
             find: asked.find.clone(),
@@ -722,7 +727,8 @@ fn rfc3339(ms: u64) -> Option<String> {
         .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
 
-/// What `list_setups` answers: each setup's name, what it builds, its inputs,
+/// What `list_setups` answers: each setup's name, what it builds, the account
+/// key it was recorded with, its inputs,
 /// which find rules it has and when it was saved and last used. Never the
 /// actions, the SQL text or any value from an earlier run.
 pub fn list_answer(f: &SetupFile) -> Value {
@@ -742,6 +748,7 @@ pub fn list_answer(f: &SetupFile) -> Value {
                 "name": s.name,
                 "description": s.description,
                 "area": s.area,
+                "account": s.account,
                 "inputs": s.inputs.iter().map(|i| serde_json::json!({
                     "name": i.name,
                     "description": i.description,

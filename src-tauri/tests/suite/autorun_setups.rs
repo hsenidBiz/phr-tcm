@@ -718,3 +718,34 @@ async fn the_save_answer_has_no_login_or_address() {
     let file = std::fs::read_to_string(setups_path(dir.path(), ORG, PROJECT)).unwrap();
     assert!(!file.contains("kim") && !file.contains("https://") && !file.contains('?'), "{file}");
 }
+
+#[test]
+fn a_setup_keeps_the_account_it_was_recorded_with() {
+    let dir = root_with_recipe_and_account();
+    let built = build(&asked(4, vec![name_input()], db_rule()), &leave_list(), &leave_session(), &never_seen).unwrap();
+    assert_eq!(built.setup.account.as_deref(), Some("admin"));
+    save(dir.path(), ORG, PROJECT, built, None).unwrap();
+    let said = list_answer(&load_setups(dir.path(), ORG, PROJECT).unwrap());
+    assert_eq!(said["setups"][0]["account"], "admin");
+
+    // Saving it again, from another account's session, replaces it.
+    let mut session = leave_session();
+    session.account = "manager".into();
+    let built = build(&asked(4, vec![name_input()], db_rule()), &leave_list(), &session, &never_seen).unwrap();
+    save(dir.path(), ORG, PROJECT, built, Some("recorded as the manager")).unwrap();
+    let file = load_setups(dir.path(), ORG, PROJECT).unwrap();
+    assert_eq!(file.setups[0].account.as_deref(), Some("manager"));
+}
+
+/// A setups file written before accounts were kept still loads.
+#[test]
+fn a_setups_file_without_an_account_loads_and_writes_none() {
+    let old = json!({ "setups": [{
+        "name": "Leave type", "description": "d", "inputs": [], "actions": [], "find": {},
+        "creates": [], "returns": 0, "version": 1, "changes": 0, "saved_at": 0
+    }] });
+    let file: v2_lib::autorun::setups::SetupFile = serde_json::from_value(old).unwrap();
+    assert_eq!(file.setups[0].account, None);
+    assert!(!serde_json::to_string(&file).unwrap().contains("account"));
+    assert_eq!(list_answer(&file)["setups"][0]["account"], Value::Null);
+}

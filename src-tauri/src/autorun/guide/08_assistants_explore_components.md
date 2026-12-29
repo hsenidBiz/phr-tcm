@@ -86,8 +86,9 @@ a record changed again since, and a create that was not verified.
 Before you build a precondition by hand, call `list_setups`: a saved setup may build it, or find
 one that is there already. `run_setup` with its name and `values` first looks for a record that
 fits and hands it back when one exists; only when none does it build one in your explore session,
-and every record it builds is on the change list, to be read and undone like any other. A setup
-runs only in an explore session.
+and every record it builds is on the change list, to be read and undone like any other. You run a
+setup only in an explore session; a run also builds with one that a script
+names in `needs_records` (see "Preconditions").
 
 While you explore, every action that works is kept; `get_kept_actions` lists them, numbered. After
 you build by hand a precondition a later case will need again, record what it created with

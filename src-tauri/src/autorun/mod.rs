@@ -18,6 +18,7 @@ pub mod capture_tools;
 pub mod case_text;
 pub mod claims;
 pub mod case_values;
+pub mod case_start;
 pub mod by_auto_run;
 pub mod case_change;
 pub mod cleanup;
@@ -31,6 +32,7 @@ pub mod downloads;
 pub mod edits;
 pub mod explore;
 pub mod failures;
+pub mod fixture_build;
 pub mod flaky;
 pub mod floor;
 pub mod forbidden_fixes;
@@ -43,6 +45,8 @@ pub mod mapping_summary;
 pub mod marks;
 pub mod menu_setup;
 pub mod nav;
+pub mod needs_build;
+mod needs_build_run;
 pub mod needs_records;
 pub mod proven;
 pub mod recommended;
@@ -702,6 +706,17 @@ pub struct CaseRecord {
     /// (`preconditions::NOT_CHECKED`). Never a reason to block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
+    /// What was built just before this case, by name: the needed records'
+    /// setups, then the shared fixtures. Left out when nothing was, so older
+    /// run files read the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub built: Vec<String>,
+    /// The setups and shared fixtures whose build for this case may have left
+    /// a record that is not on the Clean up list, though the build did not
+    /// Block the case (a failed one says so in its sentence). Not a `notice`:
+    /// nothing went unchecked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_listed: Vec<String>,
     /// The product bugs (quirks of that class) this case works around, each
     /// `id: text`, copied from the project's quirks when the case was run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

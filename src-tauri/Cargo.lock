@@ -6539,7 +6539,7 @@ dependencies = [
 
 [[package]]
 name = "v2"
-version = "2.5.3-beta.32"
+version = "2.5.3-beta.33"
 dependencies = [
  "base64 0.22.1",
  "calamine",

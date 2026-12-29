@@ -723,7 +723,8 @@ pub struct Cdp<T: Transport = WsTransport> {
     /// While set, a page in any other context is never one of its tabs.
     context: Option<String>,
     /// The page's own requests and responses, for the assistant to read
-    /// (`capture_requests`): `None` unless this is the supervised browser.
+    /// (`capture_requests`): `None` unless this is the supervised browser or
+    /// one a run builds a missing record in (`Driver::start_capture`).
     capture: Option<super::net_capture::NetCapture>,
     /// No body is read before this (`BODY_READ_PAUSE`).
     capture_pause: Option<Instant>,
@@ -2816,8 +2817,8 @@ impl<T: Transport> Cdp<T> {
     }
 
     /// Keep the page's own requests and responses from now on, for the
-    /// assistant (`net_capture`). Only the supervised browser asks; asked
-    /// again, what is kept stays.
+    /// assistant (`net_capture`). The supervised browser asks, and a build of
+    /// a missing record (`needs_build`); asked again, what is kept stays.
     pub fn capture_requests(&mut self) {
         self.capture.get_or_insert_with(Default::default);
     }
@@ -3140,6 +3141,9 @@ pub trait Driver {
     fn capture_mut(&mut self) -> Option<&mut super::net_capture::NetCapture> {
         None
     }
+    /// Keep the page's requests from now on (`Cdp::capture_requests`).
+    /// Nothing for a driver that does not capture.
+    fn start_capture(&mut self) {}
     /// The application's site, from the sign-in's start page: what the
     /// capture keeps is judged against it (`NetCapture::set_app_site`).
     fn set_capture_site(&mut self, url: Option<&str>) {
@@ -3279,6 +3283,9 @@ impl<T: Transport> Driver for Cdp<T> {
     }
     fn capture_mut(&mut self) -> Option<&mut super::net_capture::NetCapture> {
         self.capture.as_mut()
+    }
+    fn start_capture(&mut self) {
+        Cdp::capture_requests(self)
     }
     fn confirm_capture_site(&mut self) {
         Cdp::confirm_capture_site(self)

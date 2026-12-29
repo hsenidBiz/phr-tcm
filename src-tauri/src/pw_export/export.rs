@@ -431,13 +431,16 @@ fn resolve_shared(root: &Path, org: &str, project: &str, script: CaseScript) -> 
             format!("a step still holds {{{{{n}}}}}, which TCM has no value to put in - fix the script in Auto Test")
         })
     };
+    if let Some(setup) = setup::record_used(&script.steps) {
+        return Err(format!("a step uses the record of setup \"{setup}\", which only an Auto Test run can look for"));
+    }
     // Anything but a shared draft's value is not ours to fill.
     if let Some(why) = left_over(placeholders_in(&script).into_iter().filter(|n| !n.starts_with("fixture.")).collect()) {
         return Err(why);
     }
     let fixtures = setup::fixture_values(root, org, project, &script.steps);
     let drafts = fixtures.iter().map(|(id, f)| SharedDraft { fixture: id.clone(), name: f.name.clone() }).collect();
-    let resolved = setup::resolve(&script, &fixtures, &BTreeMap::new())?;
+    let resolved = setup::resolve(&script, &fixtures, &BTreeMap::new(), &Default::default())?;
     match left_over(placeholders_in(&resolved)) {
         Some(why) => Err(why),
         None => Ok((resolved, drafts)),

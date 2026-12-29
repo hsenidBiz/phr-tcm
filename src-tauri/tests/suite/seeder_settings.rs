@@ -96,9 +96,13 @@ fn older_environment_file_reads_with_no_seeder() {
 
 #[tokio::test]
 async fn a_saved_address_persists_and_a_save_without_one_keeps_it() {
-    // save_with refuses an address change while any test's Auto Test browser is held;
-    // take the lock those tests hold so this one never races them.
+    // These save the active environment's address, which is refused while any
+    // test's Auto Test browser, run or account is in use, and which takes the
+    // locks the environments tests time: hold what those tests hold.
+    let _claims = crate::serial::autorun();
+    let _slot = crate::serial::api_template_run();
     let _held = crate::serial::held_browsers();
+    let _leases = crate::serial::account_leases();
     let dir = tempfile::tempdir().unwrap();
     let store = MemoryStore::default();
     let id = first_id(dir.path());
@@ -112,9 +116,13 @@ async fn a_saved_address_persists_and_a_save_without_one_keeps_it() {
 
 #[tokio::test]
 async fn a_new_environment_made_from_another_keeps_the_address_not_the_key() {
-    // save_with refuses an address change while any test's Auto Test browser is held;
-    // take the lock those tests hold so this one never races them.
+    // These save the active environment's address, which is refused while any
+    // test's Auto Test browser, run or account is in use, and which takes the
+    // locks the environments tests time: hold what those tests hold.
+    let _claims = crate::serial::autorun();
+    let _slot = crate::serial::api_template_run();
     let _held = crate::serial::held_browsers();
+    let _leases = crate::serial::account_leases();
     let dir = tempfile::tempdir().unwrap();
     let store = MemoryStore::default();
     let id = first_id(dir.path());

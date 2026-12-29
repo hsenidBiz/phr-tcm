@@ -331,3 +331,21 @@ fn validate_refuses_a_secret_named_value_in_sql() {
     assert!(validate("SELECT 1 FROM t WHERE p = {{fixture.api.token}}", Ok(Expect::Exists(true)), None).is_err());
     assert!(validate("SELECT 1 FROM t WHERE p = {{setup.cycle_id}}", Ok(Expect::Exists(true)), None).is_ok());
 }
+
+/// A record only gives an id or a test-prefixed name, so a setup whose NAME
+/// reads like a secret's is not one. Other placeholders keep the rule.
+#[test]
+fn validate_takes_no_setups_name_for_a_secrets_name() {
+    for name in ["Training session", "Shared goal", "Password policy"] {
+        let sql = format!("SELECT 1 FROM dbo.T WHERE Id = {{{{record.{name}.id}}}}");
+        assert_eq!(validate(&sql, Ok(Expect::Exists(true)), None), Ok(()), "{name}");
+    }
+    let said = validate("SELECT 1 FROM dbo.T WHERE Id = {{setup.password}}", Ok(Expect::Exists(true)), None);
+    assert!(said.unwrap_err().contains("it holds a secret"));
+}
+
+#[test]
+fn validate_refuses_a_quoted_record_placeholder() {
+    let said = validate("SELECT 1 FROM dbo.T WHERE Id = '{{record.X.id}}'", Ok(Expect::Exists(true)), None);
+    assert!(said.unwrap_err().contains("placeholder inside quotes"));
+}

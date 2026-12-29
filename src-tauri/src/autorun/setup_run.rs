@@ -164,7 +164,7 @@ pub struct BuiltCreate {
 }
 
 /// `template` with each `{{input}}` put in.
-fn filled(template: &str, values: &BTreeMap<String, String>) -> String {
+pub(crate) fn filled(template: &str, values: &BTreeMap<String, String>) -> String {
     values.iter().fold(template.to_string(), |text, (k, v)| text.replace(&format!("{{{{{k}}}}}"), v))
 }
 
@@ -350,7 +350,7 @@ async fn find_in_browser<B: DiscoveryBrowser>(
 /// action an assistant tries meets (no sign-in, a valid action, http or https
 /// only, only the sign-in recipe's sites, none of the fixes that are never
 /// made), so a file edited by hand cannot make a run sign in or go anywhere.
-fn recheck_actions(root: &Path, org: &str, project: &str, setup: &SavedSetup, prefix: &str) -> Result<(), String> {
+pub(crate) fn recheck_actions(root: &Path, org: &str, project: &str, setup: &SavedSetup, prefix: &str) -> Result<(), String> {
     let recipe = crate::autorun::recipe::load_effective_recipe(root, org, project)?;
     let policy = crate::autorun::runner::policy_for(Some(&recipe));
     let mut all: Vec<&Action> = setup.actions.iter().collect();

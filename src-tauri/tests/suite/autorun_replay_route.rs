@@ -109,6 +109,8 @@ struct FakeHost {
     reuse: v2_lib::autorun::replay_to::Reuse,
     /// What the assistant had changed for testing when the replay ended.
     overrides: v2_lib::autorun::overrides::Overrides,
+    /// What the replay built before its case.
+    built: Vec<String>,
 }
 
 impl FakeHost {
@@ -131,6 +133,7 @@ impl FakeHost {
             from: v2_lib::autorun::replay_to::ReplayFrom::Beginning,
             reuse: Default::default(),
             overrides: Default::default(),
+            built: vec![],
         }
     }
     fn ready() -> Self {
@@ -176,6 +179,8 @@ impl ReplayHost for FakeHost {
                     from: self.from,
                     reuse: self.reuse.clone(),
                     overrides: self.overrides.clone(),
+                    built: self.built.clone(),
+                    not_listed: vec![],
                 });
             }
             if let Some(release) = &self.release {
@@ -196,6 +201,8 @@ impl ReplayHost for FakeHost {
                 from: self.from,
                 reuse: self.reuse.clone(),
                 overrides: self.overrides.clone(),
+                built: self.built.clone(),
+                not_listed: vec![],
             })
         })
     }
@@ -534,6 +541,24 @@ async fn the_replay_answer_says_the_discovery_was_ended() {
     let (_, text) = autorun_replay_with(&ctx(), SlotNo::MAIN, &body(3), host, WAIT).await;
     let v: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(v["sentence"], ready);
+}
+
+/// What a replay built before its case is one line of the answer.
+#[tokio::test]
+async fn the_replay_answer_says_what_was_built() {
+    let _a = crate::serial::autorun();
+    let dir = tempfile::tempdir().unwrap();
+    store::set_root(dir.path().to_path_buf());
+    project(dir.path(), &script(false));
+    let host = leak(FakeHost { built: vec!["Rating scale".into(), "Grade band".into()], ..FakeHost::ready() });
+    let (_, text) = autorun_replay_with(&ctx(), SlotNo::MAIN, &body(3), host, WAIT).await;
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let sentence = v["sentence"].as_str().unwrap();
+    assert!(sentence.ends_with("\nBuilt before the run: Rating scale, Grade band"), "{sentence}");
+
+    let host = leak(FakeHost::ready());
+    let (_, text) = autorun_replay_with(&ctx(), SlotNo::MAIN, &body(3), host, WAIT).await;
+    assert!(!text.contains("Built before the run"), "{text}");
 }
 
 /// A replay that ended a no_save discovery says its guard stayed on for

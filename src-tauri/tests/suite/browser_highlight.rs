@@ -450,7 +450,7 @@ fn resolved(value: &str, fixtures: &BTreeMap<String, FixtureValues>, setup: BTre
         ] }]
     }))
     .unwrap();
-    let out = resolve(&sc, fixtures, &setup).unwrap();
+    let out = resolve(&sc, fixtures, &setup, &Default::default()).unwrap();
     out.steps[0].actions[0].clone()
 }
 
@@ -496,7 +496,7 @@ fn the_mark_reaches_a_fill_inside_a_guard() {
         ] }]
     }))
     .unwrap();
-    let out = resolve(&sc, &BTreeMap::new(), &[("password".to_string(), json!("S3cret-pw"))].into()).unwrap();
+    let out = resolve(&sc, &BTreeMap::new(), &[("password".to_string(), json!("S3cret-pw"))].into(), &Default::default()).unwrap();
     let Action::WhenVisible { then, .. } = &out.steps[0].actions[0] else { panic!("not a guard") };
     assert!(matches!(then[0], Action::Fill { sensitive: true, .. }), "{:?}", then[0]);
 }
@@ -543,7 +543,7 @@ fn resolved_action(action: Value) -> Action {
         FixtureValues { name: "Api".into(), outputs: Some([("token".to_string(), json!("tok-9f8e7d"))].into()) },
     )]);
     let setup: BTreeMap<String, Value> = [("password".to_string(), json!("S3cret-pw"))].into();
-    resolve(&sc, &fixtures, &setup).unwrap().steps[0].actions[0].clone()
+    resolve(&sc, &fixtures, &setup, &Default::default()).unwrap().steps[0].actions[0].clone()
 }
 
 /// A check of a setup's or a fixture's secret is marked once resolved, so no
@@ -655,13 +655,13 @@ fn the_hidden_mark_survives_a_second_pass_over_the_steps() {
         "api".to_string(),
         FixtureValues { name: "Api".into(), outputs: Some([("token".to_string(), json!("tok-9f8e7d"))].into()) },
     )]);
-    let pass_one = resolve(&first, &fixtures, &BTreeMap::new()).unwrap();
+    let pass_one = resolve(&first, &fixtures, &BTreeMap::new(), &Default::default()).unwrap();
     assert!(matches!(pass_one.steps[0].actions[0], Action::Fill { sensitive: true, .. }));
 
     // The second pass: a step that names the setup's output joins the script.
     let mut second = pass_one.clone();
     second.steps[0].actions.push(act(json!({ "kind": "fill", "selector": "#b", "value": "{{setup.cycle_name}}" })));
-    let pass_two = resolve(&second, &BTreeMap::new(), &[("cycle_name".to_string(), json!("Draft 7"))].into()).unwrap();
+    let pass_two = resolve(&second, &BTreeMap::new(), &[("cycle_name".to_string(), json!("Draft 7"))].into(), &Default::default()).unwrap();
     let actions = &pass_two.steps[0].actions;
     assert_eq!(Say::of(&actions[0]).label, TYPE_HIDDEN);
     assert_eq!(Say::of(&actions[1]).label, CHECK_HIDDEN);

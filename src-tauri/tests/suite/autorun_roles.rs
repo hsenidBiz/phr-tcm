@@ -497,3 +497,9 @@ fn the_writer_and_healer_read_the_repos_claude_md_and_gen_test_first() {
         assert!(text.contains("CLAUDE.md") && text.contains("gen-test"), "{}", role.name());
     }
 }
+
+#[test]
+fn the_script_writers_point_at_where_a_cases_data_comes_from() {
+    assert!(Role::Writer.tcm_rules().contains("See the guide's \"Preconditions\"."));
+    assert!(Role::CaseRewriter.tcm_rules().contains("\"Where a case's data comes from\""));
+}

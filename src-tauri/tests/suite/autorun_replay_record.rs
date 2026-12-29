@@ -69,7 +69,7 @@ fn run_failing_step_1(started_at: u64) -> LocalRun {
             duration_ms: None,
             account: None,
             retried: None,
-            notice: None,
+            notice: None, built: Vec::new(), not_listed: Vec::new(),
             product_bugs: Vec::new(),
             page_errors_seen: 0,
             phases: None,

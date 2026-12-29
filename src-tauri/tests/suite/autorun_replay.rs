@@ -1800,7 +1800,7 @@ async fn a_precondition_not_met_blocks_the_case_before_sign_in_and_the_run_goes_
     assert_eq!(blocked.proposed, "Blocked");
     assert_eq!(
         blocked.reason,
-        "precondition not met: Publish for 274 (Performance cycle wizard) - the case opens a published cycle"
+        "precondition not met: Publish for 274 (Performance cycle wizard) - the case opens a published cycle. A new record gets a new id, so this value cannot be built: give the script a setup"
     );
     let PreconditionDb::Ready(fake) = &db else { unreachable!() };
     let asked = fake.calls();
@@ -2463,7 +2463,7 @@ async fn protected_shots_survive_the_end_of_run_prune() {
         duration_ms: None,
         account: None,
         retried: None,
-        notice: None,
+        notice: None, built: Vec::new(), not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0,
         phases: None,

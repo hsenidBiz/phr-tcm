@@ -16,11 +16,11 @@
 //!
 //! No sentence here carries SQL, a server name or a connection detail.
 
-use super::preconditions::{PreconditionCheck, PreconditionDb};
-use super::setup_find::{find_in_database, DbOutcome, RowSource};
+use super::setup_find::{find_in_database, DbOutcome, FoundRecord, RowSource};
 use super::setups::{self, SetupFile};
 use super::{CaseScript, NeededRecord};
 use crate::api_templates::gate::StageDb;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Said on the case, never blocking, when the Database Access module is off
@@ -33,32 +33,89 @@ pub const NEED_DB: &str = "records need a database chosen on the AI Bridge tab";
 /// The Blocked sentence for a database that could not be reached.
 pub const DID_NOT_ANSWER: &str = "the case's needed records could not be checked: the database did not answer";
 
+/// The records found for one case, for its steps' `{{record.<setup>.<field>}}`
+/// placeholders (`setup::resolve`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RecordValues {
+    /// By `nav::module_key` of the setup's name.
+    pub values: BTreeMap<String, FoundRecord>,
+}
+
+impl RecordValues {
+    pub fn insert(&mut self, setup: &str, record: FoundRecord) {
+        self.values.insert(super::nav::module_key(setup), record);
+    }
+
+    pub fn get(&self, setup: &str) -> Option<&FoundRecord> {
+        self.values.get(&super::nav::module_key(setup))
+    }
+}
+
 /// What one run remembers about the database: once a check could not reach
 /// it, every later case that declares needed records is Blocked at once
 /// instead of waiting for the same failure. One per run, dropped with it.
 #[derive(Debug, Default)]
 pub struct RunMemory {
     unanswered: std::sync::atomic::AtomicBool,
+    /// By `nav::module_key` of a setup's name: what this run's one build of
+    /// it came to (`needs_build`). Only ever locked inside `build_of` and
+    /// `note_build`, never across an await.
+    builds: std::sync::Mutex<BTreeMap<String, Build>>,
+    /// By a shared fixture's id: what this run's one build of it came to
+    /// (`setup`). Apart from `builds`: a fixture's id and a setup's name may
+    /// read the same. Locked as `builds` is.
+    fixtures: std::sync::Mutex<BTreeMap<String, Build>>,
+}
+
+/// What a run's one build of a setup's record, or of a shared fixture, came
+/// to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Build {
+    Built,
+    /// `why` is the Blocked sentence, said again to every later case that
+    /// needs it. `acted`: the build's own actions had started, so it may
+    /// have left a half-made record.
+    Failed { why: String, acted: bool },
 }
 
 impl RunMemory {
-    fn is_unanswered(&self) -> bool {
+    pub(crate) fn build_of(&self, key: &str) -> Option<Build> {
+        self.builds.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+    }
+    pub(crate) fn note_build(&self, key: String, build: Build) {
+        self.builds.lock().unwrap_or_else(|e| e.into_inner()).insert(key, build);
+    }
+    pub(crate) fn fixture_build_of(&self, id: &str) -> Option<Build> {
+        self.fixtures.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+    pub(crate) fn note_fixture_build(&self, id: String, build: Build) {
+        self.fixtures.lock().unwrap_or_else(|e| e.into_inner()).insert(id, build);
+    }
+    /// A wait for the network ended with it back: the database is asked
+    /// again, and a build that failed before any of its actions started may
+    /// be tried again. One that had started stays remembered.
+    pub fn network_back(&self) {
+        self.unanswered.store(false, std::sync::atomic::Ordering::SeqCst);
+        for builds in [&self.builds, &self.fixtures] {
+            builds
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|_, b| !matches!(b, Build::Failed { acted: false, .. }));
+        }
+    }
+    pub(crate) fn is_unanswered(&self) -> bool {
         self.unanswered.load(std::sync::atomic::Ordering::SeqCst)
     }
-    fn note_unanswered(&self) {
+    pub(crate) fn note_unanswered(&self) {
         self.unanswered.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
-/// What asking for a case's needed records decided.
+/// Why a needed record could not be looked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NeedsOutcome {
-    /// Every record is there.
-    Met,
     /// The Blocked sentence: a record is not there, or could not be looked for.
     Missing(String),
-    /// Nothing was asked (`NOT_CHECKED`); the case goes on.
-    NotChecked(String),
     /// The database could not be reached (`DID_NOT_ANSWER`): blocks the case,
     /// and the rest of the run does not ask again (`RunMemory`).
     Unanswered(String),
@@ -108,163 +165,64 @@ pub fn check_saved(root: &Path, org: &str, project: &str, scripts: &[CaseScript]
     }
 }
 
-/// Asks each needed record's setup find rule, in order, and stops at the
-/// first that is not there. `database_ready` is whether the database may be
-/// read at all; when it may not, nothing is asked.
-pub async fn check_needed<S: RowSource>(
-    rows: &S,
-    needed: &[NeededRecord],
-    setups: &SetupFile,
-    prefix: &str,
-    database_ready: bool,
-) -> NeedsOutcome {
-    if needed.is_empty() {
-        return NeedsOutcome::Met;
-    }
-    if !database_ready {
-        return NeedsOutcome::NotChecked(NOT_CHECKED.to_string());
-    }
-    for n in needed {
-        // Both can have changed since the script was saved: a setup deleted
-        // or its rule dropped is said, never taken for a record that is there.
-        let Some(setup) = setups::find_setup(setups, &n.setup) else {
-            return NeedsOutcome::Missing(format!(
-                "needs_records could not be checked: setup \"{}\" is not saved in this environment - remove the entry or save the setup",
-                n.setup.trim()
-            ));
-        };
-        let Some(db) = &setup.find.database else {
-            return NeedsOutcome::Missing(format!(
-                "needs_records could not be checked: setup \"{}\" has no database find rule",
+/// The Blocked sentence for a needed record that is not there.
+pub(crate) fn not_there(needed: &NeededRecord, setup: &str) -> String {
+    format!(
+        "the case needs {} (setup \"{setup}\"), which is not there - run_setup {setup} builds it",
+        needed.why.trim()
+    )
+}
+
+/// What one needed record's find rule answered.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Need {
+    Found(FoundRecord),
+    /// The rule ran and found nothing: the only answer a build may follow.
+    NotThere,
+    /// It could not be looked for; the outcome says why.
+    Stop(NeedsOutcome),
+}
+
+/// Asks one needed record's setup find rule. The one place a find rule is
+/// asked for a needed record.
+pub async fn look<S: RowSource>(rows: &S, needed: &NeededRecord, setups: &SetupFile, prefix: &str) -> Need {
+    // Both can have changed since the script was saved: a setup deleted
+    // or its rule dropped is said, never taken for a record that is there.
+    let Some(setup) = setups::find_setup(setups, &needed.setup) else {
+        return Need::Stop(NeedsOutcome::Missing(format!(
+            "needs_records could not be checked: setup \"{}\" is not saved in this environment - remove the entry or save the setup",
+            needed.setup.trim()
+        )));
+    };
+    let Some(db) = &setup.find.database else {
+        return Need::Stop(NeedsOutcome::Missing(format!(
+            "needs_records could not be checked: setup \"{}\" has no database find rule",
+            setup.name
+        )));
+    };
+    match find_in_database(rows, db, prefix).await {
+        DbOutcome::Found(found) => Need::Found(found),
+        DbOutcome::NotFound => Need::NotThere,
+        DbOutcome::CouldNotRun(said) => {
+            crate::applog::warn(format!("Auto Test needs_records: the find rule of setup {} did not run: {said}", setup.name));
+            if crate::api_templates::gate::unreachable(&said) {
+                return Need::Stop(NeedsOutcome::Unanswered(DID_NOT_ANSWER.to_string()));
+            }
+            Need::Stop(NeedsOutcome::Missing(format!(
+                "needs_records could not be checked: the find rule of setup \"{}\" did not run - see Settings, Logs",
                 setup.name
-            ));
-        };
-        match find_in_database(rows, db, prefix).await {
-            DbOutcome::Found(_) => {}
-            DbOutcome::NotFound => {
-                return NeedsOutcome::Missing(format!(
-                    "the case needs {} (setup \"{}\"), which is not there - run_setup {} builds it",
-                    n.why.trim(),
-                    setup.name,
-                    setup.name
-                ));
-            }
-            DbOutcome::CouldNotRun(said) => {
-                crate::applog::warn(format!("Auto Test needs_records: the find rule of setup {} did not run: {said}", setup.name));
-                if crate::api_templates::gate::unreachable(&said) {
-                    return NeedsOutcome::Unanswered(DID_NOT_ANSWER.to_string());
-                }
-                return NeedsOutcome::Missing(format!(
-                    "needs_records could not be checked: the find rule of setup \"{}\" did not run - see Settings, Logs",
-                    setup.name
-                ));
-            }
+            )))
         }
     }
-    NeedsOutcome::Met
 }
 
 /// A run's database as a place a find rule's SELECT is asked.
-struct Via<'a, D>(&'a D);
+pub(crate) struct Via<'a, D>(pub(crate) &'a D);
 
 impl<D: StageDb> RowSource for Via<'_, D> {
     async fn select(&self, sql: &str) -> Result<String, String> {
         self.0.select(sql).await
     }
-}
-
-/// One case's needed records, as the run checks them before its sign-in.
-/// Nothing is asked, the database is never looked at, and nothing is said,
-/// when the case declares none. While reading is off nothing is asked and
-/// the case goes on with `NOT_CHECKED`.
-pub async fn check_case_needs<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    needed: &[NeededRecord],
-) -> PreconditionCheck {
-    check_case_needs_in(db, root, org, project, needed, &RunMemory::default()).await
-}
-
-/// [`check_case_needs`] inside a run: a database that did not answer is
-/// remembered in `memory`, and the cases after it are Blocked at once.
-pub async fn check_case_needs_in<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    needed: &[NeededRecord],
-    memory: &RunMemory,
-) -> PreconditionCheck {
-    if needed.is_empty() {
-        return PreconditionCheck::default();
-    }
-    let db = match db {
-        PreconditionDb::ReadingOff => {
-            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()) }
-        }
-        PreconditionDb::Missing(why) => {
-            // The sentence for no database talks about preconditions; this case has none.
-            let said = if *why == super::preconditions::NEED_DB { NEED_DB.to_string() } else { why.clone() };
-            return PreconditionCheck { blocked: Some(said), notice: None };
-        }
-        PreconditionDb::Ready(db) => db,
-    };
-    if memory.is_unanswered() {
-        return PreconditionCheck { blocked: Some(DID_NOT_ANSWER.to_string()), notice: None };
-    }
-    let file = match setups::load_setups(root, org, project) {
-        Ok(f) => f,
-        Err(why) => return PreconditionCheck { blocked: Some(format!("needs_records could not be checked: {why}")), notice: None },
-    };
-    let prefix = crate::environments::active(root)
-        .map(|e| e.test_prefix)
-        .unwrap_or_else(|_| crate::environments::default_test_prefix());
-    match check_needed(&Via(db), needed, &file, &prefix, true).await {
-        NeedsOutcome::Met => PreconditionCheck::default(),
-        NeedsOutcome::Missing(why) => PreconditionCheck { blocked: Some(why), notice: None },
-        NeedsOutcome::NotChecked(said) => PreconditionCheck { blocked: None, notice: Some(said) },
-        NeedsOutcome::Unanswered(why) => {
-            memory.note_unanswered();
-            PreconditionCheck { blocked: Some(why), notice: None }
-        }
-    }
-}
-
-/// A script's preconditions, then its needed records: what the run asks
-/// before the case signs in. The first that blocks decides; the notices of
-/// both are kept.
-pub async fn check_script_case<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    script: &CaseScript,
-) -> PreconditionCheck {
-    check_script_case_in(db, root, org, project, script, &RunMemory::default()).await
-}
-
-/// [`check_script_case`] inside a run, sharing the run's `RunMemory`.
-pub async fn check_script_case_in<D: StageDb>(
-    db: &PreconditionDb<D>,
-    root: &Path,
-    org: &str,
-    project: &str,
-    script: &CaseScript,
-    memory: &RunMemory,
-) -> PreconditionCheck {
-    let mut checked = super::preconditions::check_case(db, root, org, project, &script.preconditions).await;
-    if checked.blocked.is_some() {
-        return checked;
-    }
-    let needs = check_case_needs_in(db, root, org, project, &script.needs_records, memory).await;
-    checked.blocked = needs.blocked;
-    checked.notice = match (checked.notice, needs.notice) {
-        (Some(a), Some(b)) => Some(format!("{a}; {b}")),
-        (a, b) => a.or(b),
-    };
-    checked
 }
 
 /// How many cases a refusal names before it says how many more.

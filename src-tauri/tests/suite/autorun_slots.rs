@@ -1074,7 +1074,7 @@ mod card {
         assert!(body(&bridge, "async fn autorun_discover_start(").contains(", n, holder)"));
         assert!(body(&bridge, "pub trait ReplayHost").contains("holder: Option<AgentKey>"));
         let host = include_str!("../../src/commands/ai_bridge.rs").replace("\r\n", "\n");
-        assert!(host.contains("ReplayBy::Assistant, holder.as_ref(), None)"), "the host does not pass the holder on");
+        assert!(host.contains("ReplayBy::Assistant, holder.as_ref(), None, &mut built, &mut not_listed)"), "the host does not pass the holder on");
         for head in ["pub(crate) async fn open_for_discovery(", "pub(crate) async fn replay_supervised("] {
             let b = body(&commands, head);
             assert!(b.contains("holder: Option<&crate::autorun::agents::AgentKey>"), "{head} takes no holder");
@@ -2181,7 +2181,7 @@ mod global_checks {
         // Making way for a setup looks at each slot in turn, and no longer
         // locks `SESSION` alone.
         let way = body(&autorun, "pub async fn make_way_for_setup(");
-        assert!(way.contains("for n in SlotNo::all() {") && way.contains("session_slot(n).lock().await"), "{way}");
+        assert!(way.contains("for n in SlotNo::all() {") && way.contains("lock_unless_stopped(session_slot(n), cancel)"), "{way}");
         assert!(!way.contains("SESSION.lock()"), "{way}");
         // Every slot is asked after letting a gone browser go, one lock at a time.
         let any = body(&autorun, "async fn slots_open(");
@@ -2599,4 +2599,30 @@ mod holds_kept {
         let hold = LiveHold { agent: "Assistant 1".into(), browser: "main".into(), account: None, cases: vec![], quiet_for_s: 20 };
         assert!(holds_note(&[hold]).ends_with("no call for <1 min"));
     }
+}
+
+/// A Stop is heard while a build waits for a slot something else is using.
+#[tokio::test]
+async fn making_way_for_a_setup_hears_a_stop_while_a_slot_is_busy() {
+    let slot = tokio::sync::Mutex::new(());
+    let held = slot.lock().await;
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let waiting = v2_lib::commands::autorun::lock_unless_stopped(&slot, &cancel);
+    let stop = async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    let both = async { tokio::join!(waiting, stop) };
+    let (got, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), both).await.expect("the stop is heard");
+    assert!(got.is_none());
+    drop(held);
+    // Stopped before it asks: nothing is taken.
+    assert!(v2_lib::commands::autorun::lock_unless_stopped(&slot, &cancel).await.is_none());
+    cancel.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(v2_lib::commands::autorun::lock_unless_stopped(&slot, &cancel).await.is_some());
+    // And it is what the build's making way waits with, slot by slot.
+    let autorun = crate::mcp_source::folder_text("commands/autorun", &["rs"]);
+    let way = &autorun[autorun.find("pub async fn make_way_for_setup(").expect("make way")..];
+    let way = &way[..way.find("\n}").unwrap()];
+    assert!(way.contains("lock_unless_stopped(session_slot(n), cancel)"), "{way}");
 }

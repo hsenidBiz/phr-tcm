@@ -183,6 +183,11 @@ pub struct ScriptedDriver {
     /// The page's captured requests, when a test gives it some
     /// (`with_capture`): what the capture tools read.
     pub capture: Option<v2_lib::browser::net_capture::NetCapture>,
+    /// How many times it was asked to start capturing (`start_capture`).
+    pub capture_started: usize,
+    /// A capture that takes `capture`'s place at the first wait after the
+    /// set moment: a save's answer that lands late.
+    pub late_capture: Option<(std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>, v2_lib::browser::net_capture::NetCapture)>,
     /// The addresses a `remember_url` noted, by name (`noted_addresses`):
     /// emptied with the case's tabs, as `Cdp` empties its own.
     pub noted: std::collections::BTreeMap<String, String>,
@@ -300,6 +305,8 @@ impl ScriptedDriver {
             no_record: false,
             capture_notes: vec![],
             capture: None,
+            capture_started: 0,
+            late_capture: None,
             noted: std::collections::BTreeMap::new(),
             noted_text: std::collections::BTreeMap::new(),
             no_text_notebook: false,
@@ -377,6 +384,9 @@ impl Driver for ScriptedDriver {
     }
     fn capture_mut(&mut self) -> Option<&mut v2_lib::browser::net_capture::NetCapture> {
         self.capture.as_mut()
+    }
+    fn start_capture(&mut self) {
+        self.capture_started += 1;
     }
     fn confirm_capture_site(&mut self) {
         self.capture_notes.push("confirm");
@@ -541,6 +551,13 @@ impl Driver for ScriptedDriver {
     }
 
     async fn idle(&mut self, wait: Duration) {
+        let due_now = self
+            .late_capture
+            .as_ref()
+            .is_some_and(|(at, _)| at.lock().unwrap().is_some_and(|t| std::time::Instant::now() >= t));
+        if due_now {
+            self.capture = self.late_capture.take().map(|(_, c)| c);
+        }
         for ev in std::mem::take(&mut self.on_idle_events) {
             if let Some(net) = self.net.as_mut() {
                 net.observe(&ev);

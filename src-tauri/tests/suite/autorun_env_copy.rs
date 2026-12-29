@@ -911,6 +911,60 @@ mod one_case {
     }
 
     #[test]
+    fn a_copied_setups_account_is_named_when_the_target_has_none_for_it() {
+        use v2_lib::autorun::setups;
+        let _lock = crate::serial::autorun();
+        let p = pair();
+        let mut s = script(7, None, json!([{ "step_number": 1, "actions": [{ "kind": "check_text", "value": "ok" }] }]));
+        s.needs_records = serde_json::from_value(json!([
+            { "setup": "Rating scale", "why": "x" }, { "setup": "Tree", "why": "y" }
+        ]))
+        .unwrap();
+        store::save_script(&p.a, &s).unwrap();
+        let sql = "SELECT Id, Name FROM dbo.T WHERE Name LIKE {prefix} + N'%'";
+        for (name, account) in [("Rating scale", "manager"), ("Tree", "keeper")] {
+            let mut setup = saved_setup(name, sql);
+            setup.account = Some(account.into());
+            assert!(setups::put_if_absent(&p.a, ORG, PROJECT, setup).unwrap());
+        }
+        // The target keeps its own Tree, so Tree's account is not needed.
+        assert!(setups::put_if_absent(&p.b, ORG, PROJECT, saved_setup("Tree", sql)).unwrap());
+
+        let plan = plan_case_copy(&p.a, &p.b, &p.b_id, ORG, PROJECT, 7).unwrap();
+        // "admin" is the script's own.
+        assert_eq!(plan.missing_accounts, vec!["admin".to_string(), "manager".to_string()]);
+        assert_eq!(copy_case(&p.a, &p.b, &p.b_id, ORG, PROJECT, 7, false).unwrap(), plan);
+    }
+
+    #[test]
+    fn setups_differ_by_account_only_when_both_name_one() {
+        use v2_lib::autorun::setups;
+        let _lock = crate::serial::autorun();
+        let p = pair();
+        let mut s = script(7, None, json!([{ "step_number": 1, "actions": [{ "kind": "check_text", "value": "ok" }] }]));
+        s.needs_records = serde_json::from_value(json!([
+            { "setup": "Old here", "why": "x" }, { "setup": "Old there", "why": "y" }, { "setup": "Two", "why": "z" }
+        ]))
+        .unwrap();
+        store::save_script(&p.a, &s).unwrap();
+        let sql = "SELECT Id, Name FROM dbo.T WHERE Name LIKE {prefix} + N'%'";
+        let put = |root: &Path, name: &str, account: Option<&str>| {
+            let mut setup = saved_setup(name, sql);
+            setup.account = account.map(str::to_string);
+            assert!(setups::put_if_absent(root, ORG, PROJECT, setup).unwrap());
+        };
+        put(&p.a, "Old here", None);
+        put(&p.b, "Old here", Some("admin"));
+        put(&p.a, "Old there", Some("admin"));
+        put(&p.b, "Old there", None);
+        put(&p.a, "Two", Some("admin"));
+        put(&p.b, "Two", Some("manager"));
+
+        let plan = plan_case_copy(&p.a, &p.b, &p.b_id, ORG, PROJECT, 7).unwrap();
+        assert_eq!(plan.setups_kept, vec!["Two".to_string()]);
+    }
+
+    #[test]
     fn a_shared_fixture_and_flow_are_not_named_as_missing_on_the_target() {
         let _lock = crate::serial::autorun();
         let p = pair();

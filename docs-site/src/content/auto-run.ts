@@ -52,7 +52,12 @@ const NAV: Step = { nav: "Auto Test" };
 
 /** Said under both ways of running: a setup that cannot start blocks the case. */
 const BLOCKED_BY_SETUP =
-  "A case whose script has a setup runs that setup first, every time, before it signs in. The case is **Blocked** when the setup fails, or when a fixture it needs has never been built: build it on the API Templates tab, under **Fixtures**. If the setup's fixture has not worked on this environment yet, the case says so: ask the assistant to make it work here.";
+  "A case whose script has a setup runs that setup first, every time, before it signs in. The case is **Blocked** when the setup fails. If the setup's fixture has not worked on this environment yet, the case says so: ask the assistant to make it work here.";
+/** Said under both ways of running: what the run builds before a case. */
+const MISSING_DATA =
+  "**Missing data is built first.** When a record or a fixture the case needs is not there, the run builds it before the case signs in, once in a run. The case then says **Built before the run** with what was built, and carries the label **Built data** in the run's review and in **Past runs**. " +
+  "Data is built only on an environment marked as a test environment, and never for a **Must not save** case. Records are looked for and built only while the Database Access module is on; a case whose steps use such a record is **Blocked** while it is off. " +
+  "A case whose data could not be built is **Blocked** with the reason. Once a build has reached the application, it is not tried again in that run. Some fixtures cannot be built safely by a run: run those yourself on the API Templates tab, under **Fixtures**. What a run builds is listed under **Clean up drafts** on that tab; when something it made may be missing from that list, the case says so.";
 const READY: Step = { waitFor: { role: "checkbox", name: "Select #5001" } };
 /** Switches to Basic and waits until the switch shows it: every shot starts
  * in Advanced, because the sample app keeps the mode in memory. */
@@ -489,7 +494,7 @@ export const autoRun: Screen = {
       locate: { role: "button", name: "Run #5002" },
       name: "Run",
       does: "Not shown in Basic. Runs this one case while you watch. Only a case with a script has it. Basic runs cases unattended.",
-      tips: [BLOCKED_BY_SETUP],
+      tips: [BLOCKED_BY_SETUP, MISSING_DATA],
     },
 
     // --- A selection -------------------------------------------------------------
@@ -510,7 +515,7 @@ export const autoRun: Screen = {
       locate: { role: "button", nameRe: "^Run \\d+ unattended$" },
       name: "Run N unattended",
       does: "Opens the Unattended run window for the selected cases.",
-      tips: [BLOCKED_BY_SETUP],
+      tips: [BLOCKED_BY_SETUP, MISSING_DATA],
     },
     {
       id: "clear-selection",
@@ -643,7 +648,7 @@ export const autoRun: Screen = {
       locate: { role: "list", name: "Preconditions" },
       name: "Preconditions",
       does:
-        "Records the case relies on, each one a stage of a flow on the API Templates tab that must be done for a value. The run checks them before it signs in, and a case whose precondition is not met is **Blocked** and runs no step. " +
+        "Records the case relies on, each one a stage of a flow on the API Templates tab that must be done for a value. The run checks them before it signs in, and a case whose precondition is not met is **Blocked** and runs no step. A value named in a precondition is never built for you, because a new record gets a new id. " +
         "Preconditions are checked in the company database, so they are skipped, and the case says **Not checked**, while the Database Access module is off.",
       tips: [
         "When an assistant has repaired the script since you last saved it, the window says so under the header: **Repaired 2 times by an assistant since you last saved.** and **Last reason:** with why.",
@@ -704,7 +709,7 @@ export const autoRun: Screen = {
       name: "Run step N",
       does:
         "Does that step's actions in the browser and lists what each one did. A failed action is shown in red, with **Screenshot** when the browser took one. Run the steps in order, and look at the browser as they run. " +
-        "Before step 1 the window says **Checking the preconditions** when the script has some, and lists **Going to the area** when the script starts in an area. " +
+        "Before step 1 the window says **Checking and preparing the data this case needs** when the script has preconditions or data to prepare, and Save waits until it is done, and lists **Going to the area** when the script starts in an area. " +
         "When you replay a failed case from Past runs or its review, the window reads **replaying step 2 of 3** with **Stop replay**, then marks the steps the replay ran **replayed** and the one to do next **next**.",
     },
     {

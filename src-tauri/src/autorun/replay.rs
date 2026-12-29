@@ -18,6 +18,9 @@ use super::runner::{self, as_action_outcome};
 use super::lease::{Held, Holder};
 use super::kept_browser::{self, close_kept, KeptBrowser};
 use super::{preconditions, quirks, recipe, setup, signin, transient, video_marks};
+use super::case_start::{self, Built};
+use super::needs_build;
+use super::needs_records::RecordValues;
 use super::plan::Pause;
 use super::network::{Network, WaitEnd, MAX_NETWORK_RERUNS};
 use super::{store, CasePhases, CaseRecord, CaseScript, LocalRun, NetworkPauseRecord, ResetRecord, StepRecord, StepScript, RESET_CONTINUED, RESET_STOPPED};
@@ -930,6 +933,8 @@ async fn run_case_in<D: Driver>(
         account: account.map(str::to_string),
         retried: None,
         notice: None,
+        built: Vec::new(),
+        not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen,
         phases: Some(CasePhases { sign_in_ms: sign_in_took, area_ms: area_took, steps_ms: steps_took, total_ms: ms(took), ..Default::default() }),
@@ -1010,6 +1015,8 @@ fn unrun(case_id: i32, title: &str, proposed: &str, reason: String) -> CaseRecor
         account: None,
         retried: None,
         notice: None,
+        built: Vec::new(),
+        not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: None,
     }
@@ -1071,11 +1078,17 @@ fn leave_for_network(
     why: &str,
     run: &mut LocalRun,
     total: u32,
+    built: Built,
     progress: &mut (dyn FnMut(ReplayProgress) + Send),
 ) -> Option<String> {
     let run_id = run.id.clone();
     for (k, rest) in cases.iter().enumerate().skip(from) {
-        let record = left_unrun(root, rest, why.to_string(), format!("not run: {why}"));
+        let mut record = left_unrun(root, rest, why.to_string(), format!("not run: {why}"));
+        // What was already built for the case the run stopped on.
+        if k == from {
+            record.built = built.names();
+            record.not_listed = built.not_listed();
+        }
         let count = record.steps.len() as u32;
         run.cases.push(record);
         progress(tell(&run_id, k as u32, total, rest.case_id, &rest.title, "done", 0, count, ""));
@@ -1100,9 +1113,21 @@ fn blocked_before_start(script: &CaseScript, account: Option<&str>, reason: Stri
         account: account.map(str::to_string),
         retried: None,
         notice: None,
+        built: Vec::new(),
+        not_listed: Vec::new(),
         product_bugs: Vec::new(),
         page_errors_seen: 0, phases: None, cleanup: script.cleanup_step().map(|s| not_run(s, &why)),
     }
+}
+
+/// A case stopped while its data was prepared, before it began: every step
+/// not run and nothing proposed, as a case stopped before it finished.
+fn stopped_before_start(script: &CaseScript, account: Option<&str>) -> CaseRecord {
+    let mut record = blocked_before_start(script, account, STOPPED_BEFORE_FINISHED.to_string());
+    record.proposed = String::new();
+    record.steps = script.case_steps().map(|s| not_run(s, AFTER_STOP)).collect();
+    record.cleanup = script.cleanup_step().map(|s| not_run(s, AFTER_STOP));
+    record
 }
 
 /// A record of a case Blocked before it began: no step of it ran and it has
@@ -1207,6 +1232,9 @@ struct Go<'a> {
     organization: &'a str,
     project: &'a str,
     script: &'a CaseScript,
+    /// The case's records and the run's memory, for a try that prepares
+    /// its fixtures again.
+    data: &'a setup::CaseData<'a>,
     account: Option<&'a str>,
     route: Option<&'a Route>,
     timing: &'a Timing,
@@ -1250,6 +1278,7 @@ async fn one_go<B: Browsers>(
     progress: &mut (dyn FnMut(ReplayProgress) + Send),
     kept: &mut Option<KeptBrowser<B::D>>,
     reuse: bool,
+    built: &mut Built,
 ) -> Result<CaseRecord, String> {
     let (first, reused) = Box::pin(go_once(browsers, go, at, progress, kept, reuse)).await?;
     let again = reused && matches!(first.proposed.as_str(), "Failed" | "Blocked") && !go.cancel.load(Ordering::SeqCst);
@@ -1263,12 +1292,18 @@ async fn one_go<B: Browsers>(
     let rerun;
     let go = if saved.setup.is_some() {
         close_kept(browsers, kept).await;
-        match setup::prepare_case(browsers, go.root, go.organization, go.project, saved, go.timing, go.cancel).await {
+        match setup::prepare_case(browsers, go.root, go.organization, go.project, saved, go.data, go.timing, go.cancel).await {
             Ok(prepared) => {
+                built.add_fixtures(&prepared.built);
+                built.add_not_listed(&prepared.not_listed);
                 rerun = prepared.script;
                 Go { script: &rerun, ..*go }
             }
-            Err(not) => return Ok(transient::retry_not_started(first, &not)),
+            Err(not) => {
+                built.add_fixtures(&not.built);
+                built.add_not_listed(&not.not_listed);
+                return Ok(transient::retry_not_started(first, &not.why));
+            }
         }
     } else {
         *go
@@ -1688,11 +1723,12 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
             paused = true;
             let end = pause_for_network(gate, run, case.case_id, cancel).await;
             if let Some(why) = network_end_reason(end) {
-                if let Some(e) = leave_for_network(root, cases, i, why, run, total, &mut *progress) {
+                if let Some(e) = leave_for_network(root, cases, i, why, run, total, Built::default(), &mut *progress) {
                     save_error.get_or_insert(e);
                 }
                 break 'cases;
             }
+            needs_memory.network_back();
             if let Err(e) = store::save_run(root, run) {
                 save_error.get_or_insert(e);
             }
@@ -1708,6 +1744,9 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
         // all. 0 only when there is genuinely no script to count.
         let mut count = 0u32;
         let mut network_reruns = 0u32;
+        // Kept across the tries of this case: a later try finds what an
+        // earlier one built, and the record still has to say so.
+        let mut built = Built::default();
         let record = loop {
             let record = match store::load_script(root, case_id) {
                 Err(why) => unrun(case_id, title, "", format!("the script could not be read: {why}")),
@@ -1719,14 +1758,38 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     // both before its browser opens, so a case that cannot
                     // start never signs in.
                     let mut notice = None;
+                    let may = case_start::may_build(&script, false);
+                    let mut records = RecordValues::default();
                     let ready = match nav::route_for(&nav_file, script.area.as_deref(), case.module.as_deref(), account) {
                         Err(why) => Err(why),
                         Ok(path) => {
-                            let checked =
-                                super::needs_records::check_script_case_in(precondition_db, root, organization, project, &script, &needs_memory)
-                                    .await;
-                            notice = checked.notice;
-                            match checked.blocked {
+                            // A missing needed record is built here, in a
+                            // browser of its own; a browser kept from the
+                            // case before closes first. Boxed: a build holds
+                            // the sign-in and the step runner.
+                            let mut way = |_: String| std::future::ready(());
+                            let got = Box::pin(needs_build::ready_case(
+                                browsers,
+                                Some(&mut kept),
+                                precondition_db,
+                                root,
+                                organization,
+                                project,
+                                &script,
+                                run_account,
+                                &run_id,
+                                may,
+                                &needs_memory,
+                                timing,
+                                cancel,
+                                &mut way,
+                            ))
+                            .await;
+                            built.add_records(&got.check.built);
+                            built.add_not_listed(&got.check.not_listed);
+                            notice = got.check.notice;
+                            records = got.records;
+                            match got.check.blocked {
                                 Some(why) => Err(why),
                                 // Then its fixtures: the shared drafts' values
                                 // and the setup's own run,
@@ -1736,14 +1799,30 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                     // A setup of the kept browser's account
                                     // runs in that browser; any other closes
                                     // it first (`prepare_case_kept`).
-                                    Box::pin(setup::prepare_case_kept(browsers, &mut kept, root, organization, project, &script, timing, cancel))
+                                    let data = setup::CaseData { records: &records, memory: &needs_memory, may };
+                                    match Box::pin(setup::prepare_case_kept(browsers, &mut kept, root, organization, project, &script, &data, timing, cancel))
                                         .await
-                                        .map(|prepared| (path, prepared.script))
+                                    {
+                                        Ok(prepared) => {
+                                            built.add_fixtures(&prepared.built);
+                                            built.add_not_listed(&prepared.not_listed);
+                                            Ok((path, prepared.script))
+                                        }
+                                        Err(not) => {
+                                            built.add_fixtures(&not.built);
+                                            built.add_not_listed(&not.not_listed);
+                                            Err(not.why)
+                                        }
+                                    }
                                 }
                             }
                         }
                     };
+                    let data = setup::CaseData { records: &records, memory: &needs_memory, may };
                     let mut record = match ready {
+                        // A Stop while the case's data was prepared is a
+                        // stop, not a case that could not start.
+                        Err(_) if cancel.load(Ordering::SeqCst) => stopped_before_start(&script, account),
                         Err(why) => blocked_before_start(&script, account, why),
                         // The case runs from the copy with its fixture values in;
                         // the saved script is never changed.
@@ -1752,7 +1831,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                             // says what to add, so no route is needed.
                             let route = path.zip(sign_in_recipe.as_ref()).map(|(p, r)| Route::new(r, p.clone()));
                             let at = Place { run_id: &run_id, index, total, case_id, title, count };
-                            let go = Go { video: &video, root, organization, project, script: &ready, account, route: route.as_ref(), timing, cancel, db: &db_source };
+                            let go = Go { video: &video, root, organization, project, script: &ready, data: &data, account, route: route.as_ref(), timing, cancel, db: &db_source };
                             // Whether the browser the case before kept can be
                             // used; either way the app log says which.
                             let next = kept_browser::Next { account, has_route: route.is_some(), pause_between: paused };
@@ -1761,7 +1840,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                 Ok(()) => crate::applog::info(format!("{}: uses the browser the case before kept", who(case_id))),
                                 Err(why) => crate::applog::info(format!("{}: opens a fresh browser ({why:?})", who(case_id))),
                             }
-                            let first = one_go(browsers, &go, &script, &at, progress, &mut kept, decision.is_ok())
+                            let first = one_go(browsers, &go, &script, &at, progress, &mut kept, decision.is_ok(), &mut built)
                                 .await
                                 .unwrap_or_else(|why| unrun(case_id, title, "Blocked", format!("the browser did not open: {why}")));
                             // One more go, from sign-in in a fresh browser, for a
@@ -1781,11 +1860,17 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                                 Some(why) if !cancel.load(Ordering::SeqCst) => {
                                     // The second go is always in a fresh browser.
                                     close_kept(browsers, &mut kept).await;
-                                    match setup::prepare_case(browsers, root, organization, project, &script, timing, cancel).await {
-                                        Err(not) => transient::retry_not_started(first, &not),
+                                    match setup::prepare_case(browsers, root, organization, project, &script, &data, timing, cancel).await {
+                                        Err(not) => {
+                                            built.add_fixtures(&not.built);
+                                            built.add_not_listed(&not.not_listed);
+                                            transient::retry_not_started(first, &not.why)
+                                        }
                                         Ok(again) => {
+                                            built.add_fixtures(&again.built);
+                                            built.add_not_listed(&again.not_listed);
                                             let go = Go { script: &again.script, ..go };
-                                            match one_go(browsers, &go, &script, &at, progress, &mut kept, false).await {
+                                            match one_go(browsers, &go, &script, &at, progress, &mut kept, false, &mut built).await {
                                                 Ok(second) => {
                                                     // The first go's video is of a try that is no longer the record.
                                                     if let Some(v) = first.video.as_deref() {
@@ -1810,6 +1895,8 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     // Said on the record whichever way the case went, so the
                     // review and the report show the checks were skipped.
                     record.notice = notice;
+                    record.built = built.names();
+                    record.not_listed = built.not_listed();
                     record.product_bugs = quirks::product_bugs_for(&quirks, case.case_id);
                     record
                 }
@@ -1831,11 +1918,12 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     paused = true;
                     let end = pause_for_network(gate, run, case_id, cancel).await;
                     if let Some(why) = network_end_reason(end) {
-                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, &mut *progress) {
+                        if let Some(e) = leave_for_network(root, cases, i, why, run, total, built.clone(), &mut *progress) {
                             save_error.get_or_insert(e);
                         }
                         break 'cases;
                     }
+                    needs_memory.network_back();
                     if let Err(e) = store::save_run(root, run) {
                         save_error.get_or_insert(e);
                     }

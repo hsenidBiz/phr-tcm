@@ -357,6 +357,18 @@ pub struct PreconditionCheck {
     pub blocked: Option<String>,
     /// Said, and the case goes on (`NOT_CHECKED`).
     pub notice: Option<String>,
+    /// The setups whose missing record was built for this case before it
+    /// ran (`needs_build`), by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub built: Vec<String>,
+    /// Those whose build may have left a record that is not on the Clean up
+    /// list (`CaseRecord::not_listed`), by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_listed: Vec<String>,
+    /// The watched start was stopped (Close, Release) before it finished:
+    /// the case is not Blocked, and nothing is said of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 impl PreconditionCheck {
@@ -381,9 +393,9 @@ pub async fn check_case<D: StageDb>(
     }
     let db = match db {
         PreconditionDb::ReadingOff => {
-            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()) }
+            return PreconditionCheck { blocked: None, notice: Some(NOT_CHECKED.to_string()), ..Default::default() }
         }
-        PreconditionDb::Missing(why) => return PreconditionCheck { blocked: Some(why.clone()), notice: None },
+        PreconditionDb::Missing(why) => return PreconditionCheck { blocked: Some(why.clone()), notice: None, ..Default::default() },
         PreconditionDb::Ready(db) => db,
     };
     let flows = match flow_store::list(root, org, project) {
@@ -391,31 +403,15 @@ pub async fn check_case<D: StageDb>(
         Err(e) => {
             crate::applog::warn(format!("Auto Test preconditions: the flows could not be read: {e}"));
             return PreconditionCheck {
+                stopped: false,
+                built: Vec::new(),
+                not_listed: Vec::new(),
                 blocked: Some(format!("{COULD_NOT}: the flows could not be read - see Settings, Logs")),
                 notice: None,
             };
         }
     };
-    PreconditionCheck { blocked: check_all(db, &flows, preconditions).await.err(), notice: None }
-}
-
-/// The supervised run's check for one case, by id, before its sign-in.
-/// Neither field set: the case may go on (it has no script, or no
-/// preconditions, or every one is met). The database is resolved only
-/// when the script has preconditions.
-pub async fn check_script<D: StageDb>(
-    root: &Path,
-    org: &str,
-    project: &str,
-    case_id: i32,
-    db: impl FnOnce() -> PreconditionDb<D>,
-) -> Result<PreconditionCheck, String> {
-    let Some(script) = super::store::load_script(root, case_id)? else { return Ok(PreconditionCheck::go()) };
-    if script.preconditions.is_empty() && script.needs_records.is_empty() {
-        return Ok(PreconditionCheck::go());
-    }
-    let db = db();
-    Ok(super::needs_records::check_script_case(&db, root, org, project, &script).await)
+    PreconditionCheck { blocked: check_all(db, &flows, preconditions).await.err(), notice: None, ..Default::default() }
 }
 
 /// The active environment's database, as the place preconditions are

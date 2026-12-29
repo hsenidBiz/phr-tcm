@@ -489,6 +489,18 @@ fn from_one_creating_step(f: &Fixture, templates: &dyn Fn(&str) -> Option<ApiTem
     }
 }
 
+/// The first step of `f`, counted from 1, whose template creates and which no
+/// `creates` entry names: what it makes cannot be listed for Clean up.
+/// `templates` is one per step, as the run reads them.
+pub fn unlisted_creating_step(f: &Fixture, templates: &[Option<ApiTemplate>]) -> Option<usize> {
+    let listed = |n: usize| f.creates.iter().any(|c| step_ref_of(&c.id, f.steps.len() + 1).is_some_and(|(m, _)| m == n));
+    templates
+        .iter()
+        .zip(1..)
+        .find(|(t, n)| t.as_ref().is_some_and(|t| t.effect == Effect::Create) && !listed(*n))
+        .map(|(_, n)| n)
+}
+
 /// Every problem with `f`, one sentence each. `templates` looks a template
 /// up by id; a template with no `proven` is not proven. `flows` looks a
 /// saved flow up by id, for the steps whose template performs a stage of

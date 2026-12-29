@@ -704,7 +704,8 @@ export const commands = {
 	autoRunStep: (organization: string, project: string, caseId: number, step: StepScript_Deserialize, dbReadAccess: boolean, environment: string) => typedError<StepRun_Serialize, string>(__TAURI_INVOKE("auto_run_step", { organization, project, caseId, step, dbReadAccess, environment })),
 	/**
 	 *  A supervised case's preconditions, checked where the case starts and
-	 *  before its sign-in. `blocked`: the case is Blocked, with the sentence
+	 *  before its sign-in; a missing needed record is built here, and `built`
+	 *  names what was. `blocked`: the case is Blocked, with the sentence
 	 *  as its reason, and the pane never signs it in. `notice`: said before
 	 *  step 1, and the case goes on (the checks were skipped while
 	 *  `db_read_access`, the Database Access module being on, is off). Neither: the case goes on. The active environment's database is
@@ -714,7 +715,7 @@ export const commands = {
 	 *  saved, a shared fixture never built or a failed setup run is `blocked` with its
 	 *  sentence, and what the setup gave is kept for the case's steps.
 	 */
-	autoRunCheckPreconditions: (organization: string, project: string, caseId: number, dbReadAccess: boolean, environment: string) => typedError<PreconditionCheck, string>(__TAURI_INVOKE("auto_run_check_preconditions", { organization, project, caseId, dbReadAccess, environment })),
+	autoRunCheckPreconditions: (organization: string, project: string, caseId: number, dbReadAccess: boolean, environment: string) => typedError<PreconditionCheck_Serialize, string>(__TAURI_INVOKE("auto_run_check_preconditions", { organization, project, caseId, dbReadAccess, environment })),
 	/**
 	 *  The editor's view of case `case_id`'s setup: its fixture, account,
 	 *  steps and what it makes. `None` when the saved script has no setup.
@@ -4289,6 +4290,19 @@ export type CaseRecord_Deserialize = {
 	 */
 	notice?: string | null,
 	/**
+	 *  What was built just before this case, by name: the needed records'
+	 *  setups, then the shared fixtures. Left out when nothing was, so older
+	 *  run files read the same.
+	 */
+	built?: string[],
+	/**
+	 *  The setups and shared fixtures whose build for this case may have left
+	 *  a record that is not on the Clean up list, though the build did not
+	 *  Block the case (a failed one says so in its sentence). Not a `notice`:
+	 *  nothing went unchecked.
+	 */
+	not_listed?: string[],
+	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
 	 */
@@ -4370,6 +4384,19 @@ export type CaseRecord_Serialize = {
 	 *  (`preconditions::NOT_CHECKED`). Never a reason to block.
 	 */
 	notice?: string | null,
+	/**
+	 *  What was built just before this case, by name: the needed records'
+	 *  setups, then the shared fixtures. Left out when nothing was, so older
+	 *  run files read the same.
+	 */
+	built?: string[],
+	/**
+	 *  The setups and shared fixtures whose build for this case may have left
+	 *  a record that is not on the Clean up list, though the build did not
+	 *  Block the case (a failed one says so in its sentence). Not a `notice`:
+	 *  nothing went unchecked.
+	 */
+	not_listed?: string[],
 	/**
 	 *  The product bugs (quirks of that class) this case works around, each
 	 *  `id: text`, copied from the project's quirks when the case was run.
@@ -7486,11 +7513,52 @@ export type PrWorkItem = {
 export type Precondition = Precondition_Serialize | Precondition_Deserialize;
 
 /**  What the check before a case's sign-in decided. */
-export type PreconditionCheck = {
+export type PreconditionCheck = PreconditionCheck_Serialize | PreconditionCheck_Deserialize;
+
+/**  What the check before a case's sign-in decided. */
+export type PreconditionCheck_Deserialize = {
 	/**  The Blocked sentence: the case never signs in. */
 	blocked: string | null,
 	/**  Said, and the case goes on (`NOT_CHECKED`). */
 	notice: string | null,
+	/**
+	 *  The setups whose missing record was built for this case before it
+	 *  ran (`needs_build`), by name.
+	 */
+	built?: string[],
+	/**
+	 *  Those whose build may have left a record that is not on the Clean up
+	 *  list (`CaseRecord::not_listed`), by name.
+	 */
+	not_listed?: string[],
+	/**
+	 *  The watched start was stopped (Close, Release) before it finished:
+	 *  the case is not Blocked, and nothing is said of it.
+	 */
+	stopped?: boolean,
+};
+
+/**  What the check before a case's sign-in decided. */
+export type PreconditionCheck_Serialize = {
+	/**  The Blocked sentence: the case never signs in. */
+	blocked: string | null,
+	/**  Said, and the case goes on (`NOT_CHECKED`). */
+	notice: string | null,
+	/**
+	 *  The setups whose missing record was built for this case before it
+	 *  ran (`needs_build`), by name.
+	 */
+	built?: string[],
+	/**
+	 *  Those whose build may have left a record that is not on the Clean up
+	 *  list (`CaseRecord::not_listed`), by name.
+	 */
+	not_listed?: string[],
+	/**
+	 *  The watched start was stopped (Close, Release) before it finished:
+	 *  the case is not Blocked, and nothing is said of it.
+	 */
+	stopped?: boolean,
 };
 
 /**  What a repair's precondition edit does to one precondition. */
@@ -8369,6 +8437,16 @@ export type ReplayAnswer_Deserialize = {
 	end: ReplayEnd_Deserialize,
 	sentence: string,
 	tabs: ReplayedTab[],
+	/**
+	 *  What this replay built before its case, by name, for the record the
+	 *  pane saves.
+	 */
+	built: string[],
+	/**
+	 *  Those whose build may have left a record off the Clean up list
+	 *  (`CaseRecord::not_listed`).
+	 */
+	not_listed: string[],
 };
 
 /**
@@ -8380,6 +8458,16 @@ export type ReplayAnswer_Serialize = {
 	end: ReplayEnd_Serialize,
 	sentence: string,
 	tabs: ReplayedTab[],
+	/**
+	 *  What this replay built before its case, by name, for the record the
+	 *  pane saves.
+	 */
+	built?: string[],
+	/**
+	 *  Those whose build may have left a record off the Clean up list
+	 *  (`CaseRecord::not_listed`).
+	 */
+	not_listed?: string[],
 };
 
 /**

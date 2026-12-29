@@ -1666,3 +1666,15 @@ fn a_case_in_the_repo_lists_the_folders_it_is_filed_under() {
     assert_eq!(p.cases[0].repo_folders, vec!["a/b".to_string()]);
     assert!(p.cases[1].repo_folders.is_empty());
 }
+
+#[test]
+fn a_record_of_a_saved_setup_is_refused_by_the_export() {
+    let fx = Fx::new();
+    fx.fill_case(95, "Uses a found record", "{{record.Rating scale.name}}");
+    let want = "a step uses the record of setup \"Rating scale\", which only an Auto Test run can look for";
+    let pc = only_case(&fx, 95);
+    assert!(!pc.exportable);
+    assert!(pc.reason.clone().unwrap_or_default().contains(want), "{:?}", pc.reason);
+    let e = export(&fx, &[95], &docs(&[(95, "Uses a found record")])).unwrap_err();
+    assert!(e.contains(want) && e.ends_with("Nothing was written."), "{e}");
+}

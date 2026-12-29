@@ -326,8 +326,10 @@ fn one_data_placeholder(value: &str) -> bool {
     let v = value.trim();
     v.strip_prefix("{{").and_then(|v| v.strip_suffix("}}")).is_some_and(|inner| {
         let name = inner.trim();
+        // A record placeholder names its setup, which may hold spaces.
+        let spaced = name.starts_with("record.");
         super::seen_check::is_data_placeholder(name)
-            && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') || (spaced && c == ' '))
     })
 }
 
