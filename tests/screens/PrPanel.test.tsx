@@ -716,11 +716,12 @@ test("View history opens a readable pipeline dialog with environments", async ()
   const dialog = await screen.findByRole("dialog");
   // The headline answers "how far did this get?" without reading the detail.
   expect(within(dialog).getByText(/Reached QA/)).toBeInTheDocument();
-  expect(within(dialog).getByText("CI after merge")).toBeInTheDocument();
+  const run = within(within(dialog).getByRole("region", { name: "Run details" }));
+  expect(run.getByText("CI after merge")).toBeInTheDocument();
   // Duration is derived from start/finish.
-  expect(within(dialog).getByText(/5m 30s/)).toBeInTheDocument();
-  expect(within(dialog).getByText("Environments")).toBeInTheDocument();
-  expect(within(dialog).getByText("not started")).toBeInTheDocument();
+  expect(run.getByText(/5m 30s/)).toBeInTheDocument();
+  expect(run.getByText("Environments")).toBeInTheDocument();
+  expect(run.getByText("not started")).toBeInTheDocument();
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Close pipeline history" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -753,7 +754,7 @@ test("a full page offers Load more, which fetches the next skip", async () => {
   expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
 });
 
-test("a step's log opens in its own wide dialog with coloured lines", async () => {
+test("a step's log opens beside the run tree with coloured lines", async () => {
   mockIPC((cmd) => {
     if (cmd === "pr_overview") return { awaiting: [pr(42, { merge_commit: "abc" })], mine: [] };
     if (cmd === "list_repos") return [];
@@ -790,9 +791,9 @@ test("a step's log opens in its own wide dialog with coloured lines", async () =
   fireEvent.click((await screen.findByText("!42")).closest("[aria-expanded]")!);
   fireEvent.click(await screen.findByRole("button", { name: "View history" }));
 
-  // Click the failing step inside the history dialog to open its log.
-  const dialogs = await screen.findByRole("dialog");
-  fireEvent.click(within(dialogs).getByTitle("Show this step's log"));
+  // The window opens on the failing step, its log beside the tree.
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("treeitem", { name: "Run Unit Test" })).toHaveAttribute("aria-selected", "true");
 
   expect(await screen.findByText(/3 tests failed/)).toBeInTheDocument();
   // Colour heuristics: the ##[error] line is red, the summary line green.

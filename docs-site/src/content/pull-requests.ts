@@ -3,7 +3,8 @@
 // comments, checks and linked work items.
 //
 // Locates come from screens/PrPanel.tsx, components/PrThreads.tsx,
-// components/PipelineDialog.tsx and components/ui/multiselect.tsx. Each
+// components/PipelineDialog.tsx (with components/pipeline/) and
+// components/ui/multiselect.tsx. Each
 // route switches to Work Manager first (every capture boot starts on the
 // test case screens). In capture mode one repository is tracked beside
 // your own pull requests, and the open review thread's reply carries a
@@ -46,12 +47,12 @@ export const pullRequests: Screen = {
       route: [...NAV, { click: { role: "button", name: "Repositories" } }, { waitFor: { role: "checkbox", name: "Your Pull Requests" } }],
       alt: "The list of what to show: your pull requests and the repositories",
     },
-    { id: PIPELINE, route: OPEN_HISTORY, alt: "The pipeline history of a pull request" },
     {
-      id: LOG,
-      route: [...OPEN_HISTORY, { click: { role: "button", nameRe: "^Run Unit Test" } }, { waitFor: { role: "button", name: "Close log" } }],
-      alt: "One step's log from a pipeline run",
+      id: PIPELINE,
+      route: [...OPEN_HISTORY, { click: { role: "treeitem", name: "demo-web 2026.7.24-12" } }, { waitFor: { role: "region", name: "Run details" } }],
+      alt: "The pipeline history of a pull request, with one run's details",
     },
+    { id: LOG, route: [...OPEN_HISTORY, { waitFor: { role: "region", name: "Log lines" } }], alt: "The failed step of a pipeline run, with its log" },
   ],
   groups: [
     { id: "what-to-show", title: "Choose what to show", summary: "Your own pull requests, the repositories you follow, active or completed." },
@@ -229,7 +230,7 @@ export const pullRequests: Screen = {
       group: "read",
       locate: { role: "button", name: "View history" },
       name: "View history",
-      does: "Opens every pipeline run of this pull request, with its stages and steps.",
+      does: "Opens every pipeline run of this pull request in one window: the runs, stages, jobs and steps on the left, and what you pick on the right.",
     },
     {
       id: "last-run",
@@ -269,14 +270,14 @@ export const pullRequests: Screen = {
         "Tick a repository to follow it: its pull requests get a list of their own. What you ticked is listed first each time the list opens. With many repositories, a search box appears at the top.",
     },
 
-    // --- Pipeline history ------------------------------------------------------------------
+    // --- The pipeline window -----------------------------------------------------------------
     {
       id: "search-steps",
       shot: PIPELINE,
       group: "pipeline",
       locate: { role: "textbox", name: "Search stages and steps" },
       name: "Search stages, jobs and steps",
-      does: "Shows only the stages, jobs and steps whose names contain what you type, with every run opened.",
+      does: "Shows only the stages, jobs and steps whose names contain what you type, and opens what matched. Separate alternatives with a comma.",
     },
     {
       id: "failures-only",
@@ -290,19 +291,29 @@ export const pullRequests: Screen = {
       id: "run",
       shot: PIPELINE,
       group: "pipeline",
-      locate: { role: "button", nameRe: "^in progress " },
+      locate: { role: "treeitem", name: "demo-web 2026.7.25-03" },
       name: "Run",
       does:
-        "One run, newest first: its result, number and kind, when it started and how long it took, and where it failed or what is running now. " +
-        "Click it to open or fold its stages. The run that needs attention opens by itself.",
+        "One run, newest first, with its stages, jobs and steps under it. The dot shows how each one went, and the time beside it how long it took. " +
+        "Click a row to see it on the right and to open or fold what is under it. The arrow keys move through the rows, and typing a name jumps to it.",
     },
     {
-      id: "step",
+      id: "divider",
       shot: PIPELINE,
       group: "pipeline",
-      locate: { role: "button", nameRe: "^Restore The Solution" },
-      name: "Step",
-      does: "A step of the run, with how long it took. A failed step shows its error under it. Click a step to read its log.",
+      locate: { role: "separator", name: "Resize the run list" },
+      name: "Divider",
+      does: "Drag it, or use the arrow keys on it, to make the list of runs wider or narrower. Double-click it to put it back. The width is remembered.",
+    },
+    {
+      id: "run-details",
+      shot: PIPELINE,
+      group: "pipeline",
+      locate: { role: "region", name: "Run details" },
+      name: "Run details",
+      does:
+        "For a run, stage or job: its result, whether the run is the PR validation build or CI after the merge, when it started and how long it took, " +
+        "where the run failed or what it is running now, and the environments it was deployed to, each with a button to open the release.",
     },
     {
       id: "open-run",
@@ -310,10 +321,27 @@ export const pullRequests: Screen = {
       group: "pipeline",
       locate: { role: "button", name: "Open in Azure DevOps" },
       name: "Open in Azure DevOps",
-      does: "Opens the run in your browser. A run that was deployed also lists its environments, each with a button to open the release.",
+      does: "Opens the run in your browser.",
     },
 
     // --- A step's log ---------------------------------------------------------------------
+    {
+      id: "step",
+      shot: LOG,
+      group: "pipeline",
+      locate: { role: "treeitem", name: "Run Unit Test" },
+      name: "Step",
+      does:
+        "A step of the run. Pick one to read its errors and its log on the right. The window opens on the first step that failed, else on the one running now.",
+    },
+    {
+      id: "wrap-lines",
+      shot: LOG,
+      group: "pipeline",
+      locate: { role: "button", name: "Wrap lines" },
+      name: "Wrap lines",
+      does: "On, long lines break to fit. Off, they stay on one line and the log scrolls sideways. The choice is remembered.",
+    },
     {
       id: "copy-log",
       shot: LOG,
@@ -324,7 +352,7 @@ export const pullRequests: Screen = {
     },
   ],
   tips: [
-    "The log of a step that is still running keeps filling in while it is open.",
+    "The log of a step that is still running keeps filling in while it is open, and follows the newest lines while you are at the end.",
     "In the pipeline history, the line under the title says how many runs there were and how far the change got, such as the last environment it reached.",
     "Clicking a pull request in the notification bell opens this page with that pull request open. If no list here holds it, a message says what to tick to see it.",
   ],

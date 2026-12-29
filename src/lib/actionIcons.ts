@@ -196,6 +196,12 @@ export {
   // (Accounts' Sync Database): a database with an arrow down.
   DatabaseArrowDown as IconFillFromDatabase,
 
+  // The pipeline window: the environments a run was deployed to, the error
+  // Azure DevOps attached to a step, and a step's log.
+  Rocket as IconDeployments,
+  AlertCircle as IconStepIssue,
+  ScrollText as IconStepLog,
+
   // Everything else
   // Opening the calendar to choose a date (DateField).
   CalendarDays as IconPickDate,
