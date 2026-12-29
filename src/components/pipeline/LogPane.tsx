@@ -12,6 +12,7 @@ import { toast } from "../../lib/toast";
 import { isSpace, trimEndWhile } from "../../lib/trimRuns";
 import { CodeBlock, type CodeLine } from "../ui/code-block";
 import { logLineTone, splitStamp } from "./status";
+import { readTerminalLine } from "./terminalCodes";
 
 export const WRAP_KEY = "tcm-v2-log-wrap";
 
@@ -19,8 +20,9 @@ export const WRAP_KEY = "tcm-v2-log-wrap";
 const END_SLACK = 8;
 
 function toLine(line: string): CodeLine {
-  const [stamp, text] = splitStamp(line);
-  return { stamp, text, tone: logLineTone(text), marked: text.toLowerCase().includes("##[error]") };
+  const [stamp, printed] = splitStamp(line);
+  const { text, tone } = readTerminalLine(printed);
+  return { stamp, text, tone: logLineTone(text, tone), marked: text.toLowerCase().includes("##[error]") };
 }
 
 const readWrap = () => localStorage.getItem(WRAP_KEY) !== "off";
@@ -96,7 +98,7 @@ export const LogPane = memo(function LogPane({
 
   const copy = async () => {
     try {
-      await copyText(raw);
+      await copyText(raw.split("\n").map((line) => readTerminalLine(line).text).join("\n"));
       setCopied(true);
       // Long enough to register, short enough that the button is ready
       // again by the time anyone wants it.

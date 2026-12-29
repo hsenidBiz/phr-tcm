@@ -115,6 +115,13 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">Colour codes hidden in pipeline logs (2.5.3-beta.32)</span><span class="status todo">Built, hand check owed</span></div>
+    <ul>
+      <li>Open the log of a step whose script prints in colour (such as Validate dep.xml): no [92m or [0m, and green, amber and blue lines. Copy log pastes without the codes.</li>
+      <li>Known limit: a line printed in several colours is shown in one, chosen from its words as before.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Pipeline step issues under the log (2.5.3-beta.31)</span><span class="status todo">Built, hand check owed</span></div>
     <ul>
       <li>Open the pipeline of a pull request that is still open and pick a step with warnings (such as Validate dep.xml): an amber "Issues in this step" panel sits under the log, with the full number of warnings.</li>

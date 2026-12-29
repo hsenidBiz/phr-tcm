@@ -27,6 +27,13 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.32",
+    date: "2026-12-29",
+    items: [
+      "Pull Requests: a pipeline log no longer shows colour codes such as [92m; those lines now appear in the colour the script gave them, and Copy log leaves the codes out",
+    ],
+  },
+  {
     version: "2.5.3-beta.31",
     date: "2026-12-29",
     items: [

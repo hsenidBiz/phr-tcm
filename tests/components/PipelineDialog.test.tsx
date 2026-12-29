@@ -511,3 +511,19 @@ test("history saved before errors and warnings were told apart is shown in neith
     expect(li.className).not.toMatch(/danger|warning/);
   }
 });
+
+test("a script's colour codes are not shown or copied; its colour is", async () => {
+  const esc = String.fromCharCode(27);
+  const stamp = "2026-12-29T04:40:38.1792830Z";
+  show([build(1, [step("Validate", { result: "failed" })])], () =>
+    [`${stamp} ${esc}[96mChecking a.sql${esc}[0m`, "[93mbare codes[0m", `##[error]${esc}[92mbad${esc}[0m`].join("\n"),
+  );
+  expect(await screen.findByText("Checking a.sql")).toHaveClass("text-info");
+  expect(screen.getByText("bare codes")).toHaveClass("text-warning");
+  // Azure DevOps's own marker outranks the script's colour.
+  expect(screen.getByText("##[error]bad")).toHaveClass("text-danger");
+  fireEvent.click(screen.getByRole("button", { name: "Copy log" }));
+  await waitFor(() =>
+    expect(copyText).toHaveBeenCalledWith(`${stamp} Checking a.sql\nbare codes\n##[error]bad`),
+  );
+});
