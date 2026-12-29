@@ -27,6 +27,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.30",
+    date: "2026-12-29",
+    items: [
+      "Pull Requests: the pipeline history and the logs are now one window, with the runs, stages, jobs and steps on the left and the picked step's log beside them; drag the line between them to resize",
+      "Pull Requests: the pipeline window opens on the step that failed or is running, highlights error lines, can wrap or scroll long lines, and keeps itself up to date while a pipeline runs",
+      "Pull Requests: a log opened while its step was running no longer stays cut off after the step finishes",
+      "Board: one Filters button replaces the Assignee and Type lists, and each choice shows as a chip you can remove",
+      "Auto Test: the Assistants card lists each assistant's recent tool calls, with how long each took and whether it worked",
+    ],
+  },
+  {
     version: "2.5.3-beta.29",
     date: "2026-12-29",
     items: [

@@ -115,6 +115,16 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">Pipeline window, Filters button and recent tool calls (2.5.3-beta.30)</span><span class="status todo">Built, hand checks owed</span></div>
+    <p>Five affectUI components (MIT), rewritten for the app's own colours and icons. Design: <code>docs/superpowers/specs/2026-12-29-affectui-parts-design.md</code>. Checked in a browser with sample data only.</p>
+    <ul>
+      <li>Open a pull request whose pipeline is running: the step's log grows, and the step turns to finished by itself within about 15 seconds, with the log complete.</li>
+      <li>On an area board, pick a person and a type in Filters, then remove each chip.</li>
+      <li>Let an assistant work in Auto Test: its last five tool calls show, and an action that did not work says Failed.</li>
+      <li>Known limits: a sign-in check where an account did not sign in, and an undo that missed some items, still show as Done; calls from an assistant connected through an older connector are not listed.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">"Case changed" check for Auto Test scripts (2.5.3-beta.29)</span><span class="status todo">Built, hand checks owed</span></div>
     <p>Marks a script whose test case was edited in Azure DevOps after the script was written, and lists the steps that differ. Design: <code>docs/superpowers/specs/2026-12-29-case-changed-design.md</code>. Reading a case as it was at an earlier time has only been tried against a stand-in server.</p>
     <ul>
