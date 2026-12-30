@@ -3,6 +3,7 @@
 //! cannot read is the defaults - never an error.
 
 use v2_lib::app_settings::{load, save, AppSettings};
+use v2_lib::pw_repo::kind::RepoKind;
 use v2_lib::browser::viewport::{PageSize, DEFAULT_PAGE};
 
 fn dir() -> tempfile::TempDir {
@@ -24,6 +25,9 @@ fn a_missing_file_is_the_defaults() {
             db_auto_approve: false,
             stay_signed_in: true,
             playwright_clone: String::new(),
+            playwright_new_clone: String::new(),
+            playwright_new_env: String::new(),
+            playwright_shown: RepoKind::Current,
             autorun_highlight: true,
             autorun_failed_video: false,
             autorun_failed_video_set: false,
@@ -64,6 +68,9 @@ fn missing_fields_take_their_defaults_and_unknown_fields_are_ignored() {
             db_auto_approve: false,
             stay_signed_in: true,
             playwright_clone: String::new(),
+            playwright_new_clone: String::new(),
+            playwright_new_env: String::new(),
+            playwright_shown: RepoKind::Current,
             autorun_highlight: true,
             autorun_failed_video: false,
             autorun_failed_video_set: false,
@@ -92,6 +99,9 @@ fn saved_settings_read_back() {
         db_auto_approve: true,
         stay_signed_in: false,
         playwright_clone: "C:/clone".into(),
+        playwright_new_clone: "C:/new-clone".into(),
+        playwright_new_env: "qa_alpha".into(),
+        playwright_shown: RepoKind::New,
         autorun_highlight: false,
         autorun_failed_video: true,
         autorun_failed_video_set: false,

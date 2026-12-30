@@ -20,6 +20,9 @@
 //! `sync` keeps the export record and says, for each case, whether the
 //! clone's copy of its script is current.
 //!
+//! `kind` tells the two repos apart; what only the new repo
+//! (PHR-QADEV-AUTOMATION) has is in `new_repo`.
+//!
 //! `handoff` builds the prompt that finishes exported cases in the repo
 //! (`/gen-test` steps 4, 5, 6 and 7); the app only copies it.
 //!
@@ -36,8 +39,10 @@
 //! every command of the tab, and Export to Playwright, is refused.
 
 pub mod handoff;
+pub mod kind;
 pub mod layout;
 pub mod new_folder;
+pub mod new_repo;
 pub mod presence;
 pub mod process;
 pub mod projects;

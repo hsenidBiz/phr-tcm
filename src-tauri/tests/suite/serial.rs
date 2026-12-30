@@ -18,6 +18,10 @@
 //!     api_template_run()  ->  activity_log()  ->  held_browsers()
 //!         ->  account_leases()
 //!
+//! and, for a test of the Playwright tab that changes its settings:
+//!
+//!     app_settings()  ->  modules()  ->  held_browsers()  ->  pw_repo()
+//!
 //! The locks are plain blocking mutexes in one binary whose tests run on
 //! parallel threads, so two tests that take the same pair in opposite orders
 //! can each hold one and wait for the other, and the whole suite hangs with

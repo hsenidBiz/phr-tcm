@@ -1,5 +1,6 @@
 //! Running one command in the clone: `npx playwright …` or `npm run users …`,
-//! and nothing else.
+//! and nothing else. The new repo (`Launch::new_repo`) gets `npx playwright …`
+//! only, in the environment the person chose.
 //!
 //! - **What runs.** Only `npx` and `npm`, found on PATH, and only as:
 //!   - `npx playwright …`, with `--no` so npx never downloads a package the
@@ -46,6 +47,9 @@
 //!   holds the slot, instead of being refused at once. Behind a real test
 //!   run, or without asking to wait, a start is refused at once.
 
+use super::kind::{self, RepoKind};
+use super::new_repo::environments;
+use serde::Serialize;
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -56,6 +60,29 @@ use std::time::Duration;
 
 /// A run's id, unique for the life of the app.
 pub type RunId = u32;
+
+/// The new repo's run: the id its reports and clean-up go by, and the
+/// environment it is in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct RepoRun {
+    pub run_id: String,
+    pub env: String,
+}
+
+/// The command going now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub run: RunId,
+    pub label: String,
+    /// A short command (`Launch::brief`).
+    pub brief: bool,
+    pub kind: RepoKind,
+    pub repo_run: Option<RepoRun>,
+}
+
+/// Variables of the person's own shell that would change what the new repo
+/// lists or runs.
+const NOT_FOR_THE_NEW_REPO: [&str; 3] = ["RELEASE", "INCLUDE_PENDING", "DISCOVER_VERIFY"];
 
 /// What a run reports, in order: its output lines, then `Done` once.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,6 +269,11 @@ pub struct Launch {
     brief: bool,
     /// How long this start waits for a short command to free the slot.
     wait: Duration,
+    /// Changes to the child's environment, in order: a value to set, `None`
+    /// to remove. Never logged.
+    env: Vec<(String, Option<OsString>)>,
+    kind: RepoKind,
+    repo_run: Option<RepoRun>,
 }
 
 impl Launch {
@@ -301,14 +333,80 @@ impl Launch {
             npm_logs,
             brief: false,
             wait: Duration::ZERO,
+            env: vec![],
+            kind: RepoKind::Current,
+            repo_run: None,
         })
+    }
+
+    /// `npx playwright …` in the new repo at `clone`, in environment `env`.
+    /// Refused for any other command, a Playwright file outside the clone, a
+    /// folder that is not the new repo, a clone without `node_modules`, or an
+    /// environment nothing can run in. The child gets `APP_ENV`, none of
+    /// `NOT_FOR_THE_NEW_REPO`, then `extra`.
+    pub fn new_repo(
+        clone: &Path,
+        env: &str,
+        args: &[String],
+        extra: Vec<(String, OsString)>,
+        resolve: impl FnOnce(Program) -> Option<Resolved>,
+    ) -> Result<Launch, String> {
+        if !args.first().is_some_and(|a| a == "playwright") {
+            return Err(ONLY_NPX_AND_NPM.to_string());
+        }
+        if kind::detect(clone)? != RepoKind::New {
+            return Err(kind::NEITHER.to_string());
+        }
+        if !clone.join("node_modules").is_dir() {
+            return Err(NO_NODE_MODULES.to_string());
+        }
+        environments::ready(clone, env)?;
+        confine_playwright_args(clone, &args[1..])?;
+        let resolved = resolve(Program::Npx).ok_or_else(|| NODE_NOT_FOUND.to_string())?;
+        let mut all = resolved.lead;
+        // Never download a package the repo does not have.
+        all.push("--no".into());
+        all.extend(args.iter().map(OsString::from));
+
+        let mut vars: Vec<(String, Option<OsString>)> = vec![("APP_ENV".to_string(), Some(env.into()))];
+        vars.extend(NOT_FOR_THE_NEW_REPO.iter().map(|n| (n.to_string(), None)));
+        vars.extend(extra.into_iter().map(|(n, v)| (n, Some(v))));
+        Ok(Launch {
+            exe: resolved.exe,
+            args: all,
+            cwd: clone.to_path_buf(),
+            label: label(Program::Npx, args),
+            npm_logs: None,
+            brief: false,
+            wait: Duration::ZERO,
+            env: vars,
+            kind: RepoKind::New,
+            repo_run: None,
+        })
+    }
+
+    /// The same command as the new repo's run `run`.
+    pub fn for_run(mut self, run: RepoRun) -> Launch {
+        self.repo_run = Some(run);
+        self
     }
 
     /// Any program, for the tests of the job and the output: never reached
     /// from a command, which only builds `Launch::repo`.
     #[doc(hidden)]
     pub fn test_program(exe: PathBuf, args: Vec<OsString>, cwd: PathBuf, label: &str) -> Launch {
-        Launch { exe, args, cwd, label: label.to_string(), npm_logs: None, brief: false, wait: Duration::ZERO }
+        Launch {
+            exe,
+            args,
+            cwd,
+            label: label.to_string(),
+            npm_logs: None,
+            brief: false,
+            wait: Duration::ZERO,
+            env: vec![],
+            kind: RepoKind::Current,
+            repo_run: None,
+        }
     }
 
     /// The same command with `dir` as its npm log folder, emptied when it
@@ -348,6 +446,11 @@ impl Launch {
 
     pub fn cwd(&self) -> &Path {
         &self.cwd
+    }
+
+    /// The changes to the child's environment, in order.
+    pub fn env(&self) -> &[(String, Option<OsString>)] {
+        &self.env
     }
 
     /// How the run is named to the person and in the log: the program and
@@ -517,6 +620,8 @@ struct Current {
     id: RunId,
     label: String,
     brief: bool,
+    kind: RepoKind,
+    repo_run: Option<RepoRun>,
     state: Mutex<RunState>,
     /// `None` for a `Hold`, which has no process.
     #[cfg(windows)]
@@ -576,7 +681,18 @@ pub fn running() -> Option<(RunId, String)> {
 /// `running`, with whether it is a short command (`Launch::brief`: a
 /// listing, a dry count, an accounts command), read at one moment.
 pub fn running_now() -> Option<(RunId, String, bool)> {
-    slot().as_ref().map(|c| (c.id, c.label.clone(), c.brief))
+    running_details().map(|r| (r.run, r.label, r.brief))
+}
+
+/// `running_now`, with whose the command is, read at one moment.
+pub fn running_details() -> Option<Running> {
+    slot().as_ref().map(|c| Running {
+        run: c.id,
+        label: c.label.clone(),
+        brief: c.brief,
+        kind: c.kind,
+        repo_run: c.repo_run.clone(),
+    })
 }
 
 /// The refusal a start meets while `label` runs.
@@ -613,6 +729,8 @@ pub fn hold(label: &str) -> Result<Hold, String> {
         id,
         label: label.to_string(),
         brief: true,
+        kind: RepoKind::Current,
+        repo_run: None,
         state: Mutex::new(RunState::default()),
         #[cfg(windows)]
         job: None,
@@ -662,6 +780,12 @@ pub fn start_split(launch: Launch, out: Sink, err: Sink) -> Result<RunId, String
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for (name, value) in &launch.env {
+        match value {
+            Some(v) => command.env(name, v),
+            None => command.env_remove(name),
+        };
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -713,6 +837,8 @@ pub fn start_split(launch: Launch, out: Sink, err: Sink) -> Result<RunId, String
         id,
         label: launch.label.clone(),
         brief: launch.brief,
+        kind: launch.kind,
+        repo_run: launch.repo_run.clone(),
         state: Mutex::new(RunState::default()),
         #[cfg(windows)]
         job: Some(job),

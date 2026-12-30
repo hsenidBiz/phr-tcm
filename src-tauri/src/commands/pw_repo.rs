@@ -2,8 +2,13 @@
 //! folder. Offered while the Playwright module is on (`modules::on`), and
 //! refused while it is off. The clone folder itself is the app setting
 //! Export to Playwright uses (`set_playwright_clone`).
+//!
+//! The commands here are the current repo's (PHR-PLAYWRIGHT-AUTOMATION):
+//! each takes its folder through `chosen_current`, which refuses the new
+//! repo's.
 
-use crate::pw_repo::process::{self, Launch, RunEvent};
+use crate::pw_repo::kind::{self, RepoKind};
+use crate::pw_repo::process::{self, Launch, RepoRun, RunEvent};
 use crate::pw_repo::runner::{self, BrowserMode, PwReport, RunAction, RunPreview, RunStart, TestTree};
 use crate::pw_export::export::{self, ExportResult};
 use crate::pw_repo::handoff;
@@ -28,11 +33,20 @@ fn emitter(app: tauri::AppHandle) -> process::Sink {
     })
 }
 
-/// Refused where the tab is not offered; else the app's own clone setting,
-/// if `clone` is it: the webview's path is never trusted on its own.
-fn chosen(clone: &str) -> Result<PathBuf, String> {
+/// Refused where the tab is not offered; else the saved folder `clone` is,
+/// with which repo it is for: the webview's path is never trusted on its own.
+pub(crate) fn chosen(clone: &str) -> Result<(PathBuf, RepoKind), String> {
     crate::pw_repo::ensure_offered(crate::modules::on(crate::modules::Module::Playwright))?;
-    runner::chosen_clone(clone, &crate::app_settings::current().playwright_clone)
+    let s = crate::app_settings::current();
+    kind::which(clone, &s.playwright_clone, &s.playwright_new_clone)
+}
+
+/// `chosen`, for what only the current repo has.
+fn chosen_current(clone: &str) -> Result<PathBuf, String> {
+    match chosen(clone)? {
+        (path, RepoKind::Current) => Ok(path),
+        _ => Err(runner::NOT_THE_CHOSEN_CLONE.to_string()),
+    }
 }
 
 /// Runs `body` off the async workers with the clone's path and a starter
@@ -44,7 +58,7 @@ async fn blocking<T: Send + 'static>(
     wait: bool,
     body: impl FnOnce(&std::path::Path, runner::Starter) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     tauri::async_runtime::spawn_blocking(move || {
         let wait = if wait { process::SLOT_WAIT } else { std::time::Duration::ZERO };
         let start = |args: &[String]| Launch::repo(&clone, "npx", args, process::resolve_here).map(|l| l.waiting(wait));
@@ -59,7 +73,7 @@ async fn blocking<T: Send + 'static>(
 #[specta::specta]
 pub fn pw_repo_structure(clone: String) -> Result<RepoStructure, String> {
     let _t = crate::pw_repo::timed("pw_repo_structure");
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     structure::structure_for(true, &clone.to_string_lossy(), structure::node_found())
 }
 
@@ -70,7 +84,7 @@ pub fn pw_repo_structure(clone: String) -> Result<RepoStructure, String> {
 #[specta::specta]
 pub fn pw_repo_specs_status(clone: String) -> Result<SpecsStatus, String> {
     let _t = crate::pw_repo::timed("pw_repo_specs_status");
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     specs_status::read(&clone)
 }
 
@@ -81,7 +95,7 @@ pub fn pw_repo_specs_status(clone: String) -> Result<SpecsStatus, String> {
 #[specta::specta]
 pub fn pw_repo_create_folder(clone: String, path: String) -> Result<crate::pw_repo::new_folder::NewFolder, String> {
     let _t = crate::pw_repo::timed("pw_repo_create_folder");
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     crate::pw_export::clone::open(&clone)?;
     crate::pw_repo::new_folder::create_feature(&clone, &path)
 }
@@ -98,7 +112,7 @@ pub fn pw_repo_rename_folder_check(
     to: String,
 ) -> Result<crate::pw_repo::rename_folder::RenameCheck, String> {
     let _t = crate::pw_repo::timed("pw_repo_rename_folder_check");
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     crate::pw_export::clone::open(&clone)?;
     let maps = super::pw_export::export_env_root(&app);
     let sync = super::pw_export::sync_dir(&app).ok();
@@ -120,7 +134,7 @@ pub fn pw_repo_rename_folder(
     confirmed: bool,
 ) -> Result<crate::pw_repo::rename_folder::RenameDone, String> {
     let _t = crate::pw_repo::timed("pw_repo_rename_folder");
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     crate::pw_export::clone::open(&clone)?;
     // The repo command slot is held while the folder is read and moved, so a
     // run cannot start in the middle of it; it is freed on every path out.
@@ -154,6 +168,10 @@ pub struct PwRunning {
     pub run: u32,
     pub label: String,
     pub brief: bool,
+    /// Which repo started it.
+    pub kind: RepoKind,
+    /// The new repo's run this is, for a window that opens while it goes.
+    pub repo_run: Option<RepoRun>,
 }
 
 /// End run `run` and every process it started. A run already over is fine.
@@ -171,7 +189,7 @@ pub fn pw_repo_stop(run: u32) -> Result<(), String> {
 pub fn pw_repo_running() -> Result<Option<PwRunning>, String> {
     let _t = crate::pw_repo::timed("pw_repo_running");
     crate::pw_repo::ensure_offered(crate::modules::on(crate::modules::Module::Playwright))?;
-    Ok(process::running_now().map(|(run, label, brief)| PwRunning { run, label, brief }))
+    Ok(process::running_details().map(|r| PwRunning { run: r.run, label: r.label, brief: r.brief, kind: r.kind, repo_run: r.repo_run }))
 }
 
 /// The clone's tests as a tree, from `npx playwright test --list`. The
@@ -224,7 +242,7 @@ pub async fn pw_preview(
 #[specta::specta]
 pub async fn pw_reports(clone: String) -> Result<Vec<PwReport>, String> {
     let _t = crate::pw_repo::timed("pw_reports");
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     // The first read parses every report: on a blocking thread.
     tauri::async_runtime::spawn_blocking(move || runner::reports(&clone)).await.map_err(|e| {
         crate::applog::warn(format!("pw-repo: the reports could not be read: {e}"));
@@ -237,7 +255,7 @@ pub async fn pw_reports(clone: String) -> Result<Vec<PwReport>, String> {
 #[specta::specta]
 pub fn pw_open_report(clone: String, run_id: String) -> Result<(), String> {
     let _t = crate::pw_repo::timed("pw_open_report");
-    let index = runner::report_index(&chosen(&clone)?, &run_id)?;
+    let index = runner::report_index(&chosen_current(&clone)?, &run_id)?;
     tauri_plugin_opener::open_path(&index, None::<&str>).map_err(|e| {
         crate::applog::warn(format!("pw-repo: a report could not be opened: {e}"));
         runner::REPORT_NOT_OPENED.to_string()
@@ -251,7 +269,7 @@ async fn blocking_users<T: Send + 'static>(
     clone: String,
     body: impl FnOnce(&std::path::Path, users::Starter) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    let clone = chosen(&clone)?;
+    let clone = chosen_current(&clone)?;
     tauri::async_runtime::spawn_blocking(move || {
         let start = |args: &[String]| Launch::repo(&clone, "npm", args, process::resolve_here).map(|l| l.waiting(process::SLOT_WAIT));
         body(&clone, &start)
@@ -267,7 +285,7 @@ async fn blocking_users<T: Send + 'static>(
 #[specta::specta]
 pub fn pw_users_list(clone: String) -> Result<Vec<RepoAccount>, String> {
     let _t = crate::pw_repo::timed("pw_users_list");
-    users::accounts(&chosen(&clone)?)
+    users::accounts(&chosen_current(&clone)?)
 }
 
 /// What uses each account, from `npm run users -- list --json`: asked for
@@ -287,7 +305,7 @@ pub async fn pw_users_refs(app: tauri::AppHandle, clone: String) -> Result<Vec<A
 #[specta::specta]
 pub fn pw_users_password(clone: String, key: String) -> Result<String, String> {
     let _t = crate::pw_repo::timed("pw_users_password");
-    users::password(&chosen(&clone)?, &key)
+    users::password(&chosen_current(&clone)?, &key)
 }
 
 /// A change to the accounts through `npm run users`. Without `apply` it
@@ -475,7 +493,7 @@ async fn update(
     module_ref: Option<String>,
     preconditions_ref: Option<String>,
 ) -> Result<ExportResult, String> {
-    chosen(&clone)?;
+    chosen_current(&clone)?;
     let root = super::pw_export::export_root(&app)?;
     if cases.is_empty() {
         return Ok(super::pw_export::nothing_written());

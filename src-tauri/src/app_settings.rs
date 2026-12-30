@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::pw_repo::kind::RepoKind;
 use crate::browser::viewport::{PageSize, DEFAULT_PAGE};
 
 const FILE: &str = "app-settings.json";
@@ -54,6 +55,13 @@ pub struct AppSettings {
     /// Folder of the PHR-PLAYWRIGHT-AUTOMATION clone Auto Test scripts export
     /// into. Empty until the person picks one.
     pub playwright_clone: String,
+    /// Folder of the PHR-QADEV-AUTOMATION clone, the new repo. Used by the
+    /// Playwright tab's new-repo screens only.
+    pub playwright_new_clone: String,
+    /// The new repo's environment commands run in; empty until one is chosen.
+    pub playwright_new_env: String,
+    /// Which of the two repos the Playwright tab shows.
+    pub playwright_shown: RepoKind,
     /// Auto Test pauses briefly on each element before it clicks, fills or
     /// drags (the outline is drawn either way), in a watched run and in the supervised
     /// browser, which covers the recording sign-in replays and the AI
@@ -128,6 +136,9 @@ impl Default for AppSettings {
             db_auto_approve: false,
             stay_signed_in: true,
             playwright_clone: String::new(),
+            playwright_new_clone: String::new(),
+            playwright_new_env: String::new(),
+            playwright_shown: RepoKind::Current,
             autorun_highlight: true,
             autorun_failed_video: false,
             autorun_failed_video_set: false,

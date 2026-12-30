@@ -34,18 +34,29 @@ pub fn set_assistant_env_switch(on: bool) -> Result<AppSettings, String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn set_playwright_clone(app: tauri::AppHandle, path: String) -> Result<AppSettings, String> {
-    // The agent files carry the repo's rules: a different clone gives different
-    // text. Reading the repo and writing those files stays off the main thread.
+    save_playwright(app, true, move |s| s.playwright_clone = path.trim().to_string()).await
+}
+
+/// Saves a change to the Playwright settings, off the main thread. With
+/// `resync` the agent files catch up: they carry the current repo's rules, so
+/// a different clone gives different text.
+pub(crate) async fn save_playwright(
+    app: tauri::AppHandle,
+    resync: bool,
+    change: impl FnOnce(&mut AppSettings) + Send + 'static,
+) -> Result<AppSettings, String> {
     let job = tauri::async_runtime::spawn_blocking(move || {
-        let saved = app_settings::update(|s| s.playwright_clone = path.trim().to_string()).map_err(|e| {
-            crate::applog::warn(format!("saving the Playwright clone setting failed: {e}"));
+        let saved = app_settings::update(change).map_err(|e| {
+            crate::applog::warn(format!("saving the Playwright setting failed: {e}"));
             "The setting could not be saved. Settings → Logs has the details.".to_string()
         })?;
-        crate::commands::modules::resync_agents(&app);
+        if resync {
+            crate::commands::modules::resync_agents(&app);
+        }
         Ok::<AppSettings, String>(saved)
     });
     job.await.unwrap_or_else(|e| {
-        crate::applog::warn(format!("saving the Playwright clone setting stopped early: {e}"));
+        crate::applog::warn(format!("saving the Playwright setting stopped early: {e}"));
         Err("The setting could not be saved. Settings → Logs has the details.".to_string())
     })
 }

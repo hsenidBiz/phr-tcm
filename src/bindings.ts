@@ -1907,6 +1907,20 @@ export const commands = {
 	/**  The folder of the Playwright automation clone scripts export into. */
 	setPlaywrightClone: (path: string) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_clone", { path })),
 	/**
+	 *  Saves a picked folder as the repo it is, and shows that repo. Nothing is
+	 *  saved for a folder that is neither.
+	 */
+	choosePlaywrightFolder: (path: string) => typedError<AppSettings, string>(__TAURI_INVOKE("choose_playwright_folder", { path })),
+	/**  Which repo the Playwright tab shows. */
+	setPlaywrightShown: (kind: RepoKind) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_shown", { kind })),
+	/**
+	 *  The environment the new repo's commands run in; empty for none. Refused
+	 *  unless a command could run in it.
+	 */
+	setPlaywrightNewEnv: (env: string) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_new_env", { env })),
+	/**  The environments of the new repo at `clone`, which must be the saved one. */
+	pwNewEnvironments: (clone: string) => typedError<RepoEnvironment[], string>(__TAURI_INVOKE("pw_new_environments", { clone })),
+	/**
 	 *  Called when the Auto Test screen opens: the generated agent files catch up
 	 *  with the repo's rules, then the status. Never an error. The files are read
 	 *  and written off the main thread.
@@ -1976,6 +1990,10 @@ export const commands = {
 	run: number,
 	label: string,
 	brief: boolean,
+	/**  Which repo started it. */
+	kind: RepoKind,
+	/**  The new repo's run this is, for a window that opens while it goes. */
+	repo_run: RepoRun | null,
 } | null, string>(__TAURI_INVOKE("pw_repo_running")),
 	/**
 	 *  The clone's tests as a tree, from `npx playwright test --list`. The
@@ -3485,6 +3503,15 @@ export type AppSettings = {
 	 *  into. Empty until the person picks one.
 	 */
 	playwright_clone?: string,
+	/**
+	 *  Folder of the PHR-QADEV-AUTOMATION clone, the new repo. Used by the
+	 *  Playwright tab's new-repo screens only.
+	 */
+	playwright_new_clone?: string,
+	/**  The new repo's environment commands run in; empty until one is chosen. */
+	playwright_new_env?: string,
+	/**  Which of the two repos the Playwright tab shows. */
+	playwright_shown?: RepoKind,
 	/**
 	 *  Auto Test pauses briefly on each element before it clicks, fills or
 	 *  drags (the outline is drawn either way), in a watched run and in the supervised
@@ -5694,6 +5721,15 @@ export type EnvListView = {
 	playwright_export: string,
 	environments: EnvView[],
 };
+
+/**  Whether an environment can be used, and if not why. */
+export type EnvState = "Ready" | 
+/**  No settings file: not set up on this machine. */
+"NoFile" | 
+/**  More than one settings file, which the repo refuses. */
+"TwoFiles" | 
+/**  `profile.json` is missing or cannot be read. */
+"BadProfile";
 
 /**
  *  What a switch answers: the list as Rust now has it, and what was done to
@@ -8096,6 +8132,10 @@ export type PwRunning = {
 	run: number,
 	label: string,
 	brief: boolean,
+	/**  Which repo started it. */
+	kind: RepoKind,
+	/**  The new repo's run this is, for a window that opens while it goes. */
+	repo_run: RepoRun | null,
 };
 
 /**  What reading a feature's questions page found. */
@@ -8777,6 +8817,15 @@ export type RepoAccount = {
 	supervisor: string,
 };
 
+export type RepoEnvironment = {
+	name: string,
+	state: EnvState,
+	/**  The application version of its profile; empty when it names none. */
+	version: string,
+	/**  Its data is shared with other people. */
+	shared: boolean,
+};
+
 /**  One feature folder under `suites/`. */
 export type RepoFeature = {
 	/**  The folders from `suites/` down to it. */
@@ -8791,6 +8840,9 @@ export type RepoFeature = {
 	case_ids: number[],
 };
 
+/**  PHR-PLAYWRIGHT-AUTOMATION (`Current`) or PHR-QADEV-AUTOMATION (`New`). */
+export type RepoKind = "Current" | "New";
+
 export type RepoRef = {
 	id: string,
 	name: string,
@@ -8799,6 +8851,15 @@ export type RepoRef = {
 	 *  project asked when a per-project answer names none.
 	 */
 	project: string,
+};
+
+/**
+ *  The new repo's run: the id its reports and clean-up go by, and the
+ *  environment it is in.
+ */
+export type RepoRun = {
+	run_id: string,
+	env: string,
 };
 
 /**  The clone as the Playwright tab shows it. */

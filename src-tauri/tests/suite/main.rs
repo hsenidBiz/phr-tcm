@@ -301,6 +301,7 @@ mod pw_export_test_case;
 mod pw_export_translate;
 mod pw_export_write;
 mod pw_export_ts;
+mod pw_new_repo;
 mod pw_repo_handoff;
 mod pw_repo_layout;
 mod pw_repo_new_folder;
