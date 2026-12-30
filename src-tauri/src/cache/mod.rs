@@ -179,11 +179,19 @@ fn evict_stale(entries: &mut HashMap<String, Entry>, now: u64) -> bool {
     entries.len() != before
 }
 
-/// A Playwright listing is kept for one clone at a time: putting `just_put`
-/// drops every other listing. Other keys are never touched here.
+/// A Playwright listing is kept for one clone of each repo at a time: putting
+/// `just_put` drops every other listing of the same repo, the new repo's
+/// other environments of the same clone excepted. Other keys are never
+/// touched here.
 fn evict_pw_lists(entries: &mut HashMap<String, Entry>, just_put: &str) {
     if just_put.starts_with(keys::PW_LIST_PREFIX) {
         entries.retain(|k, _| !k.starts_with(keys::PW_LIST_PREFIX) || k == just_put);
+    }
+    if just_put.starts_with(keys::PW_NEW_LIST_PREFIX) {
+        if let Some((clone, _)) = just_put.rsplit_once('\u{1f}') {
+            let same_clone = format!("{clone}\u{1f}");
+            entries.retain(|k, _| !k.starts_with(keys::PW_NEW_LIST_PREFIX) || k.starts_with(&same_clone));
+        }
     }
 }
 
