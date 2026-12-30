@@ -21,6 +21,7 @@ use super::timing::Timing;
 use crate::autorun::refusals::RefusedRequest;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 thread_local! {
@@ -2681,23 +2682,56 @@ pub const SETTLE_CAP: Duration = Duration::from_secs(2);
 /// costs one light call. A driver with no network record waits for
 /// nothing. How long it waited.
 pub async fn settle<D: Driver>(d: &mut D, timing: &Timing) -> Duration {
+    settle_within(d, timing, SETTLE_CAP, None).await.1
+}
+
+/// How a wait for the page's requests ended (`settle_within`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// Quiet, or a driver with no network record.
+    Quiet,
+    /// Still busy when the time was up.
+    Capped,
+    /// A JavaScript dialog holds the page.
+    Dialog,
+    /// The run's Stop was set.
+    Stopped,
+}
+
+/// `settle` with its own longest wait: how the wait ended, and how long it
+/// was. `stop` is the run's Stop, heard at every look.
+pub async fn settle_within<D: Driver>(
+    d: &mut D,
+    timing: &Timing,
+    longest: Duration,
+    stop: Option<&AtomicBool>,
+) -> (Settled, Duration) {
     let began = Instant::now();
-    if d.net_quiet().is_none() || d.dialog_open() {
-        return Duration::ZERO;
+    if d.net_quiet().is_none() {
+        return (Settled::Quiet, Duration::ZERO);
     }
-    let cap = began + SETTLE_CAP;
+    if d.dialog_open() {
+        return (Settled::Dialog, Duration::ZERO);
+    }
+    let cap = began + longest;
     d.set_deadline(Some(cap));
-    loop {
+    let ended = loop {
+        if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
+            break Settled::Stopped;
+        }
         // Carries nothing: reading its answer reads every event before it.
         let _ = d.call("Runtime.evaluate", json!({ "expression": "1", "returnByValue": true })).await;
         if d.dialog_open() {
-            break;
+            break Settled::Dialog;
         }
-        let Some(q) = d.net_quiet() else { break };
+        let Some(q) = d.net_quiet() else { break Settled::Quiet };
         let still_for = q.since_change.unwrap_or(SETTLE_QUIET);
         let now = Instant::now();
-        if (q.in_flight == 0 && still_for >= SETTLE_QUIET) || now >= cap {
-            break;
+        if q.in_flight == 0 && still_for >= SETTLE_QUIET {
+            break Settled::Quiet;
+        }
+        if now >= cap {
+            break Settled::Capped;
         }
         // Nothing in flight: only the rest of the quiet time is left.
         let pause = if q.in_flight == 0 {
@@ -2706,9 +2740,9 @@ pub async fn settle<D: Driver>(d: &mut D, timing: &Timing) -> Duration {
             Duration::from_millis(timing.poll_ms.max(10))
         };
         d.idle(pause.min(cap - now)).await;
-    }
+    };
     d.set_deadline(None);
-    began.elapsed()
+    (ended, began.elapsed())
 }
 
 /// What `check_url` waits for the address to be.

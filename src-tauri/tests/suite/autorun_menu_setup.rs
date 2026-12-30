@@ -9,13 +9,16 @@ use std::sync::{Arc, Mutex};
 use v2_lib::ai_bridge::{discover_area_in, DiscoveryBrowser, DiscoveryParts};
 use v2_lib::autorun::accounts::save_accounts;
 use v2_lib::autorun::lease::Held;
-use v2_lib::autorun::menu_setup::CONTROL_STATE_JS;
+use std::time::{Duration, Instant};
+use v2_lib::autorun::menu_setup::{match_mode, side_settle_cap, CONTROL_STATE_JS};
 use v2_lib::autorun::nav::{find_area, go_to_module_noted, load_nav, ModulePath, Route, TripFrom};
 use v2_lib::autorun::recipe::{save_recipe, SignInRecipe};
-use v2_lib::browser::actions::{CHECK_TEXT_JS, HIGHLIGHT_JS};
+use v2_lib::browser::actions::{settle, CHECK_TEXT_JS, HIGHLIGHT_JS, SETTLE_CAP};
 use v2_lib::browser::cdp::{Driver, Event};
 use v2_lib::browser::input::{FOCUS_JS, HAS_FOCUS_JS, PROBE_JS, SHOWN_JS};
 use v2_lib::browser::locator::{Target, VISIBLE_JS};
+use v2_lib::browser::net_record::NetQuiet;
+use v2_lib::browser::timing::Timing;
 use v2_lib::commands::autorun::{DiscoveryState, GuardOwner};
 
 const ORG: &str = "acme";
@@ -1190,4 +1193,247 @@ async fn a_close_click_meeting_a_late_reload_does_not_wait_an_actions_whole_time
     let out = go_to_module_noted(&mut d, &route, TripFrom::SignIn, &timing, &mut notes).await;
     assert_eq!(out.map_err(|f| f.for_dialog()), Ok("/hr/leave".to_string()));
     assert!(began.elapsed() < std::time::Duration::from_secs(8), "{:?}", began.elapsed());
+}
+
+// ------------------------------- the page's requests around a switch of sides
+
+/// Requests in flight until `until`, and still ever since.
+fn busy_until(d: &mut ScriptedDriver, until: Arc<Mutex<Option<Instant>>>) {
+    d.quiet = Some(Arc::new(move || match *until.lock().unwrap() {
+        Some(end) if Instant::now() < end => NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) },
+        Some(end) => NetQuiet { in_flight: 0, since_change: Some(end.elapsed()) },
+        None => NetQuiet { in_flight: 0, since_change: None },
+    }));
+}
+
+/// Longer than a click's own wait for the page (`SETTLE_CAP`).
+const SLOW: Duration = Duration::from_millis(2_600);
+
+/// `quick`, with the time a switch of sides may wait for the page's requests
+/// (no longer than `nav_ms`).
+fn patient(nav_ms: u64) -> Timing {
+    Timing { nav_ms, ..quick() }
+}
+
+async fn trip_timed(d: &mut ScriptedDriver, recipe: &SignInRecipe, mode: &str, timing: &Timing) -> Result<String, String> {
+    let mut path = leave(json!({}));
+    path.mode = Some(mode.to_string());
+    let route = Route::new(recipe, path);
+    go_to_module_noted(d, &route, TripFrom::Elsewhere, timing, &mut Vec::new()).await.map_err(|f| f.for_dialog())
+}
+
+#[tokio::test]
+async fn the_switch_waits_for_a_request_in_flight_before_it_is_clicked() {
+    let (d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    let until = Arc::new(Mutex::new(Some(Instant::now() + SLOW)));
+    let clicked = Arc::new(Mutex::new(None));
+    let (at, probed) = (clicked.clone(), app.probed.clone());
+    let mut d = d.answering_first(move |method, params| {
+        if method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased" && *probed.lock().unwrap() == "css:#to-ss" {
+            at.lock().unwrap().get_or_insert(Instant::now());
+        }
+        None
+    });
+    busy_until(&mut d, until.clone());
+    let out = trip_timed(&mut d, &recipe(), "Self Service", &patient(10_000)).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    let clicked = clicked.lock().unwrap().expect("the switch was clicked");
+    let ended = until.lock().unwrap().unwrap();
+    assert!(clicked >= ended, "clicked {:?} before the request ended", ended - clicked);
+}
+
+#[tokio::test]
+async fn nothing_navigates_until_the_new_sides_requests_have_ended() {
+    let (d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    let until = Arc::new(Mutex::new(None));
+    let went = Arc::new(Mutex::new(None));
+    let (busy, at, probed) = (until.clone(), went.clone(), app.probed.clone());
+    let mut d = d.answering_first(move |method, params| {
+        if method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased" && *probed.lock().unwrap() == "css:#to-ss" {
+            busy.lock().unwrap().get_or_insert(Instant::now() + SLOW);
+        }
+        if method == "Page.navigate" && busy.lock().unwrap().is_some() {
+            at.lock().unwrap().get_or_insert(Instant::now());
+        }
+        None
+    });
+    busy_until(&mut d, until.clone());
+    let out = trip_timed(&mut d, &recipe(), "Self Service", &patient(10_000)).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    let went = went.lock().unwrap().expect("the home page was loaded after the switch");
+    let ended = until.lock().unwrap().unwrap();
+    assert!(went >= ended, "navigated {:?} before the request ended", ended - went);
+}
+
+#[tokio::test]
+async fn a_page_that_never_goes_quiet_is_switched_all_the_same() {
+    let _tail = crate::serial::log_tail();
+    let (mut d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
+    let out = trip_timed(&mut d, &recipe(), "Self Service", &patient(300)).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert_eq!(app.count("switch Self Service"), 1, "{:?}", app.log());
+    let said: Vec<String> = v2_lib::applog::recent(500).iter().map(|l| format!("{l:?}")).collect();
+    for when in ["before the switch of sides", "after the switch of sides"] {
+        assert!(said.iter().any(|l| l.contains("had not settled") && l.contains(when)), "no line {when}");
+    }
+}
+
+#[tokio::test]
+async fn a_stop_ends_the_wait_around_a_switch() {
+    let (d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    let mut d = d;
+    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
+    let mut path = leave(json!({}));
+    path.mode = Some("Self Service".to_string());
+    let route = Route::new(&recipe(), path);
+    let stop = AtomicBool::new(true);
+    let began = Instant::now();
+    let _ = v2_lib::autorun::nav::go_to_module_stoppable(
+        &mut d,
+        &route,
+        TripFrom::Elsewhere,
+        &patient(60_000),
+        Some(&stop),
+        &mut Vec::new(),
+    )
+    .await;
+    // Each click still has its own two seconds; neither wait of twenty does.
+    assert!(began.elapsed() < Duration::from_secs(30), "{:?}", began.elapsed());
+    assert_eq!(app.count("switch Self Service"), 1, "{:?}", app.log());
+}
+
+#[tokio::test]
+async fn an_account_already_on_the_side_waits_for_nothing() {
+    let (mut d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    d.quiet = Some(Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }
+    }));
+    let route = Route::new(&recipe(), leave(json!({})));
+    // On the side already, an area with no side, and an account with only one.
+    assert_eq!(match_mode(&mut d, &route.home, Some("Admin"), &patient(10_000)).await, Ok(None));
+    assert_eq!(match_mode(&mut d, &route.home, None, &patient(10_000)).await, Ok(None));
+    app.mode.lock().unwrap().clear();
+    assert_eq!(match_mode(&mut d, &route.home, Some("Self Service"), &patient(10_000)).await, Ok(None));
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+    assert!(!d.calls.iter().any(|(m, p)| m.starts_with("Input.") || p["expression"] == "1"), "{:?}", d.methods());
+}
+
+#[tokio::test]
+async fn a_message_that_arrives_while_waiting_is_closed_before_the_switch() {
+    let (d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    let up = Arc::new(AtomicBool::new(false));
+    let closed_first = Arc::new(Mutex::new(Vec::new()));
+    let (box_up, order, probed) = (up.clone(), closed_first.clone(), app.probed.clone());
+    let mut css = String::new();
+    let mut d = d.answering_first(move |method, params| {
+        if let Some(sel) = params["arguments"][0]["value"].as_str() {
+            css = sel.to_string();
+        }
+        if method == "Runtime.getProperties" && css.starts_with("#box") && !box_up.load(Ordering::SeqCst) {
+            return Some(Ok(json!({ "result": [] })));
+        }
+        if method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased" {
+            match probed.lock().unwrap().as_str() {
+                "css:#box-close" => {
+                    box_up.store(false, Ordering::SeqCst);
+                    order.lock().unwrap().push("close box");
+                }
+                "css:#to-ss" => order.lock().unwrap().push("switch"),
+                _ => {}
+            }
+        }
+        None
+    });
+    // The page's last request ends and leaves its error box behind.
+    let (arrives, box_up) = (Instant::now() + Duration::from_millis(500), up.clone());
+    let came = AtomicBool::new(false);
+    d.quiet = Some(Arc::new(move || {
+        if Instant::now() < arrives {
+            return NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) };
+        }
+        if !came.swap(true, Ordering::SeqCst) {
+            box_up.store(true, Ordering::SeqCst);
+        }
+        NetQuiet { in_flight: 0, since_change: None }
+    }));
+    let mut with_box = recipe();
+    with_box.close_when_shown =
+        vec![serde_json::from_value(json!({ "name": "error box", "shown": { "css": "#box" }, "close": { "css": "#box-close" } })).unwrap()];
+    let out = trip_timed(&mut d, &with_box, "Self Service", &patient(10_000)).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    assert_eq!(*closed_first.lock().unwrap(), vec!["close box", "switch"]);
+}
+
+#[tokio::test]
+async fn a_save_sent_while_waiting_before_the_switch_is_still_stopped() {
+    let (mut d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    d.honour_hold = true;
+    d.call("Fetch.enable", json!({})).await.unwrap();
+    // The page posts while it is waited for, before the switch is clicked.
+    let probed = app.probed.clone();
+    d.saves_when.push((
+        Box::new(move |method, params| {
+            method == "Runtime.evaluate" && params["expression"] == "1" && *probed.lock().unwrap() != "css:#to-ss"
+        }),
+        "POST".to_string(),
+        "https://hr.example.internal/User/PageLoaded".to_string(),
+    ));
+    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 0, since_change: None }));
+    let route = Route::new(&recipe(), leave(json!({})));
+    let out = match_mode(&mut d, &route.home, Some("Self Service"), &patient(10_000)).await;
+    assert!(matches!(out, Ok(Some(_))), "{out:?}");
+    assert_eq!(d.saves_stopped.len(), 1, "the hold let the page's own save through");
+    assert_eq!(d.holds, vec![true, false]);
+}
+
+/// The hold is given back before the wait that follows the switch: what the
+/// new page sends then is its own, not the switch's.
+#[tokio::test]
+async fn the_wait_after_the_switch_is_outside_the_hold() {
+    let (mut d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    d.honour_hold = true;
+    d.call("Fetch.enable", json!({})).await.unwrap();
+    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 0, since_change: None }));
+    let mut looks = 0;
+    let probed = app.probed.clone();
+    // The first look after the switch was clicked that is a wait's own.
+    d.saves_when.push((
+        Box::new(move |method, params| {
+            let clicked = *probed.lock().unwrap() == "css:#to-ss";
+            if method == "Runtime.evaluate" && params["expression"] == "1" && clicked {
+                looks += 1;
+            }
+            looks == 1
+        }),
+        "POST".to_string(),
+        "https://hr.example.internal/User/PageLoaded".to_string(),
+    ));
+    let route = Route::new(&recipe(), leave(json!({})));
+    let out = match_mode(&mut d, &route.home, Some("Self Service"), &patient(10_000)).await;
+    assert!(matches!(out, Ok(Some(_))), "{out:?}");
+    assert_eq!(d.saves_stopped.len(), 1, "the wait after the switch was held");
+}
+
+#[tokio::test]
+async fn a_click_and_a_switch_have_their_own_caps() {
+    assert_eq!(SETTLE_CAP, Duration::from_secs(2));
+    assert_eq!(side_settle_cap(&Timing::default()), Duration::from_secs(20));
+    assert_eq!(side_settle_cap(&quick()), Duration::from_millis(quick().nav_ms));
+    let mut d = ScriptedDriver::new(|_, _| Ok(json!({})));
+    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
+    let waited = settle(&mut d, &quick()).await;
+    assert!(waited >= SETTLE_CAP && waited < SETTLE_CAP + Duration::from_secs(1), "{waited:?}");
+    assert!(d.deadline_was_cleared());
 }

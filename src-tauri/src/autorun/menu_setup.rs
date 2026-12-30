@@ -9,7 +9,7 @@
 use super::nav::{load_home, Home};
 use super::recipe::{MenuMode, MenuPreferences};
 use super::signin;
-use crate::browser::actions::{execute_in, Action, ActionOutcome, Policy};
+use crate::browser::actions::{execute_in, settle_within, Action, ActionOutcome, Policy, Settled};
 use crate::browser::cdp::Driver;
 use crate::browser::expect::{expect, Check};
 use crate::browser::input::clickable_now;
@@ -17,6 +17,7 @@ use crate::browser::locator::{resolve, Target};
 use crate::browser::page;
 use crate::browser::timing::Timing;
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 /// `this` is a setting's control, a checkbox or a switch: on when it is
@@ -157,6 +158,9 @@ pub(super) struct Touched {
     /// A side that was wanted while the page showed none.
     pub(super) unread: Option<String>,
     pub(super) settings: BTreeMap<String, bool>,
+    /// How long the trip's switches of sides waited for the page's requests:
+    /// not time a search for the area is charged with.
+    pub(super) waited: Duration,
 }
 
 /// Make the account's preferences what the area needs (`wanted`, by name;
@@ -451,6 +455,38 @@ const REFUSED_GRACE_MS: u64 = 2_000;
 const SIDE_SENTINEL_SET_JS: &str = "window.__tcmSideSwitch = true";
 const SIDE_SENTINEL_KEPT_JS: &str = "window.__tcmSideSwitch === true";
 
+/// The longest a switch of sides waits for the page's requests, before the
+/// click and again once the new side shows. The application keeps the side in
+/// a cookie that every response writes again, so an answer still on its way
+/// when the switch is clicked can put the old side back.
+pub const SIDE_SETTLE_CAP: Duration = Duration::from_secs(20);
+
+/// `SIDE_SETTLE_CAP`, and never longer than a page is given to load.
+pub fn side_settle_cap(timing: &Timing) -> Duration {
+    SIDE_SETTLE_CAP.min(Duration::from_millis(timing.nav_ms))
+}
+
+/// Let the page's requests end around a switch of sides. Never a failure: a
+/// page still busy at the end of the time is said in the log and the trip
+/// goes on. A Stop ends the wait.
+async fn settle_side<D: Driver>(
+    d: &mut D,
+    timing: &Timing,
+    cancel: Option<&AtomicBool>,
+    when: &str,
+    touched: &mut Touched,
+) {
+    let cap = side_settle_cap(timing);
+    let (ended, waited) = settle_within(d, timing, cap, cancel).await;
+    touched.waited += waited;
+    if ended == Settled::Capped {
+        crate::applog::info(format!(
+            "Auto Test: the page's requests had not settled after {} s, {when} the switch of sides; it goes on",
+            cap.as_secs()
+        ));
+    }
+}
+
 /// Why a switch of sides did not happen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ModeError {
@@ -503,7 +539,7 @@ pub async fn match_mode<D: Driver>(
     wanted: Option<&str>,
     timing: &Timing,
 ) -> Result<Option<String>, ModeError> {
-    match_mode_noting(d, home, wanted, timing, &mut Touched::default()).await
+    match_mode_noting(d, home, wanted, timing, None, &mut Touched::default()).await
 }
 
 /// `match_mode` for a trip that puts back what it changed.
@@ -512,6 +548,7 @@ pub(super) async fn match_mode_noting<D: Driver>(
     home: &Home,
     wanted: Option<&str>,
     timing: &Timing,
+    cancel: Option<&AtomicBool>,
     touched: &mut Touched,
 ) -> Result<Option<String>, ModeError> {
     let Some(w) = wanted else { return Ok(None) };
@@ -537,11 +574,20 @@ pub(super) async fn match_mode_noting<D: Driver>(
     // the new mode are the app's own requests, held for exactly that stretch
     // and given back on every way out.
     touched.side.get_or_insert_with(|| from.clone());
+    // An answer still on its way can put the old side back (`SIDE_SETTLE_CAP`).
+    // Waited for outside the hold: what the page saves meanwhile is its own.
+    // The pop-ups are closed afterwards, so a late error box is closed too.
+    settle_side(d, timing, cancel, "before", touched).await;
     close_messages(d, home, &[&target.switch], timing, "before a side switch").await;
     d.hold_saves(true);
     let switched = switch_and_wait(d, home, target, &from, timing).await;
     d.hold_saves(false);
     switched?;
+    // And the new side's page is left alone until its requests have ended, so
+    // that nothing navigates over one. Also outside the hold: the switch is
+    // made once the new side shows, and a case that must save nothing has what
+    // that page then sends stopped, as anywhere else.
+    settle_side(d, timing, cancel, "after", touched).await;
     Ok(Some(format!("switched from {from} to {} mode", target.name)))
 }
 
