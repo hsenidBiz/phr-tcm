@@ -506,6 +506,20 @@ test("the selection's actions sit in the toolbar and float once it scrolls away"
   }
 });
 
+/** The first group heading keeps the gap the groups keep from each other;
+ * with no headings the rows sit right under the column headings. */
+test.each([
+  ["title", true],
+  ["none", false],
+])("group mode %s: gap under the column headings is %s", async (mode, gap) => {
+  localStorage.setItem("tcm-v2-group-mode", mode as string);
+  mockAll();
+  renderPanel();
+  await screen.findByText("Valid login");
+  const header = screen.getByRole("columnheader", { name: "Test case" }).closest("table")!;
+  expect(header.nextElementSibling!.classList.contains("mt-2")).toBe(gap);
+});
+
 /** The header checkbox is the one selection indicator - dash for partial,
  * tick for the whole group - and it keeps saying so while the group is
  * collapsed. The pulsing dot that used to ride beside collapsed headings

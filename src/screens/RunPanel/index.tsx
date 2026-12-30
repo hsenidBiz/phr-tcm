@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GROUP_BODY, GROUP_COLUMN, GROUP_HEADER_ROW } from "../../components/ui/group-header";
+import { cn } from "../../lib/cn";
 import { ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { ListSkeleton } from "../../components/ui/list-skeleton";
@@ -675,7 +676,9 @@ export default function RunPanel({
               </thead>
             </table>
           )}
-          <div className={GROUP_COLUMN}>
+          {/* The first heading keeps the same 8px from the column headings as
+              groups keep from each other; ungrouped rows sit right under. */}
+          <div className={cn(GROUP_COLUMN, anyRowsShown && sections[0]?.name && "mt-2")}>
           {sections.map(({ name, pts }) => {
             const shown = visibleRows(name, pts);
             return (
