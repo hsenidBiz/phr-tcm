@@ -2,7 +2,7 @@
 // does not have), its counts, and when open its cases, `PAGE` of them until
 // "Show all".
 
-import { memo, useId } from "react";
+import { memo, useEffect, useId, useRef } from "react";
 import type { CoverageCase } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { IconHideDetails, IconShowDetails } from "../../lib/actionIcons";
@@ -36,6 +36,14 @@ function CoverageModule({
 } & Where) {
   const body = useId();
   const Fold = open ? IconHideDetails : IconShowDetails;
+  // "Show all" goes with the button that had focus: on to the first new case.
+  const rows = useRef<HTMLUListElement>(null);
+  const moveOn = useRef(false);
+  useEffect(() => {
+    if (!all || !moveOn.current) return;
+    moveOn.current = false;
+    rows.current?.children[PAGE]?.querySelector("button")?.focus();
+  }, [all]);
   return (
     <li className="overflow-hidden rounded-lg border border-border bg-surface">
       <button
@@ -53,14 +61,17 @@ function CoverageModule({
         {open && (
           <>
             {unrecorded && <p className="border-t border-border px-3 py-1.5 text-xs text-muted">Titles here are test titles.</p>}
-            <ul className="divide-y divide-border border-t border-border" aria-label={name}>
+            <ul ref={rows} className="divide-y divide-border border-t border-border" aria-label={name}>
               {(all ? cases : cases.slice(0, PAGE)).map((c) => (
                 <CoverageCaseRow key={c.id} c={c} org={org} project={project} unrecorded={unrecorded} />
               ))}
             </ul>
             {!all && cases.length > PAGE && (
               <div className="border-t border-border p-2">
-                <Button size="sm" variant="ghost" onClick={() => onShowAll(id)}>
+                <Button size="sm" variant="ghost" onClick={() => {
+                  moveOn.current = true;
+                  onShowAll(id);
+                }}>
                   <IconShowDetails aria-hidden />
                   {`Show all ${cases.length}`}
                 </Button>

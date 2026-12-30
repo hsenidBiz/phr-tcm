@@ -73,8 +73,8 @@ const RESULT: Record<LastResult, { text: string; cls: string; dot: string }> = {
 };
 
 const ALONE: Record<NotRunnable, string> = {
-  SettingsTest: "Changes a setting for the whole environment, so it can only run with every other test",
-  SignInTest: "Signs in by itself, so it can only run with every other test",
+  SettingsTest: "Changes a setting for the whole environment, so it cannot be run from here",
+  SignInTest: "Signs in by itself, so it cannot be run from here",
 };
 
 type Props = {

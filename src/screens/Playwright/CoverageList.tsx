@@ -64,8 +64,10 @@ function CoverageList({ coverage, env, org, project }: { coverage: Coverage; env
       <p role="status" className={filtering ? "text-xs text-muted" : "sr-only"}>
         {!filtering
           ? ""
-          : matched + unrecorded.length === 0
-            ? "No case matches."
+          : matched + (coverage.listed ? unrecorded.length : 0) === 0
+            ? coverage.listed
+              ? "No case matches."
+              : "No case of the record matches. Cases outside the record were not searched."
             : `${say(matched)} of the record ${matched === 1 ? "matches" : "match"}${unrecorded.length > 0 ? `, and ${unrecorded.length} not in the record` : ""}.`}
       </p>
       <ul className="space-y-1.5" aria-label="Modules">

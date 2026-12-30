@@ -2,6 +2,7 @@
 // The same answer carries the header's health line.
 
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { commands } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { Card, Hint, Stat } from "./parts";
@@ -25,6 +26,13 @@ export function useNewOverview(clone: string, env: string) {
 
 export default function NewOverview({ clone, env, shown }: { clone: string; env: string; shown: boolean }) {
   const overview = useNewOverview(clone, env);
+  // Read again each time it is shown: the repo may have changed meanwhile.
+  const was = useRef(shown);
+  const { refetch } = overview;
+  useEffect(() => {
+    if (shown && !was.current) void refetch({ cancelRefetch: false });
+    was.current = shown;
+  }, [shown, refetch]);
   const o = overview.data;
   return (
     <section className="space-y-4" aria-label="Repo overview">
