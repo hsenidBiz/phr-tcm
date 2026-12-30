@@ -55,6 +55,20 @@ export function useCoverage({ clone, env, shown }: { clone: string; env: string;
     was.current = shown;
   }, [shown, readRecord, readSpecs]);
 
+  // The environment's answers hold the record as it was. When it changes they
+  // are asked for again, from the lists Rust kept. A refusal is left alone.
+  const recorded = record.data?.coverage;
+  const seen = useRef(recorded);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = recorded;
+    if (!before || !recorded || before === recorded) return;
+    void qc.invalidateQueries(
+      { queryKey: [COVERAGE_KEY, clone], predicate: (q) => q.queryKey[2] !== "" && !!(q.state.data as Answer | undefined)?.coverage },
+      { cancelRefetch: false },
+    );
+  }, [recorded, clone, qc]);
+
   /** Refresh and Try again: the environment's lists are made again, since a
    * plain ask would give the same refusal. */
   const refresh = () => {

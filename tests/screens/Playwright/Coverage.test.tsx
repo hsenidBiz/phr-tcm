@@ -246,6 +246,20 @@ test("changed specs are listed again when Coverage is next shown, and not while 
   await waitFor(() => expect(t.listings()).toEqual(["qa_blue", "qa_blue"]));
 });
 
+test("a record that changed is read into the environment's answer too, with the lists kept", async () => {
+  let title = "Fly a kite";
+  const titled = (c: Coverage): Coverage => ({ ...c, cases: c.cases.map((k) => (k.id === 11 ? { ...k, title } : k)) });
+  const t = mount({ coverage: (a) => titled(a.env === null ? RECORD : answer(a.env)) });
+  await screen.findByText("Checked against the tests of qa_blue.");
+  fireEvent.click(await module(KITES));
+  openTab("Overview");
+  title = "Fly two kites";
+  openTab("Coverage");
+  expect(await screen.findByText("Fly two kites")).toBeInTheDocument();
+  expect(screen.getByText("flies in qa_blue")).toBeInTheDocument();
+  expect(t.listings()).toEqual(["qa_blue", "qa_blue"]);
+});
+
 test("a late answer stays under its own environment", async () => {
   let release: (c: Coverage) => void = () => {};
   const t = mount({ coverage: (a) => (a.env === null ? RECORD : a.env === "qa_blue" ? new Promise((r) => (release = r)) : answer(a.env)) });
