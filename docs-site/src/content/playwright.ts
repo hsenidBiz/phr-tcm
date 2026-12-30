@@ -125,16 +125,19 @@ export const playwright: Screen = {
         "Press **Run picked** for the ticked tests or **Run all** for every test you could tick. **Preview** shows how many tests would run and the command, without running anything. Choose **Browser hidden**, **Browser shown** or **Debug** as usual.",
         "**Re-run failures** runs what failed in the newest report the app made in this environment. Failures from a run you started in a terminal are not offered. If sign-in or another setup step failed, it says so: use **Run picked** instead. Failed tests that are no longer in the list are left out, with a warning.",
         "A run needs your yes the first time in an environment each time the app is open, every time you press **Run all**, and when **Debug** would run more than one test. The window names the environment and the number of tests. It signs in to the environment's test accounts, which may end other people's sessions on them, and it can create and remove data there. Press **Run in** (followed by the environment's name) or **Cancel**.",
+        "A ticked or failed test whose title contains > or \u203A cannot be run on its own, so its whole file runs. The app then asks every time, saying how many you picked, how many will run and why, and **Preview** says the same.",
         "If the sign-in or another setup step fails, the result reads **Sign-in or another setup step failed, so no test ran.** The **Reports** list shows the runs of the chosen environment; press **Open** beside one to read it. The app keeps the newest 20 reports of this folder.",
+        "When a run ends while the Runner is open, its report opens in your browser by itself.",
       ],
     },
     {
-      title: "New repo: stop a run",
+      title: "New repo: stopped and cut-off runs",
       steps: [
         "Press **Stop** at the top of the **Output** panel.",
         "A stopped run does not reach the repo's clean-up, so records it made may be left, and records it changed may not be put back. A later run does not fix that. A stopped run also leaves no report, so **Re-run failures** uses the run before it.",
         "The Runner shows each stopped run with its clean-up command. Press **Copy**, then run the command in the repo yourself: the app does not run it.",
-        "Press **Done** beside a run when you have dealt with it, to remove it from the list.",
+        "A run cut off by closing the app, by an update or by a crash does not reach the clean-up either. It is listed the same way, with its command, when you come back.",
+        "Press **Done** beside a run when you have dealt with it, to remove it from the list. The list is also cleared when a different account signs in, so deal with it first.",
       ],
     },
     {
