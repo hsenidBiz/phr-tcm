@@ -115,6 +115,23 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">New Playwright repo: Runner and coverage, step 1</span><span class="status todo">Approved 30 December 2026, being built</span></div>
+    <ul>
+      <li>The Playwright tab opens the new repo beside the current one: run its tests in a chosen environment, and see which test cases have a test.</li>
+      <li>For the hand checks: run npm install in the PHR-QADEV-AUTOMATION folder and set up at least one environment there.</li>
+    </ul>
+  </div>
+  <div class="item">
+    <div class="head"><span class="title">Side switch waits for the page's requests (2.5.4-beta.1)</span><span class="status todo">Built, hand check owed</span></div>
+    <ul>
+      <li>Run a case whose area is on the other side while the first page is still loading: the side is switched once and stays switched.</li>
+      <li>Watch how long a switch takes just after sign-in. A page that keeps a connection open can hold it for up to 20 seconds; the log then says a request was still unanswered.</li>
+      <li>Known limits: Stop ends the wait but the switch is still clicked; a browser that stops answering can delay Stop.</li>
+      <li>Open, older than this change: if an assistant's Try runs out of time in the middle of a switch, the block on saving may stay on. A guard that always lifts it would close this.</li>
+      <li>Open: a pop-up tab that closes with an alert still up may leave the browser counted as showing an alert. Later clicks then stop waiting for the page, and each side switch waits its full time. Not seen happening; counting alerts per tab would close it.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Data for Must not save cases, previews and menus (2.5.3-beta.35)</span><span class="status todo">Built, hand checks owed</span></div>
     <ul>
       <li>Run a Must not save case whose record is missing, unattended, watched and by replay to a step: the data is built, and the case itself cannot save.</li>

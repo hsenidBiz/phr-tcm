@@ -27,6 +27,14 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.4-beta.1",
+    date: "2026-12-30",
+    items: [
+      "Auto Test: before a run switches between the Admin and Self Service sides, it waits for the page to finish loading, so a slow answer cannot put the old side back",
+      "Run Tests: there is space between the column headings and the first group",
+    ],
+  },
+  {
     version: "2.5.3",
     date: "2026-12-30",
     items: [
