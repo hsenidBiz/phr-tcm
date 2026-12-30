@@ -338,28 +338,54 @@ function newTest(title: string, spec: string, cases: number[], over: Partial<Lis
 }
 
 const NEW_TESTS: ListedTest[] = [
-  newTest("adds a shift pattern", "shift-patterns", [6101, 6102], { last_result: "Passed" }),
-  newTest("refuses a pattern with no days", "shift-patterns", [6103], { last_result: "Failed" }),
+  newTest("adds a shift pattern", "shift-patterns", [6101, 6102]),
+  newTest("refuses a pattern with no days", "shift-patterns", [6103]),
   newTest("changes the working week for everyone", "shift-patterns", [6104], { not_runnable: "SettingsTest" }),
   newTest("locks the account after three tries", "lockout", [6201], { not_runnable: "SignInTest" }),
-  newTest("lists this month's holidays", "holiday-calendar", [], {}),
+  newTest("lists this month's holidays", "holiday-calendar", []),
 ];
 
-const newReport = (run_id: string, env: string, setup_failed = false): PwReport => ({
+const newReport = (run_id: string, env: string, setup_failed = false, failed = 0): PwReport => ({
   run_id,
   env,
-  stats: { passed: setup_failed ? 0 : 2, failed: setup_failed ? 0 : 1, flaky: 0, skipped: 0, duration_ms: 52000, setup_failed },
+  stats: { passed: setup_failed ? 0 : 2, failed, flaky: 0, skipped: 0, duration_ms: 52000, setup_failed },
 });
 let newReports: PwReport[] = [
-  newReport("20261013T091400Z-4f2a9c", "qa_demo"),
+  newReport("20261013T091400Z-4f2a9c", "qa_demo", false, 1),
   newReport("20261012T160200Z-81bd07", "qa_locked", true),
 ];
 /** Environments that have had a run, so the next one asks only for Run all. */
 const startedIn = new Set<string>();
 /** The new repo's runs still going, with the timers that would end them. */
-const newRuns = new Map<number, ReturnType<typeof setTimeout>[]>();
+const newRuns = new Map<number, { repo_run: RepoRun; timers: ReturnType<typeof setTimeout>[] }>();
+/** Each environment's results, of its report that ran tests. */
+const newResults: Record<string, Record<string, ListedTest["last_result"]>> = {
+  qa_demo: { [NEW_TESTS[0].id]: "Passed", [NEW_TESTS[1].id]: "Failed" },
+};
+
+/** An environment's tests with their last results, as its newest report that
+ * ran tests has them. */
+function newTree(env: string): TestTree {
+  const last = newReports.find((r) => r.env === env && !r.stats?.setup_failed);
+  const results = last ? (newResults[env] ?? {}) : {};
+  return {
+    tests: NEW_TESTS.map((t) => ({ ...t, last_result: results[t.id] ?? null })),
+    projects: ["chromium"],
+    last_report: last?.run_id ?? null,
+    load_errors: [],
+  };
+}
+
+/** Why a re-run of failures has nothing to run, as Rust words it. */
+function refusedRerun(env: string): string | null {
+  const last = newReports.find((r) => r.env === env);
+  if (last?.stats?.setup_failed) return "What failed last time was sign-in or another setup step, not a test. Use Run picked instead.";
+  return last?.stats?.failed ? null : "Nothing failed in the last run.";
+}
 
 function newRunOf(env: string, picked: string[], action: RunAction, confirm: boolean) {
+  const refusal = action === "Failed" ? refusedRerun(env) : null;
+  if (refusal) return Promise.resolve({ status: "error" as const, error: refusal });
   const count = action === "All" ? 3 : action === "Failed" ? 1 : picked.length;
   const shared = ENVIRONMENTS.find((e) => e.name === env)?.shared ?? false;
   if (!confirm && (action === "All" || !startedIn.has(env))) {
@@ -371,14 +397,16 @@ function newRunOf(env: string, picked: string[], action: RunAction, confirm: boo
   const fails = env === SIGN_IN_FAILS;
   const lines = fails ? ["Signing in the accounts", "  x  sign in the accounts", "  1 failed"] : [`Running ${count} tests`, "  ok 1 [chromium] > shift-patterns.spec.ts", "  2 passed (8.4s)"];
   // Slow enough to be stopped.
-  newRuns.set(run, [
+  const ran = action === "All" ? NEW_TESTS.filter((t) => !t.not_runnable).map((t) => t.id) : picked;
+  newRuns.set(run, { repo_run, timers: [
     ...lines.map((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line }), 1000 * (i + 1))),
     setTimeout(() => {
       newRuns.delete(run);
+      if (!fails) newResults[env] = Object.fromEntries(ran.map((id) => [id, "Passed" as const]));
       newReports = [newReport(repo_run.run_id, env, fails), ...newReports];
       void events.pwDone.emit({ run, code: fails ? 1 : 0 });
     }, 1000 * (lines.length + 3)),
-  ]);
+  ] });
   return ok({
     kind: "Started" as const,
     run,
@@ -424,7 +452,7 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
       return ok(await settings());
     },
     pwNewEnvironments: (_clone: string) => ok(ENVIRONMENTS),
-    pwCleanupCommand: (runId: string, env: string) => ok(`node demo-cleanup.mjs --run ${runId} --env ${env}`),
+    pwCleanupCommand: (runId: string, env: string) => ok(`node scripts/setup/cleanup.mjs remove --run ${runId} --apply --env ${env}`),
     pwRepoStructure: (_clone: string) => ok(STRUCTURE),
     // The sample clone's specs, counted from the sample tree.
     pwRepoSpecsStatus: (_clone: string) => {
@@ -456,15 +484,20 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
         .sort((a, b) => a.path.join("/").localeCompare(b.path.join("/")));
       return ok({ from, to, placements_updated: 0 });
     },
-    pwRepoRunning: () => ok(null),
+    pwRepoRunning: () => {
+      const [going] = newRuns;
+      if (!going) return ok(null);
+      const [run, { repo_run }] = going;
+      return ok({ run, label: "npx playwright test", brief: false, kind: "New" as const, repo_run });
+    },
     pwRepoStop: (run: number) => {
-      newRuns.get(run)?.forEach(clearTimeout);
+      newRuns.get(run)?.timers.forEach(clearTimeout);
       newRuns.delete(run);
       void events.pwDone.emit({ run, code: null });
       return ok(null);
     },
     pwList: (_clone: string, env: string | null, _refresh: boolean) =>
-      ok(env === null ? TREE : { tests: NEW_TESTS, projects: ["chromium"], last_report: null, load_errors: [] }),
+      ok(env === null ? TREE : newTree(env)),
     pwRun: (_clone: string, env: string | null, picked: string[], action: RunAction, _mode: unknown, confirm: boolean) => {
       if (env !== null) return newRunOf(env, picked, action, confirm);
       const run = ++nextRun;
