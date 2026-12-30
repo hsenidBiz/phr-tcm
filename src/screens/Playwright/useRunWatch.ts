@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { commands, events, type PwReport, type RepoKind, type RepoRun } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
+import { addStartedRun, wasStopped } from "../../lib/stoppedRuns";
 import { isOwn } from "./asks";
 
 /** The most ends of other runs kept, for a run whose start comes back late. */
@@ -20,9 +21,11 @@ export const OTHER_REPO = "A run in the other repo is going.";
  * "elsewhere": anyone else's in the new repo. "no": the other repo's. */
 type Waiting = { run: number; mine: "yes" | "elsewhere" | "no" };
 /** A run that is not this Runner's: the actions wait for it. */
-type Foreign = { run: number; why: string; kind: RepoKind };
+type Foreign = { run: number; why: string; kind: RepoKind; repoRun: RepoRun | null };
 
 export function useRunWatch({
+  clone,
+  stopped,
   kind,
   env,
   asksKey,
@@ -32,6 +35,9 @@ export function useRunWatch({
   onEnd,
   onOtherEnd,
 }: {
+  clone: string;
+  /** The runs kept for clean-up here (`lib/stoppedRuns`). */
+  stopped: string[];
   kind: RepoKind;
   /** The new repo's environment; empty for the current repo. */
   env: string;
@@ -44,7 +50,7 @@ export function useRunWatch({
   /** This Runner's run ended; `repoRun` names it in the new repo. */
   onEnd: (code: number | null, reportsBefore: Set<string>, repoRun: RepoRun | null) => void;
   /** A run that was not this Runner's ended: the slot is free again. */
-  onOtherEnd: () => void;
+  onOtherEnd: (code: number | null, repoRun: RepoRun | null) => void;
 }) {
   /** The run started, until its end. */
   const [running, setRunning] = useState<number | null>(null);
@@ -117,10 +123,12 @@ export function useRunWatch({
               : "A run in another environment is going."
             : null;
       if (theirs) {
-        l.foreign = { run: now.run, why: theirs, kind: now.kind };
+        l.foreign = { run: now.run, why: theirs, kind: now.kind, repoRun: now.repo_run };
         setForeign(l.foreign);
         return;
       }
+      // Kept here too: a window that was reloaded never saw its start answer.
+      if (now.repo_run) addStartedRun(clone, now.repo_run.env, now.repo_run.run_id);
       l.reportsBefore = new Set((await fetchReports()).map((r) => r.run_id));
       if (l.busy || l.running !== null || l.ended.has(now.run)) return;
       adoptRun(now.run, now.repo_run);
@@ -169,9 +177,10 @@ export function useRunWatch({
         setWaiting(null);
         if (!gone) void adopt.current(ADOPT_TRIES);
       } else if (run === live.current.foreign?.run) {
+        const theirs = live.current.foreign.repoRun;
         live.current.foreign = null;
         setForeign(null);
-        otherEnd.current();
+        otherEnd.current(code, theirs);
         if (!gone) void adopt.current(0);
       } else {
         live.current.ended.set(run, code);
@@ -189,6 +198,19 @@ export function useRunWatch({
     // Mount only: `live` and `finish` carry the current values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A run kept for clean-up may be the one going. It is shown only once what
+  // is running has been asked since it appeared: at first, and again for a
+  // run another screen started.
+  const [looked, setLooked] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const unseen = stopped.filter((id) => !looked.has(id));
+    if (unseen.length === 0) return;
+    void adopt.current(0).then(() => setLooked((seen) => new Set([...seen, ...unseen])));
+  }, [stopped, looked]);
+  const goingId = running !== null ? live.current.repoRun?.run_id : foreign?.repoRun?.run_id;
+  /** The kept runs that are not going, or are being stopped. */
+  const over = stopped.filter((id) => looked.has(id) && (id !== goingId || wasStopped(id)));
 
   /** The run `pw_run` answered with: this Runner's, or already over. */
   const started = (run: number, repoRun: RepoRun | null) => {
@@ -209,5 +231,5 @@ export function useRunWatch({
   /** The new repo's name for the run that is `running`. */
   const repoRun = () => live.current.repoRun;
 
-  return { running, waiting, foreign, repoRun, started, setReportsBefore };
+  return { running, waiting, foreign, over, repoRun, started, setReportsBefore };
 }

@@ -399,6 +399,13 @@ export function cacheRemove(key: string): void {
   if (memory.has(key) || loading) drop(key);
 }
 
+/** Sends the pending writes to disk now instead of on the timer: for what
+ * must outlive the app closing a moment later. */
+export function cacheFlushNow(): void {
+  if (flushTimer != null) clearTimeout(flushTimer);
+  flush();
+}
+
 export function cacheWrite<T>(key: string, data: T): void {
   if (off()) return;
   put(key, { at: Date.now(), data });

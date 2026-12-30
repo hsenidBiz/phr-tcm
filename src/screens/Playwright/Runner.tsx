@@ -32,7 +32,7 @@ import {
 import { CACHE, cacheKeys, cacheRead, cacheWrite } from "../../lib/cache";
 import { unwrapStr } from "../../lib/ipc";
 import { isRunSlotBusy } from "../../lib/pwSpecs";
-import { addStoppedRun, dismissStoppedRun, removeStoppedRun, useStoppedRuns } from "../../lib/stoppedRuns";
+import { addStartedRun, addStoppedRun, dismissStoppedRun, removeStoppedRun, useStoppedRuns } from "../../lib/stoppedRuns";
 import { asked, stopOwn } from "./asks";
 import { Card, Hint } from "./parts";
 import OutputPanel, { useRunOutput } from "./OutputPanel";
@@ -131,9 +131,10 @@ export default function Runner({
   /** A run is being started (not a list or a preview). */
   const [starting, setStarting] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  /** The new repo's stopped runs here, whose clean-up may still be to do. */
+  /** The new repo's runs here whose clean-up may still be to do, the one
+   * going now among them. */
   const stopped = useStoppedRuns(clone, env);
-  // A stopped run leaves no report: one listed means the Stop came too late.
+  // A run cut off leaves no report: one listed means it ended by itself.
   useEffect(() => {
     for (const id of stopped) if (reports.data?.some((r) => r.run_id === id)) removeStoppedRun(clone, env, id);
   }, [stopped, reports.data, clone, env]);
@@ -152,8 +153,8 @@ export default function Runner({
   /** The run ended: say how, show the results, and open its report. */
   const finish = (code: number | null, before: Set<string>, repoRun: RepoRun | null) => {
     const at = action_.current;
-    // Stop records it when accepted; this is for an end with no code of its own.
-    if (repoRun && code === null) addStoppedRun(clone, env, repoRun.run_id);
+    // With a code the repo's own clean-up ran; without one it did not.
+    if (repoRun) (code === null ? addStoppedRun : removeStoppedRun)(clone, repoRun.env, repoRun.run_id);
     setNote(code === null ? "The run was stopped." : code === 0 ? "The run passed." : `The run ended with failures (exit ${code}).`);
     void (async () => {
       void qc.invalidateQueries({ queryKey: [TESTS_KEY, clone] });
@@ -169,7 +170,9 @@ export default function Runner({
       }
     })();
   };
-  const { running, waiting, foreign, repoRun, started, setReportsBefore } = useRunWatch({
+  const { running, waiting, foreign, over, repoRun, started, setReportsBefore } = useRunWatch({
+    clone,
+    stopped,
     kind,
     env,
     asksKey,
@@ -177,7 +180,8 @@ export default function Runner({
     addLine,
     fetchReports,
     onEnd: finish,
-    onOtherEnd: () => {
+    onOtherEnd: (code, theirs) => {
+      if (theirs && code !== null) removeStoppedRun(clone, theirs.env, theirs.run_id);
       // A list refused while that run held the slot is asked for again.
       if (tests.isError) void tests.refetch();
       // Its row appears under its environment without being asked for.
@@ -267,7 +271,11 @@ export default function Runner({
         const before = reports.data ?? (await fetchReports());
         if (stopped()) return null;
         setReportsBefore(new Set(mine(before).map((r) => r.run_id)));
-        return unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm, id));
+        const answer = await unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm, id));
+        // First of all: from here on, closing the app loses the run's end.
+        // This runs even when the screen has been left.
+        if (answer.kind === "Started" && answer.repo_run) addStartedRun(clone, answer.repo_run.env, answer.repo_run.run_id);
+        return answer;
       });
       if (!r) {
         setNote("The run was stopped.");
@@ -321,7 +329,7 @@ export default function Runner({
       }
       if (now === null) return;
       await unwrapStr(commands.pwRepoStop(now));
-      // Recorded once the Stop is accepted, so leaving now loses nothing.
+      // Already kept since it started, unless this window never heard that.
       if (isNew && named && named.env === env) addStoppedRun(clone, env, named.run_id);
     } catch (e) {
       setError(message(e));
@@ -424,8 +432,10 @@ export default function Runner({
           {foreign.why}
         </p>
       )}
-      {isNew && stopped.length > 0 && (
-        <StoppedNote runs={stopped} env={env} onDone={(id) => dismissStoppedRun(clone, env, id)} />
+      {/* Not before the reports are read afresh: one may have ended by itself
+          while this screen was away. */}
+      {isNew && over.length > 0 && reports.isFetchedAfterMount && (
+        <StoppedNote runs={over} env={env} onDone={(id) => dismissStoppedRun(clone, env, id)} />
       )}
       {error && (
         <p role="alert" className="whitespace-pre-wrap text-xs text-danger">

@@ -892,3 +892,158 @@ test("with the cache off (sample data) a stopped run is still shown, and nothing
   expect(await screen.findByText(commandOf(RUN_ID))).toBeInTheDocument();
   expect(cacheStoredKeys().filter((k) => k.startsWith("pw-stopped:"))).toEqual([]);
 });
+
+// A run cut off by closing the app, an update or a crash never says it ended,
+// so its clean-up command is kept from the moment it starts.
+
+const notes = () => screen.queryByRole("region", { name: "Stopped runs" });
+/** Waits until a screen just opened has had what it needs to show notes. */
+const settled = async (t: ReturnType<typeof mount>) => {
+  await screen.findByText("flies a kite");
+  await waitFor(() => expect(t.of("pw_repo_running").length).toBeGreaterThan(0));
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+};
+const shownNote = async (run = RUN_ID, env = "qa_blue") =>
+  within(await screen.findByRole("region", { name: "Stopped runs" })).findByText(commandOf(run, env));
+
+test("a run is kept as soon as it starts, and a restart shows its clean-up command", async () => {
+  const t = mount({ env: "qa_blue" });
+  await startRun();
+  expect(stoppedIds()).toEqual([RUN_ID]);
+  expect(notes()).not.toBeInTheDocument();
+
+  t.leave();
+  resetStoppedRunsForTests();
+  t.client.clear();
+  t.comeBack();
+  await shownNote();
+});
+
+test.each([
+  ["passed", 0],
+  ["failed", 1],
+])("a run that %s leaves no note", async (_name, code) => {
+  mount({ env: "qa_blue" });
+  await startRun();
+  await done(41, code as number);
+  await waitFor(() => expect(stoppedIds()).toEqual([]));
+  expect(notes()).not.toBeInTheDocument();
+});
+
+test("a run still going when the screen comes back shows no note, then or after it ends", async () => {
+  const t = mount({ env: "qa_blue" });
+  await startRun();
+  t.leave();
+  t.setRunning({ ...newRun("qa_blue"), run: 41 });
+  t.comeBack();
+  await settled(t);
+  await waitFor(() => expect(button("Stop")).toBeEnabled());
+  expect(notes()).not.toBeInTheDocument();
+  t.setRunning(null);
+  await done(41, 0);
+  await waitFor(() => expect(stoppedIds()).toEqual([]));
+  expect(notes()).not.toBeInTheDocument();
+});
+
+test("no note shows before the first answer about what is running", async () => {
+  addStoppedRun(NEW_CLONE, "qa_blue", RUN_ID);
+  let answer!: (r: PwRunning | null) => void;
+  const t = mount({ env: "qa_blue" });
+  t.setRunning(new Promise<PwRunning | null>((r) => (answer = r)) as unknown as PwRunning);
+  await settled(t);
+  expect(notes()).not.toBeInTheDocument();
+  await act(async () => answer(null));
+  await shownNote();
+});
+
+test("a run that failed in sign-in while the screen was away shows no note", async () => {
+  const t = mount({ env: "qa_blue" });
+  await startRun();
+  t.leave();
+  t.addReport(report(RUN_ID, "qa_blue", true));
+  t.comeBack();
+  await settled(t);
+  await waitFor(() => expect(stoppedIds()).toEqual([]));
+  expect(notes()).not.toBeInTheDocument();
+});
+
+test("a run found going and then lost, as after a window reload, keeps its command", async () => {
+  const t = mount({ env: "qa_blue", running: { ...newRun("qa_blue"), run: 41 } });
+  await waitFor(() => expect(stoppedIds()).toEqual([RUN_ID]));
+  expect(notes()).not.toBeInTheDocument();
+  t.leave();
+  t.setRunning(null);
+  t.comeBack();
+  await shownNote();
+});
+
+test("a cut-off run's note stays with its own environment", async () => {
+  const t = mount({ env: "qa_blue" });
+  await startRun();
+  t.leave();
+  await t.setEnv("qa_green");
+  t.comeBack();
+  await screen.findByText("counts green kites");
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(notes()).not.toBeInTheDocument();
+  expect(cacheRead<string[]>(cacheKeys.pwStopped(NEW_CLONE, "qa_green"), CACHE.picks.ttlMs)).toBeNull();
+  await t.setEnv("qa_blue");
+  await shownNote();
+});
+
+/** Presses Run, past the confirm, with the start left unanswered. */
+async function pressRun() {
+  await screen.findByText("flies a kite");
+  fireEvent.click(box("Tick flies a kite"));
+  fireEvent.click(button("Run picked (1)"));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Run in qa_blue" }));
+}
+
+/** A first press answers with the confirm; the confirmed one waits for `answer`. */
+function heldStart() {
+  let answer!: () => void;
+  const held = new Promise<RunStart>((r) => {
+    answer = () => r({ kind: "Started", run: 41, command: "npx playwright test", summary: "1 selected · 1 matched", warnings: [], repo_run: { run_id: RUN_ID, env: "qa_blue" } });
+  });
+  const start = (args: Args): RunStart | Promise<RunStart> =>
+    args.confirm ? held : { kind: "ConfirmRun", env: "qa_blue", count: 1, shared: false, debug: false };
+  return { start, answer: () => act(async () => answer()) };
+}
+
+test("Stop before the run answers, then leaving at once, still keeps the command", async () => {
+  const h = heldStart();
+  const t = mount({ env: "qa_blue", start: h.start });
+  await pressRun();
+  await waitFor(() => expect(t.of("pw_run")).toHaveLength(2));
+  fireEvent.click(button("Stop"));
+  t.leave();
+  await h.answer();
+  expect(stoppedIds()).toEqual([RUN_ID]);
+  t.comeBack();
+  await shownNote();
+});
+
+test("a run whose start answers after the screen came back shows no note", async () => {
+  const h = heldStart();
+  const t = mount({ env: "qa_blue", start: h.start });
+  await pressRun();
+  await waitFor(() => expect(t.of("pw_run")).toHaveLength(2));
+  t.leave();
+  t.comeBack();
+  await settled(t);
+  t.setRunning({ ...newRun("qa_blue"), run: 41 });
+  await h.answer();
+  await waitFor(() => expect(button("Stop")).toBeEnabled());
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(notes()).not.toBeInTheDocument();
+});
+
+test("a run that ends by itself does not push out a note still to be done", async () => {
+  const old = Array.from({ length: 20 }, (_, i) => `20261201T0000${String(i).padStart(2, "0")}Z-aaaaaa`);
+  for (const id of old) addStoppedRun(NEW_CLONE, "qa_blue", id);
+  mount({ env: "qa_blue" });
+  await startRun();
+  await done(41, 0);
+  await waitFor(() => expect(stoppedIds()).not.toContain(RUN_ID));
+  expect([...stoppedIds()].sort()).toEqual(old);
+});

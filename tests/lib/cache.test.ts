@@ -18,6 +18,7 @@ import {
   resetCacheForTests,
   suspendCache,
 } from "../../src/lib/cache";
+import { addStartedRun } from "../../src/lib/stoppedRuns";
 
 afterEach(async () => {
   suspendCache(false);
@@ -470,4 +471,14 @@ describe("one cache", () => {
   test("shelf lives come from CACHE, never a number at the call site", () => {
     expect(offenders(/ttlMs:\s*\d/)).toEqual([]);
   });
+});
+
+// A run can be cut off right after it starts, so its id does not wait for the
+// cache's write timer.
+test("a stopped run's id is on its way to disk as soon as it is added", async () => {
+  await initCache();
+  addStartedRun("C:/repos/new", "qa_blue", "20261230T101500Z-abc123");
+  resetCacheForTests(); // the app is gone before any timer runs
+  await initCache();
+  expect(cacheRead(cacheKeys.pwStopped("C:/repos/new", "qa_blue"), Infinity)).toEqual(["20261230T101500Z-abc123"]);
 });
