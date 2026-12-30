@@ -34,19 +34,24 @@ pub fn set_assistant_env_switch(on: bool) -> Result<AppSettings, String> {
 #[tauri::command]
 #[specta::specta]
 pub async fn set_playwright_clone(app: tauri::AppHandle, path: String) -> Result<AppSettings, String> {
-    save_playwright(app, true, move |s| s.playwright_clone = path.trim().to_string()).await
+    let path = crate::pw_repo::kind::current_folder(&path)?;
+    save_playwright(app, move |s| {
+        s.playwright_clone = path;
+        true
+    })
+    .await
 }
 
-/// Saves a change to the Playwright settings, off the main thread. With
-/// `resync` the agent files catch up: they carry the current repo's rules, so
-/// a different clone gives different text.
+/// Saves a change to the Playwright settings, off the main thread. When
+/// `change` answers true the agent files catch up: they carry the current
+/// repo's rules, so a different clone gives different text.
 pub(crate) async fn save_playwright(
     app: tauri::AppHandle,
-    resync: bool,
-    change: impl FnOnce(&mut AppSettings) + Send + 'static,
+    change: impl FnOnce(&mut AppSettings) -> bool + Send + 'static,
 ) -> Result<AppSettings, String> {
     let job = tauri::async_runtime::spawn_blocking(move || {
-        let saved = app_settings::update(change).map_err(|e| {
+        let mut resync = false;
+        let saved = app_settings::update(|s| resync = change(s)).map_err(|e| {
             crate::applog::warn(format!("saving the Playwright setting failed: {e}"));
             "The setting could not be saved. Settings → Logs has the details.".to_string()
         })?;

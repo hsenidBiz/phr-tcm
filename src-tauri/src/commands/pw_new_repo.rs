@@ -12,16 +12,18 @@ use crate::pw_repo::runner::NOT_THE_CHOSEN_CLONE;
 #[specta::specta]
 pub async fn choose_playwright_folder(app: tauri::AppHandle, path: String) -> Result<AppSettings, String> {
     let (kind, path) = kind::chosen_folder(&path)?;
-    // Only the current repo's rules go into the agent files.
-    let resync = kind == RepoKind::Current;
-    super::app_settings::save_playwright(app, resync, move |s| kind::keep_folder(s, &path, kind)).await
+    super::app_settings::save_playwright(app, move |s| kind::keep_folder(s, &path, kind)).await
 }
 
 /// Which repo the Playwright tab shows.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_playwright_shown(app: tauri::AppHandle, kind: RepoKind) -> Result<AppSettings, String> {
-    super::app_settings::save_playwright(app, false, move |s| s.playwright_shown = kind).await
+    super::app_settings::save_playwright(app, move |s| {
+        s.playwright_shown = kind;
+        false
+    })
+    .await
 }
 
 /// The environment the new repo's commands run in; empty for none. Refused
@@ -33,7 +35,11 @@ pub async fn set_playwright_new_env(app: tauri::AppHandle, env: String) -> Resul
         let clone = crate::app_settings::current().playwright_new_clone;
         environments::ready(std::path::Path::new(&clone), &env)?;
     }
-    super::app_settings::save_playwright(app, false, move |s| s.playwright_new_env = env).await
+    super::app_settings::save_playwright(app, move |s| {
+        s.playwright_new_env = env;
+        false
+    })
+    .await
 }
 
 /// The environments of the new repo at `clone`, which must be the saved one.

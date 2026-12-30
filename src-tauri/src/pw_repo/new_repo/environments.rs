@@ -7,6 +7,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::io::Read;
 use std::path::Path;
 
 /// Whether an environment can be used, and if not why.
@@ -31,6 +32,11 @@ pub struct RepoEnvironment {
     pub shared: bool,
 }
 
+/// The largest `profile.json` read, in bytes.
+pub const PROFILE_LIMIT: usize = 256 * 1024;
+/// The most characters of a version kept.
+const VERSION_LIMIT: usize = 40;
+
 pub const NONE_CHOSEN: &str = "No environment is chosen. Choose one in the Playwright tab, then try again.";
 pub const UNKNOWN: &str = "The repo has no environment of that name. Use Refresh, then choose one.";
 
@@ -50,29 +56,43 @@ fn settings_files(root: &Path, name: &str) -> usize {
 
 /// `(appVersion, data.shared)`; `None` when the profile cannot be read.
 fn profile(root: &Path, name: &str) -> Option<(String, bool)> {
-    let text = std::fs::read_to_string(root.join("profiles").join(name).join("profile.json"))
+    // One byte past the limit says it is too large; no more is read.
+    let mut bytes = Vec::new();
+    std::fs::File::open(root.join("profiles").join(name).join("profile.json"))
+        .and_then(|f| f.take(PROFILE_LIMIT as u64 + 1).read_to_end(&mut bytes))
         .map_err(|e| crate::applog::warn(format!("pw-repo: the profile of {name} could not be read: {:?}", e.kind())))
         .ok()?;
+    if bytes.len() > PROFILE_LIMIT {
+        crate::applog::warn(format!("pw-repo: the profile of {name} is larger than {PROFILE_LIMIT} bytes"));
+        return None;
+    }
+    let text = String::from_utf8_lossy(&bytes);
     let value = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok();
     let Some(Value::Object(p)) = value else {
         crate::applog::warn(format!("pw-repo: the profile of {name} is not a JSON object"));
         return None;
     };
-    let version = p.get("appVersion").and_then(Value::as_str).unwrap_or_default().to_string();
+    let version = p.get("appVersion").and_then(Value::as_str).unwrap_or_default().chars().take(VERSION_LIMIT).collect();
     let shared = p.get("data").and_then(|d| d.get("shared")).and_then(Value::as_bool).unwrap_or(false);
     Some((version, shared))
 }
 
 /// The repo's environments, sorted by name. A folder whose name the repo
-/// would not accept is left out.
+/// would not accept is left out, and so is a link.
 pub fn list(root: &Path) -> Vec<RepoEnvironment> {
     if root.as_os_str().is_empty() {
         return Vec::new();
     }
-    let Ok(folders) = std::fs::read_dir(root.join("profiles")) else { return Vec::new() };
+    let folders = match std::fs::read_dir(root.join("profiles")) {
+        Ok(folders) => folders,
+        Err(e) => {
+            crate::applog::warn(format!("pw-repo: the profiles folder could not be read: {:?}", e.kind()));
+            return Vec::new();
+        }
+    };
     let mut out: Vec<RepoEnvironment> = folders
         .flatten()
-        .filter(|e| e.path().is_dir())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|name| is_name(name))
         .map(|name| {

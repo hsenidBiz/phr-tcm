@@ -168,6 +168,7 @@ pub fn load(dir: &Path) -> AppSettings {
         .map(without_unusable_page_size)
         .map(without_unusable_browser_limit)
         .map(without_unusable_skill_folders)
+        .map(without_unusable_shown_repo)
         .and_then(|v| serde_json::from_value::<AppSettings>(v).ok())
         .unwrap_or_default()
 }
@@ -194,6 +195,18 @@ fn without_unusable_browser_limit(mut settings: serde_json::Value) -> serde_json
         let usable = map.get("autorun_browsers").is_none_or(|v| v.as_u64().is_some_and(|n| n <= u64::from(u8::MAX)));
         if !usable {
             map.remove("autorun_browsers");
+        }
+    }
+    settings
+}
+
+/// `settings` with `playwright_shown` dropped when it names no repo this
+/// build knows, so it reads as the default.
+fn without_unusable_shown_repo(mut settings: serde_json::Value) -> serde_json::Value {
+    if let Some(map) = settings.as_object_mut() {
+        let usable = map.get("playwright_shown").is_none_or(|v| serde_json::from_value::<RepoKind>(v.clone()).is_ok());
+        if !usable {
+            map.remove("playwright_shown");
         }
     }
     settings

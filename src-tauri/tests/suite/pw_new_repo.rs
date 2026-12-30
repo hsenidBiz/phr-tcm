@@ -156,6 +156,91 @@ fn the_environments_are_the_profile_folders_with_their_state() {
 }
 
 #[test]
+fn a_profile_is_read_within_its_limits() {
+    let d = new_repo();
+    let r = d.path();
+    let sized = |size: usize| {
+        let body = r#"{"appVersion":"1"}"#;
+        format!("{body}{}", " ".repeat(size - body.len()))
+    };
+    profile(r, "qa_fits", &sized(environments::PROFILE_LIMIT));
+    profile(r, "qa_huge", &sized(environments::PROFILE_LIMIT + 1));
+    profile(r, "qa_long", &format!(r#"{{"appVersion":"{}"}}"#, "é".repeat(41)));
+    for name in ["qa_fits", "qa_huge", "qa_long"] {
+        write(r, &format!(".env.{name}"), "");
+    }
+    assert_eq!(
+        environments::list(r),
+        vec![
+            env("qa_fits", EnvState::Ready, "1", false),
+            env("qa_huge", EnvState::BadProfile, "", false),
+            env("qa_long", EnvState::Ready, &"é".repeat(40), false),
+        ]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn a_linked_profile_folder_is_left_out() {
+    let d = new_repo();
+    let r = d.path();
+    let elsewhere = tempfile::tempdir().unwrap();
+    write(elsewhere.path(), "profile.json", "{}");
+    write(r, ".env.qa_linked", "");
+    // A symbolic link needs Developer Mode or admin; a junction does not.
+    let link = r.join("profiles").join("qa_linked");
+    let made = std::os::windows::fs::symlink_dir(elsewhere.path(), &link).is_ok()
+        || std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(elsewhere.path())
+            .output()
+            .is_ok_and(|o| o.status.success());
+    assert!(made && link.join("profile.json").is_file(), "the link was not made");
+    assert_eq!(environments::list(r), vec![]);
+}
+
+#[test]
+fn profiles_that_cannot_be_read_are_logged_without_a_path() {
+    let _g = crate::serial::log_tail();
+    let d = tempfile::tempdir().unwrap();
+    write(d.path(), "profiles", "a file where the folder should be");
+    assert_eq!(environments::list(d.path()), vec![]);
+    let line = v2_lib::applog::recent(50)
+        .into_iter()
+        .rev()
+        .find(|l| l.message.starts_with("pw-repo: the profiles folder could not be read: "))
+        .expect("the warning");
+    assert_eq!(line.level, "warn");
+    let folder = d.path().file_name().unwrap().to_string_lossy().to_string();
+    assert!(!line.message.contains(&folder), "{}", line.message);
+}
+
+/// Holds `path` open with no sharing: nothing else can open it to read.
+#[cfg(windows)]
+fn lock_shut(path: &Path) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap();
+    assert!(fs::read(path).is_err(), "the lock does not hold");
+    held
+}
+
+#[cfg(windows)]
+#[test]
+fn a_settings_file_is_never_opened() {
+    let d = ready_repo();
+    let r = d.path();
+    write(r, ".env", "APP_ENV=qa_alpha");
+    let _held = [lock_shut(&r.join(".env.qa_alpha")), lock_shut(&r.join(".env"))];
+
+    assert_eq!(environments::list(r), vec![env("qa_alpha", EnvState::Ready, "9.1", true)]);
+    assert!(environments::ready(r, "qa_alpha").is_ok());
+    let (k, path) = kind::chosen_folder(&text(r)).unwrap();
+    let _ = kind::keep_folder(&mut AppSettings::default(), &path, k);
+    assert!(Launch::new_repo(r, "qa_alpha", &strings(&["playwright", "test"]), vec![], fake_node).is_ok());
+}
+
+#[test]
 fn only_a_ready_environment_can_be_used() {
     let d = new_repo();
     let r = d.path();
@@ -213,26 +298,26 @@ fn choosing_a_folder_saves_it_as_the_repo_it_is_and_keeps_the_other() {
 
     let (k, path) = kind::chosen_folder(&format!("  {}  ", text(current.path()))).unwrap();
     assert_eq!(k, RepoKind::Current);
-    kind::keep_folder(&mut s, &path, k);
+    assert!(kind::keep_folder(&mut s, &path, k));
     assert_eq!((s.playwright_clone.as_str(), s.playwright_shown), (text(current.path()).as_str(), RepoKind::Current));
 
     let (k, path) = kind::chosen_folder(&text(new.path())).unwrap();
     s.playwright_new_env = "qa_old".into();
-    kind::keep_folder(&mut s, &path, k);
+    let _ = kind::keep_folder(&mut s, &path, k);
     assert_eq!(s.playwright_new_clone, text(new.path()));
     assert_eq!(s.playwright_clone, text(current.path()), "the other folder is kept");
     assert_eq!((s.playwright_shown, s.playwright_new_env.as_str()), (RepoKind::New, ""));
 
     // The same folder written another way keeps the environment.
     s.playwright_new_env = "qa_alpha".into();
-    kind::keep_folder(&mut s, &format!("{}/", text(new.path()).replace('\\', "/")), RepoKind::New);
+    let _ = kind::keep_folder(&mut s, &format!("{}/", text(new.path()).replace('\\', "/")), RepoKind::New);
     assert_eq!(s.playwright_new_env, "qa_alpha");
     // Another folder does not.
-    kind::keep_folder(&mut s, &text(other.path()), RepoKind::New);
+    let _ = kind::keep_folder(&mut s, &text(other.path()), RepoKind::New);
     assert_eq!(s.playwright_new_env, "");
 
     s.playwright_new_env = "qa_alpha".into();
-    kind::keep_folder(&mut s, &text(current.path()), RepoKind::Current);
+    let _ = kind::keep_folder(&mut s, &text(current.path()), RepoKind::Current);
     assert_eq!((s.playwright_new_env.as_str(), s.playwright_shown), ("qa_alpha", RepoKind::Current));
     assert_eq!(s.playwright_new_clone, text(other.path()));
 
@@ -240,6 +325,71 @@ fn choosing_a_folder_saves_it_as_the_repo_it_is_and_keeps_the_other() {
     let neither = tempfile::tempdir().unwrap();
     assert_eq!(kind::chosen_folder(&text(neither.path())), Err(NEITHER.to_string()));
     assert_eq!(kind::chosen_folder("   "), Err(NEITHER.to_string()));
+}
+
+/// `path` written the other way: other slashes, upper case, a trailing slash.
+fn otherwise(path: &Path) -> String {
+    let p = text(path).replace('\\', "/");
+    let p = if cfg!(windows) { p.to_uppercase() } else { p };
+    format!("{p}/")
+}
+
+#[test]
+fn one_folder_is_never_saved_as_both_repos() {
+    let (d, other) = (new_repo(), current_repo());
+    for same in [text(d.path()), otherwise(d.path())] {
+        // Already saved as the current repo: choosing it again repairs that.
+        let mut s = AppSettings { playwright_clone: text(d.path()), ..AppSettings::default() };
+        assert!(kind::keep_folder(&mut s, &same, RepoKind::New), "the current folder changed");
+        assert_eq!((s.playwright_clone.as_str(), s.playwright_new_clone.as_str()), ("", same.as_str()));
+
+        // The other way: saved as the new repo, chosen as the current one.
+        let mut s = AppSettings {
+            playwright_new_clone: text(d.path()),
+            playwright_new_env: "qa_alpha".into(),
+            ..AppSettings::default()
+        };
+        assert!(kind::keep_folder(&mut s, &same, RepoKind::Current));
+        assert_eq!(s.playwright_clone, same);
+        assert_eq!((s.playwright_new_clone.as_str(), s.playwright_new_env.as_str()), ("", ""));
+    }
+    // A new folder that leaves the current one alone changes no agent file.
+    let mut s = AppSettings { playwright_clone: text(other.path()), ..AppSettings::default() };
+    assert!(!kind::keep_folder(&mut s, &text(d.path()), RepoKind::New));
+    assert_eq!(s.playwright_clone, text(other.path()));
+    // The current repo's own folder, chosen again, resyncs as it always has.
+    assert!(kind::keep_folder(&mut s, &text(other.path()), RepoKind::Current));
+}
+
+#[test]
+fn the_current_repos_picker_refuses_the_new_repo_and_nothing_else() {
+    let d = new_repo();
+    for path in [text(d.path()), format!("  {}  ", otherwise(d.path()))] {
+        assert_eq!(kind::current_folder(&path), Err(kind::IS_THE_NEW_REPO.to_string()), "{path}");
+    }
+    assert!(kind::IS_THE_NEW_REPO.contains("Playwright tab"));
+    let (current, neither) = (current_repo(), tempfile::tempdir().unwrap());
+    for path in [text(current.path()), text(neither.path()), "C:/no/such/folder".to_string()] {
+        assert_eq!(kind::current_folder(&format!(" {path} ")), Ok(path));
+    }
+    assert_eq!(kind::current_folder(""), Ok(String::new()));
+    // Half pulled or on another branch: saved as before.
+    fs::remove_file(d.path().join("test-cases/coverage-map.json")).unwrap();
+    assert!(kind::current_folder(&text(d.path())).is_ok());
+}
+
+#[test]
+fn an_unknown_shown_repo_costs_no_other_setting() {
+    let d = tempfile::tempdir().unwrap();
+    for bad in [r#""Third""#, "3", "null"] {
+        let body = format!(r#"{{"playwright_clone":"C:/repo","playwright_new_clone":"C:/new","playwright_shown":{bad}}}"#);
+        write(d.path(), "app-settings.json", &body);
+        let s = app_settings::load(d.path());
+        assert_eq!((s.playwright_clone.as_str(), s.playwright_new_clone.as_str()), ("C:/repo", "C:/new"), "{bad}");
+        assert_eq!(s.playwright_shown, RepoKind::Current);
+    }
+    write(d.path(), "app-settings.json", r#"{"playwright_shown":"New"}"#);
+    assert_eq!(app_settings::load(d.path()).playwright_shown, RepoKind::New);
 }
 
 #[test]
@@ -265,7 +415,10 @@ fn the_kind_is_the_saved_folder_that_was_asked_for() {
 
 /// The settings pointing at `current` and `new`, with the Playwright module
 /// on; put back when dropped. Hold `app_settings` and `modules` first.
-struct Saved(#[allow(dead_code)] tempfile::TempDir);
+struct Saved {
+    _dir: tempfile::TempDir,
+    playwright_was_on: bool,
+}
 
 impl Saved {
     fn folders(current: &Path, new: &Path) -> Saved {
@@ -276,10 +429,11 @@ impl Saved {
             s.playwright_new_clone = text(new);
         })
         .unwrap();
-        if !v2_lib::modules::on(Module::Playwright) {
+        let playwright_was_on = v2_lib::modules::on(Module::Playwright);
+        if !playwright_was_on {
             v2_lib::modules::set(Module::Playwright, true).unwrap();
         }
-        Saved(dir)
+        Saved { _dir: dir, playwright_was_on }
     }
 }
 
@@ -289,6 +443,9 @@ impl Drop for Saved {
             s.playwright_clone.clear();
             s.playwright_new_clone.clear();
         });
+        if !self.playwright_was_on {
+            let _ = v2_lib::modules::set(Module::Playwright, false);
+        }
     }
 }
 
@@ -391,6 +548,46 @@ fn a_new_repo_launch_refuses_anything_else() {
 }
 
 #[test]
+fn a_new_repo_launch_takes_only_the_variables_the_app_sets() {
+    let d = ready_repo();
+    let with = |name: &str, value: &str| {
+        let extra = vec![(name.to_string(), OsString::from(value))];
+        Launch::new_repo(d.path(), "qa_alpha", &strings(&["playwright", "test"]), extra, fake_node)
+    };
+    for name in ["PW_RUN_ID", "PLAYWRIGHT_HTML_OPEN", "PLAYWRIGHT_HTML_OUTPUT_DIR", "PLAYWRIGHT_JSON_OUTPUT_FILE", "Pw_Run_Id"] {
+        assert!(with(name, "x").is_ok(), "{name}");
+    }
+    assert!(with("RELEASE", "all").is_ok());
+    assert!(with("release", "all").is_ok());
+    for (name, value) in [
+        ("RELEASE", "All"),
+        ("RELEASE", "all "),
+        ("RELEASE", "9.1"),
+        ("APP_ENV", "qa_alpha"),
+        ("app_env", "qa_alpha"),
+        ("INCLUDE_PENDING", "1"),
+        ("DISCOVER_VERIFY", "1"),
+        ("NODE_OPTIONS", "--require=x"),
+        ("PATH", "x"),
+        ("PW_RUN_ID_2", "x"),
+        ("", "x"),
+    ] {
+        assert_eq!(with(name, value).unwrap_err(), process::NOT_A_RUN_SETTING, "{name}={value}");
+    }
+}
+
+#[test]
+fn only_a_new_repo_launch_can_be_a_run() {
+    let new = ready_repo();
+    let l = Launch::new_repo(new.path(), "qa_alpha", &strings(&["playwright", "test"]), vec![], fake_node).unwrap();
+    assert!(l.for_run("20260101T000000Z-abc123".into()).is_ok());
+    let current = current_repo();
+    fs::create_dir_all(current.path().join("node_modules")).unwrap();
+    let l = Launch::repo(current.path(), "npx", &strings(&["playwright", "test"]), fake_node).unwrap();
+    assert_eq!(l.for_run("20260101T000000Z-abc123".into()).unwrap_err(), process::NOT_A_NEW_REPO_RUN);
+}
+
+#[test]
 fn the_current_repos_launch_sets_nothing_of_its_own() {
     let d = current_repo();
     fs::create_dir_all(d.path().join("node_modules")).unwrap();
@@ -426,12 +623,13 @@ fn the_persons_own_variables_do_not_reach_a_new_repo_run() {
     let _h = crate::serial::held_browsers();
     let _g = crate::serial::pw_repo();
     let d = ready_repo();
-    let names = ["RELEASE", "INCLUDE_PENDING", "DISCOVER_VERIFY", "APP_ENV"];
+    // Windows reads a name whatever its case.
+    let names = ["Release", "include_pending", "Discover_Verify", "App_Env"];
     let before: Vec<Option<OsString>> = names.iter().map(std::env::var_os).collect();
     for n in names {
         std::env::set_var(n, "from-the-shell");
     }
-    let extra = vec![("TCM_EXTRA".to_string(), OsString::from("yes"))];
+    let extra = vec![("PLAYWRIGHT_HTML_OPEN".to_string(), OsString::from("never"))];
     let launch = Launch::new_repo(d.path(), "qa_alpha", &strings(&["playwright", "test"]), extra, cmd_instead(&["set&rem"]));
     let (sink, rx) = collect();
     let run = launch.and_then(|l| process::start(l, sink));
@@ -446,7 +644,7 @@ fn the_persons_own_variables_do_not_reach_a_new_repo_run() {
         lines.iter().find_map(|l| l.split_once('=').filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()))
     };
     assert_eq!(value("APP_ENV").as_deref(), Some("qa_alpha"));
-    assert_eq!(value("TCM_EXTRA").as_deref(), Some("yes"));
+    assert_eq!(value("PLAYWRIGHT_HTML_OPEN").as_deref(), Some("never"));
     for gone in ["RELEASE", "INCLUDE_PENDING", "DISCOVER_VERIFY"] {
         assert_eq!(value(gone), None, "{gone}");
     }
@@ -462,11 +660,13 @@ fn the_running_command_says_whose_run_it_is() {
     let _saved = Saved::folders(current_repo().path(), new_repo().path());
     const WAIT: &[&str] = &["ping", "-n", "30", "127.0.0.1", "&rem"];
     let whose = RepoRun { run_id: "20260101T000000Z-abc123".into(), env: "qa_alpha".into() };
+    assert_eq!(cmd::pw_repo_running(), Ok(None));
 
     let d = ready_repo();
     let launch = Launch::new_repo(d.path(), "qa_alpha", &strings(&["playwright", "test"]), vec![], cmd_instead(WAIT))
         .unwrap()
-        .for_run(whose.clone());
+        .for_run(whose.run_id.clone())
+        .unwrap();
     let (sink, rx) = collect();
     let run = process::start(launch, sink).unwrap();
     let now = cmd::pw_repo_running().unwrap().unwrap();

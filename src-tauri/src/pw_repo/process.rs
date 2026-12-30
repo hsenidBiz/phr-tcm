@@ -84,6 +84,20 @@ pub struct Running {
 /// lists or runs.
 const NOT_FOR_THE_NEW_REPO: [&str; 3] = ["RELEASE", "INCLUDE_PENDING", "DISCOVER_VERIFY"];
 
+/// The variables the app may set for a new-repo command, whatever their case.
+const RUN_SETTINGS: [&str; 4] = ["PW_RUN_ID", "PLAYWRIGHT_HTML_OPEN", "PLAYWRIGHT_HTML_OUTPUT_DIR", "PLAYWRIGHT_JSON_OUTPUT_FILE"];
+
+/// Whether `extra` may set `name` to `value`: one of `RUN_SETTINGS`, or
+/// `RELEASE=all` (every release's tests, to list them).
+fn run_setting(name: &str, value: &OsStr) -> bool {
+    RUN_SETTINGS.iter().any(|n| n.eq_ignore_ascii_case(name)) || (name.eq_ignore_ascii_case("RELEASE") && value == "all")
+}
+
+/// The refusal for any other variable.
+pub const NOT_A_RUN_SETTING: &str = "That setting cannot be passed to the repo, so nothing was started.";
+/// The refusal for a run id on a command that is not the new repo's.
+pub const NOT_A_NEW_REPO_RUN: &str = "Only a command of the new repo can be a run of it.";
+
 /// What a run reports, in order: its output lines, then `Done` once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunEvent {
@@ -272,7 +286,8 @@ pub struct Launch {
     /// Changes to the child's environment, in order: a value to set, `None`
     /// to remove. Never logged.
     env: Vec<(String, Option<OsString>)>,
-    kind: RepoKind,
+    /// The new repo's environment; `None` for the current repo.
+    new_env: Option<String>,
     repo_run: Option<RepoRun>,
 }
 
@@ -334,7 +349,7 @@ impl Launch {
             brief: false,
             wait: Duration::ZERO,
             env: vec![],
-            kind: RepoKind::Current,
+            new_env: None,
             repo_run: None,
         })
     }
@@ -343,7 +358,7 @@ impl Launch {
     /// Refused for any other command, a Playwright file outside the clone, a
     /// folder that is not the new repo, a clone without `node_modules`, or an
     /// environment nothing can run in. The child gets `APP_ENV`, none of
-    /// `NOT_FOR_THE_NEW_REPO`, then `extra`.
+    /// `NOT_FOR_THE_NEW_REPO`, then `extra`, which holds `run_setting`s only.
     pub fn new_repo(
         clone: &Path,
         env: &str,
@@ -361,6 +376,9 @@ impl Launch {
             return Err(NO_NODE_MODULES.to_string());
         }
         environments::ready(clone, env)?;
+        if !extra.iter().all(|(name, value)| run_setting(name, value)) {
+            return Err(NOT_A_RUN_SETTING.to_string());
+        }
         confine_playwright_args(clone, &args[1..])?;
         let resolved = resolve(Program::Npx).ok_or_else(|| NODE_NOT_FOUND.to_string())?;
         let mut all = resolved.lead;
@@ -380,15 +398,17 @@ impl Launch {
             brief: false,
             wait: Duration::ZERO,
             env: vars,
-            kind: RepoKind::New,
+            new_env: Some(env.to_string()),
             repo_run: None,
         })
     }
 
-    /// The same command as the new repo's run `run`.
-    pub fn for_run(mut self, run: RepoRun) -> Launch {
-        self.repo_run = Some(run);
-        self
+    /// The same command as the new repo's run `run_id`, in the environment
+    /// it was built for. Refused for the current repo's command.
+    pub fn for_run(mut self, run_id: String) -> Result<Launch, String> {
+        let env = self.new_env.clone().ok_or_else(|| NOT_A_NEW_REPO_RUN.to_string())?;
+        self.repo_run = Some(RepoRun { run_id, env });
+        Ok(self)
     }
 
     /// Any program, for the tests of the job and the output: never reached
@@ -404,7 +424,7 @@ impl Launch {
             brief: false,
             wait: Duration::ZERO,
             env: vec![],
-            kind: RepoKind::Current,
+            new_env: None,
             repo_run: None,
         }
     }
@@ -837,7 +857,7 @@ pub fn start_split(launch: Launch, out: Sink, err: Sink) -> Result<RunId, String
         id,
         label: launch.label.clone(),
         brief: launch.brief,
-        kind: launch.kind,
+        kind: if launch.new_env.is_some() { RepoKind::New } else { RepoKind::Current },
         repo_run: launch.repo_run.clone(),
         state: Mutex::new(RunState::default()),
         #[cfg(windows)]
