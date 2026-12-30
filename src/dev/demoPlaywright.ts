@@ -397,12 +397,21 @@ function newRunOf(env: string, picked: string[], action: RunAction, confirm: boo
   const fails = env === SIGN_IN_FAILS;
   const lines = fails ? ["Signing in the accounts", "  x  sign in the accounts", "  1 failed"] : [`Running ${count} tests`, "  ok 1 [chromium] > shift-patterns.spec.ts", "  2 passed (8.4s)"];
   // Slow enough to be stopped.
-  const ran = action === "All" ? NEW_TESTS.filter((t) => !t.not_runnable).map((t) => t.id) : picked;
+  // A re-run of failures runs what failed, whatever is ticked.
+  const ran =
+    action === "All"
+      ? NEW_TESTS.filter((t) => !t.not_runnable).map((t) => t.id)
+      : action === "Failed"
+        ? Object.keys(newResults[env] ?? {}).filter((id) => newResults[env][id] === "Failed")
+        : picked;
   newRuns.set(run, { repo_run, timers: [
     ...lines.map((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line }), 1000 * (i + 1))),
     setTimeout(() => {
       newRuns.delete(run);
-      if (!fails) newResults[env] = Object.fromEntries(ran.map((id) => [id, "Passed" as const]));
+      if (!fails) {
+        const now = Object.fromEntries(ran.map((id) => [id, "Passed" as const]));
+        newResults[env] = action === "Failed" ? { ...newResults[env], ...now } : now;
+      }
       newReports = [newReport(repo_run.run_id, env, fails), ...newReports];
       void events.pwDone.emit({ run, code: fails ? 1 : 0 });
     }, 1000 * (lines.length + 3)),

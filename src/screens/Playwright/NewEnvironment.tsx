@@ -32,12 +32,15 @@ export default function NewEnvironment({
   envs,
   chosen,
   disabled,
+  describedBy,
   onChoose,
 }: {
   envs: ReturnType<typeof useNewEnvironments>;
   /** Empty until one is chosen. */
   chosen: string;
   disabled: boolean;
+  /** The element that says why it is disabled. */
+  describedBy?: string;
   onChoose: (env: string) => void;
 }) {
   const all = envs.data ?? [];
@@ -49,6 +52,7 @@ export default function NewEnvironment({
       </span>
       <Select
         aria-label="Environment"
+        aria-describedby={describedBy}
         className="w-64"
         triggerClassName="py-1.5 text-xs"
         value={chosen}

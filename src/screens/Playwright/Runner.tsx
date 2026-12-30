@@ -39,6 +39,7 @@ import Reports, { SETUP_FAILED } from "./Reports";
 import RunConfirm from "./RunConfirm";
 import RunnerTree, { buildBranches } from "./RunnerTree";
 import StoppedNote from "./StoppedNote";
+import { useLasting } from "./useLasting";
 import { useRunWatch } from "./useRunWatch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -46,6 +47,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The query keys of the clone's tests and reports; the folder is part of each. */
 export const TESTS_KEY = "pw-tests";
 export const REPORTS_KEY = "pw-reports";
+/** How long a listing or a start goes before the header says what it locks. */
+const LASTING_MS = 1000;
 /** A question before a run: the run it is about, in the mode and with the
  * tests it was asked with. `confirm` is the new repo's own question. */
 type Ask = {
@@ -63,6 +66,7 @@ export default function Runner({
   locked = false,
   onBusy,
   onNewRun,
+  onLasting,
 }: {
   clone: string;
   kind?: RepoKind;
@@ -73,6 +77,8 @@ export default function Runner({
   onBusy?: (busy: boolean) => void;
   /** A run of the new repo is going, this Runner's or not. */
   onNewRun?: (going: boolean) => void;
+  /** A run, or a listing that lasts, is going: not a preview. */
+  onLasting?: (going: boolean) => void;
 }) {
   const qc = useQueryClient();
   const isNew = kind === "New";
@@ -119,6 +125,7 @@ export default function Runner({
   const [ask, setAsk] = useState<Ask | null>(null);
   /** A run is being started (not a list or a preview). */
   const [starting, setStarting] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   /** The new repo's stopped runs here, whose clean-up may still be to do. */
   const stopped = useStoppedRuns(clone, env);
   // A stopped run leaves no report: one listed means the Stop came too late.
@@ -211,6 +218,12 @@ export default function Runner({
     onNewRun?.(newRun);
   }, [onNewRun, newRun]);
   useEffect(() => () => onNewRun?.(false), [onNewRun]);
+  const slow = useLasting(!previewing && (busy || waiting?.mine === "yes"), LASTING_MS);
+  const lasting = running !== null || foreign !== null || slow;
+  useEffect(() => {
+    onLasting?.(lasting);
+  }, [onLasting, lasting]);
+  useEffect(() => () => onLasting?.(false), [onLasting]);
 
   const begin = () => {
     action_.current += 1;
@@ -266,6 +279,7 @@ export default function Runner({
 
   const showPreview = async (action: RunAction) => {
     begin();
+    setPreviewing(true);
     try {
       const p = await unwrapStr(commands.pwPreview(clone, envArg, picked, action, mode));
       setPreview(p);
@@ -273,6 +287,7 @@ export default function Runner({
     } catch (e) {
       setError(message(e));
     } finally {
+      setPreviewing(false);
       setBusy(false);
     }
   };

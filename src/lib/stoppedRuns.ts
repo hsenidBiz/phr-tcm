@@ -6,7 +6,7 @@
 // ended with a report (the Stop came too late).
 
 import { useSyncExternalStore } from "react";
-import { CACHE, cacheKeys, cacheRead, cacheRemove, cacheWrite } from "./cache";
+import { cacheKeys, cacheRead, cacheRemove, cacheWrite } from "./cache";
 
 export const MAX_STOPPED = 20;
 const NONE: string[] = [];
@@ -16,14 +16,14 @@ const unsaved = new Map<string, string[]>();
 const dismissed = new Set<string>();
 const listeners = new Set<() => void>();
 
-const read = (key: string) => cacheRead<string[]>(key, CACHE.picks.ttlMs) ?? unsaved.get(key) ?? NONE;
+const read = (key: string) => cacheRead<string[]>(key, Infinity) ?? unsaved.get(key) ?? NONE;
 
 function save(key: string, runs: string[]) {
   unsaved.delete(key);
   if (runs.length === 0) cacheRemove(key);
   else {
     cacheWrite(key, runs);
-    if (cacheRead<string[]>(key, CACHE.picks.ttlMs) !== runs) unsaved.set(key, runs);
+    if (cacheRead<string[]>(key, Infinity) !== runs) unsaved.set(key, runs);
   }
   for (const l of listeners) l();
 }

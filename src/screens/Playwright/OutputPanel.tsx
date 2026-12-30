@@ -90,9 +90,9 @@ export default function OutputPanel({
       actions={
         <>
           {/* Always there, so a screen reader hears it change. */}
-        <span role="status" className={status ? `text-xs ${statusTone}` : "sr-only"}>
-          {status}
-        </span>
+          <span role="status" className={status ? `text-xs ${statusTone}` : "sr-only"}>
+            {status}
+          </span>
           <Button size="sm" variant="outline" disabled={!active} onClick={onStop}>
             <IconStop aria-hidden />
             Stop

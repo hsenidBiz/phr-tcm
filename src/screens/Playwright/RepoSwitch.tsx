@@ -11,11 +11,14 @@ const KINDS: [RepoKind, string][] = [
 export default function RepoSwitch({
   shown,
   disabled,
+  describedBy,
   onShow,
 }: {
   shown: RepoKind;
   /** A run or an accounts command is going. */
   disabled: boolean;
+  /** The element that says why it is disabled. */
+  describedBy?: string;
   onShow: (kind: RepoKind) => void;
 }) {
   return (
@@ -26,6 +29,7 @@ export default function RepoSwitch({
           type="button"
           aria-pressed={shown === kind}
           disabled={disabled}
+          aria-describedby={describedBy}
           title={disabled ? "Wait for what is going to finish before switching repos" : undefined}
           className={cn(
             "rounded px-2 py-1 text-xs transition-colors disabled:opacity-50",

@@ -52,6 +52,7 @@ export function Select({
   onChange,
   disabled,
   "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
   "data-tour": dataTour,
 }: SelectHTMLAttributes<HTMLSelectElement> & {
   /** The wrapper div takes `className` (width, positioning). Padding and
@@ -98,6 +99,7 @@ export function Select({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         disabled={disabled}
         className={cn(
           "flex w-full items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-left text-sm text-text transition-colors hover:border-border-strong focus:border-accent focus:outline-none disabled:opacity-50",

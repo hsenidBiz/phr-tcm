@@ -60,8 +60,8 @@ function StoppedRun({ runId, env, onDone }: { runId: string; env: string; onDone
 
 export default function StoppedNote({ runs, env, onDone }: { runs: string[]; env: string; onDone: (runId: string) => void }) {
   return (
-    <section role="status" aria-label="Stopped runs" className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-2">
-      <p className="text-sm text-text">
+    <section aria-label="Stopped runs" className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-2">
+      <p role="status" className="text-sm text-text">
         {`A stopped run in ${env} does not reach the repo's clean-up, so records it made may be left, and records it changed may not be put back. A later run does not fix that.`}
       </p>
       <p className="text-xs text-muted">

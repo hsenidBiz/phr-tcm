@@ -9,7 +9,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AppSettings, ListedTest, PwReport, PwRunning, RepoEnvironment, RepoKind, RunStart } from "../../../src/bindings";
-import { CACHE, cacheKeys, cacheRead, clearCache } from "../../../src/lib/cache";
+import { CACHE, cacheKeys, cacheRead, cacheStoredKeys, cacheWriteAtForTests, clearCache } from "../../../src/lib/cache";
 import Playwright from "../../../src/screens/Playwright/index";
 import { addStoppedRun, resetStoppedRunsForTests } from "../../../src/lib/stoppedRuns";
 
@@ -96,6 +96,7 @@ type Opts = {
   choose?: (path: string) => Partial<AppSettings>;
   envs?: RepoEnvironment[];
   stopRun?: () => Promise<null>;
+  preview?: () => Promise<unknown>;
 };
 
 function mount(opts: Opts = {}) {
@@ -135,7 +136,7 @@ function mount(opts: Opts = {}) {
         next += 1;
         return { kind: "Started", run: next, command: "npx playwright test --project=chromium", summary: "1 selected · 1 matched", warnings: [], repo_run: env === null ? null : { run_id: next === 41 ? RUN_ID : RUN_2, env } };
       }
-      if (cmd === "pw_preview") return { run_list: "# one test", command: "npx playwright test --project=chromium", expected: 1, warnings: [] };
+      if (cmd === "pw_preview") return opts.preview?.() ?? { run_list: "# one test", command: "npx playwright test --project=chromium", expected: 1, warnings: [] };
       if (cmd === "pw_cleanup_command") return `node clean.mjs --run ${args.runId as string} --env ${args.env as string}`;
       if (cmd === "pw_repo_running") return current;
       return null;
@@ -533,7 +534,8 @@ test("what the cache holds is shown, newest first, until each is dismissed; anot
   addStoppedRun(NEW_CLONE, "qa_green", "20261230T121500Z-aaaaaa");
   addStoppedRun("C:/repos/another", "qa_blue", "20261230T131500Z-bbbbbb");
   mount({ env: "qa_blue" });
-  const note = await screen.findByRole("status", { name: "Stopped runs" });
+  const note = await screen.findByRole("region", { name: "Stopped runs" });
+  expect(within(note).getByRole("status")).toHaveTextContent(/^A stopped run in qa_blue does not reach/);
   await within(note).findByText(commandOf(RUN_2));
   expect(within(note).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent)).toEqual([commandOf(RUN_2), commandOf(RUN_ID)]);
   expect(note).not.toHaveTextContent("aaaaaa");
@@ -728,4 +730,75 @@ test("the current repo still shows a list refused while another command runs", a
   busy = true;
   await act(() => t.client.invalidateQueries({ queryKey: ["pw-tests"] }));
   expect(await screen.findByText(refusal)).toBeInTheDocument();
+});
+
+test("a preview locks the choice with its reason, and no line moves the header", async () => {
+  mount({ env: "qa_blue", preview: () => new Promise(() => {}) });
+  await screen.findByText("flies a kite");
+  fireEvent.click(box("Tick flies a kite"));
+  fireEvent.click(button("Preview"));
+  await waitFor(() => expect(button("Current repo")).toBeDisabled());
+  expect(button("Current repo")).toHaveAccessibleDescription(CHOICE_LOCKED);
+  expect(screen.getByRole("combobox", { name: "Environment" })).toHaveAccessibleDescription(CHOICE_LOCKED);
+  await new Promise((r) => setTimeout(r, 1200));
+  expect(screen.getByText(CHOICE_LOCKED)).toHaveClass("sr-only");
+});
+
+test("a listing that lasts gets the visible line", async () => {
+  let hold = false;
+  mount({
+    env: "qa_blue",
+    list: () => (hold ? new Promise(() => {}) : { tests: [FLY], projects: [], last_report: null, load_errors: [] }),
+  });
+  await screen.findByText("flies a kite");
+  hold = true;
+  fireEvent.click(button("Refresh the test list"));
+  await waitFor(() => expect(button("Current repo")).toBeDisabled());
+  expect(screen.getByText(CHOICE_LOCKED)).toHaveClass("sr-only");
+  await waitFor(() => expect(screen.getByText(CHOICE_LOCKED)).not.toHaveClass("sr-only"), { timeout: 3000 });
+});
+
+test("asking before a run shows no line while it is asked", async () => {
+  mount({ env: "qa_blue", start: () => new Promise<RunStart>(() => {}) });
+  await screen.findByText("flies a kite");
+  fireEvent.click(button("Run all"));
+  await waitFor(() => expect(button("Change")).toBeDisabled());
+  expect(button("Change")).toHaveAccessibleDescription(FOLDER_LOCKED);
+  expect(screen.getByText(FOLDER_LOCKED)).toHaveClass("sr-only");
+});
+
+test("the refusal to change folder goes when that run ends", async () => {
+  const t = mount({ env: "qa_blue", shown: "Current", running: newRun("qa_blue") });
+  await screen.findByRole("tab", { name: "Overview" });
+  fireEvent.click(button("Change"));
+  expect(await screen.findByText(FOLDER_LOCKED)).toBeInTheDocument();
+  t.setRunning(null);
+  await done(70, 0);
+  await waitFor(() => expect(screen.queryByText(FOLDER_LOCKED)).not.toBeInTheDocument());
+});
+
+test("the environment list is read again when the new repo becomes the one shown", async () => {
+  const t = mount({ env: "qa_blue" });
+  await screen.findByText("flies a kite");
+  fireEvent.click(button("Current repo"));
+  await screen.findByRole("tab", { name: "Overview" });
+  const before = t.of("pw_new_environments").length;
+  await waitFor(() => expect(button("New repo")).toBeEnabled());
+  fireEvent.click(button("New repo"));
+  await waitFor(() => expect(t.of("pw_new_environments").length).toBe(before + 1));
+});
+
+test("a stopped run kept for more than a year is still shown", async () => {
+  cacheWriteAtForTests(cacheKeys.pwStopped(NEW_CLONE, "qa_blue"), [RUN_ID], Date.now() - 800 * 24 * 60 * 60 * 1000);
+  mount({ env: "qa_blue" });
+  expect(await screen.findByText(commandOf(RUN_ID))).toBeInTheDocument();
+});
+
+test("with the cache off (sample data) a stopped run is still shown, and nothing is stored", async () => {
+  localStorage.setItem("tcm-v2-dev-demo", "on");
+  mount({ env: "qa_blue" });
+  await startRun();
+  await done(41, null);
+  expect(await screen.findByText(commandOf(RUN_ID))).toBeInTheDocument();
+  expect(cacheStoredKeys().filter((k) => k.startsWith("pw-stopped:"))).toEqual([]);
 });
