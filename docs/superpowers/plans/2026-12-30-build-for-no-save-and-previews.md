@@ -20,5 +20,13 @@ Must not save protects shared data from the case itself. Building happens before
 ## Task 3: hover previews (webview, one read)
 One `components/ui/hovercard.tsx`: opens after a 600 ms rest or on keyboard focus, stays while the pointer moves into it, Escape closes it, portalled, flips to stay on screen, never on touch. Everything in it is also on the page it points to. Places: the Work items in a pull request's side panel; the pull request chips on Area Boards cards. The chip's tooltip goes where the card replaces it. Reads happen when a card opens, through `src/ado` commands that exist, cached with the shared cache; a failed read shows what is already known.
 
+**Work item preview:** type, number, full title, state, assigned to. Assigned to comes from `workItemDetail`, read when the card opens, with the cache key and query the work item drawer already uses. **Pull request preview:** title, number, repository, status, reviewers with their votes (`voteDot`). No read on opening.
+
+## Task 4: the board's links carry the reviewers (Rust, then webview; after Tasks 1 to 3)
+`PrLink` gets `reviewers: Vec<PrReviewer>`, filled from the pull request lists `board_pr_links` and `board_pr_links_all` already read: no new request. Bindings regenerated. A link kept on disk by an older version has none: the preview leaves the reviewers out until the next read, and never says there are none.
+
+## Done at the owner's request, 2026-12-30
+Pull Requests: work items above the reviewers in the side panel (`PrSide`).
+
 ## Constraints
 Theme tokens only; no new cache; no new DELETE or PUT; tests in `tests/`, `src-tauri/tests/suite/`; end-user changelog lines; version 2.5.3-beta.35.
