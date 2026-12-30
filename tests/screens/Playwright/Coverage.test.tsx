@@ -100,6 +100,7 @@ function mount(opts: Opts = {}) {
         if (opts.coverage) return opts.coverage(a);
         return a.env === null ? RECORD : answer(a.env);
       }
+      if (cmd === "pw_stop_ask") return true;
       if (cmd === "pw_repo_running") return current;
       return null;
     },
@@ -353,6 +354,7 @@ test("a refusal keeps the environment's last good answer under it, marked as fro
   openTab("Coverage");
   expect(await screen.findByRole("alert")).toHaveTextContent("Refresh to try again.");
   expect(screen.getByText("What is below is from before: qa_blue could not be checked now.")).toBeInTheDocument();
+  expect(screen.queryByText(/Checked against/)).not.toBeInTheDocument();
   expect(screen.getByText("flies in qa_blue")).toBeInTheDocument();
   refuse = false;
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -404,6 +406,47 @@ test("with no list, a search that finds nothing says cases outside the record we
   fireEvent.change(screen.getByRole("textbox", { name: "Search test cases" }), { target: { value: "99" } });
   expect(await screen.findByText("No case of the record matches. Cases outside the record were not searched.")).toHaveAttribute("role", "status");
   expect(screen.queryByText("No case matches.")).not.toBeInTheDocument();
+});
+
+test("shown again while its ask is going, the environment is asked once more when that ends", async () => {
+  const release: ((c: Coverage) => void)[] = [];
+  const t = mount({ coverage: (a) => (a.env === null ? RECORD : new Promise((r) => release.push(r))) });
+  await screen.findByText("Checking which tests run in qa_blue");
+  openTab("Overview");
+  await settle();
+  openTab("Coverage");
+  await settle();
+  expect(t.listings()).toEqual(["qa_blue"]);
+  await act(async () => release[0](answer("qa_blue")));
+  await waitFor(() => expect(t.listings()).toEqual(["qa_blue", "qa_blue"]));
+  await act(async () => release[1](answer("qa_blue")));
+  await settle();
+  expect(t.listings()).toEqual(["qa_blue", "qa_blue"]);
+});
+
+test("switched away and back while asked, or the screen opened again, it is asked once more too", async () => {
+  const release: ((c: Coverage) => void)[] = [];
+  const t = mount({ coverage: (a) => (a.env === null ? RECORD : a.env === "qa_blue" ? new Promise((r) => release.push(r)) : answer(a.env)) });
+  await screen.findByText("Checking which tests run in qa_blue");
+  await t.setEnv("qa_green");
+  await screen.findByText("Checked against the tests of qa_green.");
+  await t.setEnv("qa_blue");
+  await settle();
+  t.leave();
+  t.comeBack();
+  await screen.findByText("Checking which tests run in qa_blue");
+  await settle();
+  const blue = () => t.listings().filter((l) => l === "qa_blue").length;
+  expect(blue()).toBe(1);
+  await act(async () => release[0](answer("qa_blue")));
+  await waitFor(() => expect(blue()).toBe(2));
+});
+
+test("with no list, the count of matches names none outside the record", async () => {
+  mount({ env: "", coverage: () => ({ ...RECORD, unrecorded: [kase(99, "a kite stray", { module: [] })] }) });
+  await module(KITES);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search test cases" }), { target: { value: "kite" } });
+  expect(await screen.findByText("2 cases of the record match.")).toHaveAttribute("role", "status");
 });
 
 test("the overview is read again when shown", async () => {

@@ -8,7 +8,7 @@
 // good answer stays under it.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { commands, type Coverage } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
 import { asked } from "./asks";
@@ -46,12 +46,33 @@ export function useCoverage({ clone, env, shown }: { clone: string; env: string;
     if (shown && !was.current) void readRecord();
     was.current = shown;
   }, [shown, readRecord]);
+  // An environment whose ask is still going when it is shown again is asked
+  // once more when that one ends: it may have read what has changed since.
+  // `left` holds those left while asked (or found so when this view opened).
+  const [going] = useState(() => (env && qc.getQueryState(key)?.fetchStatus === "fetching" ? env : ""));
+  const left = useRef(new Set([going]));
+  const last = useRef("");
+  const again = useRef("");
   useEffect(() => {
-    if (!shown || !env) return;
-    const of = [COVERAGE_KEY, clone, env];
-    const before = qc.getQueryData<Answer>(of);
-    if (before && !before.error) void qc.refetchQueries({ queryKey: of, exact: true }, { cancelRefetch: false });
+    const now = shown ? env : "";
+    const before = last.current;
+    last.current = now;
+    if (before === now) return;
+    const fetching = (e: string) => qc.getQueryState([COVERAGE_KEY, clone, e])?.fetchStatus === "fetching";
+    if (before && fetching(before)) left.current.add(before);
+    if (!now) return;
+    const of = [COVERAGE_KEY, clone, now];
+    if (left.current.delete(now) && fetching(now)) again.current = now;
+    else {
+      const had = qc.getQueryData<Answer>(of);
+      if (had && !had.error) void qc.refetchQueries({ queryKey: of, exact: true }, { cancelRefetch: false });
+    }
   }, [shown, env, clone, qc]);
+  useEffect(() => {
+    if (!shown || !env || again.current !== env || listed.isFetching) return;
+    again.current = "";
+    if (listed.data && !listed.data.error) void qc.refetchQueries({ queryKey: [COVERAGE_KEY, clone, env], exact: true });
+  }, [shown, env, clone, qc, listed.isFetching, listed.data]);
 
   // An environment refused for what the record said is asked again once the
   // record can be read. Its other answers are asked for when next shown.

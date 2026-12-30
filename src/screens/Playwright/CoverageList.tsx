@@ -68,7 +68,7 @@ function CoverageList({ coverage, env, org, project }: { coverage: Coverage; env
             ? coverage.listed
               ? "No case matches."
               : "No case of the record matches. Cases outside the record were not searched."
-            : `${say(matched)} of the record ${matched === 1 ? "matches" : "match"}${unrecorded.length > 0 ? `, and ${unrecorded.length} not in the record` : ""}.`}
+            : `${say(matched)} of the record ${matched === 1 ? "matches" : "match"}${coverage.listed && unrecorded.length > 0 ? `, and ${unrecorded.length} not in the record` : ""}.`}
       </p>
       <ul className="space-y-1.5" aria-label="Modules">
         {modules.map((m) => (

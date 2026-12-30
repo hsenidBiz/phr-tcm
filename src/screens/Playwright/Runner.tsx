@@ -90,7 +90,8 @@ export default function Runner({
   const ticksKey = cacheKeys.pwTicks(clone, isNew ? env : undefined);
   /** Whose the new repo's asks made here are; the current repo makes none. */
   const asksKey = JSON.stringify(["runner", clone, env]);
-  const ofThis = <T,>(command: (ask: string | null) => Promise<T>) => (isNew ? asked(asksKey, command) : command(null));
+  const ofThis = <T,>(command: (ask: string | null, stopped: () => boolean) => Promise<T>) =>
+    isNew ? asked(asksKey, command) : command(null, () => false);
   const tests = useQuery({
     queryKey: testsKey,
     queryFn: () => ofThis((id) => unwrapStr(commands.pwList(clone, envArg, false, id))),
@@ -259,10 +260,19 @@ export default function Runner({
     setStarting(true);
     clearOutput();
     try {
-      // What was listed before the run, so its end opens only its own report.
-      const before = reports.data ?? (await fetchReports());
-      setReportsBefore(new Set(mine(before).map((r) => r.run_id)));
-      const r = await ofThis((id) => unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm, id)));
+      // The ask is made at the press, so that Stop finds it while the
+      // reports are still being read.
+      const r = await ofThis(async (id, stopped) => {
+        // What was listed before the run, so its end opens only its own report.
+        const before = reports.data ?? (await fetchReports());
+        if (stopped()) return null;
+        setReportsBefore(new Set(mine(before).map((r) => r.run_id)));
+        return unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm, id));
+      });
+      if (!r) {
+        setNote("The run was stopped.");
+        return;
+      }
       if (r.kind === "ConfirmDebug") {
         setAsk({ action, count: r.count, mode: as, picked: ids });
         return;

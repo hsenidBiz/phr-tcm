@@ -98,6 +98,7 @@ type Opts = {
   start?: (args: Args) => RunStart | Promise<RunStart>;
   list?: (args: Args) => unknown;
   coverage?: (args: Args) => unknown;
+  reportList?: () => unknown;
   choose?: (path: string) => Partial<AppSettings>;
   envs?: RepoEnvironment[];
   stopRun?: () => Promise<null>;
@@ -133,7 +134,7 @@ function mount(opts: Opts = {}) {
         const tests = args.env === null ? [OLD_TEST] : args.env === "qa_green" ? [GREEN_ONLY] : [FLY, LAND, SETTING, SIGNIN];
         return { tests, projects: ["chromium"], last_report: null, load_errors: [] };
       }
-      if (cmd === "pw_reports") return args.clone === NEW_CLONE ? reports : [];
+      if (cmd === "pw_reports") return opts.reportList?.() ?? (args.clone === NEW_CLONE ? reports : []);
       if (cmd === "pw_run") {
         if (opts.start) return opts.start(args);
         const env = args.env as string | null;
@@ -144,6 +145,7 @@ function mount(opts: Opts = {}) {
       }
       if (cmd === "pw_preview") return opts.preview?.() ?? { run_list: "# one test", command: "npx playwright test --project=chromium", expected: 1, warnings: [] };
       if (cmd === "pw_cleanup_command") return `node clean.mjs --run ${args.runId as string} --env ${args.env as string}`;
+      if (cmd === "pw_stop_ask") return true;
       if (cmd === "pw_repo_running") return current;
       return null;
     },
@@ -563,6 +565,20 @@ test("Coverage's Stop, while the Runner lists, stops Coverage's ask alone", asyn
   const theirs = t.of("pw_new_coverage").filter((c) => c.args.env === "qa_blue")[0].args.ask;
   expect(new Set(t.of("pw_stop_ask").map((c) => c.args.ask))).toEqual(new Set([theirs]));
   expect(theirs).not.toBe(listAsk(t));
+});
+
+test("Stop while the reports are still being read starts no run", async () => {
+  let read: (r: PwReport[]) => void = () => {};
+  const t = mount({ env: "qa_blue", reportList: () => new Promise<PwReport[]>((r) => (read = r)) });
+  await screen.findByText("flies a kite");
+  fireEvent.click(box("Tick flies a kite"));
+  fireEvent.click(button("Run picked (1)"));
+  await waitFor(() => expect(button("Stop")).toBeEnabled());
+  fireEvent.click(button("Stop"));
+  await waitFor(() => expect(t.of("pw_stop_ask")).toHaveLength(1));
+  await act(async () => read([]));
+  expect(await screen.findByText("The run was stopped.")).toBeInTheDocument();
+  expect(t.of("pw_run")).toEqual([]);
 });
 
 // ---- Stopped runs ------------------------------------------------------------

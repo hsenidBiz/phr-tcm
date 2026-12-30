@@ -31,7 +31,10 @@ export default function Coverage({ clone, env, shown, org, project }: { clone: s
             : !env
               ? "This is the repo's record only. Choose an environment above to see which tests run."
               : coverage?.listed
-                ? `Checked against the tests of ${env}.`
+                ? // Not said of an answer from before: the line below says that.
+                  stale
+                  ? ""
+                  : `Checked against the tests of ${env}.`
                 : coverage
                   ? "This is the repo's record only."
                   : ""}
