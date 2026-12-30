@@ -17,7 +17,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { commands, type BrowserMode, type RepoKind, type RepoRun, type RunAction, type RunPreview } from "../../bindings";
+import { commands, type BrowserMode, type RepoKind, type RepoRun, type RunAction, type RunPreview, type Widened } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
 import {
@@ -42,6 +42,7 @@ import RunnerTree, { buildBranches } from "./RunnerTree";
 import StoppedNote from "./StoppedNote";
 import { useLasting } from "./useLasting";
 import { useRunWatch } from "./useRunWatch";
+import { widenedText } from "./widened";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -57,7 +58,7 @@ type Ask = {
   count: number;
   mode: BrowserMode;
   picked: string[];
-  confirm?: { shared: boolean; debug: boolean };
+  confirm?: { shared: boolean; debug: boolean; widened: Widened | null };
 };
 
 export default function Runner({
@@ -286,7 +287,7 @@ export default function Runner({
         return;
       }
       if (r.kind === "ConfirmRun") {
-        if (r.env === env) setAsk({ action, count: r.count, mode: as, picked: ids, confirm: { shared: r.shared, debug: r.debug } });
+        if (r.env === env) setAsk({ action, count: r.count, mode: as, picked: ids, confirm: { shared: r.shared, debug: r.debug, widened: r.widened } });
         return;
       }
       setWarnings(r.warnings);
@@ -405,6 +406,8 @@ export default function Runner({
           count={ask.count}
           shared={ask.confirm.shared}
           debug={ask.confirm.debug}
+          widened={ask.confirm.widened}
+          failed={ask.action === "Failed"}
           onRun={() => void run(ask.action, true, ask.mode, ask.picked)}
           onCancel={() => {
             refocus.current = true;
@@ -515,6 +518,9 @@ export default function Runner({
                   ? `Would run ${preview.expected} in ${env}. For information: the run list it names is made when the run starts.`
                   : `Would run ${preview.expected}:`}
               </Hint>
+              {preview.widened && (
+                <p className="text-xs text-warning">{widenedText(preview.widened, preview.expected, false)}</p>
+              )}
               <pre className="overflow-x-auto rounded-md bg-surface-2 p-2 font-mono text-xs text-text">
                 {`${preview.run_list ?? ""}${preview.run_list ? "\n" : ""}${preview.command}`}
               </pre>

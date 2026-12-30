@@ -139,7 +139,7 @@ function mount(opts: Opts = {}) {
         if (opts.start) return opts.start(args);
         const env = args.env as string | null;
         if (env !== null && !args.confirm)
-          return { kind: "ConfirmRun", env, count: (args.picked as string[]).length || 2, shared: env === "qa_green", debug: false };
+          return { kind: "ConfirmRun", env, count: (args.picked as string[]).length || 2, shared: env === "qa_green", debug: false, widened: null };
         next += 1;
         return { kind: "Started", run: next, command: "npx playwright test --project=chromium", summary: "1 selected · 1 matched", warnings: [], repo_run: env === null ? null : { run_id: next === 41 ? RUN_ID : RUN_2, env } };
       }
@@ -765,7 +765,7 @@ for (const how of ["Cancel", "Escape"]) {
     elsewhere.focus();
     elsewhere.remove();
     expect(document.activeElement).toBe(document.body);
-    await act(async () => ask({ kind: "ConfirmRun", env: "qa_blue", count: 2, shared: false, debug: false }));
+    await act(async () => ask({ kind: "ConfirmRun", env: "qa_blue", count: 2, shared: false, debug: false, widened: null }));
     const dialog = await screen.findByRole("dialog");
     if (how === "Cancel") fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     else fireEvent.keyDown(window, { key: "Escape" });
@@ -1006,7 +1006,7 @@ function heldStart() {
     answer = () => r({ kind: "Started", run: 41, command: "npx playwright test", summary: "1 selected · 1 matched", warnings: [], repo_run: { run_id: RUN_ID, env: "qa_blue" } });
   });
   const start = (args: Args): RunStart | Promise<RunStart> =>
-    args.confirm ? held : { kind: "ConfirmRun", env: "qa_blue", count: 1, shared: false, debug: false };
+    args.confirm ? held : { kind: "ConfirmRun", env: "qa_blue", count: 1, shared: false, debug: false, widened: null };
   return { start, answer: () => act(async () => answer()) };
 }
 
@@ -1046,4 +1046,38 @@ test("a run that ends by itself does not push out a note still to be done", asyn
   await done(41, 0);
   await waitFor(() => expect(stoppedIds()).not.toContain(RUN_ID));
   expect([...stoppedIds()].sort()).toEqual(old);
+});
+
+const WHY = "a picked title contains > and Playwright can only run its whole file";
+
+test.each([
+  ["Run picked (1)", `You picked 1 test. This runs 12, because ${WHY}.`, WHY],
+  ["Re-run failures", "1 test failed. This runs 12, because a failed test's title contains > and Playwright can only run its whole file.", "a failed test's title contains > and Playwright can only run its whole file"],
+])("a widened run asks with both numbers and why: %s", async (press, said, reason) => {
+  const t = mount({
+    env: "qa_blue",
+    start: (args) =>
+      args.confirm
+        ? { kind: "Started", run: 41, command: "npx playwright test", summary: "12 selected", warnings: [], repo_run: { run_id: RUN_ID, env: "qa_blue" } }
+        : { kind: "ConfirmRun", env: "qa_blue", count: 12, shared: false, debug: false, widened: { picked: 1, reason } },
+  });
+  await screen.findByText("flies a kite");
+  fireEvent.click(box("Tick flies a kite"));
+  fireEvent.click(button(press));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(said);
+  expect(t.of("pw_run").map((c) => c.args.confirm)).toEqual([false]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Run in qa_blue" }));
+  await waitFor(() => expect(t.of("pw_run").map((c) => c.args.confirm)).toEqual([false, true]));
+});
+
+test("a preview says when more would run than was picked", async () => {
+  mount({
+    env: "qa_blue",
+    preview: async () => ({ run_list: "# a file", command: "npx playwright test", expected: 12, warnings: [], widened: { picked: 1, reason: WHY } }),
+  });
+  await screen.findByText("flies a kite");
+  fireEvent.click(box("Tick flies a kite"));
+  fireEvent.click(button("Preview"));
+  expect(await screen.findByLabelText("Preview")).toHaveTextContent(`You picked 1 test. This runs 12, because ${WHY}.`);
 });

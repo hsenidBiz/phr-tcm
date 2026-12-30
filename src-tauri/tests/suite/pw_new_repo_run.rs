@@ -26,7 +26,7 @@ use v2_lib::pw_repo::new_repo::{environments, listing, reports, running};
 use v2_lib::pw_repo::process::{Launch, Program, RepoRun, Resolved, RunEvent, RunId, Sink};
 use v2_lib::pw_repo::runner::{
     BrowserMode, LastResult, ListedTest, NotRunnable, PwReport, ReportStats, RunAction, RunStart, NOTHING_FAILED,
-    NOTHING_PICKED, TestTree,
+    NOTHING_PICKED, TestTree, Widened,
 };
 
 const ALPHA: &str = "specs/sl/admin/area-one/widgets.spec.ts";
@@ -522,7 +522,7 @@ fn a_run_asks_first_then_starts_with_reports_of_its_own() {
     let r = d.path();
     let one = vec![id_of(ALPHA, "makes a widget")];
     let two = vec![id_of(ALPHA, "makes a widget"), id_of(ALPHA, "removes a widget")];
-    let ask = |env: &str, count, shared, debug| Ok(RunStart::ConfirmRun { env: env.to_string(), count, shared, debug });
+    let ask = |env: &str, count, shared, debug| Ok(RunStart::ConfirmRun { env: env.to_string(), count, shared, debug, widened: None });
     let before = snapshot(r);
 
     // The first run in this environment since the app opened.
@@ -870,4 +870,73 @@ fn only_the_newest_reports_are_kept_and_nothing_else_is_removed() {
     reports::trim(&linked, &now);
     assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 66);
     fs::remove_dir(&linked).unwrap();
+}
+
+// ---- A pick that widens ----------------------------------------------------------
+
+/// The made-up listing with one test whose title no run list can name.
+fn with_a_marked_title() -> Vec<Entry> {
+    let mut all = made_up();
+    all.push(entry(ALPHA, "sets a > b", CHROMIUM, "a-3"));
+    all
+}
+
+#[cfg(windows)]
+#[test]
+fn a_widened_pick_or_re_run_asks_every_time_and_says_why() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let r = d.path();
+    let go = |picked: &[String], action, confirm, matched: usize| {
+        let all = with_a_marked_title();
+        let dry: Vec<Entry> = with_a_marked_title().into_iter().filter(|e| e.projects == CHROMIUM && e.file == ALPHA).take(matched).collect();
+        let fake = Fake::new(r, "qa_alpha", &listing_json(&all), &listing_json(&dry));
+        let (show, rx) = collect();
+        let asked = running::run(r, "qa_alpha", picked, action, BrowserMode::Hidden, confirm, None, &show, &|a, e| fake.launch(a, e));
+        Ran { asked, fake, rx }
+    };
+    let plain = [id_of(ALPHA, "makes a widget")];
+    let marked = [id_of(ALPHA, "sets a > b")];
+    let asks = |picked: u32, reason: &str| {
+        Ok(RunStart::ConfirmRun {
+            env: "qa_alpha".to_string(),
+            count: 3,
+            shared: true,
+            debug: false,
+            widened: Some(Widened { picked, reason: reason.to_string() }),
+        })
+    };
+    let pick_asks = asks(1, "a picked title contains > and Playwright can only run its whole file");
+
+    // The environment is confirmed by a plain pick.
+    started(&go(&plain, RunAction::Picked, true, 1));
+    started(&go(&plain, RunAction::Picked, false, 1));
+
+    let first = go(&marked, RunAction::Picked, false, 3);
+    assert_eq!(first.asked, pick_asks);
+    assert!(first.fake.runs().is_empty());
+    started(&go(&marked, RunAction::Picked, true, 3));
+    // That yes was for that run only.
+    assert_eq!(go(&marked, RunAction::Picked, false, 3).asked, pick_asks);
+    // A pick that runs what was picked still does not ask.
+    started(&go(&plain, RunAction::Picked, false, 1));
+
+    // Re-running a failure widens the same way.
+    keep(&reports::folder(r).unwrap(), "20990101T000000Z-abcdef", "qa_alpha", &report_json(&[(ALPHA, "sets a > b", "chromium", "unexpected")]));
+    let failed = go(&[], RunAction::Failed, false, 3);
+    assert_eq!(failed.asked, asks(1, "a failed test's title contains > and Playwright can only run its whole file"));
+    assert!(failed.fake.runs().is_empty());
+
+    // Preview says it too.
+    let all = listing_json(&with_a_marked_title());
+    let fake = Fake::new(r, "qa_alpha", &all, &all);
+    let preview = |picked: &[String]| {
+        let (show, _rx) = collect();
+        running::preview(r, "qa_alpha", picked, RunAction::Picked, BrowserMode::Hidden, None, &show, &|a, e| fake.launch(a, e)).unwrap().widened
+    };
+    assert_eq!(preview(&marked).map(|w| w.picked), Some(1));
+    assert_eq!(preview(&plain), None);
+    // A whole file picked runs no more than was picked, marked title or not.
+    let whole = [id_of(ALPHA, "makes a widget"), id_of(ALPHA, "removes a widget"), id_of(ALPHA, "sets a > b")];
+    assert_eq!(preview(&whole), None);
 }

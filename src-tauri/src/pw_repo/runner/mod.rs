@@ -201,6 +201,16 @@ impl BrowserMode {
     }
 }
 
+/// A run that takes more than was picked: a title with a delimiter in it
+/// cannot be named in a run list, so its whole file runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct Widened {
+    /// How many tests were picked, or had failed.
+    pub picked: u32,
+    /// Why, to follow "because".
+    pub reason: String,
+}
+
 /// What a run would do, without doing it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RunPreview {
@@ -210,6 +220,8 @@ pub struct RunPreview {
     /// How many tests it runs.
     pub expected: u32,
     pub warnings: Vec<String>,
+    /// The new repo, when it runs more than was picked.
+    pub widened: Option<Widened>,
 }
 
 /// How a run start was answered.
@@ -235,6 +247,7 @@ pub enum RunStart {
         /// Other people use the environment's data.
         shared: bool,
         debug: bool,
+        widened: Option<Widened>,
     },
 }
 
@@ -272,6 +285,8 @@ pub struct Planned {
     pub dry_args: Option<Vec<String>>,
     pub expected: usize,
     pub warnings: Vec<String>,
+    /// The new repo, when it runs more than was picked.
+    pub widened: Option<Widened>,
 }
 
 /// Works out a run of `action` over `tree`.
@@ -282,7 +297,7 @@ pub fn plan(clone: &Path, tree: &TestTree, picked: &[String], action: RunAction,
             return Err(NOTHING_FAILED.to_string());
         }
         let args = run_args(&tree.projects, Target::LastFailed, false, mode, o)?;
-        return Ok(Planned { run_list: None, args, dry_args: None, expected: failed, warnings: vec![] });
+        return Ok(Planned { run_list: None, args, dry_args: None, expected: failed, warnings: vec![], widened: None });
     }
     if tree.tests.is_empty() {
         return Err(NO_TESTS.to_string());
@@ -310,6 +325,7 @@ pub fn plan(clone: &Path, tree: &TestTree, picked: &[String], action: RunAction,
         dry_args: Some(run_args(&list.projects, target, true, mode, o)?),
         expected: list.expected.len(),
         warnings: list.warnings,
+        widened: None,
     })
 }
 
@@ -368,6 +384,7 @@ pub fn preview(clone: &Path, picked: &[String], action: RunAction, mode: Browser
         command: describe_command(&p.args),
         expected: p.expected as u32,
         warnings: read.errors.into_iter().chain(p.warnings).collect(),
+        widened: None,
     })
 }
 

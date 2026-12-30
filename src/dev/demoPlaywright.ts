@@ -363,6 +363,8 @@ let newReports: PwReport[] = [
 ];
 /** Environments that have had a run, so the next one asks only for Run all. */
 const startedIn = new Set<string>();
+/** The new repo's asks stopped before their run started. */
+const stoppedAsks = new Set<string>();
 /** The new repo's runs still going, with the timers that would end them. */
 const newRuns = new Map<number, { repo_run: RepoRun; timers: ReturnType<typeof setTimeout>[] }>();
 /** Each environment's results, of its report that ran tests. */
@@ -396,14 +398,13 @@ function newRunOf(env: string, picked: string[], action: RunAction, confirm: boo
   const count = action === "All" ? 3 : action === "Failed" ? 1 : picked.length;
   const shared = ENVIRONMENTS.find((e) => e.name === env)?.shared ?? false;
   if (!confirm && (action === "All" || !startedIn.has(env))) {
-    return ok({ kind: "ConfirmRun" as const, env, count, shared, debug: false });
+    return ok({ kind: "ConfirmRun" as const, env, count, shared, debug: false, widened: null });
   }
   startedIn.add(env);
   const run = ++nextRun;
   const repo_run: RepoRun = { run_id: `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z-${String(run).padStart(6, "0")}`, env };
   const fails = env === SIGN_IN_FAILS;
   const lines = fails ? ["Signing in the accounts", "  x  sign in the accounts", "  1 failed"] : [`Running ${count} tests`, "  ok 1 [chromium] > shift-patterns.spec.ts", "  2 passed (8.4s)"];
-  // Slow enough to be stopped.
   // A re-run of failures runs what failed, whatever is ticked.
   const ran =
     action === "All"
@@ -411,6 +412,7 @@ function newRunOf(env: string, picked: string[], action: RunAction, confirm: boo
       : action === "Failed"
         ? Object.keys(newResults[env] ?? {}).filter((id) => newResults[env][id] === "Failed")
         : picked;
+  // Slow enough to be stopped.
   newRuns.set(run, { repo_run, timers: [
     ...lines.map((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line, ask: null, env: null }), 1000 * (i + 1))),
     setTimeout(() => {
@@ -582,7 +584,7 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
       const [going] = newRuns;
       if (!going) return ok(null);
       const [run, { repo_run }] = going;
-      return ok({ run, label: "npx playwright test", brief: false, kind: "New" as const, repo_run });
+      return ok({ run, label: "npx playwright test", brief: false, kind: "New" as const, env: repo_run.env, repo_run, ask: null });
     },
     pwRepoStop: (run: number) => {
       newRuns.get(run)?.timers.forEach(clearTimeout);
@@ -592,8 +594,18 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
     },
     pwList: (_clone: string, env: string | null, _refresh: boolean) =>
       ok(env === null ? TREE : newTree(env)),
-    pwRun: (_clone: string, env: string | null, picked: string[], action: RunAction, _mode: unknown, confirm: boolean) => {
-      if (env !== null) return newRunOf(env, picked, action, confirm);
+    // Stop before a run has started: its ask is marked, so it never starts.
+    pwStopAsk: (ask: string) => {
+      stoppedAsks.add(ask);
+      return ok(true);
+    },
+    pwRun: async (_clone: string, env: string | null, picked: string[], action: RunAction, _mode: unknown, confirm: boolean, ask: string | null) => {
+      if (env !== null) {
+        // The dry count takes a moment, and a Stop can come in it.
+        await new Promise((r) => setTimeout(r, 800));
+        if (ask !== null && stoppedAsks.delete(ask)) return { status: "error" as const, error: "Listing the tests was stopped before it finished." };
+        return newRunOf(env, picked, action, confirm);
+      }
       const run = ++nextRun;
       const count = action === "All" ? TESTS.length : action === "Failed" ? 3 : picked.length;
       setTimeout(() => streamRun(run, count), 50);
@@ -612,6 +624,7 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
         command: env === null ? "npx playwright test --project=SL" : "npx playwright test --project=chromium",
         expected: picked.length,
         warnings: [],
+        widened: null,
       }),
     pwReports: (clone: string) => ok(clone === demoNewClone ? newReports : reports),
     pwOpenReport: (_clone: string, _runId: string) => ok(null),

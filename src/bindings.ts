@@ -9296,6 +9296,8 @@ export type RunPreview = {
 	/**  How many tests it runs. */
 	expected: number,
 	warnings: string[],
+	/**  The new repo, when it runs more than was picked. */
+	widened: Widened | null,
 };
 
 /**
@@ -9353,7 +9355,7 @@ repo_run: RepoRun | null } |
 /**  The new repo, before a run that needs a yes: `confirm` starts it. */
 { kind: "ConfirmRun"; env: string; count: number; 
 /**  Other people use the environment's data. */
-shared: boolean; debug: boolean };
+shared: boolean; debug: boolean; widened: Widened | null };
 
 /**
  *  A live run's identity plus every point's result row, so the runner can
@@ -11419,6 +11421,17 @@ export type WhenVisible_Serialize = {
 	selector: Target_Serialize,
 	within_ms: number,
 	then: Action_Serialize[],
+};
+
+/**
+ *  A run that takes more than was picked: a title with a delimiter in it
+ *  cannot be named in a run list, so its whole file runs.
+ */
+export type Widened = {
+	/**  How many tests were picked, or had failed. */
+	picked: number,
+	/**  Why, to follow "because". */
+	reason: string,
 };
 
 /**

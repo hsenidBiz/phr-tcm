@@ -17,7 +17,7 @@ use super::{environments, reports};
 use crate::pw_repo::ask::Ask;
 use crate::pw_repo::process::{self, Launch, RepoRun, Sink};
 use crate::pw_repo::runner::{
-    self, BrowserMode, ListedTest, Planned, RunAction, RunOptions, RunPreview, RunStart, Target, TestTree, NOTHING_FAILED, NOTHING_PICKED,
+    self, BrowserMode, ListedTest, Planned, RunAction, RunOptions, RunPreview, RunStart, Target, TestTree, Widened, NOTHING_FAILED, NOTHING_PICKED,
 };
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -145,6 +145,7 @@ pub fn plan(
     if list.lines.is_empty() {
         return Err(NOTHING_PICKED.to_string());
     }
+    let widened = widened(&runnable, &selection, action, list.expected.len());
     let target = Target::TestList(list_path);
     Ok(Planned {
         run_list: Some(runner::render_test_list(&list.lines, &list.projects, mode)),
@@ -152,6 +153,23 @@ pub fn plan(
         dry_args: Some(args(target, true, mode)?),
         expected: list.expected.len(),
         warnings: warnings.into_iter().chain(list.warnings).collect(),
+        widened,
+    })
+}
+
+/// Whether the run list takes more than `selection`, and why: a title with a
+/// delimiter in it cannot be named there, so its whole file runs.
+fn widened(runnable: &[ListedTest], selection: &HashSet<String>, action: RunAction, runs: usize) -> Option<Widened> {
+    let picked: Vec<&ListedTest> = runnable.iter().filter(|t| selection.contains(&t.id)).collect();
+    if runs <= picked.len() {
+        return None;
+    }
+    let angle = picked.iter().any(|t| t.title_path.iter().any(|p| p.contains('>')));
+    let mark = if angle { '>' } else { '\u{203A}' };
+    let whose = if action == RunAction::Failed { "a failed test's" } else { "a picked" };
+    Some(Widened {
+        picked: picked.len() as u32,
+        reason: format!("{whose} title contains {mark} and Playwright can only run its whole file"),
     })
 }
 
@@ -203,6 +221,7 @@ pub fn preview(
         command: runner::describe_command(&p.args),
         expected: p.expected as u32,
         warnings: p.warnings,
+        widened: p.widened,
     })
 }
 
@@ -213,8 +232,9 @@ fn confirmed() -> std::sync::MutexGuard<'static, Option<HashSet<(String, String)
 }
 
 /// Runs `action` in environment `env`. Without `confirm`, the first run of
-/// this folder and environment since the app opened, every Run all and a debug
-/// run of more than one test answer `ConfirmRun`, with nothing written. Else
+/// this folder and environment since the app opened, every Run all, a debug
+/// run of more than one test and a run widened past its picks answer
+/// `ConfirmRun`, with nothing written. Else
 /// the run list, the dry count, then the run under a new id, its reports in
 /// the app's own folder.
 #[allow(clippy::too_many_arguments)]
@@ -242,8 +262,8 @@ pub fn run(
     let started_in = (folder.to_string_lossy().to_string(), env.to_string());
     let first = !confirmed().as_ref().is_some_and(|c| c.contains(&started_in));
     let debug = mode == BrowserMode::Debug;
-    if !confirm && (first || action == RunAction::All || (debug && p.expected > 1)) {
-        return Ok(RunStart::ConfirmRun { env: env.to_string(), count: p.expected as u32, shared, debug });
+    if !confirm && (first || action == RunAction::All || (debug && p.expected > 1) || p.widened.is_some()) {
+        return Ok(RunStart::ConfirmRun { env: env.to_string(), count: p.expected as u32, shared, debug, widened: p.widened });
     }
     let (Some(text), Some(dry)) = (&p.run_list, &p.dry_args) else { return Err(NOTHING_PICKED.to_string()) };
     let extra = vec![
