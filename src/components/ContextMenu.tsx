@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/cn";
+import { menuKeyDown } from "../lib/menuKeys";
 
 export type ContextAction = {
   label: string;
@@ -99,16 +100,8 @@ export default function ContextMenu({
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? [])];
-        const at = items.indexOf(document.activeElement as HTMLButtonElement);
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          const step = e.key === "ArrowDown" ? 1 : -1;
-          items[(at + step + items.length) % items.length]?.focus();
-        } else if (e.key === "Home" || e.key === "End") {
-          e.preventDefault();
-          items[e.key === "Home" ? 0 : items.length - 1]?.focus();
-        } else if (e.key === "Tab") {
+        menuKeyDown(e, menu.current);
+        if (e.key === "Tab") {
           // A menu is not a place to tab through: leave it, as a native one does.
           e.preventDefault();
           closeAndReturn();
