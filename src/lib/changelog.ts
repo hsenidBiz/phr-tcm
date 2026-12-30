@@ -27,6 +27,16 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.4-beta.2",
+    date: "2026-12-31",
+    items: [
+      "Playwright: the tab can now open the new PHR-QADEV-AUTOMATION repo beside the current one. Choose its folder once, then switch between the two at the top",
+      "Playwright, new repo: pick an environment, then list, run and stop its tests and open their reports. The app asks before the first run in an environment and before every Run all, because a run signs in to shared test accounts and can create data",
+      "Playwright, new repo: a run that was stopped, or cut off by closing the app, is listed with the command that cleans up after it",
+      "Playwright, new repo: the Coverage tab shows which test cases have a test, and whether that test runs in the environment you chose",
+    ],
+  },
+  {
     version: "2.5.4-beta.1",
     date: "2026-12-30",
     items: [

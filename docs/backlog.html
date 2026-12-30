@@ -256,6 +256,10 @@
     <ul>
       <li>In the current repo, Stop acts on whatever command is going, the run list is one shared file, and an inherited <code>PLAYWRIGHT_JSON_OUTPUT_FILE</code> is not removed. All three are already handled for the new repo.</li>
       <li>The release&#39;s rules snapshot still reads only the current repo.</li>
+      <li>No clean-up note shows if the app closes in the moment between a run starting and the tab hearing about it, or if Playwright is ended from outside (Task Manager) while the Runner is open.</li>
+      <li>In two rare timings a clean-up note can stay for a run that ended normally, until the reports are next read. Running its command then does no harm.</li>
+      <li>The note says a run was stopped even when it was cut off by the app closing; &quot;stopped or cut off&quot; would fit better.</li>
+      <li>Coverage: a failed Stop message can show under another environment after switching while that one is also being checked.</li>
     </ul>
   </div>
   <div class="item">
