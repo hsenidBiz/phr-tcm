@@ -119,7 +119,10 @@ The screen stays the same. What changes underneath for the new repo:
   changes.
 - **Run picked / Run all:** always `--project=chromium` with a run list, and the same count check as today: if
   Playwright would run a different number than was picked, nothing starts.
-- **Re-run failures:** `--project=chromium --last-failed`. If what failed was sign-in or another setup step, it says so
+- **Re-run failures:** runs the tests that failed in this environment's newest report in TCM, through the same run list
+  and count check as Run picked. (Changed on 2026-12-30 while building, from `--last-failed`: Playwright keeps one record
+  for all environments, so it could re-run another environment's failures, and it runs every test when that record is
+  missing.) A run started outside TCM does not count. If what failed was sign-in or another setup step, it says so
   and offers Run picked instead.
 - **Browser hidden, shown, debug:** as today.
 - **Confirmation before a run.** A run opens every account of the environment and signs in those with no working saved
