@@ -1925,9 +1925,10 @@ export const commands = {
 	/**
 	 *  Which test cases have a test. Without an environment the repo's record
 	 *  alone, with nothing started; with one, what that environment would run
-	 *  too, its listing's output to the panel like any other.
+	 *  too, its listing's output to the panel like any other. `refresh` makes
+	 *  the environment's listings again.
 	 */
-	pwNewCoverage: (clone: string, env: string | null) => typedError<Coverage, string>(__TAURI_INVOKE("pw_new_coverage", { clone, env })),
+	pwNewCoverage: (clone: string, env: string | null, refresh: boolean) => typedError<Coverage, string>(__TAURI_INVOKE("pw_new_coverage", { clone, env, refresh })),
 	/**
 	 *  The command that removes what a stopped run left behind, for the person to
 	 *  copy. Refused for anything but a run id and an environment's name: both
@@ -4916,6 +4917,8 @@ export type CaseTest = {
 	/**  As `ListedTest::file` names it. */
 	file: string,
 	title: string,
+	/**  Where this test is; `None` without an environment. */
+	here: InEnvironment | null,
 };
 
 export type CellMatch = "exact" | "contains";
@@ -5225,6 +5228,8 @@ export type Coverage = {
 	unrecorded: CoverageCase[],
 	/**  Whether an environment's list was asked. */
 	listed: boolean,
+	/**  The record's entries that could not be read. */
+	skipped: number,
 };
 
 export type CoverageCase = {
@@ -5236,9 +5241,9 @@ export type CoverageCase = {
 	/**  Why it has no test, when the record says; else empty. */
 	blocked_reason: string,
 	tests: CaseTest[],
-	/**  `None` without an environment. */
+	/**  Where the case is, by its number: `None` without an environment. */
 	here: InEnvironment | null,
-	/**  The record and the environment's list disagree. */
+	/**  The record and the repo's lists disagree. */
 	out_of_date: boolean,
 };
 
@@ -6390,7 +6395,12 @@ export type InEnvironment =
 /**  Only the list of every release has it. */
 "OtherRelease" | 
 /**  Listed, but only as part of every other test. */
-"SettingsTest" | "Missing";
+"SettingsTest" | 
+/**
+ *  In no list asked. For a Not automated case it means "not in this
+ *  environment's list", not "in no release".
+ */
+"Missing";
 
 /**
  *  One downloaded rich-text image: the (entity-unescaped) src URL and the

@@ -15,8 +15,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use v2_lib::cache::{keys, Store};
 use v2_lib::pw_repo::new_repo::coverage::{self, CaseStatus, CaseTest, Coverage, CoverageCase, InEnvironment};
-use v2_lib::pw_repo::new_repo::{environments, overview};
-use v2_lib::pw_repo::process::{Launch, Program, Resolved};
+use v2_lib::pw_repo::new_repo::{environments, listing, overview};
+use v2_lib::pw_repo::process::{self, Launch, Program, Resolved, RunEvent, Sink};
+use v2_lib::pw_repo::runner::LIST_STOPPED;
 use v2_lib::pw_repo::specs_status;
 use v2_lib::pw_repo::structure::HealthIssue;
 
@@ -33,8 +34,14 @@ macro_rules! locks {
     };
 }
 
+/// A test with no environment asked.
 fn test_of(file: &str, title: &str) -> CaseTest {
-    CaseTest { file: file.to_string(), title: title.to_string() }
+    CaseTest { file: file.to_string(), title: title.to_string(), here: None }
+}
+
+/// A test and where it is.
+fn at(file: &str, title: &str, here: InEnvironment) -> CaseTest {
+    CaseTest { here: Some(here), ..test_of(file, title) }
 }
 
 /// A test as the map records it: its file under the repo's root.
@@ -87,15 +94,24 @@ impl Fake {
     }
 
     fn read(&self) -> Result<Coverage, String> {
+        self.read_as(false)
+    }
+
+    fn read_as(&self, refresh: bool) -> Result<Coverage, String> {
         let (show, _rx) = collect();
-        coverage::read(&self.clone, Some(&self.env), &show, &|a, e| self.launch(a, e))
+        coverage::read(&self.clone, Some(&self.env), refresh, &show, &|a, e| self.launch(a, e))
+    }
+
+    /// What one of the two listings answers from now on.
+    fn answers(&self, file: &str, listing: &Value) {
+        fs::write(self.dir.path().join(file), listing.to_string()).unwrap();
     }
 }
 
 /// The record alone: any start is a failure of the test.
 fn record_of(clone: &Path) -> Result<Coverage, String> {
     let (show, _rx) = collect();
-    coverage::read(clone, None, &show, &|_, _| panic!("nothing is started without an environment"))
+    coverage::read(clone, None, false, &show, &|_, _| panic!("nothing is started without an environment"))
 }
 
 fn case_of<'a>(cases: &'a [CoverageCase], id: i32) -> &'a CoverageCase {
@@ -127,6 +143,10 @@ fn the_record_alone_is_read_with_nothing_started() {
     ));
     let c = record_of(d.path()).unwrap();
     assert!(!c.listed);
+    assert_eq!(c.skipped, 0);
+    let (show, _rx) = collect();
+    let empty = coverage::read(d.path(), Some(""), true, &show, &|_, _| panic!("an empty name is no environment"));
+    assert_eq!(empty, Ok(c.clone()));
     assert_eq!(ids(&c.cases), [9, 20, 30, 100], "by number");
     let done = case_of(&c.cases, 100);
     assert_eq!((done.status, done.title.as_str(), done.here, done.out_of_date), (CaseStatus::Automated, "Done one", None, false));
@@ -199,6 +219,8 @@ fn entries_of_odd_shapes_are_skipped_and_counted_in_the_log() {
     let c = record_of(d.path()).unwrap();
     // Of two keys with one number, the first in the file is kept.
     assert_eq!(ids(&c.cases), [1, 10]);
+    // Two bad tests of case 1, ten bad cases, three bad untracked entries.
+    assert_eq!(c.skipped, 15);
     assert_eq!(case_of(&c.cases, 10).blocked_reason, "");
     assert_eq!(ids(&c.unrecorded), [14]);
     let log: Vec<String> = v2_lib::applog::recent(500).into_iter().map(|l| l.message).collect();
@@ -252,11 +274,12 @@ fn one_listing_answers_when_every_recorded_test_is_listed() {
     assert_eq!(of(40), (Some(InEnvironment::Yes), false));
     assert_eq!(of(50), (Some(InEnvironment::Missing), false), "a case with no test is not out of date");
     assert_eq!(of(60), (Some(InEnvironment::Yes), true));
-    assert_eq!(case_of(&c.cases, 60).tests, [test_of(THERE, "a new one")]);
-    assert_eq!(case_of(&c.cases, 12).tests, [test_of(HERE, "makes a widget")], "the record's tests");
+    assert_eq!(case_of(&c.cases, 60).tests, [at(THERE, "a new one", InEnvironment::Yes)]);
+    assert_eq!(case_of(&c.cases, 12).tests, [at(HERE, "makes a widget", InEnvironment::Yes)], "the record's tests");
+    assert_eq!(case_of(&c.cases, 30).tests, [at(THERE, "flips a setting", InEnvironment::SettingsTest)]);
     // Unrecorded, once each: the map's untracked and the listing's.
     assert_eq!(ids(&c.unrecorded), [70, 80]);
-    assert_eq!(c.unrecorded[0].tests, [test_of(HERE, "makes a widget")], "the same test in both is one");
+    assert_eq!(c.unrecorded[0].tests, [at(HERE, "makes a widget", InEnvironment::Yes)], "the same test in both is one");
     assert_eq!((c.unrecorded[0].here, c.unrecorded[0].out_of_date), (Some(InEnvironment::Yes), false));
     assert_eq!(c.unrecorded[1].title, "a new one");
 }
@@ -291,7 +314,7 @@ fn a_recorded_test_that_is_not_listed_is_looked_for_in_every_release() {
     assert_eq!(of(13), (Some(InEnvironment::OtherRelease), false));
     assert_eq!(of(14), (Some(InEnvironment::Missing), true));
     assert_eq!(of(15), (Some(InEnvironment::Missing), false), "a case recorded with no test is not asked about there");
-    assert_eq!(case_of(&c.cases, 13).tests, [test_of(THERE, "later")]);
+    assert_eq!(case_of(&c.cases, 13).tests, [at(THERE, "later", InEnvironment::OtherRelease)]);
     assert!(c.unrecorded.is_empty(), "only the environment's listing adds cases");
 
     // Both listings are kept: asking again starts nothing.
@@ -314,13 +337,11 @@ fn the_listing_of_every_release_is_evicted_with_the_clone_only() {
     }
     assert!(all.iter().all(|k| kept(k)), "one clone keeps every environment's");
     assert!(all.iter().collect::<std::collections::HashSet<_>>().len() == 4);
-    // The marker cannot be part of an environment's name, which holds only
-    // a-z, 0-9 and _.
+    // The marker is in the environment's part, so the clone's is all that is
+    // left of the last separator.
     let marked = keys::pw_new_list_all("C:/new", "qa_alpha");
     let env = marked.rsplit_once('\u{1f}').unwrap().1;
     assert!(env.contains(':'), "{env}");
-    let d = repo();
-    assert!(environments::list(d.path()).iter().all(|e| !e.name.contains(':')));
     store.put(&keys::pw_new_list_all("C:/other", "qa_alpha"), &1u32);
     assert!(all.iter().all(|k| !kept(k)), "another clone's replaces them all");
 }
@@ -334,6 +355,11 @@ fn tests_that_do_not_load_are_a_failure_not_an_empty_answer() {
     let broken = json!({"suites": [], "errors": [{"message": "two tests have one title"}]});
     fs::write(fake.dir.path().join("here.json"), broken.to_string()).unwrap();
     assert_eq!(fake.read().unwrap_err(), coverage::NOT_LOADED);
+    // Tests beside the errors change nothing: what is missing is not known.
+    let mut some = listing_json(&[tagged(HERE, "a", &["tc-12"], CHROMIUM)]);
+    some["errors"] = json!([{"message": "a file does not compile"}]);
+    fake.answers("here.json", &some);
+    assert_eq!(fake.read_as(true).unwrap_err(), coverage::NOT_LOADED);
 }
 
 #[test]
@@ -394,4 +420,192 @@ fn the_specs_look_takes_the_new_repos_tests_and_no_pipeline() {
     fs::remove_dir_all(r.join("tests/specs")).unwrap();
     assert_eq!(specs_status::read_new(r).unwrap_err(), v2_lib::pw_repo::kind::WRONG_BRANCH);
     assert_eq!(specs_status::read_new(&r.join("gone")).unwrap_err(), specs_status::CLONE_MISSING);
+}
+
+// ---- Each recorded test ------------------------------------------------------
+
+#[test]
+fn a_recorded_test_is_judged_by_its_own_file_and_title() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    write(d.path(), MAP, &map(
+        json!({"12": case("Automated", "Moved", vec![recorded(HERE, "moved away")]),
+               "13": case("Automated", "Renamed", vec![recorded(HERE, "old name"), recorded(HERE, "kept")]),
+               "14": case("Automated", "Half here", vec![recorded(HERE, "kept too"), recorded(THERE, "later")])}),
+        json!([]),
+    ));
+    let here = [
+        tagged(THERE, "moved away", &["tc-12"], CHROMIUM),
+        tagged(HERE, "new name", &["tc-13"], CHROMIUM),
+        tagged(HERE, "kept", &["tc-13"], CHROMIUM),
+        tagged(HERE, "kept too", &["tc-14"], CHROMIUM),
+    ];
+    let every = [tagged(THERE, "later", &["tc-14"], CHROMIUM), tagged(THERE, "moved away", &["tc-12"], CHROMIUM)];
+    let fake = Fake::new(d.path(), "qa_alpha", &here, &every);
+    let c = fake.read().unwrap();
+    assert_eq!(fake.starts(), 2, "a recorded test is missing though its case is listed");
+    let of = |id| {
+        let c = case_of(&c.cases, id);
+        (c.here, c.out_of_date, c.tests.clone())
+    };
+    let yes = Some(InEnvironment::Yes);
+    assert_eq!(of(12), (yes, true, vec![at(HERE, "moved away", InEnvironment::Missing)]));
+    assert_eq!(of(13), (yes, true, vec![at(HERE, "old name", InEnvironment::Missing), at(HERE, "kept", InEnvironment::Yes)]));
+    assert_eq!(of(14), (yes, false, vec![at(HERE, "kept too", InEnvironment::Yes), at(THERE, "later", InEnvironment::OtherRelease)]));
+}
+
+#[test]
+fn an_untracked_number_is_looked_for_in_every_release() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    write(d.path(), MAP, &map(
+        json!({}),
+        json!([{"caseId": 70, "file": format!("tests/{THERE}"), "title": "later"},
+               {"caseId": 71, "file": format!("tests/{THERE}"), "title": "removed"}]),
+    ));
+    let fake = Fake::new(d.path(), "qa_alpha", &[], &[tagged(THERE, "later", &["tc-70"], CHROMIUM)]);
+    let c = fake.read().unwrap();
+    assert_eq!(fake.starts(), 2);
+    let of: Vec<(i32, Option<InEnvironment>, bool)> = c.unrecorded.iter().map(|c| (c.id, c.here, c.out_of_date)).collect();
+    assert_eq!(of, [(70, Some(InEnvironment::OtherRelease), false), (71, Some(InEnvironment::Missing), true)]);
+}
+
+#[test]
+fn a_tag_of_case_nought_is_no_case() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    write(d.path(), MAP, &map(json!({}), json!([])));
+    let fake = Fake::new(d.path(), "qa_alpha", &[tagged(HERE, "a", &["tc-0", "tc-5"], CHROMIUM)], &[]);
+    assert_eq!(ids(&fake.read().unwrap().unrecorded), [5]);
+}
+
+#[test]
+fn a_map_that_is_not_a_plain_file_is_refused() {
+    let d = repo();
+    let path = d.path().join(MAP);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert_eq!(record_of(d.path()).unwrap_err(), coverage::MAP_UNREADABLE);
+    fs::remove_dir(&path).unwrap();
+    // A link needs a right the machine may not give; the folder above covers
+    // the rule then.
+    let target = d.path().join("elsewhere.json");
+    fs::write(&target, map(json!({}), json!([]))).unwrap();
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(&target, &path);
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&target, &path);
+    if linked.is_ok() {
+        assert_eq!(record_of(d.path()).unwrap_err(), coverage::MAP_UNREADABLE);
+    }
+}
+
+// ---- Keeping and refreshing ---------------------------------------------------
+
+/// A case recorded with a test that only every release lists.
+fn needs_every_release(root: &Path) -> (Vec<Entry>, Vec<Entry>) {
+    write(root, MAP, &map(json!({"13": case("Automated", "Later", vec![recorded(THERE, "later")])}), json!([])));
+    (vec![tagged(HERE, "a", &["tc-12"], CHROMIUM)], vec![tagged(THERE, "later", &["tc-13"], CHROMIUM)])
+}
+
+fn starts_of_every(fake: &Fake) -> usize {
+    fake.asked.borrow().iter().filter(|a| !a.1.is_empty()).count()
+}
+
+#[test]
+fn a_listing_of_every_release_that_did_not_load_is_not_kept() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let (here, every) = needs_every_release(d.path());
+    let fake = Fake::new(d.path(), "qa_alpha", &here, &every);
+    let mut broken = listing_json(&every);
+    broken["errors"] = json!([{"message": "a helper is broken"}]);
+    fake.answers("every.json", &broken);
+    assert_eq!(fake.read().unwrap_err(), coverage::NOT_LOADED);
+    assert_eq!(fake.starts(), 2);
+    // Mended, with the fingerprint as it was.
+    fake.answers("every.json", &listing_json(&every));
+    let c = fake.read().unwrap();
+    assert_eq!(case_of(&c.cases, 13).here, Some(InEnvironment::OtherRelease));
+    assert_eq!((fake.starts(), starts_of_every(&fake)), (3, 2), "only the one that failed is made again");
+}
+
+#[test]
+fn a_refresh_makes_both_listings_of_that_environment_again() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let r = d.path();
+    let (here, every) = needs_every_release(r);
+    let alpha = Fake::new(r, "qa_alpha", &here, &every);
+    let beta = Fake::new(r, "qa_beta", &here, &every);
+    alpha.read().unwrap();
+    beta.read().unwrap();
+    assert_eq!((alpha.starts(), beta.starts()), (2, 2));
+
+    alpha.read_as(true).unwrap();
+    assert_eq!((alpha.starts(), starts_of_every(&alpha)), (4, 2));
+    // The Runner's Refresh forgets the listing of every release too.
+    let (show, _rx) = collect();
+    listing::list(r, "qa_alpha", true, &show, &|a, e| alpha.launch(a, e)).unwrap();
+    assert_eq!(alpha.starts(), 5);
+    alpha.read().unwrap();
+    assert_eq!((alpha.starts(), starts_of_every(&alpha)), (6, 3));
+    beta.read().unwrap();
+    assert_eq!(beta.starts(), 2, "another environment keeps its own");
+}
+
+/// Reads coverage with the listing numbered `hang` (from 0) stopped while it
+/// runs.
+#[cfg(windows)]
+fn stopped_at(fake: &Fake, hang: usize) -> Result<Coverage, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    let show: Sink = std::sync::Arc::new(move |e| {
+        if let RunEvent::Output { run, line } = e {
+            if line.contains("waiting") {
+                let _ = tx.lock().unwrap().send(run);
+            }
+        }
+    });
+    let stopper = std::thread::spawn(move || {
+        let run = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("the listing starts");
+        process::stop(run).unwrap();
+    });
+    let started = std::cell::Cell::new(0);
+    let answer = coverage::read(&fake.clone, Some(&fake.env), false, &show, &|args, extra| {
+        let n = started.replace(started.get() + 1);
+        if n != hang {
+            return fake.launch(args, extra);
+        }
+        let words = ["/D", "/C", "echo", "waiting", "1>&2", "&", "ping", "-n", "30", "127.0.0.1", "&rem"].map(OsString::from).to_vec();
+        Launch::new_repo(&fake.clone, &fake.env, args, extra, move |_: Program| Some(Resolved { exe: cmd(), lead: words }))
+    });
+    stopper.join().unwrap();
+    answer
+}
+
+#[cfg(windows)]
+#[test]
+fn a_stopped_listing_keeps_nothing() {
+    locks!();
+    for hang in [0, 1] {
+        let (d, _home) = (repo(), home());
+        let (here, every) = needs_every_release(d.path());
+        let fake = Fake::new(d.path(), "qa_alpha", &here, &every);
+        assert_eq!(stopped_at(&fake, hang).unwrap_err(), LIST_STOPPED, "{hang}");
+        let before = fake.starts();
+        fake.read().unwrap();
+        // The one stopped is made again; one that ended before it is kept.
+        assert_eq!(fake.starts() - before, 2 - hang, "{hang}");
+    }
+}
+
+#[test]
+fn a_busy_slot_is_said_as_busy() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let (here, every) = needs_every_release(d.path());
+    let fake = Fake::new(d.path(), "qa_alpha", &here, &every);
+    let _held = process::hold("Renaming a folder").unwrap();
+    assert_eq!(fake.read().unwrap_err(), process::busy_sentence("Renaming a folder"));
 }

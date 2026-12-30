@@ -77,20 +77,20 @@ pub fn pw_new_overview(clone: String) -> Result<NewRepoOverview, String> {
 
 /// Which test cases have a test. Without an environment the repo's record
 /// alone, with nothing started; with one, what that environment would run
-/// too, its listing's output to the panel like any other.
+/// too, its listing's output to the panel like any other. `refresh` makes
+/// the environment's listings again.
 #[tauri::command]
 #[specta::specta]
-pub async fn pw_new_coverage(app: tauri::AppHandle, clone: String, env: Option<String>) -> Result<Coverage, String> {
+pub async fn pw_new_coverage(app: tauri::AppHandle, clone: String, env: Option<String>, refresh: bool) -> Result<Coverage, String> {
     let _t = crate::pw_repo::timed("pw_new_coverage");
     let root = chosen_new(&clone)?;
-    let env = env.filter(|e| !e.is_empty());
     let show = super::pw_repo::emitter(app);
     tauri::async_runtime::spawn_blocking(move || {
         let start = |args: &[String], extra| {
             let env = env.as_deref().unwrap_or_default();
             Launch::new_repo(&root, env, args, extra, process::resolve_here).map(|l| l.waiting(process::SLOT_WAIT))
         };
-        coverage::read(&root, env.as_deref(), &show, &start)
+        coverage::read(&root, env.as_deref(), refresh, &show, &start)
     })
     .await
     .map_err(|_| runner::LIST_UNREADABLE.to_string())?

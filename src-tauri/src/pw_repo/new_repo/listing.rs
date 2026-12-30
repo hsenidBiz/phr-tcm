@@ -8,13 +8,14 @@
 
 use super::running::Starter;
 use super::{environments, reports};
-use crate::cache::keys;
+use crate::cache::{self, keys};
 use crate::pw_repo::process::Sink;
 use crate::pw_repo::runner::{self, ListedTest, NotRunnable, Spec, TestTree};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The one project a run of the new repo uses.
 pub const PROJECT: &str = "chromium";
@@ -53,7 +54,7 @@ fn gather(json: &Value) -> Vec<Gathered> {
     out
 }
 
-/// The case ids of the `tc-<digits>` tags, in order, each once.
+/// The case ids of the `tc-<digits>` tags, in order, each once; never 0.
 fn case_ids(tags: &[String]) -> Vec<i32> {
     let mut out = Vec::new();
     for tag in tags {
@@ -61,7 +62,8 @@ fn case_ids(tags: &[String]) -> Vec<i32> {
             continue;
         };
         if let Ok(id) = digits.parse() {
-            if !out.contains(&id) {
+            // 0 is no case's number.
+            if id > 0 && !out.contains(&id) {
                 out.push(id);
             }
         }
@@ -133,17 +135,32 @@ fn print_with(clone: &Path, profile: Option<PathBuf>) -> String {
 
 /// Environment `env`'s tests: the kept listing unless `refresh`, else a new
 /// one. Kept as the current repo's is (`runner::list`), one per environment.
+/// A `refresh` forgets the environment's listing of every release too, so it
+/// is made again when coverage next needs it.
 pub fn list(clone: &Path, env: &str, refresh: bool, show: &Sink, launch: Starter) -> Result<TestTree, String> {
-    let key = keys::pw_new_list(&clone.to_string_lossy(), env);
-    listed(clone, env, &key, refresh, vec![], show, launch)
+    let at = clone.to_string_lossy();
+    if refresh {
+        cache::forget(&keys::pw_new_list_all(&at, env));
+    }
+    listed(clone, env, &keys::pw_new_list(&at, env), refresh, Keep::Always, vec![], show, launch)
 }
 
 /// Environment `env`'s tests of every release, the ones it leaves out
-/// included: for coverage. Kept under a key of its own.
+/// included: for coverage. Kept under a key of its own, and only when every
+/// test loaded: nothing but a Refresh would remake a broken one.
 pub fn list_every_release(clone: &Path, env: &str, show: &Sink, launch: Starter) -> Result<TestTree, String> {
     let key = keys::pw_new_list_all(&clone.to_string_lossy(), env);
     let extra = vec![("RELEASE".to_string(), OsString::from("all"))];
-    listed(clone, env, &key, false, extra, show, launch)
+    listed(clone, env, &key, false, Keep::OnlyWhole, extra, show, launch)
+}
+
+/// Which new listings are kept.
+#[derive(Clone, Copy, PartialEq)]
+enum Keep {
+    /// The Runner shows what did not load beside the tree.
+    Always,
+    /// Not one with load errors.
+    OnlyWhole,
 }
 
 fn listed(
@@ -151,6 +168,7 @@ fn listed(
     env: &str,
     key: &str,
     refresh: bool,
+    keep: Keep,
     extra: Vec<(String, OsString)>,
     show: &Sink,
     launch: Starter,
@@ -162,7 +180,11 @@ fn listed(
         None => {
             let start = |args: &[String]| launch(args, extra.clone());
             let full = runner::parse_list_stdout(&runner::capture(&runner::list_args(&[]), show, &start)?)?;
-            runner::keep_listing(key, print, &full)
+            if keep == Keep::OnlyWhole && !runner::load_errors(clone, &full).is_empty() {
+                Arc::new(full)
+            } else {
+                runner::keep_listing(key, print, &full)
+            }
         }
     };
     Ok(build(clone, env, &raw))

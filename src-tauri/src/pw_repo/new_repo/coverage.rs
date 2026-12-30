@@ -51,6 +51,8 @@ pub enum InEnvironment {
     OtherRelease,
     /// Listed, but only as part of every other test.
     SettingsTest,
+    /// In no list asked. For a Not automated case it means "not in this
+    /// environment's list", not "in no release".
     Missing,
 }
 
@@ -59,6 +61,8 @@ pub struct CaseTest {
     /// As `ListedTest::file` names it.
     pub file: String,
     pub title: String,
+    /// Where this test is; `None` without an environment.
+    pub here: Option<InEnvironment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -71,9 +75,9 @@ pub struct CoverageCase {
     /// Why it has no test, when the record says; else empty.
     pub blocked_reason: String,
     pub tests: Vec<CaseTest>,
-    /// `None` without an environment.
+    /// Where the case is, by its number: `None` without an environment.
     pub here: Option<InEnvironment>,
-    /// The record and the environment's list disagree.
+    /// The record and the repo's lists disagree.
     pub out_of_date: bool,
 }
 
@@ -85,6 +89,8 @@ pub struct Coverage {
     pub unrecorded: Vec<CoverageCase>,
     /// Whether an environment's list was asked.
     pub listed: bool,
+    /// The record's entries that could not be read.
+    pub skipped: u32,
 }
 
 // ---- The record ---------------------------------------------------------------
@@ -101,6 +107,7 @@ struct Record {
     cases: BTreeMap<i32, Recorded>,
     /// Tests of cases the record has no entry for, in the file's order.
     untracked: Vec<(i32, CaseTest)>,
+    skipped: usize,
 }
 
 fn text_of<'a>(entry: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
@@ -119,7 +126,7 @@ fn test_of(value: &Value) -> Option<CaseTest> {
     let test = value.as_object()?;
     let file = text_of(test, "file")?.replace('\\', "/");
     let file = file.strip_prefix("tests/").unwrap_or(&file).to_string();
-    Some(CaseTest { file, title: text_of(test, "title")?.to_string() })
+    Some(CaseTest { file, title: text_of(test, "title")?.to_string(), here: None })
 }
 
 fn recorded_of(value: &Value, skipped: &mut usize) -> Option<Recorded> {
@@ -188,7 +195,7 @@ fn parse(text: &str) -> Result<Record, String> {
     if skipped > 0 {
         crate::applog::warn(format!("pw-repo: {skipped} entries of coverage-map.json were skipped: not in the expected shape"));
     }
-    Ok(Record { cases, untracked })
+    Ok(Record { cases, untracked, skipped })
 }
 
 fn record(clone: &Path) -> Result<Record, String> {
@@ -196,6 +203,11 @@ fn record(clone: &Path) -> Result<Record, String> {
         crate::applog::warn(format!("pw-repo: coverage-map.json could not be read: {:?}", e.kind()));
         if e.kind() == std::io::ErrorKind::NotFound { MAP_MISSING } else { MAP_UNREADABLE }.to_string()
     };
+    // A link is not followed: it could name any file.
+    if !std::fs::symlink_metadata(clone.join(MAP_FILE)).map_err(failed)?.is_file() {
+        crate::applog::warn("pw-repo: coverage-map.json is not a plain file");
+        return Err(MAP_UNREADABLE.to_string());
+    }
     // One byte past the limit says it is too large; no more is read.
     let mut bytes = Vec::new();
     std::fs::File::open(clone.join(MAP_FILE))
@@ -220,35 +232,62 @@ fn by_case(tree: &TestTree) -> HashMap<i32, Vec<&ListedTest>> {
     out
 }
 
-/// A listing with nothing in it because the tests did not load says nothing.
+/// A listing in which a test did not load cannot say what is missing.
 fn loaded(tree: TestTree) -> Result<TestTree, String> {
-    if tree.tests.is_empty() && !tree.load_errors.is_empty() {
+    if !tree.load_errors.is_empty() {
         return Err(NOT_LOADED.to_string());
     }
     Ok(tree)
 }
 
 fn listed_test(test: &ListedTest) -> CaseTest {
-    CaseTest { file: test.file.clone(), title: test.title.clone() }
+    CaseTest { file: test.file.clone(), title: test.title.clone(), here: None }
 }
 
-/// What the lists answer: the environment's tests by case, and the case
-/// numbers the list of every release has, when it had to be made.
+fn same(listed: &ListedTest, recorded: &CaseTest) -> bool {
+    listed.file == recorded.file && listed.title == recorded.title
+}
+
+/// Where the tests found put something: `None` when there are none.
+fn found<'a>(tests: impl Iterator<Item = &'a &'a ListedTest>) -> Option<InEnvironment> {
+    tests.fold(None, |place, test| match test.not_runnable {
+        None => Some(InEnvironment::Yes),
+        Some(_) => place.or(Some(InEnvironment::SettingsTest)),
+    })
+}
+
+/// What the lists answer: the environment's tests by case, and those of the
+/// list of every release, when it had to be made.
 struct Lists<'a> {
     here: HashMap<i32, Vec<&'a ListedTest>>,
-    every: HashSet<i32>,
+    every: HashMap<i32, Vec<&'a ListedTest>>,
 }
 
 impl Lists<'_> {
+    /// Where case `id` is: any test of its number.
     fn place(&self, id: i32, status: CaseStatus) -> InEnvironment {
-        match self.here.get(&id) {
-            Some(tests) if tests.iter().any(|t| t.not_runnable.is_none()) => InEnvironment::Yes,
-            Some(_) => InEnvironment::SettingsTest,
+        match found(self.here.get(&id).into_iter().flatten()) {
+            Some(place) => place,
             // A case recorded with no test is never looked for elsewhere, so
             // its answer does not depend on whether another case was.
-            None if status != CaseStatus::NotAutomated && self.every.contains(&id) => InEnvironment::OtherRelease,
+            None if status != CaseStatus::NotAutomated && self.every.contains_key(&id) => InEnvironment::OtherRelease,
             None => InEnvironment::Missing,
         }
+    }
+
+    /// Where `test` of case `id` is: that file and title under its number.
+    fn place_test(&self, id: i32, test: &CaseTest) -> InEnvironment {
+        let named = |of: &HashMap<i32, Vec<&ListedTest>>| found(of.get(&id).into_iter().flatten().filter(|t| same(t, test)));
+        match named(&self.here) {
+            Some(place) => place,
+            None if named(&self.every).is_some() => InEnvironment::OtherRelease,
+            None => InEnvironment::Missing,
+        }
+    }
+
+    /// Whether the environment's list lacks `test` of case `id`.
+    fn lacks(&self, id: i32, test: &CaseTest) -> bool {
+        !self.here.get(&id).into_iter().flatten().any(|t| same(t, test))
     }
 }
 
@@ -256,15 +295,19 @@ fn case_of(id: i32, case: Recorded, lists: Option<&Lists>) -> CoverageCase {
     let Recorded { title, module, status, blocked_reason, mut tests } = case;
     let here = lists.map(|l| l.place(id, status));
     let listed = lists.and_then(|l| l.here.get(&id));
-    let out_of_date = match status {
-        CaseStatus::NotAutomated => listed.is_some(),
-        _ => here == Some(InEnvironment::Missing),
-    };
     if status == CaseStatus::NotAutomated {
         if let Some(listed) = listed {
             tests = listed.iter().map(|t| listed_test(t)).collect();
         }
     }
+    for test in &mut tests {
+        test.here = lists.map(|l| l.place_test(id, test));
+    }
+    let out_of_date = tests.iter().any(|t| t.here == Some(InEnvironment::Missing))
+        || match status {
+            CaseStatus::NotAutomated => listed.is_some(),
+            _ => here == Some(InEnvironment::Missing),
+        };
     CoverageCase { id, title, module, status, blocked_reason, tests, here, out_of_date }
 }
 
@@ -289,15 +332,16 @@ fn unrecorded(untracked: Vec<(i32, CaseTest)>, recorded: &BTreeMap<i32, Recorded
         .collect()
 }
 
-/// Coverage of the repo at `clone`. Without `env`, the record alone and
-/// nothing started. With one, its listing too, and the list of every release
-/// only when a recorded test is not in it.
-pub fn read(clone: &Path, env: Option<&str>, show: &Sink, launch: Starter) -> Result<Coverage, String> {
-    let Record { cases, untracked } = record(clone)?;
-    let here_tree = match env {
+/// Coverage of the repo at `clone`. Without `env` (or with an empty one), the
+/// record alone and nothing started. With one, its listing too, and the list
+/// of every release only when a recorded test is not in it. `refresh` makes
+/// both again.
+pub fn read(clone: &Path, env: Option<&str>, refresh: bool, show: &Sink, launch: Starter) -> Result<Coverage, String> {
+    let Record { cases, untracked, skipped } = record(clone)?;
+    let here_tree = match env.filter(|e| !e.is_empty()) {
         Some(env) => {
             environments::ready(clone, env)?;
-            Some((env, loaded(listing::list(clone, env, false, show, launch)?)?))
+            Some((env, loaded(listing::list(clone, env, refresh, show, launch)?)?))
         }
         None => None,
     };
@@ -305,24 +349,21 @@ pub fn read(clone: &Path, env: Option<&str>, show: &Sink, launch: Starter) -> Re
     let lists = match &here_tree {
         None => None,
         Some((env, tree)) => {
-            let here = by_case(tree);
-            let missing = cases
-                .iter()
-                .filter(|(_, c)| c.status != CaseStatus::NotAutomated)
-                .map(|(id, _)| id)
-                .chain(untracked.iter().map(|(id, _)| id))
-                .any(|id| !here.contains_key(id));
-            let every = if missing {
+            let mut lists = Lists { here: by_case(tree), every: HashMap::new() };
+            let recorded = cases.iter().flat_map(|(id, case)| case.tests.iter().map(move |t| (*id, t)));
+            if recorded.chain(untracked.iter().map(|(id, t)| (*id, t))).any(|(id, t)| lists.lacks(id, t))
+                // A case recorded as automated that no test carries, even
+                // one the record names no test for.
+                || cases.iter().any(|(id, c)| c.status != CaseStatus::NotAutomated && !lists.here.contains_key(id))
+            {
                 every_tree = loaded(listing::list_every_release(clone, env, show, launch)?)?;
-                every_tree.tests.iter().flat_map(|t| t.ado_ids.iter().copied()).collect()
-            } else {
-                HashSet::new()
-            };
-            Some(Lists { here, every })
+                lists.every = by_case(&every_tree);
+            }
+            Some(lists)
         }
     };
     let unrecorded = unrecorded(untracked, &cases, lists.as_ref());
     let listed = lists.is_some();
     let cases = cases.into_iter().map(|(id, case)| case_of(id, case, lists.as_ref())).collect();
-    Ok(Coverage { cases, unrecorded, listed })
+    Ok(Coverage { cases, unrecorded, listed, skipped: skipped as u32 })
 }
