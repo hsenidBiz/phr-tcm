@@ -98,6 +98,7 @@ struct LinkedPr {
     project: String,
     /// When it closed (ISO 8601), empty for one still active.
     closed: String,
+    reviewers: Vec<PrReviewer>,
 }
 
 impl LinkedPr {
@@ -111,6 +112,7 @@ impl LinkedPr {
             repo_name: s(&v["repository"]["name"]),
             project: named_project(&v["repository"]["project"], fallback_project),
             closed: s(&v["closedDate"]),
+            reviewers: reviewers_of(v),
         }
     }
 }
@@ -193,6 +195,19 @@ pub struct PrLink {
     /// The project the pull request's repository belongs to.
     pub project: String,
     pub web_url: String,
+    /// The pull request's reviewers as its list answer named them.
+    pub reviewers: Vec<PrReviewer>,
+}
+
+/// The reviewers a pull request answer names.
+fn reviewers_of(pr: &serde_json::Value) -> Vec<PrReviewer> {
+    let name = |r: &serde_json::Value| r["displayName"].as_str().unwrap_or_default().to_string();
+    pr["reviewers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| PrReviewer { display_name: name(r), vote: r["vote"].as_i64().unwrap_or(0) as i32 })
+        .collect()
 }
 
 /// The project a git answer names under `project` (a repository) or
@@ -261,16 +276,7 @@ fn parse_pr(
     let repo_id = s(&v["repository"]["id"]);
     let project = named_project(&v["repository"]["project"], project);
     let id = v["pullRequestId"].as_i64().unwrap_or_default() as i32;
-    let reviewers: Vec<PrReviewer> = v["reviewers"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .map(|r| PrReviewer {
-            display_name: s(&r["displayName"]),
-            vote: r["vote"].as_i64().unwrap_or(0) as i32,
-        })
-        .collect();
+    let reviewers = reviewers_of(v);
     let my_vote = v["reviewers"]
         .as_array()
         .into_iter()
@@ -626,6 +632,7 @@ impl AdoClient {
                     repo: pr.repo_name.clone(),
                     project: pr.project.clone(),
                     web_url: pr_web_url(&self.base_url, org, &pr.project, &pr.repo_name, pr.id),
+                    reviewers: pr.reviewers.clone(),
                 });
             }
         }

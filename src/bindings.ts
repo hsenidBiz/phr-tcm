@@ -7518,6 +7518,8 @@ export type PrLink = {
 	/**  The project the pull request's repository belongs to. */
 	project: string,
 	web_url: string,
+	/**  The pull request's reviewers as its list answer named them. */
+	reviewers: PrReviewer[],
 };
 
 /**  The actionable slices for the PR panel's top groups. */

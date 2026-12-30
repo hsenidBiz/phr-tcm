@@ -1575,7 +1575,26 @@ test("resting on a pull request chip previews the pull request, reading nothing"
   expect(card).toHaveTextContent("!12");
   expect(card).toHaveTextContent("web");
   expect(card).toHaveTextContent("Active");
-  // The reviewers are not on a link yet, and it never says there are none.
+  // A link kept on disk by an older version has no reviewers field: the board
+  // still draws, and never says there are none.
   expect(card).not.toHaveTextContent(/reviewer/i);
   expect(calls.length).toBe(before);
+});
+
+test("a pull request chip's preview lists the reviewers that came with the links", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "fetch_board") return boardData;
+    if (cmd === "classification_paths") return [];
+    if (cmd === "board_pr_links")
+      return [
+        {
+          work_item_id: 11, pr_id: 12, status: "active", title: "New", repo: "web", web_url: "https://x/12",
+          reviewers: [{ display_name: "Kim", vote: 10 }],
+        },
+      ];
+    return null;
+  });
+  renderBoard();
+  fireEvent.pointerEnter(await screen.findByRole("button", { name: "Active PR !12 in web: New" }), { pointerType: "mouse" });
+  await waitFor(() => expect(document.querySelector("[data-hover-card]")).toHaveTextContent("Kim — approved"));
 });

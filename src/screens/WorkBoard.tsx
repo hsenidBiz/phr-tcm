@@ -167,7 +167,9 @@ const Card = memo(function Card({
             {prLinks.map((l) => (
               <HoverCard
                 key={l.pr_id}
-                content={<PrPreview number={l.pr_id} title={l.title} repo={l.repo} status={l.status} />}
+                content={
+                  <PrPreview number={l.pr_id} title={l.title} repo={l.repo} status={l.status} reviewers={l.reviewers} />
+                }
               >
                 <button
                   className={cn(

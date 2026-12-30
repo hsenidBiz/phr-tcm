@@ -115,6 +115,16 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">Data for Must not save cases, previews and menus (2.5.3-beta.35)</span><span class="status todo">Built, hand checks owed</span></div>
+    <ul>
+      <li>Run a Must not save case whose record is missing, unattended, watched and by replay to a step: the data is built, and the case itself cannot save.</li>
+      <li>Watch a Must not save case that signs in: a save on the pages the sign-in opens is stopped. With a script that names no account, saves are stopped from the first step run.</li>
+      <li>In Pull Requests, work items sit above the reviewers.</li>
+      <li>Rest the pointer on a linked work item and on a pull request label on the Board: the preview shows, with reviewers, and clicking still works.</li>
+      <li>In Search Suites and Auto Test, open the More menus: icons show, and typing a letter jumps to an item.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">Sides, menus, error pop-ups and loading (2.5.3-beta.34)</span><span class="status todo">Hand checks owed</span></div>
     <ul>
       <li>From an account left in Self Service, run a case whose area is on the Admin side, and the reverse: the side is switched, and a switch PeoplesHR refuses is said within seconds.</li>
@@ -135,7 +145,6 @@
       <li>Have a real record a case needs missing on a test environment, then run the case unattended, watched and by replay to a step: it is built, the case starts from it, and the case says Built before the run.</li>
       <li>Press Stop while a record is being built: the case is not run and the browser closes.</li>
       <li>Clean up afterwards: what the runs built is listed and can be deleted.</li>
-      <li>Your call: should data also be built for cases marked "Must not save"? Today nothing is built for them.</li>
     </ul>
   </div>
   <div class="item">
@@ -378,6 +387,7 @@
     <li>Hand checks still owed: afterwards Import Test Cases for that PBI shows none of its rows; a question waiting for the feature still blocks Clear with discard; an unreadable queue file shows its own sentence.</li>
     <li>Deferred minors: the count shown can be out of date if more cases are queued between opening the confirm and pressing it (they move to History too); an upload already running when Clear is pressed is not stopped; no test pins the queue path spelled by the upload to the one Clear sends (they share one builder today).</li>
   </ul>
+  <p class="done">Built 30 December 2026 for 2.5.3-beta.35: data is built for a Must not save case too, before it starts; a watched one is guarded from its sign-in; work items above reviewers in Pull Requests; hover previews for linked work items and pull request labels; icons and type-ahead in the More menus.</p>
   <p class="done">Built 29 December 2026 for 2.5.3-beta.34: Auto Test knows which side (Admin, Self Service) and which Group Menu Items setting an area needs and learns it for older areas, closes PeoplesHR's page loading error and says so on the case, waits for the home page and busy screens, and counts a case stopped while signing in as stopped.</p>
   <p class="done">Built 29 December 2026 for 2.5.3-beta.33: build missing data. A record or shared fixture a case needs that is not there is built before the case signs in, once per run, on a test environment; steps can use the record found or built; the run, review, Past runs and report say what was built. Design: <code>docs/superpowers/specs/2026-12-29-build-missing-data-design.md</code>.</p>
   <p class="done">Built 23 December 2026 for 2.5.3-beta.28 (left out of the changelog on the owner's word): the Christmas 2027 theme (dot-drawn snow that drifts and scatters under the pointer, tree, cabin and parked sleigh). Hand checks owed in a real window: the look and frame cost, the lights along the top over the title bar, dialogs staying above the snow, the sleigh and tree with the rail open and closed.</p>

@@ -117,7 +117,8 @@ async fn board_pr_links_map_work_items_across_statuses() {
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "value": [{
                 "pullRequestId": 7, "title": "Fix login",
-                "repository": {"id": "r1", "name": "web"}
+                "repository": {"id": "r1", "name": "web"},
+                "reviewers": [{"displayName": "Kim", "vote": 10}, {"displayName": "Ash", "vote": -5}]
             }]
         })))
         .mount(&server)
@@ -158,6 +159,13 @@ async fn board_pr_links_map_work_items_across_statuses() {
     assert!(for_101.iter().any(|l| l.status == "completed" && l.pr_id == 5));
     assert!(links.iter().all(|l| l.repo == "web"));
     assert!(links[0].web_url.contains("/_git/web/pullrequest/"));
+    // The reviewers come with the lists, so nothing more is asked: the two
+    // lists and each pull request's work items.
+    let of_7 = links.iter().find(|l| l.pr_id == 7).unwrap();
+    let votes: Vec<_> = of_7.reviewers.iter().map(|r| (r.display_name.as_str(), r.vote)).collect();
+    assert_eq!(votes, [("Kim", 10), ("Ash", -5)]);
+    assert!(links.iter().filter(|l| l.pr_id == 5).all(|l| l.reviewers.is_empty()));
+    assert_eq!(server.received_requests().await.unwrap().len(), 4);
 }
 
 #[tokio::test]

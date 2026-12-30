@@ -27,6 +27,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3-beta.35",
+    date: "2026-12-30",
+    items: [
+      "Auto Test: missing data is now also built for a Must not save case, before it starts; the case itself still cannot save",
+      "Auto Test: a Must not save case you watch is now stopped from saving from its sign-in on, not from its first step, and always opens its own browser",
+      "Pull Requests: work items are now above the reviewers",
+      "Pull Requests and Board: rest the pointer on a linked work item or a pull request label to see a short preview",
+      "Search Suites and Auto Test: the More menus have icons, and typing a letter jumps to an item",
+    ],
+  },
+  {
     version: "2.5.3-beta.34",
     date: "2026-12-29",
     items: [
