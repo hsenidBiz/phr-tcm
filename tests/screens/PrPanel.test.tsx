@@ -2,7 +2,7 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { cacheEntry, cacheKeys, cacheRead } from "../../src/lib/cache";
+import { cacheEntry, cacheKeys, cacheRead, cacheWriteAtForTests } from "../../src/lib/cache";
 import type { ComponentProps } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "../../src/lib/toast";
@@ -29,10 +29,13 @@ afterEach(() => {
 
 function renderPanel(props: Partial<ComponentProps<typeof PrPanel>> = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <PrPanel org="acme" project="Web" allProjects={false} {...props} />
-    </QueryClientProvider>,
+  return Object.assign(
+    render(
+      <QueryClientProvider client={qc}>
+        <PrPanel org="acme" project="Web" allProjects={false} {...props} />
+      </QueryClientProvider>,
+    ),
+    { qc },
   );
 }
 
@@ -1594,7 +1597,7 @@ async function openLinked(detail: () => unknown) {
       return detail();
     }
   });
-  renderPanel();
+  const { qc } = renderPanel();
   const row = (await screen.findByText("!8")).closest("[aria-expanded]")!;
   fireEvent.click(row);
   const chip = (await screen.findByText("143783")).closest("button")!;
@@ -1605,8 +1608,10 @@ async function openLinked(detail: () => unknown) {
     expect(el).not.toBeNull();
     return el as HTMLElement;
   });
-  return { reads, card, chip, row };
+  return { reads, card, chip, row, qc };
 }
+
+const detailStatus = (qc: QueryClient) => qc.getQueryState(["wi-detail", "acme", "Web", 143783])?.status;
 
 test("a linked work item previews at once, then says who it is assigned to", async () => {
   const { reads, card, chip, row } = await openLinked(() => ({ id: 143783, assigned_to: "Dana Lee" }));
@@ -1623,11 +1628,34 @@ test("a linked work item previews at once, then says who it is assigned to", asy
   expect(cacheRead(cacheKeys.workItemDetail("acme", "Web", 143783), 60_000)).not.toBeNull();
 });
 
+const unreadable = () => {
+  throw { kind: "Network", detail: "off" };
+};
+
 test("an assignee that cannot be read is left out, with no error", async () => {
-  const { reads, card } = await openLinked(() => {
-    throw { kind: "Network", detail: "off" };
-  });
-  await waitFor(() => expect(reads.length).toBe(1));
+  const { card, qc } = await openLinked(unreadable);
+  await waitFor(() => expect(detailStatus(qc)).toBe("error"));
   expect(card).toHaveTextContent(linkedItem.title);
   expect(card).not.toHaveTextContent(/assigned|could not|off/i);
+});
+
+test("an assignee kept from before is left out once the read fails", async () => {
+  cacheWriteAtForTests(
+    cacheKeys.workItemDetail("acme", "Web", 143783),
+    { id: 143783, assigned_to: "Old Name" },
+    Date.now() - 5 * 60_000,
+  );
+  const { card, qc } = await openLinked(unreadable);
+  await waitFor(() => expect(detailStatus(qc)).toBe("error"));
+  await waitFor(() => expect(card).not.toHaveTextContent(/Old Name|assigned/i));
+});
+
+test("resting on the same item again within a minute reads nothing more", async () => {
+  const { reads, card, chip } = await openLinked(() => ({ id: 143783, assigned_to: "Dana Lee" }));
+  await waitFor(() => expect(card).toHaveTextContent("Assigned to Dana Lee"));
+  fireEvent.pointerLeave(chip);
+  await waitFor(() => expect(document.querySelector("[data-hover-card]")).toBeNull());
+  fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+  await waitFor(() => expect(document.querySelector("[data-hover-card]")).toHaveTextContent("Dana Lee"));
+  expect(reads.length).toBe(1);
 });

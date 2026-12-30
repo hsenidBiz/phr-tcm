@@ -176,3 +176,106 @@ test("the trigger's ancestors' tooltip does not show over the card", () => {
   wait(400);
   expect(screen.queryByText("No changes in 9 days")).not.toBeInTheDocument();
 });
+
+/** Focus as the keyboard gives it: after a pointer test, jsdom (as a
+ * browser) does not call a plain focus() visible. */
+const tabTo = (el: HTMLElement) =>
+  act(() => {
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    el.focus();
+  });
+const rect = (top: number, bottom: number) =>
+  ({ top, bottom, left: 10, right: 110, width: 100, height: bottom - top, x: 10, y: top }) as DOMRect;
+
+test("a card opened by the keyboard outlives the scroll that brought its trigger in", () => {
+  const { chip } = setup();
+  chip.getBoundingClientRect = () => rect(100, 120);
+  tabTo(chip);
+  act(() => {
+    fireEvent.scroll(window);
+  });
+  expect(card()).not.toBeNull();
+  // Nor does the pointer passing over and off take it down.
+  hover(chip);
+  fireEvent.pointerLeave(chip);
+  wait(1000);
+  expect(card()).not.toBeNull();
+
+  chip.getBoundingClientRect = () => rect(-60, -40);
+  act(() => {
+    fireEvent.scroll(window);
+  });
+  expect(card()).toBeNull();
+});
+
+test("it closes too when the trigger leaves what its scrolling parent shows", () => {
+  render(
+    <div data-testid="scroller" style={{ overflowY: "auto" }}>
+      <HoverCard content="preview">
+        <button type="button">chip</button>
+      </HoverCard>
+    </div>,
+  );
+  const scroller = screen.getByTestId("scroller");
+  const chip = screen.getByRole("button", { name: "chip" });
+  scroller.getBoundingClientRect = () => rect(0, 200);
+  chip.getBoundingClientRect = () => rect(100, 120);
+  tabTo(chip);
+  act(() => {
+    fireEvent.scroll(scroller);
+  });
+  expect(card()).not.toBeNull();
+  chip.getBoundingClientRect = () => rect(260, 280);
+  act(() => {
+    fireEvent.scroll(scroller);
+  });
+  expect(card()).toBeNull();
+});
+
+test("only one card is open at a time", () => {
+  render(
+    <>
+      <HoverCard content="first preview">
+        <button type="button">one</button>
+      </HoverCard>
+      <HoverCard content="second preview">
+        <button type="button">two</button>
+      </HoverCard>
+    </>,
+  );
+  const one = screen.getByRole("button", { name: "one" });
+  const two = screen.getByRole("button", { name: "two" });
+  const cards = () => [...document.querySelectorAll("[data-hover-card]")].map((c) => c.textContent);
+
+  tabTo(one);
+  hover(two);
+  wait(600);
+  expect(cards()).toEqual(["second preview"]);
+  act(() => one.blur());
+  tabTo(one);
+  expect(cards()).toEqual(["first preview"]);
+});
+
+test("coming back to the window does not open the card again", () => {
+  const { chip } = setup();
+  tabTo(chip);
+  // The window goes (the browser opens): the chip blurs but stays the
+  // active element, and gets the focus back with the window.
+  fireEvent.blur(chip);
+  act(() => {
+    fireEvent.blur(window);
+  });
+  expect(card()).toBeNull();
+  fireEvent.focus(chip);
+  expect(card()).toBeNull();
+  // Only that once: tabbing away and back opens it.
+  act(() => chip.blur());
+  tabTo(chip);
+  expect(card()).not.toBeNull();
+});
+
+test("a tall card stays within the window and scrolls", () => {
+  const { chip } = setup();
+  tabTo(chip);
+  expect(card()).toHaveClass("max-h-[calc(100vh-1rem)]", "overflow-y-auto");
+});

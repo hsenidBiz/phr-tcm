@@ -255,3 +255,17 @@ test("Escape closes the menu only: nothing behind it hears the key", () => {
   expect(behind).toBe(0);
   window.removeEventListener("keydown", onKey);
 });
+
+test("letters, Home and End work straight after a click, with the focus on the trigger", () => {
+  const { trigger, item } = keyed();
+  const press = (key: string) => {
+    act(() => trigger.focus());
+    fireEvent.keyDown(trigger, { key });
+  };
+  press("r");
+  expect(item("Run Tests")).toHaveFocus();
+  press("End");
+  expect(item("Report")).toHaveFocus();
+  press("Home");
+  expect(item("Manage")).toHaveFocus();
+});

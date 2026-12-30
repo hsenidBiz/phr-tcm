@@ -2,6 +2,7 @@
 // card: it opens when the pointer rests on the trigger (or the keyboard
 // reaches it), stays while the pointer moves into it, and holds nothing you
 // have to press - everything in it is also on the page the trigger opens.
+// Only one is open at a time.
 //
 // It never opens on touch. The content is only mounted while the card is
 // open, so a read it makes happens then and not before.
@@ -35,6 +36,25 @@ const MARGIN = 8;
 
 type Phase = "idle" | "waiting" | "open";
 
+/** Closes the card that is open now, if any. */
+let closeOpen: (() => void) | null = null;
+
+/** Whether the trigger has left the window, or the part of a scrolling
+ * parent that shows. */
+function outOfView(el: Element): boolean {
+  const t = el.getBoundingClientRect();
+  const off = (b: { top: number; bottom: number; left: number; right: number }) =>
+    t.bottom < b.top || t.top > b.bottom || t.right < b.left || t.left > b.right;
+  if (off({ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth })) return true;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const s = getComputedStyle(p);
+    if (/auto|scroll|hidden/.test(`${s.overflow} ${s.overflowX} ${s.overflowY}`) && off(p.getBoundingClientRect())) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** The card is a React child of whatever holds the trigger, so without this
  * a click in it would open the board card or fold the pull request row. */
 const stop = (e: SyntheticEvent) => e.stopPropagation();
@@ -61,6 +81,11 @@ export function HoverCard({
   const anchor = useRef<HTMLElement | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const closing = useRef<number | undefined>(undefined);
+  /** The keyboard opened it, so the pointer and scrolling do not close it. */
+  const byFocus = useRef(false);
+  /** The window took the focus away; the next focus is only its return. */
+  const returning = useRef(false);
+  const placing = useRef<() => void>(() => {});
 
   const stay = () => window.clearTimeout(closing.current);
   const close = () => {
@@ -70,6 +95,7 @@ export function HoverCard({
   };
   const leave = () => {
     stay();
+    if (phase === "open" && byFocus.current) return;
     // One still waiting is dropped at once; an open one gives the pointer
     // time to reach it.
     if (phase === "open") closing.current = window.setTimeout(close, GRACE_MS);
@@ -83,12 +109,25 @@ export function HoverCard({
     return () => window.clearTimeout(timer);
   }, [phase]);
 
+  useEffect(() => {
+    if (phase !== "open") return;
+    const mine = close;
+    closeOpen?.();
+    closeOpen = mine;
+    return () => {
+      if (closeOpen === mine) closeOpen = null;
+    };
+  }, [phase]);
+
   // Anything that moves the trigger or takes the person elsewhere.
   useEffect(() => {
     if (phase === "idle") return;
-    const onScroll = (e: Event) => {
+    // The browser scrolls a trigger into view as the keyboard reaches it,
+    // so a card opened that way follows it until it is out of sight.
+    const onMoved = (e: Event) => {
       if (e.target instanceof Node && card.current?.contains(e.target)) return;
-      close();
+      if (byFocus.current && anchor.current && !outOfView(anchor.current)) placing.current();
+      else close();
     };
     // Capture on the window, so it is heard before any dialog or drawer:
     // Escape closes an open card and nothing behind it.
@@ -98,16 +137,16 @@ export function HoverCard({
       close();
     };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("scroll", onMoved, true);
     window.addEventListener("dragstart", close, true);
-    window.addEventListener("resize", close);
+    window.addEventListener("resize", onMoved);
     // Not capture: only the window's own blur, not every element's.
     window.addEventListener("blur", close);
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("scroll", onMoved, true);
       window.removeEventListener("dragstart", close, true);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("resize", onMoved);
       window.removeEventListener("blur", close);
     };
   }, [phase]);
@@ -123,12 +162,15 @@ export function HoverCard({
       const c = el.getBoundingClientRect();
       const left = Math.max(MARGIN, Math.min(t.left, window.innerWidth - c.width - MARGIN));
       const above = t.bottom + OFFSET + c.height > window.innerHeight - MARGIN && t.top > window.innerHeight - t.bottom;
+      // The furthest from its own edge a card this tall can start.
+      const most = window.innerHeight - c.height - MARGIN;
       setPos(
         above
-          ? { style: { left, bottom: window.innerHeight - t.top + OFFSET }, origin: "bottom-left" }
-          : { style: { left, top: t.bottom + OFFSET }, origin: "top-left" },
+          ? { style: { left, bottom: Math.min(window.innerHeight - t.top + OFFSET, most) }, origin: "bottom-left" }
+          : { style: { left, top: Math.max(MARGIN, Math.min(t.bottom + OFFSET, most)) }, origin: "top-left" },
       );
     };
+    placing.current = place;
     place();
     const seen = new ResizeObserver(place);
     seen.observe(el);
@@ -144,6 +186,7 @@ export function HoverCard({
       if (e.pointerType === "touch") return;
       anchor.current = e.currentTarget;
       stay();
+      if (phase === "idle") byFocus.current = false;
       setPhase((p) => (p === "idle" ? "waiting" : p));
     },
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
@@ -160,14 +203,21 @@ export function HoverCard({
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       own.onFocus?.(e);
+      if (returning.current) {
+        returning.current = false;
+        return;
+      }
       // A click or a tap focuses too; only the keyboard asks for the card.
       if (!keyboardFocus(e.currentTarget)) return;
       anchor.current = e.currentTarget;
+      byFocus.current = true;
       stay();
       setPhase("open");
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
       own.onBlur?.(e);
+      // Still the active element: the window lost the focus, not this.
+      returning.current = document.activeElement === e.currentTarget;
       close();
     },
   });
@@ -183,7 +233,7 @@ export function HoverCard({
             role="tooltip"
             data-hover-card
             data-origin={pos?.origin}
-            className="t-dropdown fixed z-50 w-max max-w-72 cursor-default rounded-md border border-border bg-surface p-2.5 text-left text-xs font-normal text-text shadow-2xl"
+            className="t-dropdown fixed z-50 max-h-[calc(100vh-1rem)] w-max max-w-72 cursor-default overflow-y-auto rounded-md border border-border bg-surface p-2.5 text-left text-xs font-normal text-text shadow-2xl"
             // Hidden until measured, so it never flashes at 0,0.
             style={pos?.style ?? { top: 0, left: 0, visibility: "hidden" }}
             onPointerEnter={stay}

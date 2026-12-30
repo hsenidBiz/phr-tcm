@@ -201,7 +201,14 @@ export default function MoreActionsMenu({
           else show("click");
         }}
         onKeyDown={(e) => {
-          if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown") return;
+          if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown") {
+            // A click leaves the focus here, so the list's other keys work
+            // from the trigger too.
+            if (!shown) return;
+            menuKeyDown(e, menu.current);
+            if (e.defaultPrevented) e.stopPropagation();
+            return;
+          }
           e.preventDefault();
           e.stopPropagation();
           if (disabled) return;

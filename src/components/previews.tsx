@@ -11,7 +11,8 @@ import { workItemDetailQuery } from "../lib/workItemDetailQuery";
 export function WorkItemPreview({ org, project, wi }: { org: string; project: string; wi: PrWorkItem }) {
   // By number, which is unique across the organization: the pull request's
   // project is only the way in, so this can never be another item.
-  const detail = useQuery(workItemDetailQuery(org, project, wi.id));
+  // Resting on it again within a minute reads nothing more.
+  const detail = useQuery({ ...workItemDetailQuery(org, project, wi.id), staleTime: 60_000 });
   return (
     <div className="space-y-1">
       <p className="text-faint">
@@ -26,7 +27,7 @@ export function WorkItemPreview({ org, project, wi }: { org: string; project: st
         />
         {wi.state}
       </p>
-      {detail.data && (
+      {detail.data && !detail.isError && (
         <p className="text-muted">
           {detail.data.assigned_to ? `Assigned to ${detail.data.assigned_to}` : "Unassigned"}
         </p>
