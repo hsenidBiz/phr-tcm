@@ -567,8 +567,8 @@ function PrRow({
       <Collapse open={open}>
         <div className="border-t border-border/60 px-9 py-2 text-xs">
           {/* Two columns once there's room, Azure DevOps' own layout: the
-              description/threads/pipeline stack on the left, reviewers and
-              work items as a side panel on the right. Below `lg` there isn't
+              description/threads/pipeline stack on the left, work items and
+              reviewers as a side panel on the right. Below `lg` there isn't
               room for both, so it goes back to one stack, the side last -
               a squeezed two-column layout is worse than a stack on a
               narrow window. */}
@@ -617,7 +617,7 @@ function PrRow({
                 {closed && <p>Closed {closed}</p>}
               </div>
             </div>
-            <PrSide reviewers={pr.reviewers} workItems={workItems.data ?? []} />
+            <PrSide reviewers={pr.reviewers} workItems={workItems.data} failed={workItems.isError} />
           </div>
         </div>
       </Collapse>

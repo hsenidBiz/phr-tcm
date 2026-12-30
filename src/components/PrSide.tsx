@@ -1,6 +1,6 @@
-// The side of an opened pull request: who reviews it and how they voted,
-// then the work items it is linked to. Azure DevOps' own layout, and like
-// there it stays in view while the description and comments scroll past.
+// The side of an opened pull request: the work items it is linked to, then
+// who reviews it and how they voted. As in Azure DevOps it stays in view
+// while the description and comments scroll past.
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Bug } from "lucide-react";
@@ -66,15 +66,32 @@ function WorkItemChip({ wi }: { wi: PrWorkItem }) {
 export default function PrSide({
   reviewers,
   workItems,
+  failed,
 }: {
   reviewers: PrReviewer[];
-  workItems: PrWorkItem[];
+  /** Undefined until they are read. */
+  workItems: PrWorkItem[] | undefined;
+  /** The read failed. */
+  failed: boolean;
 }) {
   return (
     // Its own scroll when it is taller than the window: a stuck column's
     // end could not be reached otherwise. The padding, taken back by the
     // margin, keeps that from cutting the focus ring of a work item.
     <div className="w-full shrink-0 space-y-3 lg:sticky lg:top-2 lg:max-h-[calc(100vh-8rem)] lg:-mx-1 lg:w-[16.5rem] lg:overflow-y-auto lg:px-1">
+      {/* From the PR's real linkage, not the description. No add/remove
+          affordances: this panel never writes those. The heading is there
+          from the start, so the reviewers below hardly move when the items
+          arrive. */}
+      <div className="space-y-1">
+        <p className="font-semibold text-muted">Work items</p>
+        {workItems === undefined ? (
+          <p className="text-faint">{failed ? "The work items could not be read." : "Loading work items…"}</p>
+        ) : (
+          workItems.length === 0 && <p className="text-faint">No work items linked.</p>
+        )}
+        {workItems?.map((wi) => <WorkItemChip key={wi.id} wi={wi} />)}
+      </div>
       <div className="space-y-1">
         <p className="font-semibold text-muted">Reviewers</p>
         {reviewers.length === 0 && <p className="text-faint">No reviewers assigned.</p>}
@@ -90,18 +107,6 @@ export default function PrSide({
           );
         })}
       </div>
-      {/* From the PR's real linkage, not the description. No add/remove
-          affordances: this panel never writes those. */}
-      {workItems.length > 0 && (
-        <div className="space-y-1">
-          <p className="font-semibold text-muted">Work items</p>
-          <div className="space-y-1">
-            {workItems.map((wi) => (
-              <WorkItemChip key={wi.id} wi={wi} />
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -326,9 +326,30 @@ test("expanding a PR shows its linked work items as DevOps-style chips", async (
   fireEvent.click((await screen.findByText("!8")).closest("[aria-expanded]")!);
 
   expect(await screen.findByText("Work items")).toBeInTheDocument();
-  const chip = screen.getByText("143783").closest("button")!;
+  const chip = (await screen.findByText("143783")).closest("button")!;
   expect(chip).toHaveTextContent("Participants - department inconsistencies");
   expect(chip).toHaveTextContent("In Progress");
+});
+
+test("the work items line says when there are none and when they could not be read", async () => {
+  let fail = false;
+  mockIPC((cmd) => {
+    if (cmd === "pr_overview") return { awaiting: [pr(44)], mine: [] };
+    if (cmd === "list_repos") return [];
+    if (cmd === "pr_work_items") {
+      if (fail) throw { kind: "Network", detail: "off" };
+      return [];
+    }
+  });
+  const first = renderPanel();
+  fireEvent.click((await screen.findByText("!44")).closest("[aria-expanded]")!);
+  expect(await screen.findByText("No work items linked.")).toBeInTheDocument();
+  first.unmount();
+  fail = true;
+  renderPanel();
+  fireEvent.click((await screen.findByText("!44")).closest("[aria-expanded]")!);
+  expect(await screen.findByText("The work items could not be read.")).toBeInTheDocument();
+  expect(screen.queryByText("No work items linked.")).toBeNull();
 });
 
 test("reviewers and work items render inside their own right-hand panel, sibling to the description column, not nested in it", async () => {
@@ -363,14 +384,14 @@ test("reviewers and work items render inside their own right-hand panel, sibling
   // satisfy "not nested inside", so what actually pins the two-column
   // change is that the shared parent has exactly these two children.
   const heading = await screen.findByText("Work items");
-  const chip = screen.getByText("555").closest("button")!;
+  const chip = (await screen.findByText("555")).closest("button")!;
   const workItemsPanel = heading.parentElement!.parentElement!;
   expect(workItemsPanel).toContainElement(chip);
-  // The reviewers sit above them, as in Azure DevOps.
+  // The reviewers sit below them (owner, 2026-12-30).
   const reviewers = screen.getByText("Reviewers");
   expect(workItemsPanel).toContainElement(reviewers);
   expect(workItemsPanel).toContainElement(screen.getByText("Kim"));
-  expect(reviewers.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(chip.compareDocumentPosition(reviewers) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const row = workItemsPanel.parentElement!;
   const siblings = Array.from(row.children) as HTMLElement[];
   expect(siblings).toContain(workItemsPanel);
