@@ -2,7 +2,7 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { cacheEntry, cacheKeys } from "../../src/lib/cache";
+import { cacheEntry, cacheKeys, cacheRead } from "../../src/lib/cache";
 import type { ComponentProps } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "../../src/lib/toast";
@@ -1572,4 +1572,62 @@ test("a poll that could not read the stages keeps them, and polling goes on unti
   } finally {
     vi.useRealTimers();
   }
+});
+
+const linkedItem = {
+  id: 143783,
+  work_item_type: "Bug",
+  title: "Participants - department inconsistencies",
+  state: "In Progress",
+  state_color: "007acc",
+  url: "https://example.invalid/wi/143783",
+};
+
+async function openLinked(detail: () => unknown) {
+  const reads: unknown[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "pr_overview") return { awaiting: [pr(8)], mine: [] };
+    if (cmd === "list_repos") return [];
+    if (cmd === "pr_work_items") return [linkedItem];
+    if (cmd === "work_item_detail") {
+      reads.push(args);
+      return detail();
+    }
+  });
+  renderPanel();
+  const row = (await screen.findByText("!8")).closest("[aria-expanded]")!;
+  fireEvent.click(row);
+  const chip = (await screen.findByText("143783")).closest("button")!;
+  expect(reads).toEqual([]);
+  fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+  const card = await waitFor(() => {
+    const el = document.querySelector("[data-hover-card]");
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+  return { reads, card, chip, row };
+}
+
+test("a linked work item previews at once, then says who it is assigned to", async () => {
+  const { reads, card, chip, row } = await openLinked(() => ({ id: 143783, assigned_to: "Dana Lee" }));
+  expect(card).toHaveTextContent("Bug");
+  expect(card).toHaveTextContent("143783");
+  expect(card).toHaveTextContent(linkedItem.title);
+  expect(card).toHaveTextContent("In Progress");
+  await waitFor(() => expect(card).toHaveTextContent("Assigned to Dana Lee"));
+  expect(reads).toEqual([{ organization: "acme", project: "Web", id: 143783 }]);
+  expect(chip).toHaveAttribute("title", "");
+  // A click in the card does not fold the row behind it.
+  fireEvent.click(card);
+  expect(row).toHaveAttribute("aria-expanded", "true");
+  expect(cacheRead(cacheKeys.workItemDetail("acme", "Web", 143783), 60_000)).not.toBeNull();
+});
+
+test("an assignee that cannot be read is left out, with no error", async () => {
+  const { reads, card } = await openLinked(() => {
+    throw { kind: "Network", detail: "off" };
+  });
+  await waitFor(() => expect(reads.length).toBe(1));
+  expect(card).toHaveTextContent(linkedItem.title);
+  expect(card).not.toHaveTextContent(/assigned|could not|off/i);
 });

@@ -213,8 +213,10 @@ export function TooltipLayer() {
       const el = from?.closest?.("[title]") as HTMLElement | null;
       if (!el || el === anchor.current) return;
       const text = (el.getAttribute("title") ?? "").trim();
-      if (!text) return;
       hide();
+      // An empty title is HTML's "no tooltip here, not even my parent's" (a
+      // hover card's trigger uses it).
+      if (!text) return;
       anchor.current = el;
       via.current = how;
       // Taking `title` off is what stops the OS bubble appearing on top of

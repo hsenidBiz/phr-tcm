@@ -262,7 +262,7 @@ export const pullRequests: Screen = {
       group: "read",
       locate: { role: "button", nameRe: "^2005 " },
       name: "Work items",
-      does: "The work items linked to the pull request, with their state. Click one to open it in your browser. Below them, the reviewers are listed with their votes. Both stay in view while you scroll a long pull request.",
+      does: "The work items linked to the pull request, with their state. Click one to open it in your browser; rest the pointer on it (or Tab to it) for a short preview with its full title, state and who it is assigned to. Below them, the reviewers are listed with their votes. Both stay in view while you scroll a long pull request.",
     },
 
     // --- What to show ------------------------------------------------------------------

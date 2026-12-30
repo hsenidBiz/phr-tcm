@@ -9,6 +9,7 @@ import { commands, type WorkItemDetail } from "../bindings";
 import { cn } from "../lib/cn";
 import { unwrap } from "../lib/ipc";
 import { copyText } from "../lib/clipboard";
+import { workItemDetailQuery } from "../lib/workItemDetailQuery";
 import { CACHE, cacheKeys, persistentQuery } from "../lib/cache";
 import { renderMarkdown } from "../lib/markdown";
 import { htmlToMd } from "../lib/richText";
@@ -100,22 +101,7 @@ export default function WorkItemDrawer({
       const b = label.toLowerCase();
       return a.includes(b) || b.includes(a);
     });
-  // Seeded from disk so a reopened item paints instantly, then
-  // revalidates. The write is SIZE-CAPPED: details carry inline images as
-  // data: URIs, and one multi-megabyte write would trip localStorage's
-  // quota handler, which clears the whole cache to recover - a bad trade
-  // for one Bug's screenshots. Oversized items just skip the seed and
-  // load as before.
-  const detail = useQuery({
-    queryKey: ["wi-detail", org, project, itemId],
-    ...persistentQuery({
-      key: cacheKeys.workItemDetail(org, project, itemId),
-      fetcher: () => unwrap(commands.workItemDetail(org, project, itemId)),
-      ...CACHE.outcomes,
-      store: (d) => JSON.stringify(d).length <= 400_000,
-    }),
-    retry: false,
-  });
+  const detail = useQuery(workItemDetailQuery(org, project, itemId));
 
   const members = useQuery({
     queryKey: ["members", org, project],

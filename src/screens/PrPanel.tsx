@@ -36,7 +36,8 @@ import {
 import PipelineDialog, { duration, failurePath, label, tone } from "../components/PipelineDialog";
 import { keepStages, settled, stillMoving } from "../components/pipeline/status";
 import PrThreads from "../components/PrThreads";
-import PrSide, { voteDot } from "../components/PrSide";
+import PrSide from "../components/PrSide";
+import { voteDot } from "../lib/voteDot";
 import ProjectChip from "../components/ProjectChip";
 import { scopeSegment, seedCombinedKey, spansProjects } from "../lib/projectScope";
 import { tourRunningSnapshot } from "../tour/tourState";
@@ -617,7 +618,7 @@ function PrRow({
                 {closed && <p>Closed {closed}</p>}
               </div>
             </div>
-            <PrSide reviewers={pr.reviewers} workItems={workItems.data} failed={workItems.isError} />
+            <PrSide org={org} project={project} reviewers={pr.reviewers} workItems={workItems.data} failed={workItems.isError} />
           </div>
         </div>
       </Collapse>
