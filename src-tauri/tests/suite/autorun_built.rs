@@ -445,6 +445,75 @@ async fn a_replay_of_a_case_that_must_not_save_builds_and_is_still_stopped_from_
     case_setup::forget(7);
 }
 
+// ---- the watched sign-in ----------------------------------------------------
+
+/// What `auto_run_sign_in` does to the browser for case 7: the guard the case
+/// asks for, then, only if that worked, the sign-in.
+async fn watched_sign_in(root: &Path, d: &mut ScriptedDriver) -> Result<(), String> {
+    let mut guarded = None;
+    v2_lib::commands::autorun::guard_for_case(d, &mut guarded, root, ORG, PROJECT, 7, true).await?;
+    let (mut held, mut account) = (Held::supervised(), None);
+    let out = v2_lib::autorun::signin::sign_in_leased(d, root, ORG, PROJECT, RUNNER, &mut held, &mut account, &quick()).await?;
+    assert!(out.ok, "{out:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_watched_case_that_must_not_save_is_guarded_before_its_sign_in() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({ "no_save": true })));
+    let mut d = app();
+    watched_sign_in(dir.path(), &mut d).await.unwrap();
+    let methods = d.methods();
+    let at = |what: &str| methods.iter().position(|m| m == what).unwrap_or_else(|| panic!("{what}: {methods:?}"));
+    assert!(at("Fetch.enable") < at("Page.navigate"), "{methods:?}");
+}
+
+#[tokio::test]
+async fn a_watched_case_that_may_save_is_not_guarded_at_its_sign_in() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let mut d = app();
+    watched_sign_in(dir.path(), &mut d).await.unwrap();
+    assert!(d.calls_to("Fetch.enable").is_empty(), "{:?}", d.methods());
+}
+
+#[tokio::test]
+async fn a_watched_sign_in_whose_guard_cannot_go_on_signs_nobody_in() {
+    let dir = project();
+    save(dir.path(), &case(7, json!({ "no_save": true })));
+    let mut d = ScriptedDriver::new(|method, _| match method {
+        "Network.setBypassServiceWorker" => Err(v2_lib::browser::cdp::CdpError::Closed),
+        _ => Ok(json!({})),
+    });
+    let why = watched_sign_in(dir.path(), &mut d).await.unwrap_err();
+    assert!(why.starts_with(v2_lib::browser::save_guard::SETUP_FAILED), "{why}");
+    assert!(d.calls_to("Page.navigate").is_empty() && typed(&d).is_empty());
+}
+
+/// The command takes an `AppHandle`, so its order is held in the source. A
+/// discovery is refused before the guard: the person's sign-in may lift a
+/// guard, and a mapping run's must stay on.
+#[test]
+fn the_sign_in_command_refuses_a_discovery_then_guards_then_signs_in() {
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
+    let body = &source[source.find("pub async fn auto_run_sign_in").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let at = |what: &str| body.find(what).unwrap_or_else(|| panic!("{what}"));
+    let order = [
+        "SESSION.lock().await",
+        "crate::ai_bridge::refuse_while_discovering(&mut slot)?",
+        "make_persons().await?",
+        "guard_supervised(session, &root, &organization, &project, case_id, true).await?",
+        "sign_in_leased(",
+    ];
+    for pair in order.windows(2) {
+        assert!(at(pair[0]) < at(pair[1]), "{} comes after {}", pair[0], pair[1]);
+    }
+}
+
 // ---- watched ----------------------------------------------------------------
 
 async fn watched(root: &Path, b: &mut Fake, database: PreconditionDb<Seq>) -> PreconditionCheck {

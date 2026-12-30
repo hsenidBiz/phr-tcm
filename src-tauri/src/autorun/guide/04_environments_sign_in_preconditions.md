@@ -370,7 +370,9 @@ was built. Nothing is built on an environment not marked as a test
 environment. A case marked `no_save` has its data built the same way, before
 it starts, in a browser of its own: `no_save` is about what the case does.
 Nothing is built from a browser that is already held to no saves, such as a
-discovery's. A record that is
+discovery's. A replay that answers `this browser must not save, so nothing was
+built` right after your own `no_save` discovery was that: send the same replay
+again and it builds. A record that is
 not there and is not built makes the case Blocked, not failed halfway:
 
     the case needs the AUTOTEST rating scale (setup "Rating scale"), which is not there - run_setup Rating scale builds it; it is built only on an environment marked as a test environment

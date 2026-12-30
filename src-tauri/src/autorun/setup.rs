@@ -648,8 +648,8 @@ pub async fn prepare_case_within<B: Browsers>(
 /// 1. its setup's fixture as saved now: one that is not saved is
 ///    `setup_failed`, and nothing opens;
 /// 2. its shared fixtures' current outputs: one that is not saved, or that
-///    this start may not build (`data.may`, a test environment, a script
-///    that may save) and never ran, is `not_built`, and nothing opens. So is
+///    this start may not build (`data.may`, a test environment) and never
+///    ran, is `not_built`, and nothing opens. So is
 ///    a record a step names that `data.records` does not hold, one an earlier
 ///    case of the run failed to build, and a case awaiting a ruling;
 /// 3. a first build of each shared fixture that never ran, once per run

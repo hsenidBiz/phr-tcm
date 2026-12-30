@@ -2064,7 +2064,7 @@ function applyPatches() {
     autoRunOpenBrowser: () => ok(null),
     autoRunCloseBrowser: () => ok(null),
     autoRunReleaseBrowser: () => ok("no Auto Test browser was held, and none of the app's own browsers was open - nothing to release"),
-    autoRunSignIn: (_o: string, _p: string, accountKey: string) =>
+    autoRunSignIn: (_o: string, _p: string, accountKey: string, _caseId: number) =>
       ok({ ok: true, detail: `Signed in as ${accountKey}`, used_saved_session: false, steps: [] }),
     autoRunForgetSession: () => ok(null),
     autoRunCheckPreconditions: () => ok({ blocked: null, notice: null }),

@@ -566,7 +566,7 @@ export const autoRun: Screen = {
       locate: { role: "checkbox", name: "Must not save" },
       name: "Must not save",
       does:
-        "Not shown in Basic, which says **Must not save: a save the page tries to send is stopped.** in plain text when it is set. For a case that works on shared data and must never change it. While the case runs, any save the page tries to send is stopped before it reaches the site, and the case fails. Data the case needs may still be built before it starts, on a test environment. " +
+        "Not shown in Basic, which says **Must not save: a save the page tries to send is stopped.** in plain text when it is set. For a case that works on shared data and must never change it. While the case runs, any save the page tries to send is stopped before it reaches the site, and the case fails. Data the case needs may still be built before it starts, on a test environment. When you watch a script that names no account and sign in yourself, saves are stopped from the first step you run. " +
         "Only you can turn it off, here. The (i) beside it reads the same explanation as a tooltip.",
     },
     {

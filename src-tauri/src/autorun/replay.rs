@@ -1433,6 +1433,7 @@ async fn go_once<B: Browsers>(
     // browser that is not the browser's fault, so it stays as it was for the
     // next case, and the case is not run again in a fresh one. A guard that
     // failed may have been left half on the page: that browser closes.
+    // (No-save cases no longer reuse a kept browser, so no guard fails in one.)
     let mut rerun_fresh = was_reused;
     if let Some(before) = before.filter(|_| blocked_before_it_began(&rec) && !go.cancel.load(Ordering::SeqCst)) {
         rerun_fresh = false;

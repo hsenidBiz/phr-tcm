@@ -943,6 +943,8 @@ async fn a_no_save_guard_that_fails_blocks_the_case_without_a_rerun() {
     assert_eq!((fake.opened, fake.closed), (3, 3));
     assert_eq!(fake.sign_ins(), 2, "case 2 never signed in");
     assert!(fake.ended[1].calls_to("Page.navigate").is_empty());
+    // Every browser's account is let go.
+    assert_eq!(lease::holder_of(&env_of(root), "a"), None);
 }
 
 #[tokio::test]

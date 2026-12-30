@@ -100,6 +100,9 @@ pub fn save_accounts_in(
 /// first step, and by the `sign_in` action in the middle of one. An account
 /// anything else holds (`autorun::lease`) is refused at once, with the
 /// sentence that says who has it, and the browser is left as it was.
+/// `case_id` is the case the person signs in for: the browser is guarded for
+/// it before its first page, and a discovery's browser is refused first, as
+/// this guard may lift another.
 #[tauri::command]
 #[specta::specta]
 pub async fn auto_run_sign_in(
@@ -107,6 +110,7 @@ pub async fn auto_run_sign_in(
     organization: String,
     project: String,
     account_key: String,
+    case_id: i32,
     environment: String,
 ) -> Result<crate::autorun::signin::SignInOutcome, String> {
     let root = root(&app)?;
@@ -114,11 +118,17 @@ pub async fn auto_run_sign_in(
     crate::autorun::signin::prepare(&root, &organization, &project, &account_key)?;
     let mut slot = SESSION.lock().await;
     crate::commands::run_environment::refuse_if_moved(&root, &environment)?;
+    // One that has gone is let go rather than refused for.
+    if slot.as_ref().is_some_and(|s| s.discovery.is_some()) {
+        let_go_if_gone(&mut slot).await;
+    }
+    crate::ai_bridge::refuse_while_discovering(&mut slot)?;
     let session = slot.as_mut().ok_or_else(describe_session_error)?;
     // The person signing in here makes the browser theirs.
     session.make_persons().await?;
     session.used_otherwise();
     note_session_use();
+    guard_supervised(session, &root, &organization, &project, case_id, true).await?;
     let (out, closed) = crate::autorun::closed_errors::collecting(crate::autorun::signin::sign_in_leased(
         &mut session.cdp,
         &root,
