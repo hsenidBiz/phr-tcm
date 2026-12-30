@@ -115,10 +115,14 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
-    <div class="head"><span class="title">New Playwright repo: Runner and coverage, step 1</span><span class="status todo">Approved 30 December 2026, being built</span></div>
+    <div class="head"><span class="title">New Playwright repo: Runner and coverage, step 1, for 2.5.4-beta.2</span><span class="status todo">Built, hand checks owed</span></div>
     <ul>
-      <li>The Playwright tab opens the new repo beside the current one: run its tests in a chosen environment, and see which test cases have a test.</li>
-      <li>For the hand checks: run npm install in the PHR-QADEV-AUTOMATION folder and set up at least one environment there.</li>
+      <li>The Playwright tab opens the new repo beside the current one: run its tests in a chosen environment, and see which test cases have a test. Nothing has been run against the new repo&#39;s own tests yet.</li>
+      <li>Before the hand checks: run npm install in the PHR-QADEV-AUTOMATION folder and set up at least one environment there.</li>
+      <li>Hand checks owed in the real app, new repo: list the tests; run one; stop one; a failed sign-in; re-run failures; open a report; Coverage.</li>
+      <li>Then on the current repo: list the tests; run one; stop one; a failed sign-in.</li>
+      <li>Also: press Stop while a run waits behind Coverage&#39;s listing and see that no run starts; see how fast Coverage is with the full record.</li>
+      <li>Known limits: failures from a run started in a terminal are not offered; after a Stop, Re-run failures uses the run before; stopped-run notes are cleared when a different account signs in; settings tests cannot be run here; a listing still going after the window reloads cannot be stopped from the tab.</li>
     </ul>
   </div>
   <div class="item">
@@ -236,6 +240,21 @@
   </div>
 
   <h2>Open follow-ups from built work, yours to pick</h2>
+  <div class="item">
+    <div class="head"><span class="title">New Playwright repo: steps 2 and 3</span><span class="status todo">Later</span></div>
+    <ul>
+      <li><b>Step 2.</b> Export to Playwright and Sync for the new repo, its own design.</li>
+      <li><b>Step 3.</b> Accounts for the new repo, names only (its <code>users.json</code> holds no passwords).</li>
+      <li><b>Later, if wanted.</b> Settings and sign-in tests as picked tests.</li>
+    </ul>
+  </div>
+  <div class="item">
+    <div class="head"><span class="title">Playwright tab: the current repo and the release (found while building the new repo&#39;s step 1)</span><span class="status todo">Your call</span></div>
+    <ul>
+      <li>In the current repo, Stop acts on whatever command is going, the run list is one shared file, and an inherited <code>PLAYWRIGHT_JSON_OUTPUT_FILE</code> is not removed. All three are already handled for the new repo.</li>
+      <li>The release&#39;s rules snapshot still reads only the current repo.</li>
+    </ul>
+  </div>
   <div class="item">
     <div class="head"><span class="title">Kept for the owner to decide (17 November 2026)</span><span class="status todo">Your call</span></div>
     <ul>
