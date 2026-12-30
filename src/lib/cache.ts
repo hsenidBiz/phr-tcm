@@ -47,6 +47,9 @@ const MAX_ENTRIES = 150;
  * their own: one per project the combined walk may read (100), plus headroom. */
 const PLAN_TREES = "plans-suites:";
 const MAX_PLAN_TREES = 120;
+/** The `pw-stopped:` entries (see cacheKeys.pwStopped) are never trimmed:
+ * each holds a clean-up still to be done until the person says Done. */
+const STOPPED = "pw-stopped:";
 
 const DB_NAME = "tcm-v2-cache";
 const STORE = "entries";
@@ -109,7 +112,11 @@ export const cacheKeys = {
   sharedStepTitle: (org: string, id: number) => `shared-step:${org}/${id}`,
   // The steps inside a Shared Steps item, as the runner shows them (shelf: CACHE.outcomes).
   sharedStepSteps: (org: string, id: number) => `shared-step-steps:${org}/${id}`,
-  pwTicks: (clone: string) => `pw-ticks:${clone}`,
+  // `env` is the new repo's environment: its ticks are apart from another's.
+  pwTicks: (clone: string, env?: string) => (env ? `pw-ticks:new:${env}:${clone}` : `pw-ticks:${clone}`),
+  // The new repo's stopped runs still to be cleaned up: kept until dismissed,
+  // so read with no age limit and left out of the trim (`STOPPED`).
+  pwStopped: (clone: string, env: string) => `pw-stopped:${env}:${clone}`,
   // What a person last answered for the fields a Bug requires (shelf: CACHE.picks).
   bugFieldValues: (org: string, project: string) => `bug-fields:${org}/${project}`,
 };
@@ -446,7 +453,7 @@ function prune(): void {
 
 function pruneAll(): void {
   const keys = [...memory.keys()];
-  trimOldest(keys.filter((k) => !k.startsWith(PLAN_TREES)), MAX_ENTRIES);
+  trimOldest(keys.filter((k) => !k.startsWith(PLAN_TREES) && !k.startsWith(STOPPED)), MAX_ENTRIES);
   trimOldest(keys.filter((k) => k.startsWith(PLAN_TREES)), MAX_PLAN_TREES);
 }
 

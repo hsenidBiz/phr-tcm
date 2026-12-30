@@ -5,6 +5,9 @@
  * reports, test accounts, Sync rows in every state, and an Export preview
  * with cases with and without a script. Nothing here touches the disk: a
  * run streams canned output, a change answers with canned CLI lines.
+ * The new repo is sample data too: four environments (one not set up, one
+ * shared, one whose sign-in fails), tests that cannot be run alone, a
+ * confirm, and a clean-up command after Stop.
  *
  * Every name, address and password is made up.
  */
@@ -21,6 +24,9 @@ import {
   type PreviewCase,
   type PwReport,
   type RepoAccount,
+  type RepoEnvironment,
+  type RepoKind,
+  type RepoRun,
   type RepoStructure,
   type RunAction,
   type SyncRow,
@@ -298,15 +304,164 @@ function accountChange(change: AccountChange, apply: boolean) {
   return ok({ applied: true, output: [what, "  Wrote src/users/users.json"], accounts: listed(), list_error: null });
 }
 
+// ---- The new repo ------------------------------------------------------------
+
+let demoNewClone = "C:\\Users\\demo\\source\\PHR-QADEV-AUTOMATION";
+let demoShown: RepoKind = "Current";
+let demoEnv = "";
+
+const ENVIRONMENTS: RepoEnvironment[] = [
+  { name: "qa_demo", state: "Ready", version: "7.4", shared: false },
+  { name: "qa_shared", state: "Ready", version: "7.3", shared: true },
+  { name: "qa_locked", state: "Ready", version: "7.4", shared: false },
+  { name: "qa_spare", state: "NoFile", version: "7.2", shared: false },
+];
+/** Sign-in fails in this one, so no test of it runs. */
+const SIGN_IN_FAILS = "qa_locked";
+
+function newTest(title: string, spec: string, cases: number[], over: Partial<ListedTest> = {}): ListedTest {
+  const file = `specs/sl/admin/${spec}/${spec}.spec.ts`;
+  return {
+    id: JSON.stringify([file, title]),
+    path: ["sl", "admin", spec],
+    spec,
+    file,
+    title,
+    title_path: [title],
+    line: 9,
+    project: "chromium",
+    ado_ids: cases,
+    not_runnable: null,
+    last_result: null,
+    ...over,
+  };
+}
+
+const NEW_TESTS: ListedTest[] = [
+  newTest("adds a shift pattern", "shift-patterns", [6101, 6102]),
+  newTest("refuses a pattern with no days", "shift-patterns", [6103]),
+  newTest("changes the working week for everyone", "shift-patterns", [6104], { not_runnable: "SettingsTest" }),
+  newTest("locks the account after three tries", "lockout", [6201], { not_runnable: "SignInTest" }),
+  newTest("lists this month's holidays", "holiday-calendar", []),
+];
+
+const newReport = (run_id: string, env: string, setup_failed = false, failed = 0): PwReport => ({
+  run_id,
+  env,
+  stats: { passed: setup_failed ? 0 : 2, failed, flaky: 0, skipped: 0, duration_ms: 52000, setup_failed },
+});
+let newReports: PwReport[] = [
+  newReport("20261013T091400Z-4f2a9c", "qa_demo", false, 1),
+  newReport("20261012T160200Z-81bd07", "qa_locked", true),
+];
+/** Environments that have had a run, so the next one asks only for Run all. */
+const startedIn = new Set<string>();
+/** The new repo's runs still going, with the timers that would end them. */
+const newRuns = new Map<number, { repo_run: RepoRun; timers: ReturnType<typeof setTimeout>[] }>();
+/** Each environment's results, of its report that ran tests. */
+const newResults: Record<string, Record<string, ListedTest["last_result"]>> = {
+  qa_demo: { [NEW_TESTS[0].id]: "Passed", [NEW_TESTS[1].id]: "Failed" },
+};
+
+/** An environment's tests with their last results, as its newest report that
+ * ran tests has them. */
+function newTree(env: string): TestTree {
+  const last = newReports.find((r) => r.env === env && !r.stats?.setup_failed);
+  const results = last ? (newResults[env] ?? {}) : {};
+  return {
+    tests: NEW_TESTS.map((t) => ({ ...t, last_result: results[t.id] ?? null })),
+    projects: ["chromium"],
+    last_report: last?.run_id ?? null,
+    load_errors: [],
+  };
+}
+
+/** Why a re-run of failures has nothing to run, as Rust words it. */
+function refusedRerun(env: string): string | null {
+  const last = newReports.find((r) => r.env === env);
+  if (last?.stats?.setup_failed) return "What failed last time was sign-in or another setup step, not a test. Use Run picked instead.";
+  return last?.stats?.failed ? null : "Nothing failed in the last run.";
+}
+
+function newRunOf(env: string, picked: string[], action: RunAction, confirm: boolean) {
+  const refusal = action === "Failed" ? refusedRerun(env) : null;
+  if (refusal) return Promise.resolve({ status: "error" as const, error: refusal });
+  const count = action === "All" ? 3 : action === "Failed" ? 1 : picked.length;
+  const shared = ENVIRONMENTS.find((e) => e.name === env)?.shared ?? false;
+  if (!confirm && (action === "All" || !startedIn.has(env))) {
+    return ok({ kind: "ConfirmRun" as const, env, count, shared, debug: false });
+  }
+  startedIn.add(env);
+  const run = ++nextRun;
+  const repo_run: RepoRun = { run_id: `${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "")}Z-${String(run).padStart(6, "0")}`, env };
+  const fails = env === SIGN_IN_FAILS;
+  const lines = fails ? ["Signing in the accounts", "  x  sign in the accounts", "  1 failed"] : [`Running ${count} tests`, "  ok 1 [chromium] > shift-patterns.spec.ts", "  2 passed (8.4s)"];
+  // Slow enough to be stopped.
+  // A re-run of failures runs what failed, whatever is ticked.
+  const ran =
+    action === "All"
+      ? NEW_TESTS.filter((t) => !t.not_runnable).map((t) => t.id)
+      : action === "Failed"
+        ? Object.keys(newResults[env] ?? {}).filter((id) => newResults[env][id] === "Failed")
+        : picked;
+  newRuns.set(run, { repo_run, timers: [
+    ...lines.map((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line }), 1000 * (i + 1))),
+    setTimeout(() => {
+      newRuns.delete(run);
+      if (!fails) {
+        const now = Object.fromEntries(ran.map((id) => [id, "Passed" as const]));
+        newResults[env] = action === "Failed" ? { ...newResults[env], ...now } : now;
+      }
+      newReports = [newReport(repo_run.run_id, env, fails), ...newReports];
+      void events.pwDone.emit({ run, code: fails ? 1 : 0 });
+    }, 1000 * (lines.length + 3)),
+  ] });
+  return ok({
+    kind: "Started" as const,
+    run,
+    command: "npx playwright test --project=chromium",
+    summary: `${count} selected · ${count} matched`,
+    warnings: [],
+    repo_run,
+  });
+}
+
 /** The Playwright tab's commands, answered from the sample clone. `real`
  * is the live getAppSettings, which keeps every other setting as it is. */
 export function playwrightPatches(real: { getAppSettings: () => Promise<AppSettings> }) {
+  const settings = async (): Promise<AppSettings> => ({
+    ...(await real.getAppSettings()),
+    playwright_clone: demoClone,
+    playwright_new_clone: demoNewClone,
+    playwright_new_env: demoEnv,
+    playwright_shown: demoShown,
+  });
   return {
-    getAppSettings: async () => ({ ...(await real.getAppSettings()), playwright_clone: demoClone }),
+    getAppSettings: async () => settings(),
     setPlaywrightClone: async (path: string) => {
       demoClone = path;
-      return ok({ ...(await real.getAppSettings()), playwright_clone: demoClone });
+      return ok(await settings());
     },
+    choosePlaywrightFolder: async (path: string) => {
+      if (/QADEV/i.test(path)) {
+        demoNewClone = path;
+        demoShown = "New";
+      } else {
+        demoClone = path;
+        demoShown = "Current";
+      }
+      return ok(await settings());
+    },
+    setPlaywrightShown: async (kind: RepoKind) => {
+      demoShown = kind;
+      return ok(await settings());
+    },
+    setPlaywrightNewEnv: async (env: string) => {
+      demoEnv = env;
+      return ok(await settings());
+    },
+    pwNewEnvironments: (_clone: string) => ok(ENVIRONMENTS),
+    pwCleanupCommand: (runId: string, env: string) => ok(`node scripts/setup/cleanup.mjs remove --run ${runId} --apply --env ${env}`),
     pwRepoStructure: (_clone: string) => ok(STRUCTURE),
     // The sample clone's specs, counted from the sample tree.
     pwRepoSpecsStatus: (_clone: string) => {
@@ -338,13 +493,22 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
         .sort((a, b) => a.path.join("/").localeCompare(b.path.join("/")));
       return ok({ from, to, placements_updated: 0 });
     },
-    pwRepoRunning: () => ok(null),
+    pwRepoRunning: () => {
+      const [going] = newRuns;
+      if (!going) return ok(null);
+      const [run, { repo_run }] = going;
+      return ok({ run, label: "npx playwright test", brief: false, kind: "New" as const, repo_run });
+    },
     pwRepoStop: (run: number) => {
+      newRuns.get(run)?.timers.forEach(clearTimeout);
+      newRuns.delete(run);
       void events.pwDone.emit({ run, code: null });
       return ok(null);
     },
-    pwList: (_clone: string, _env: string | null, _refresh: boolean) => ok(TREE),
-    pwRun: (_clone: string, _env: string | null, picked: string[], action: RunAction, _mode: unknown, _confirm: boolean) => {
+    pwList: (_clone: string, env: string | null, _refresh: boolean) =>
+      ok(env === null ? TREE : newTree(env)),
+    pwRun: (_clone: string, env: string | null, picked: string[], action: RunAction, _mode: unknown, confirm: boolean) => {
+      if (env !== null) return newRunOf(env, picked, action, confirm);
       const run = ++nextRun;
       const count = action === "All" ? TESTS.length : action === "Failed" ? 3 : picked.length;
       setTimeout(() => streamRun(run, count), 50);
@@ -357,14 +521,14 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
         repo_run: null,
       });
     },
-    pwPreview: (_clone: string, _env: string | null, picked: string[], _action: RunAction, _mode: unknown) =>
+    pwPreview: (_clone: string, env: string | null, picked: string[], _action: RunAction, _mode: unknown) =>
       ok({
-        run_list: `# ${picked.length} tests\n${TESTS.filter((t) => picked.includes(t.id)).map((t) => `[${t.project}] > ${t.file}:${t.line}`).join("\n")}`,
-        command: "npx playwright test --project=SL",
+        run_list: `# ${picked.length} tests\n${(env === null ? TESTS : NEW_TESTS).filter((t) => picked.includes(t.id)).map((t) => `[${t.project}] > ${t.file}:${t.line}`).join("\n")}`,
+        command: env === null ? "npx playwright test --project=SL" : "npx playwright test --project=chromium",
         expected: picked.length,
         warnings: [],
       }),
-    pwReports: (_clone: string) => ok(reports),
+    pwReports: (clone: string) => ok(clone === demoNewClone ? newReports : reports),
     pwOpenReport: (_clone: string, _runId: string) => ok(null),
     pwUsersList: (_clone: string) => ok(listed()),
     pwUsersRefs: (_clone: string) => ok(accounts.map(({ key, specs, other_refs }): AccountRefs => ({ key, specs, other_refs }))),

@@ -251,6 +251,15 @@ describe("the entry limit", () => {
     expect(cacheRead("k-newer", Infinity)).toBe("y");
   });
 
+  /** A stopped run's clean-up command stays until the person says Done. */
+  test("stopped runs are never dropped by the limit", () => {
+    const key = cacheKeys.pwStopped("C:/repos/new", "qa_blue");
+    plant(key, 1, ["20260101T000000Z-000001"]);
+    for (let i = 0; i < 200; i++) cacheWrite(`other${i}`, i);
+    expect(cacheRead(key, Infinity)).toEqual(["20260101T000000Z-000001"]);
+    expect(cacheStoredKeys().filter((k) => k.startsWith("other"))).toHaveLength(150);
+  });
+
   /** The combined plans walk writes one `plans-suites:` entry per project
    * (up to 100). They count against a cap of their own, so a big
    * organization's walk never pushes out the entries of other screens. */

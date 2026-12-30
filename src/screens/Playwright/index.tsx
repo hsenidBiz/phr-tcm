@@ -1,16 +1,19 @@
-// The Playwright tab: the team's PHR-PLAYWRIGHT-AUTOMATION repo, read from
-// the clone folder Export to Playwright uses. Offered exactly where Auto Test
+// The Playwright tab: the team's Playwright repos. The current one
+// (PHR-PLAYWRIGHT-AUTOMATION) is read from the clone folder Export to
+// Playwright uses; the new one (PHR-QADEV-AUTOMATION) has its own folder and
+// its own screens (./NewRepo), and a switch picks between them. Offered exactly where Auto Test
 // is (lib/extras); Rust refuses its commands everywhere else.
 //
-// A header (the clone folder and its health badges), then four tabs:
+// A header (the clone folder and its health badges), then, for the current
+// repo, four tabs:
 // Overview (what the clone holds), the Runner (./Runner), the test accounts
 // (./Accounts) and Sync (./Sync). Export to Playwright opens here, from Auto
 // Run's menu item (lib/playwrightExport).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useState, type ReactNode } from "react";
-import { commands, type HealthIssue, type RepoStructure } from "../../bindings";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { commands, events, type AppSettings, type HealthIssue, type RepoKind, type RepoStructure } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { IconBrowse, IconRefresh } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
@@ -23,11 +26,18 @@ import Accounts, { ACCOUNTS_KEY } from "./Accounts";
 import ExportEnvironment from "./ExportEnvironment";
 import FeatureTree from "./FeatureTree";
 import HealthLine, { HEALTH_TEXT, WARNING_ONLY } from "./HealthLine";
+import LockWhy from "./LockWhy";
+import NewEnvironment, { ENVS_KEY, useNewEnvironments } from "./NewEnvironment";
+import NewRepo from "./NewRepo";
 import { Hint, STRUCTURE_KEY, Stat, SubTabs, type TabSpec } from "./parts";
 import PlaywrightExportDialog from "./PlaywrightExportDialog";
+import RepoSwitch from "./RepoSwitch";
 import Runner, { REPORTS_KEY, TESTS_KEY } from "./Runner";
 import Sync, { SYNC_KEY } from "./Sync";
 import { useSpecsWatch } from "./useSpecsWatch";
+
+const FOLDER_LOCKED = "A run of the new repo is going. The folder can be changed when it ends.";
+const CHOICE_LOCKED = "The repo and environment can be changed when what is going here has finished.";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -101,7 +111,59 @@ export default function Playwright({ org, project }: { org: string; project: str
   };
 
   const settings = useQuery({ queryKey: ["app-settings"], queryFn: () => commands.getAppSettings() });
-  const clone = settings.data?.playwright_clone ?? "";
+  const currentClone = settings.data?.playwright_clone ?? "";
+  const newClone = settings.data?.playwright_new_clone ?? "";
+  const remembered = settings.data?.playwright_new_env ?? "";
+  /** The switch is offered with a folder of each; with one, that one shows. */
+  const both = currentClone !== "" && newClone !== "";
+  const isNew = both ? settings.data?.playwright_shown === "New" : newClone !== "";
+  /** The current repo's folder while it is the one shown; empty otherwise, so
+   * nothing below reads or watches it from the new repo's screens. */
+  const clone = isNew ? "" : currentClone;
+  const shownClone = isNew ? newClone : currentClone;
+  const envs = useNewEnvironments(isNew ? newClone : "");
+  // A remembered environment the repo no longer has counts as none chosen.
+  const env = envs.data && !envs.data.some((e) => e.name === remembered) ? "" : remembered;
+  /** A run of the new repo is going: its folder stays. */
+  const [newRun, setNewRun] = useState(false);
+  const onNewRun = useCallback((going: boolean) => setNewRun(going), []);
+  /** A run, or a listing that lasts, is going here. */
+  const [lasting, setLasting] = useState(false);
+  const onLasting = useCallback((going: boolean) => setLasting(going), []);
+  /** The run Change was refused for, when no Runner here has seen it. */
+  const [refused, setRefused] = useState<number | null>(null);
+  useEffect(() => {
+    if (refused === null) return;
+    let gone = false;
+    const done = events.pwDone.listen((e) => {
+      if (e.payload.run === refused) setRefused(null);
+    });
+    // It may have ended before anything was listening.
+    void done
+      .then(() => unwrapStr(commands.pwRepoRunning()))
+      .then((now) => {
+        if (!gone && now?.run !== refused) setRefused(null);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+      done.then((un) => un()).catch(() => {});
+    };
+  }, [refused]);
+  const folderWhy = useId();
+  const choiceWhy = useId();
+  /** The repo or environment choice is being saved. */
+  const [saving, setSaving] = useState(false);
+  // The environments are read again each time the new repo becomes the one
+  // shown: its folders may have changed meanwhile.
+  const wasNew = useRef<boolean | null>(null);
+  const loaded = settings.isSuccess;
+  useEffect(() => {
+    if (!loaded) return;
+    if (wasNew.current === false && isNew) void qc.invalidateQueries({ queryKey: [ENVS_KEY] }, { cancelRefetch: false });
+    wasNew.current = isNew;
+  }, [isNew, loaded, qc]);
+  const choiceLocked = (both || isNew) && (runnerBusy || accountsBusy);
   const structure = useQuery({
     queryKey: [STRUCTURE_KEY, clone],
     queryFn: () => unwrapStr(commands.pwRepoStructure(clone)),
@@ -114,10 +176,17 @@ export default function Playwright({ org, project }: { org: string; project: str
   const choose = async () => {
     setBusy(true);
     setError("");
+    setRefused(null);
     try {
+      // Another folder's Runner would take on the run.
+      const going = await unwrapStr(commands.pwRepoRunning());
+      if (going && going.kind === "New" && !going.brief) {
+        setRefused(going.run);
+        return;
+      }
       const picked = await open({ directory: true });
       if (typeof picked !== "string" || !picked) return;
-      const s = await unwrapStr(commands.setPlaywrightClone(picked));
+      const s = await unwrapStr(commands.choosePlaywrightFolder(picked));
       qc.setQueryData(["app-settings"], s);
     } catch (e) {
       setError(message(e));
@@ -125,6 +194,21 @@ export default function Playwright({ org, project }: { org: string; project: str
       setBusy(false);
     }
   };
+
+  /** Saves the repo or environment choice; a refusal changes nothing. */
+  const save = async (command: () => Parameters<typeof unwrapStr<AppSettings>>[0]) => {
+    setSaving(true);
+    setError("");
+    try {
+      qc.setQueryData(["app-settings"], await unwrapStr(command()));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const show = (kind: RepoKind) => void save(() => commands.setPlaywrightShown(kind));
+  const chooseEnv = (name: string) => void save(() => commands.setPlaywrightNewEnv(name));
 
   const closeExport = () => {
     clearPlaywrightExportRequest();
@@ -135,7 +219,8 @@ export default function Playwright({ org, project }: { org: string; project: str
     void qc.invalidateQueries({ queryKey: [TESTS_KEY] });
   };
 
-  const s = structure.data;
+  // A disabled query still hands out what it holds, so ask for the shown repo.
+  const s = clone ? structure.data : undefined;
   const usable = s && !s.health.includes("NotTheRepo");
   // Nothing can run without the clone's node_modules and Node: the health
   // badges say so, and the Runner and Accounts show why instead.
@@ -151,7 +236,7 @@ export default function Playwright({ org, project }: { org: string; project: str
    * listing, Sync) failed; the specs pill (`useSpecsWatch`) says so. The pill
    * runs this too when the spec files change, and only then. */
   const rereadAll = async () => {
-    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY];
+    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY, ENVS_KEY];
     const done = await Promise.allSettled(keys.map((k) => qc.invalidateQueries({ queryKey: [k] }, { throwOnError: true })));
     const bad = done.find((r, i) => r.status === "rejected" && READS_SPECS.has(keys[i]));
     if (bad && bad.status === "rejected") throw bad.reason;
@@ -163,7 +248,8 @@ export default function Playwright({ org, project }: { org: string; project: str
     slotBusy: runnerBusy || accountsBusy,
     process: rereadAll,
   });
-  const refreshAll = () => void specs.reprocess();
+  // The new repo has no specs watch: each read says its own failure.
+  const refreshAll = () => void (isNew ? rereadAll().catch(() => {}) : specs.reprocess());
 
   /** About to open the Runner: its listing starts now. Only when there is
    * none yet: a listing already there, or one that failed (a repo command
@@ -188,7 +274,7 @@ export default function Playwright({ org, project }: { org: string; project: str
   ];
   const panels: Record<Tab, ReactNode> = {
     overview: s && <Overview s={s} clone={clone} shown={tab === "overview"} onCreated={changed} />,
-    runner: runnable ? <Runner key={clone} clone={clone} onBusy={onRunnerBusy} /> : s && <Blocked area="Runner" issues={s.health} />,
+    runner: runnable ? <Runner key={clone} clone={clone} onBusy={onRunnerBusy} onNewRun={onNewRun} onLasting={onLasting} /> : s && <Blocked area="Runner" issues={s.health} />,
     accounts: runnable ? (
       <Accounts key={clone} clone={clone} onChanged={changed} onBusy={onAccountsBusy} />
     ) : (
@@ -207,31 +293,71 @@ export default function Playwright({ org, project }: { org: string; project: str
         <div role="group" aria-label="Playwright repository" className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-1.5">
             <IconBrowse aria-hidden className="size-4 shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate font-mono text-xs text-text" title={clone || undefined}>
-              {settings.isSuccess ? clone || "No folder chosen yet." : "Loading…"}
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-text" title={shownClone || undefined}>
+              {settings.isSuccess ? shownClone || "No folder chosen yet." : "Loading…"}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" disabled={busy || !clone || structure.isFetching || runnerBusy || accountsBusy}
+            <Button size="sm" variant="outline" disabled={busy || !shownClone || structure.isFetching || runnerBusy || accountsBusy}
               aria-label="Refresh everything" title="Read everything in the clone again" onClick={refreshAll}>
               <IconRefresh aria-hidden />
               Refresh
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose()}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || newRun}
+              aria-describedby={newRun ? folderWhy : undefined}
+              onClick={() => void choose()}
+            >
               <IconBrowse aria-hidden />
-              {clone ? "Change" : "Choose"}
+              {shownClone ? "Change" : "Choose"}
             </Button>
           </div>
         </div>
-        <ExportEnvironment />
+        {(both || isNew) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {both && (
+              <RepoSwitch
+                shown={isNew ? "New" : "Current"}
+                disabled={busy || saving || runnerBusy || accountsBusy}
+                describedBy={choiceLocked ? choiceWhy : undefined}
+                onShow={show}
+              />
+            )}
+            {isNew && (
+              <NewEnvironment
+                key={newClone}
+                envs={envs}
+                chosen={env}
+                disabled={busy || saving || runnerBusy}
+                describedBy={runnerBusy ? choiceWhy : undefined}
+                onChoose={chooseEnv}
+              />
+            )}
+          </div>
+        )}
+        {(newRun || refused !== null) && (
+          <LockWhy id={folderWhy} visible={lasting || refused !== null}>
+            {FOLDER_LOCKED}
+          </LockWhy>
+        )}
+        {choiceLocked && (
+          <LockWhy id={choiceWhy} visible={lasting}>
+            {CHOICE_LOCKED}
+          </LockWhy>
+        )}
+        {!isNew && <ExportEnvironment />}
         <div className="flex flex-wrap items-center gap-2">
           {s && <HealthLine issues={s.health} />}
           {structure.isLoading && <Hint>Reading the clone…</Hint>}
-          {settings.isSuccess && !clone && <Hint>Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION repo.</Hint>}
+          {settings.isSuccess && !shownClone && <Hint>Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION repo.</Hint>}
         </div>
         {error && <p className="text-xs text-danger">{error}</p>}
-        {structure.isError && <p className="text-xs text-danger">{structure.error.message}</p>}
+        {clone && structure.isError && <p className="text-xs text-danger">{structure.error.message}</p>}
       </header>
+
+      {isNew && <NewRepo clone={newClone} env={env} locked={saving || busy} onBusy={onRunnerBusy} onNewRun={onNewRun} onLasting={onLasting} />}
 
       {s && !usable && (
         <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-8 text-center">

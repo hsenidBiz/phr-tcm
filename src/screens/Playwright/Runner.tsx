@@ -3,80 +3,98 @@
 // a run whose count disagrees (pw_repo::runner); this screen picks, shows the
 // output as it streams, stops, and lists the reports.
 //
+// The same screen runs either repo (`kind`). The new repo's runs, ticks,
+// results and reports belong to one environment (`env`), and its caller keys
+// this screen by folder and environment, so nothing crosses from one to
+// another.
+//
 // A toolbar of run actions and the browser mode; then the tree and, beside
 // it on a wide window, the output console (its own Stop, following new lines
 // while it is scrolled to the bottom) and the reports.
 //
-// The ticks are remembered per clone (lib/cache, `cacheKeys.pwTicks`).
+// The ticks are remembered per clone, and for the new repo per environment
+// (lib/cache, `cacheKeys.pwTicks`).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { commands, events, type BrowserMode, type RunAction, type RunPreview } from "../../bindings";
+import { commands, type BrowserMode, type RepoKind, type RepoRun, type RunAction, type RunPreview } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
 import {
   IconCancel,
   IconClear,
   IconConfirm,
-  IconOpenInBrowser,
   IconRefresh,
   IconReview,
   IconRun,
   IconSetDefault,
-  IconStop,
 } from "../../lib/actionIcons";
 import { CACHE, cacheKeys, cacheRead, cacheWrite } from "../../lib/cache";
 import { unwrapStr } from "../../lib/ipc";
+import { isRunSlotBusy } from "../../lib/pwSpecs";
+import { addStoppedRun, dismissStoppedRun, removeStoppedRun, useStoppedRuns } from "../../lib/stoppedRuns";
 import { Card, Hint } from "./parts";
+import OutputPanel, { useRunOutput } from "./OutputPanel";
+import Reports, { SETUP_FAILED } from "./Reports";
+import RunConfirm from "./RunConfirm";
 import RunnerTree, { buildBranches } from "./RunnerTree";
+import StoppedNote from "./StoppedNote";
+import { useLasting } from "./useLasting";
+import { useRunWatch } from "./useRunWatch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The query keys of the clone's tests and reports; the folder is part of each. */
 export const TESTS_KEY = "pw-tests";
 export const REPORTS_KEY = "pw-reports";
-/** The most output lines the panel keeps; older ones fall off the top. */
-export const OUTPUT_CAP = 5000;
-/** The most ends of other runs kept, for a run whose start comes back late. */
-export const ENDED_CAP = 20;
-/** After a listing or dry count ends, how often and how many times to look
- * for the run it prepared. */
-const ADOPT_RETRY_MS = 250;
-const ADOPT_TRIES = 8;
+/** How long a listing or a start goes before the header says what it locks. */
+const LASTING_MS = 1000;
+/** A question before a run: the run it is about, in the mode and with the
+ * tests it was asked with. `confirm` is the new repo's own question. */
+type Ask = {
+  action: RunAction;
+  count: number;
+  mode: BrowserMode;
+  picked: string[];
+  confirm?: { shared: boolean; debug: boolean };
+};
 
-/** Runs `f` at the next frame (a timer where there are no frames); the
- * answer cancels it. */
-function nextFrame(f: () => void): () => void {
-  if (typeof requestAnimationFrame === "function") {
-    const id = requestAnimationFrame(f);
-    return () => cancelAnimationFrame(id);
-  }
-  const id = setTimeout(f, 16);
-  return () => clearTimeout(id);
-}
-
-/** `lines` with only the newest OUTPUT_CAP kept. */
-const capped = (lines: string[]) => (lines.length > OUTPUT_CAP ? lines.slice(lines.length - OUTPUT_CAP) : lines);
-
-/** The debug question: the run it is about, in the mode it was asked in. */
-type Ask = { action: RunAction; count: number; mode: BrowserMode };
-
-function readTicks(clone: string): Set<string> {
-  return new Set(cacheRead<string[]>(cacheKeys.pwTicks(clone), CACHE.picks.ttlMs) ?? []);
-}
-
-function stats(s: { passed: number; failed: number; flaky: number; skipped: number } | null) {
-  if (!s) return "";
-  return [`${s.passed} passed`, `${s.failed} failed`, s.flaky ? `${s.flaky} flaky` : "", s.skipped ? `${s.skipped} skipped` : ""]
-    .filter(Boolean)
-    .join(", ");
-}
-
-export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (busy: boolean) => void }) {
+export default function Runner({
+  clone,
+  kind = "Current",
+  env = "",
+  locked = false,
+  onBusy,
+  onNewRun,
+  onLasting,
+}: {
+  clone: string;
+  kind?: RepoKind;
+  /** The new repo's environment; empty until one is chosen. */
+  env?: string;
+  /** The repo or environment is being changed: nothing starts meanwhile. */
+  locked?: boolean;
+  onBusy?: (busy: boolean) => void;
+  /** A run of the new repo is going, this Runner's or not. */
+  onNewRun?: (going: boolean) => void;
+  /** A run, or a listing that lasts, is going: not a preview. */
+  onLasting?: (going: boolean) => void;
+}) {
   const qc = useQueryClient();
+  const isNew = kind === "New";
+  /** What the commands take: `null` for the current repo. */
+  const envArg = isNew ? env : null;
+  const ready = !isNew || env !== "";
+  const testsKey = isNew ? [TESTS_KEY, clone, env] : [TESTS_KEY, clone];
+  const ticksKey = cacheKeys.pwTicks(clone, isNew ? env : undefined);
   const tests = useQuery({
-    queryKey: [TESTS_KEY, clone],
-    queryFn: () => unwrapStr(commands.pwList(clone, null, false)),
+    queryKey: testsKey,
+    queryFn: () => unwrapStr(commands.pwList(clone, envArg, false)),
+    enabled: ready,
+    // Rust keeps the new repo's list and makes it again when its files
+    // change, so asking each time the screen opens is cheap. The current
+    // repo's changes are seen by the specs watch.
+    refetchOnMount: isNew ? "always" : true,
     // A failed listing is a repo command that failed: running it again
     // unasked would only take the run slot again. The list's Refresh is the retry.
     retry: false,
@@ -90,130 +108,76 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     retry: false,
     // A run's end reads them again (`fetchReports`); Refresh does too.
     staleTime: Infinity,
+    // A new-repo run can end while another environment or tab is shown.
+    refetchOnMount: isNew ? "always" : true,
   });
   const fetchReports = () => qc.fetchQuery({ queryKey: [REPORTS_KEY, clone], queryFn: () => unwrapStr(commands.pwReports(clone)), retry: false });
 
-  const [ticked, setTicked] = useState<Set<string>>(() => readTicks(clone));
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(cacheRead<string[]>(ticksKey, CACHE.picks.ttlMs) ?? []));
   const [mode, setMode] = useState<BrowserMode>("Hidden");
   /** A list, preview or start in flight. */
   const [busy, setBusy] = useState(false);
-  /** The run started, until its end. */
-  const [running, setRunning] = useState<number | null>(null);
-  /** A listing or dry count going when this screen opened: not this screen's
-   * to adopt, but it is busy until that ends. */
-  const [waitingOn, setWaitingOn] = useState<number | null>(null);
-  const [output, setOutput] = useState<string[]>([]);
-  /** Lines come in bursts: they wait here and reach the panel once per
-   * frame, so a busy run is one render a frame, not one a line. */
-  const pending = useRef<string[]>([]);
-  const cancelFlush = useRef<(() => void) | null>(null);
-  const addLine = (line: string) => {
-    pending.current = capped([...pending.current, line]);
-    cancelFlush.current ??= nextFrame(() => {
-      cancelFlush.current = null;
-      const lines = pending.current;
-      pending.current = [];
-      setOutput((o) => capped([...o, ...lines]));
-    });
-  };
-  /** Empties the panel, and drops any line still waiting for its frame. */
-  const clearOutput = () => {
-    cancelFlush.current?.();
-    cancelFlush.current = null;
-    pending.current = [];
-    setOutput([]);
-  };
+  const { output, setOutput, addLine, clearOutput } = useRunOutput();
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [preview, setPreview] = useState<RunPreview | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  /** The output panel, and whether it follows new lines (it does until the
-   * person scrolls up from the bottom). */
-  const logRef = useRef<HTMLPreElement>(null);
-  const follow = useRef(true);
+  /** A run is being started (not a list or a preview). */
+  const [starting, setStarting] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  /** The new repo's stopped runs here, whose clean-up may still be to do. */
+  const stopped = useStoppedRuns(clone, env);
+  // A stopped run leaves no report: one listed means the Stop came too late.
   useEffect(() => {
-    const el = logRef.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [output]);
-
-  // What the event listeners read: the latest values, not the first render's.
-  // `ended` holds the end of a run whose start has not come back yet: a run
-  // that fails at once can end before `pw_run` answers.
-  const live = useRef({
-    busy,
-    running,
-    waitingOn,
-    reportsBefore: new Set<string>(),
-    ended: new Map<number, number | null>(),
-  });
-  live.current.busy = busy;
-  live.current.running = running;
-  live.current.waitingOn = waitingOn;
-
-  /** Keep only ends newer than `run` (and at most ENDED_CAP of them). */
-  const prune = (run: number) => {
-    const ended = live.current.ended;
-    for (const id of [...ended.keys()]) if (id <= run) ended.delete(id);
-    while (ended.size > ENDED_CAP) ended.delete(ended.keys().next().value as number);
-  };
-
-  /** This run is this screen's now. */
-  const adoptRun = (run: number) => {
-    prune(run);
-    live.current.running = run;
-    setRunning(run);
-  };
-
-  /**
-   * Take on the repo command going now, if it is a test run. A listing or dry
-   * count (brief) is waited out instead, and looked at again when it ends:
-   * the run it was preparing starts right after. `tries` re-asks a moment
-   * later while nothing is going yet.
-   */
-  const adopt = useRef(async (_tries: number) => {});
-  adopt.current = async (tries) => {
-    try {
-      const now = await unwrapStr(commands.pwRepoRunning());
-      const l = live.current;
-      if (l.busy || l.running !== null) return;
-      if (!now) {
-        if (tries > 0) setTimeout(() => void adopt.current(tries - 1), ADOPT_RETRY_MS);
-        return;
-      }
-      if (!now.label.startsWith("npx playwright") || l.ended.has(now.run)) return;
-      if (now.brief) {
-        l.waitingOn = now.run;
-        setWaitingOn(now.run);
-        return;
-      }
-      l.reportsBefore = new Set((await fetchReports()).map((r) => r.run_id));
-      if (l.busy || l.running !== null || l.ended.has(now.run)) return;
-      adoptRun(now.run);
-    } catch {
-      // Nothing to adopt.
-    }
-  };
-
+    for (const id of stopped) if (reports.data?.some((r) => r.run_id === id)) removeStoppedRun(clone, env, id);
+  }, [stopped, reports.data, clone, env]);
+  /** The button that opened the new repo's question, for focus to go back to. */
+  const opener = useRef<HTMLElement | null>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (ask || !refocus.current) return;
+    refocus.current = false;
+    opener.current?.focus();
+  }, [ask]);
+  /** Counts actions, so a slow end does not speak over a newer one. */
+  const action_ = useRef(0);
+  /** This environment's reports; all of them for the current repo. */
+  const mine = <T extends { env: string | null }>(all: T[]) => (isNew ? all.filter((r) => r.env === env) : all);
   /** The run ended: say how, show the results, and open its report. */
-  const finish = useRef((_code: number | null) => {});
-  finish.current = (code) => {
-    setRunning(null);
-    live.current.running = null;
+  const finish = (code: number | null, before: Set<string>, repoRun: RepoRun | null) => {
+    const at = action_.current;
+    // Stop records it when accepted; this is for an end with no code of its own.
+    if (repoRun && code === null) addStoppedRun(clone, env, repoRun.run_id);
     setNote(code === null ? "The run was stopped." : code === 0 ? "The run passed." : `The run ended with failures (exit ${code}).`);
-    const before = live.current.reportsBefore;
     void (async () => {
       void qc.invalidateQueries({ queryKey: [TESTS_KEY, clone] });
       try {
         const now = await fetchReports();
-        // Only a report this run made: one that was not listed before it.
-        const fresh = now.find((r) => !before.has(r.run_id));
+        // Only a report this run made: the one of its id, or one that was
+        // not listed before it.
+        const fresh = repoRun ? now.find((r) => r.run_id === repoRun.run_id) : mine(now).find((r) => !before.has(r.run_id));
+        if (fresh?.stats?.setup_failed && action_.current === at) setNote(SETUP_FAILED);
         if (fresh) await unwrapStr(commands.pwOpenReport(clone, fresh.run_id));
       } catch (err) {
         setError(message(err));
       }
     })();
   };
+  const { running, waiting, foreign, repoRun, started, setReportsBefore } = useRunWatch({
+    kind,
+    env,
+    busy,
+    addLine,
+    fetchReports,
+    onEnd: finish,
+    onOtherEnd: () => {
+      // A list refused while that run held the slot is asked for again.
+      if (tests.isError) void tests.refetch();
+      // Its row appears under its environment without being asked for.
+      if (isNew) void reports.refetch();
+    },
+  });
 
   // Stable, so the tree (memo) renders again only when the ticks or the
   // tests change, never for a line of output.
@@ -225,65 +189,44 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           if (on) next.add(id);
           else next.delete(id);
         }
-        cacheWrite(cacheKeys.pwTicks(clone), [...next]);
+        cacheWrite(ticksKey, [...next]);
         return next;
       });
     },
-    [clone],
+    [ticksKey],
   );
 
   const list = useMemo(() => tests.data?.tests ?? [], [tests.data]);
   const loadErrors = tests.data?.load_errors ?? [];
   const branches = useMemo(() => buildBranches(list), [list]);
-  const known = useMemo(() => new Set(list.map((t) => t.id)), [list]);
+  const runnable = useMemo(() => list.filter((t) => !t.not_runnable).map((t) => t.id), [list]);
+  const known = useMemo(() => new Set(runnable), [runnable]);
   const picked = [...ticked].filter((id) => known.has(id));
-  const active = busy || running !== null || waitingOn !== null;
-  // The screen around says so while a command of this Runner is going.
+  const going = busy || running !== null || waiting !== null;
+  const active = going || foreign !== null || locked || !ready;
+  /** What Stop may end: this Runner's, or a listing that may be its own. */
+  const stoppable = busy || running !== null || (waiting !== null && waiting.mine !== "no");
+  // The screen around says so while a command of this Runner is going. Not
+  // for another's: the person has to be able to switch to it.
+  const own = busy || running !== null || waiting?.mine === "yes";
   useEffect(() => {
-    onBusy?.(active);
-  }, [onBusy, active]);
+    onBusy?.(own);
+  }, [onBusy, own]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
-
+  const newRun = foreign?.kind === "New" || (isNew && (running !== null || starting));
   useEffect(() => {
-    const output = events.pwOutput.listen((e) => {
-      // Once the run's id is known, only its lines. Before that (the listing
-      // and the dry count, whose ids are not exposed) only while this
-      // screen is itself starting something.
-      const { busy, running, waitingOn } = live.current;
-      const ours = running !== null ? e.payload.run === running : e.payload.run === waitingOn || busy;
-      if (!ours) return;
-      addLine(e.payload.line);
-    });
-    let gone = false;
-    const done = events.pwDone.listen((e) => {
-      const { run, code } = e.payload;
-      if (run === live.current.running) finish.current(code);
-      else if (run === live.current.waitingOn) {
-        // The listing or dry count ended: the run it prepared, if any, is
-        // about to start. Look again, for a moment.
-        live.current.waitingOn = null;
-        setWaitingOn(null);
-        if (!gone) void adopt.current(ADOPT_TRIES);
-      } else {
-        live.current.ended.set(run, code);
-        prune(live.current.running ?? 0);
-      }
-    });
-    // A run started before this screen was (the tab was left and come back
-    // to) is still this Runner's: Stop works, the actions wait, and its
-    // output and end arrive here.
-    void adopt.current(0);
-    return () => {
-      gone = true;
-      cancelFlush.current?.();
-      cancelFlush.current = null;
-      for (const un of [output, done]) un.then((f) => f()).catch(() => {});
-    };
-    // Mount only: `live` and `finish` carry the current values.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    onNewRun?.(newRun);
+  }, [onNewRun, newRun]);
+  useEffect(() => () => onNewRun?.(false), [onNewRun]);
+  const slow = useLasting(!previewing && (busy || waiting?.mine === "yes"), LASTING_MS);
+  const lasting = running !== null || foreign !== null || slow;
+  useEffect(() => {
+    onLasting?.(lasting);
+  }, [onLasting, lasting]);
+  useEffect(() => () => onLasting?.(false), [onLasting]);
 
   const begin = () => {
+    action_.current += 1;
     setBusy(true);
     setError("");
     setNote("");
@@ -296,7 +239,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     begin();
     clearOutput();
     try {
-      qc.setQueryData([TESTS_KEY, clone], await unwrapStr(commands.pwList(clone, null, true)));
+      qc.setQueryData(testsKey, await unwrapStr(commands.pwList(clone, envArg, true)));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -304,52 +247,65 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     }
   };
 
-  const run = async (action: RunAction, confirm = false, as: BrowserMode = mode) => {
+  const run = async (action: RunAction, confirm = false, as: BrowserMode = mode, ids: string[] = picked) => {
+    // Before anything disables it: a disabled button loses focus.
+    if (!confirm) opener.current = document.activeElement as HTMLElement | null;
     begin();
+    setStarting(true);
     clearOutput();
     try {
       // What was listed before the run, so its end opens only its own report.
       const before = reports.data ?? (await fetchReports());
-      live.current.reportsBefore = new Set(before.map((r) => r.run_id));
-      const r = await unwrapStr(commands.pwRun(clone, null, picked, action, as, confirm));
+      setReportsBefore(new Set(mine(before).map((r) => r.run_id)));
+      const r = await unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm));
       if (r.kind === "ConfirmDebug") {
-        setAsk({ action, count: r.count, mode: as });
+        setAsk({ action, count: r.count, mode: as, picked: ids });
         return;
       }
-      // The new repo's own question; this screen runs the current repo only.
-      if (r.kind === "ConfirmRun") return;
+      if (r.kind === "ConfirmRun") {
+        if (r.env === env) setAsk({ action, count: r.count, mode: as, picked: ids, confirm: { shared: r.shared, debug: r.debug } });
+        return;
+      }
       setWarnings(r.warnings);
-      setOutput((o) => [`$ ${r.command}`, r.summary, ...o]);
-      const ended = live.current.ended;
-      if (ended.has(r.run)) {
-        const code = ended.get(r.run) ?? null;
-        prune(r.run);
-        finish.current(code);
-      } else adoptRun(r.run);
+      setOutput((o) => [...(isNew ? [`Environment: ${env}`] : []), `$ ${r.command}`, r.summary, ...o]);
+      started(r.run, r.repo_run);
     } catch (e) {
       setError(message(e));
     } finally {
+      setStarting(false);
       setBusy(false);
     }
   };
 
   const showPreview = async (action: RunAction) => {
     begin();
+    setPreviewing(true);
     try {
-      const p = await unwrapStr(commands.pwPreview(clone, null, picked, action, mode));
+      const p = await unwrapStr(commands.pwPreview(clone, envArg, picked, action, mode));
       setPreview(p);
       setWarnings(p.warnings);
     } catch (e) {
       setError(message(e));
     } finally {
+      setPreviewing(false);
       setBusy(false);
     }
   };
 
   const stop = async () => {
     try {
-      const now = running ?? waitingOn ?? (await unwrapStr(commands.pwRepoRunning()))?.run ?? null;
-      if (now !== null) await unwrapStr(commands.pwRepoStop(now));
+      let now = running ?? waiting?.run ?? null;
+      let named = running !== null ? repoRun() : null;
+      if (running === null) {
+        // Its start may not have answered yet: the slot names it.
+        const slot = await unwrapStr(commands.pwRepoRunning());
+        now ??= slot?.run ?? null;
+        if (slot && slot.run === now) named = slot.repo_run;
+      }
+      if (now === null) return;
+      await unwrapStr(commands.pwRepoStop(now));
+      // Recorded once the Stop is accepted, so leaving now loses nothing.
+      if (isNew && named && named.env === env) addStoppedRun(clone, env, named.run_id);
     } catch (e) {
       setError(message(e));
     }
@@ -364,13 +320,20 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     }
   };
 
-  const working = running !== null || waitingOn !== null || busy;
-  const status = running !== null ? "Running…" : working ? "Working…" : note;
+  const working = going;
+  /** A listing that is not this screen's, named rather than "Working…". */
+  const elsewhere =
+    busy || !waiting || waiting.mine === "yes"
+      ? ""
+      : waiting.mine === "no"
+        ? "The other repo's tests are being listed."
+        : "Tests are being listed elsewhere.";
+  const status = running !== null ? "Running…" : working ? elsewhere || "Working…" : note;
   const statusTone = working
     ? "text-accent"
     : running === null && note === "The run passed."
       ? "text-success"
-      : note.startsWith("The run ended with failures")
+      : note === SETUP_FAILED || note.startsWith("The run ended with failures")
         ? "text-danger"
         : "text-muted";
 
@@ -384,7 +347,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           <IconRun aria-hidden />
           {`Run picked (${picked.length})`}
         </Button>
-        <Button size="sm" variant="outline" disabled={active || list.length === 0} onClick={() => void run("All")}>
+        <Button size="sm" variant="outline" disabled={active || runnable.length === 0} onClick={() => void run("All")}>
           <IconRun aria-hidden />
           Run all
         </Button>
@@ -411,12 +374,25 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
         </Select>
       </div>
 
-      {ask && (
+      {ask?.confirm && (
+        <RunConfirm
+          env={env}
+          count={ask.count}
+          shared={ask.confirm.shared}
+          debug={ask.confirm.debug}
+          onRun={() => void run(ask.action, true, ask.mode, ask.picked)}
+          onCancel={() => {
+            refocus.current = true;
+            setAsk(null);
+          }}
+        />
+      )}
+      {ask && !ask.confirm && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2" role="alert">
           <span className="min-w-0 flex-1 text-sm text-text">
             {`Debug pauses at the start of every test, and this runs ${ask.count}. Run them all in debug mode?`}
           </span>
-          <Button size="sm" onClick={() => void run(ask.action, true, ask.mode)}>
+          <Button size="sm" onClick={() => void run(ask.action, true, ask.mode, ask.picked)}>
             <IconConfirm aria-hidden />
             Run in debug
           </Button>
@@ -426,7 +402,19 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           </Button>
         </div>
       )}
-      {error && <p className="whitespace-pre-wrap text-xs text-danger">{error}</p>}
+      {foreign && (
+        <p role="status" className="text-xs text-warning">
+          {foreign.why}
+        </p>
+      )}
+      {isNew && stopped.length > 0 && (
+        <StoppedNote runs={stopped} env={env} onDone={(id) => dismissStoppedRun(clone, env, id)} />
+      )}
+      {error && (
+        <p role="alert" className="whitespace-pre-wrap text-xs text-danger">
+          {error}
+        </p>
+      )}
       {warnings.map((w) => (
         <p key={w} className="text-xs text-warning">
           {w}
@@ -443,7 +431,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           }
           actions={
             <div className="flex items-center gap-1">
-              <Button size="sm" variant="ghost" disabled={list.length === 0} onClick={() => tick(list.map((t) => t.id), true)}>
+              <Button size="sm" variant="ghost" disabled={runnable.length === 0} onClick={() => tick(runnable, true)}>
                 <IconSetDefault aria-hidden />
                 Tick all
               </Button>
@@ -467,7 +455,11 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           bodyClassName="max-h-[34rem] overflow-auto p-2 min-[1400px]:max-h-none min-[1400px]:min-h-0 min-[1400px]:flex-1"
         >
           {tests.isLoading && <Hint className="p-2">Listing the tests…</Hint>}
-          {tests.isError && <p className="whitespace-pre-wrap p-2 text-xs text-danger">{tests.error.message}</p>}
+          {!ready && <Hint className="p-2">Choose an environment above to list its tests.</Hint>}
+          {/* A list asked for while a run holds the slot keeps the one shown. */}
+          {tests.isError && !(isNew && tests.data && isRunSlotBusy(tests.error.message)) && (
+            <p className="whitespace-pre-wrap p-2 text-xs text-danger">{tests.error.message}</p>
+          )}
           {tests.isSuccess && loadErrors.length > 0 && (
             // Playwright lists no test at all when one file cannot load, so
             // "no tests" would send the person looking in the wrong place.
@@ -483,7 +475,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
             </div>
           )}
           {tests.isSuccess && list.length === 0 && loadErrors.length === 0 && (
-            <Hint className="p-2">No tests under suites yet.</Hint>
+            <Hint className="p-2">{isNew ? "No tests listed for this environment." : "No tests under suites yet."}</Hint>
           )}
           {branches.length > 0 && <RunnerTree branches={branches} ticked={ticked} onTick={tick} />}
         </Card>
@@ -491,65 +483,20 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
         <div className="flex min-w-0 flex-col gap-3 min-[1400px]:min-h-0">
           {preview && (
             <Card title="Preview" aria-label="Preview" className="shrink-0" bodyClassName="space-y-1 p-3">
-              <Hint>{`Would run ${preview.expected}:`}</Hint>
+              <Hint>
+                {isNew
+                  ? `Would run ${preview.expected} in ${env}. For information: the run list it names is made when the run starts.`
+                  : `Would run ${preview.expected}:`}
+              </Hint>
               <pre className="overflow-x-auto rounded-md bg-surface-2 p-2 font-mono text-xs text-text">
                 {`${preview.run_list ?? ""}${preview.run_list ? "\n" : ""}${preview.command}`}
               </pre>
             </Card>
           )}
 
-          <Card
-            title="Output"
-            className="min-[1400px]:flex min-[1400px]:min-h-0 min-[1400px]:flex-1 min-[1400px]:flex-col"
-            bodyClassName="min-[1400px]:flex min-[1400px]:min-h-0 min-[1400px]:flex-1 min-[1400px]:flex-col"
-            actions={
-              <>
-                {status && <span className={`text-xs ${statusTone}`}>{status}</span>}
-                <Button size="sm" variant="outline" disabled={!active} onClick={() => void stop()}>
-                  <IconStop aria-hidden />
-                  Stop
-                </Button>
-              </>
-            }
-          >
-            <pre
-              ref={logRef}
-              role="log"
-              aria-label="Run output"
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-              }}
-              className="h-72 overflow-auto bg-bg p-3 font-mono text-xs leading-relaxed text-text min-[1400px]:h-auto min-[1400px]:min-h-40 min-[1400px]:flex-1"
-            >
-              {output.length > 0 ? (
-                output.join("\n")
-              ) : (
-                <span className="text-faint">{active ? "Starting…" : "No run yet. Output appears here as a run goes."}</span>
-              )}
-            </pre>
-          </Card>
+          <OutputPanel output={output} status={status} statusTone={statusTone} active={stoppable} onStop={() => void stop()} />
 
-          <Card title="Reports" aria-label="Reports" className="shrink-0" bodyClassName="max-h-64 overflow-auto">
-            {reports.isError && <p className="p-3 text-xs text-danger">{reports.error.message}</p>}
-            {reports.data && reports.data.length === 0 && <Hint className="p-3">No report yet. Run something first.</Hint>}
-            <ul className="divide-y divide-border">
-              {(reports.data ?? []).map((r) => (
-                <li key={r.run_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
-                  <span className="font-mono text-xs text-text">{r.run_id.replace("T", " ").replace(/-(\d\d)-(\d\d)$/, ":$1:$2")}</span>
-                  <span
-                    className={`min-w-0 flex-1 text-xs ${r.stats?.failed ? "text-danger" : r.stats ? "text-success" : "text-muted"}`}
-                  >
-                    {stats(r.stats)}
-                  </span>
-                  <Button size="sm" variant="ghost" aria-label={`Open the report of ${r.run_id}`} onClick={() => void open(r.run_id)}>
-                    <IconOpenInBrowser aria-hidden />
-                    Open
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </Card>
+          <Reports error={reports.isError ? reports.error.message : ""} reports={ready && reports.data ? mine(reports.data) : undefined} onOpen={(id) => void open(id)} />
         </div>
       </div>
     </section>
