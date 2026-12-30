@@ -334,8 +334,12 @@ updated every time a heal or refactor discovers or promotes something new.
   any assertion right after it runs against the wrong page. Use
   `AppShell.goHome()` (which *is* the wrapped `page.reload()`) or
   `AppShell.revisit(...)` deliberately instead of a bare reload.
-- Only new div-mounted modules are in scope. Legacy `#ifrmPage` modules
-  (Employee Information) are excluded — no `frameLocator` machinery.
+- Legacy `#ifrmPage` modules are in scope since 2026-12-04, starting with
+  Payroll. Their `src/navigation.json` entry carries
+  `"moduleFrame": "ifrmPage"`, so the auto-navigation fixture waits for the
+  frame instead of `main#phr-content` (which they never render). Every
+  locator past the sidebar chain is built from the frame inside the page
+  object. See `docs/iframe-locators.md`. Employee Information stays excluded.
 - Content root is `main#phr-content`; the page has two nested `<main>`
   elements, so `getByRole('main')` alone is a strict-mode violation.
 - Four `[role="dialog"]` nodes are pre-rendered and hidden — always filter to
@@ -405,7 +409,7 @@ them are inferable from reading the code:
 
 **The navigation map — `src/navigation.json`.** One JSON object,
 `entries["<module>/<feature>"] -> { side, menu, moduleNav?, menuModuleId?,
-verifiedOn, capturedBy }`, validated informally against `src/navigation.schema.json`.
+moduleFrame?, verifiedOn, capturedBy }`, validated informally against `src/navigation.schema.json`.
 `side` is `self` or `admin`; `menu` is the ordered list of visible sidebar
 labels to click, top-level first. `moduleNav` is **optional** and holds one
 further in-page click *after* the sidebar chain lands on a module's home
