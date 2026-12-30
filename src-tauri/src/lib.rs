@@ -504,6 +504,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             pw_repo::pw_repo_rename_folder_check,
             pw_repo::pw_repo_rename_folder,
             pw_repo::pw_repo_stop,
+            pw_repo::pw_stop_ask,
             pw_repo::pw_repo_running,
             pw_repo::pw_list,
             pw_repo::pw_run,

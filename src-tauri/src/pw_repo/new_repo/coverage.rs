@@ -12,6 +12,7 @@
 use super::listing;
 use super::running::Starter;
 use super::environments;
+use crate::pw_repo::ask::Ask;
 use crate::pw_repo::process::Sink;
 use crate::pw_repo::runner::{ListedTest, TestTree};
 use serde::Serialize;
@@ -336,12 +337,12 @@ fn unrecorded(untracked: Vec<(i32, CaseTest)>, recorded: &BTreeMap<i32, Recorded
 /// record alone and nothing started. With one, its listing too, and the list
 /// of every release only when a recorded test is not in it. `refresh` makes
 /// both again.
-pub fn read(clone: &Path, env: Option<&str>, refresh: bool, show: &Sink, launch: Starter) -> Result<Coverage, String> {
+pub fn read(clone: &Path, env: Option<&str>, refresh: bool, ask: Option<&Ask>, show: &Sink, launch: Starter) -> Result<Coverage, String> {
     let Record { cases, untracked, skipped } = record(clone)?;
     let here_tree = match env.filter(|e| !e.is_empty()) {
         Some(env) => {
             environments::ready(clone, env)?;
-            Some((env, loaded(listing::list(clone, env, refresh, show, launch)?)?))
+            Some((env, loaded(listing::list(clone, env, refresh, ask, show, launch)?)?))
         }
         None => None,
     };
@@ -356,7 +357,7 @@ pub fn read(clone: &Path, env: Option<&str>, refresh: bool, show: &Sink, launch:
                 // one the record names no test for.
                 || cases.iter().any(|(id, c)| c.status != CaseStatus::NotAutomated && !lists.here.contains_key(id))
             {
-                every_tree = loaded(listing::list_every_release(clone, env, show, launch)?)?;
+                every_tree = loaded(listing::list_every_release(clone, env, ask, show, launch)?)?;
                 lists.every = by_case(&every_tree);
             }
             Some(lists)

@@ -1928,7 +1928,7 @@ export const commands = {
 	 *  too, its listing's output to the panel like any other. `refresh` makes
 	 *  the environment's listings again.
 	 */
-	pwNewCoverage: (clone: string, env: string | null, refresh: boolean) => typedError<Coverage, string>(__TAURI_INVOKE("pw_new_coverage", { clone, env, refresh })),
+	pwNewCoverage: (clone: string, env: string | null, refresh: boolean, ask: string | null) => typedError<Coverage, string>(__TAURI_INVOKE("pw_new_coverage", { clone, env, refresh, ask })),
 	/**
 	 *  The command that removes what a stopped run left behind, for the person to
 	 *  copy. Refused for anything but a run id and an environment's name: both
@@ -2000,6 +2000,13 @@ export const commands = {
 	pwRepoRenameFolder: (clone: string, from: string, to: string, confirmed: boolean) => typedError<RenameDone, string>(__TAURI_INVOKE("pw_repo_rename_folder", { clone, from, to, confirmed })),
 	/**  End run `run` and every process it started. A run already over is fine. */
 	pwRepoStop: (run: number) => typedError<null, string>(__TAURI_INVOKE("pw_repo_stop", { run })),
+	/**
+	 *  Stops the ask `ask` of the new repo wherever it is, and nothing else; a
+	 *  stopped ask starts nothing afterwards. `false` when no such ask is going:
+	 *  one sent this instant may not have arrived, so the webview asks again
+	 *  while it still waits for its answer.
+	 */
+	pwStopAsk: (ask: string) => typedError<boolean, string>(__TAURI_INVOKE("pw_stop_ask", { ask })),
 	/**  The repo command going now, if any. */
 	pwRepoRunning: () => typedError<{
 	run: number,
@@ -2014,6 +2021,11 @@ export const commands = {
 	env: string | null,
 	/**  The new repo's run this is, for a window that opens while it goes. */
 	repo_run: RepoRun | null,
+	/**
+	 *  The id the webview gave the press or query this is for; `None` for the
+	 *  current repo's.
+	 */
+	ask: string | null,
 } | null, string>(__TAURI_INVOKE("pw_repo_running")),
 	/**
 	 *  The clone's tests as a tree, from `npx playwright test --list`. The
@@ -2021,7 +2033,7 @@ export const commands = {
 	 *  are read again either way. `env` is the new repo's environment, and `None`
 	 *  for the current repo (so too in `pw_run` and `pw_preview`).
 	 */
-	pwList: (clone: string, env: string | null, refresh: boolean) => typedError<TestTree, string>(__TAURI_INVOKE("pw_list", { clone, env, refresh })),
+	pwList: (clone: string, env: string | null, refresh: boolean, ask: string | null) => typedError<TestTree, string>(__TAURI_INVOKE("pw_list", { clone, env, refresh, ask })),
 	/**
 	 *  Runs the picked tests, every test, or last time's failures, the way
 	 *  `npm run qa` does: the run list, the dry count, then the run. A count that
@@ -2029,9 +2041,9 @@ export const commands = {
 	 *  answers `ConfirmDebug` until `confirm` is true. The new repo answers
 	 *  `ConfirmRun` instead (`new_repo::running::run`).
 	 */
-	pwRun: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode, confirm: boolean) => typedError<RunStart, string>(__TAURI_INVOKE("pw_run", { clone, env, picked, action, mode, confirm })),
+	pwRun: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode, confirm: boolean, ask: string | null) => typedError<RunStart, string>(__TAURI_INVOKE("pw_run", { clone, env, picked, action, mode, confirm, ask })),
 	/**  The run list and the command a run would use, without running it. */
-	pwPreview: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode) => typedError<RunPreview, string>(__TAURI_INVOKE("pw_preview", { clone, env, picked, action, mode })),
+	pwPreview: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode, ask: string | null) => typedError<RunPreview, string>(__TAURI_INVOKE("pw_preview", { clone, env, picked, action, mode, ask })),
 	/**
 	 *  The clone's archived reports, newest first: the clone's own for the
 	 *  current repo, the ones the app keeps for the new one.
@@ -8211,6 +8223,12 @@ export type PwExportEnv = {
 export type PwOutput = {
 	run: number,
 	line: string,
+	/**
+	 *  The ask and environment of the new repo's command; `None` for the
+	 *  current repo's.
+	 */
+	ask: string | null,
+	env: string | null,
 };
 
 /**
@@ -8251,6 +8269,11 @@ export type PwRunning = {
 	env: string | null,
 	/**  The new repo's run this is, for a window that opens while it goes. */
 	repo_run: RepoRun | null,
+	/**
+	 *  The id the webview gave the press or query this is for; `None` for the
+	 *  current repo's.
+	 */
+	ask: string | null,
 };
 
 /**  What reading a feature's questions page found. */

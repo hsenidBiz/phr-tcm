@@ -3,6 +3,7 @@
 //! (`commands::pw_repo` hands those here).
 
 use crate::app_settings::AppSettings;
+use crate::pw_repo::ask::Ask;
 use crate::pw_repo::kind::{self, RepoKind};
 use crate::pw_repo::new_repo::coverage::{self, Coverage};
 use crate::pw_repo::new_repo::environments::{self, RepoEnvironment};
@@ -81,16 +82,23 @@ pub fn pw_new_overview(clone: String) -> Result<NewRepoOverview, String> {
 /// the environment's listings again.
 #[tauri::command]
 #[specta::specta]
-pub async fn pw_new_coverage(app: tauri::AppHandle, clone: String, env: Option<String>, refresh: bool) -> Result<Coverage, String> {
+pub async fn pw_new_coverage(
+    app: tauri::AppHandle,
+    clone: String,
+    env: Option<String>,
+    refresh: bool,
+    ask: Option<String>,
+) -> Result<Coverage, String> {
     let _t = crate::pw_repo::timed("pw_new_coverage");
     let root = chosen_new(&clone)?;
-    let show = super::pw_repo::emitter(app);
+    let show = super::pw_repo::emitter_for(app, ask.clone(), env.clone());
+    let ask = ask.map(|id| Ask::begin(&id));
     tauri::async_runtime::spawn_blocking(move || {
         let start = |args: &[String], extra| {
             let env = env.as_deref().unwrap_or_default();
             Launch::new_repo(&root, env, args, extra, process::resolve_here).map(|l| l.waiting(process::SLOT_WAIT))
         };
-        coverage::read(&root, env.as_deref(), refresh, &show, &start)
+        coverage::read(&root, env.as_deref(), refresh, ask.as_ref(), &show, &start)
     })
     .await
     .map_err(|_| runner::LIST_UNREADABLE.to_string())?
@@ -128,8 +136,8 @@ async fn blocking<T: Send + 'static>(
     .map_err(|_| process::COULD_NOT_START.to_string())?
 }
 
-pub(super) async fn list(clone: PathBuf, env: Option<String>, refresh: bool, show: Sink) -> Result<TestTree, String> {
-    blocking(clone, env, true, move |clone, env, start| listing::list(clone, env, refresh, &show, start)).await
+pub(super) async fn list(clone: PathBuf, env: Option<String>, refresh: bool, ask: Option<Ask>, show: Sink) -> Result<TestTree, String> {
+    blocking(clone, env, true, move |clone, env, start| listing::list(clone, env, refresh, ask.as_ref(), &show, start)).await
 }
 
 pub(super) async fn run(
@@ -139,9 +147,13 @@ pub(super) async fn run(
     action: RunAction,
     mode: BrowserMode,
     confirm: bool,
+    ask: Option<Ask>,
     show: Sink,
 ) -> Result<RunStart, String> {
-    blocking(clone, env, false, move |clone, env, start| running::run(clone, env, &picked, action, mode, confirm, &show, start)).await
+    blocking(clone, env, false, move |clone, env, start| {
+        running::run(clone, env, &picked, action, mode, confirm, ask.as_ref(), &show, start)
+    })
+    .await
 }
 
 pub(super) async fn preview(
@@ -150,7 +162,11 @@ pub(super) async fn preview(
     picked: Vec<String>,
     action: RunAction,
     mode: BrowserMode,
+    ask: Option<Ask>,
     show: Sink,
 ) -> Result<RunPreview, String> {
-    blocking(clone, env, false, move |clone, env, start| running::preview(clone, env, &picked, action, mode, &show, start)).await
+    blocking(clone, env, false, move |clone, env, start| {
+        running::preview(clone, env, &picked, action, mode, ask.as_ref(), &show, start)
+    })
+    .await
 }

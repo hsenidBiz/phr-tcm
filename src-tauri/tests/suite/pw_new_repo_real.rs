@@ -187,7 +187,7 @@ fn a_real_playwright_runs_the_picks_and_their_stages() {
         };
 
         // The list.
-        let listed = listing::list(&repo, "qa_alpha", false, &show, &launch).unwrap();
+        let listed = listing::list(&repo, "qa_alpha", false, None, &show, &launch).unwrap();
         let by = |title: &str| listed.tests.iter().find(|t| t.title == title).unwrap().clone();
         for t in &listed.tests {
             println!("listed: {} | {} | {:?} | {:?}", t.file, t.title_path.join(" > "), t.ado_ids, t.not_runnable);
@@ -200,7 +200,7 @@ fn a_real_playwright_runs_the_picks_and_their_stages() {
 
         let run = |picked: &[String], action| {
             println!("--- {action:?}, {} ticked", picked.len());
-            let started = running::run(&repo, "qa_alpha", picked, action, BrowserMode::Hidden, true, &show, &launch)?;
+            let started = running::run(&repo, "qa_alpha", picked, action, BrowserMode::Hidden, true, None, &show, &launch)?;
             let RunStart::Started { run, command, summary, repo_run, .. } = started else { panic!("{started:?}") };
             println!("  $ {command}\n  {summary}");
             wait_for(&rx, run);
@@ -226,7 +226,7 @@ fn a_real_playwright_runs_the_picks_and_their_stages() {
         let (_, stats) = run(&two, RunAction::Picked).unwrap();
         assert_eq!(took(), ["setup", "capabilities", "pool", "passes", "fails", "cleanup"]);
         assert_eq!(numbers(&stats), (1, 1, 0, false));
-        let again = listing::list(&repo, "qa_alpha", false, &show, &launch).unwrap();
+        let again = listing::list(&repo, "qa_alpha", false, None, &show, &launch).unwrap();
         let result = |tests: &[ListedTest], title: &str| tests.iter().find(|t| t.title == title).unwrap().last_result;
         assert_eq!(result(&again.tests, "a thing passes"), Some(LastResult::Passed));
         assert_eq!(result(&again.tests, "a thing fails"), Some(LastResult::Failed));
@@ -257,7 +257,7 @@ fn a_real_playwright_runs_the_picks_and_their_stages() {
         assert_eq!(numbers(&stats), (0, 0, 1, true));
         assert_eq!(took(), ["setup", "cleanup"], "the teardown still runs");
         assert_eq!(run(&[], RunAction::Failed).unwrap_err(), running::SETUP_FAILED_LAST);
-        let after = listing::list(&repo, "qa_alpha", false, &show, &launch).unwrap();
+        let after = listing::list(&repo, "qa_alpha", false, None, &show, &launch).unwrap();
         assert_eq!(result(&after.tests, "a thing passes"), Some(LastResult::Passed), "a failed sign-in hides nothing");
 
         assert_eq!(files(&repo), before, "nothing but Playwright's results folder was written");

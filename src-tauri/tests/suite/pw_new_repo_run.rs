@@ -256,7 +256,7 @@ fn the_listing_names_no_project_and_is_kept_per_environment() {
     let beta = Fake::new(r, "qa_beta", &list, &list);
     let (show, _rx) = collect();
     let ask = |fake: &Fake, refresh: bool| {
-        listing::list(r, &fake.env, refresh, &show, &|a, e| fake.launch(a, e)).unwrap();
+        listing::list(r, &fake.env, refresh, None, &show, &|a, e| fake.launch(a, e)).unwrap();
         fake.listings()
     };
     assert_eq!(ask(&alpha, false), 1);
@@ -499,7 +499,7 @@ fn run_with(clone: &Path, env: &str, picked: &[String], action: RunAction, mode:
     with_stages.push(entry("stages/auth.setup.ts", "signs in", &["setup"], "s-1"));
     let fake = Fake::new(clone, env, &listing_json(&made_up()), &listing_json(&with_stages));
     let (show, rx) = collect();
-    let asked = running::run(clone, env, picked, action, mode, confirm, &show, &|a, e| fake.launch(a, e));
+    let asked = running::run(clone, env, picked, action, mode, confirm, None, &show, &|a, e| fake.launch(a, e));
     Ran { asked, fake, rx }
 }
 
@@ -610,7 +610,7 @@ fn a_run_that_cannot_start_leaves_no_note_and_stays_unconfirmed() {
     fake.broken_run = true;
     let (show, _rx) = collect();
     let one = [id_of(ALPHA, "makes a widget")];
-    let asked = running::run(r, "qa_alpha", &one, RunAction::Picked, BrowserMode::Hidden, true, &show, &|a, e| fake.launch(a, e));
+    let asked = running::run(r, "qa_alpha", &one, RunAction::Picked, BrowserMode::Hidden, true, None, &show, &|a, e| fake.launch(a, e));
     assert_eq!(asked, Err(v2_lib::pw_repo::process::COULD_NOT_START.to_string()));
     assert_eq!(fake.runs().len(), 1, "the dry count passed and the start was tried");
     assert_eq!(fs::read_dir(reports::folder(r).unwrap()).unwrap().count(), 0, "no note and no run list are left");
@@ -672,8 +672,8 @@ fn list_preview_and_reports_write_nothing_in_the_repo() {
     let list = listing_json(&made_up());
     let fake = Fake::new(r, "qa_alpha", &list, &list);
     let (show, _rx) = collect();
-    listing::list(r, "qa_alpha", false, &show, &|a, e| fake.launch(a, e)).unwrap();
-    let p = running::preview(r, "qa_alpha", &[], RunAction::All, BrowserMode::Hidden, &show, &|a, e| fake.launch(a, e)).unwrap();
+    listing::list(r, "qa_alpha", false, None, &show, &|a, e| fake.launch(a, e)).unwrap();
+    let p = running::preview(r, "qa_alpha", &[], RunAction::All, BrowserMode::Hidden, None, &show, &|a, e| fake.launch(a, e)).unwrap();
     assert_eq!(p.expected, 3);
     assert!(p.command.starts_with("npx playwright test --project=chromium "), "{}", p.command);
     assert!(p.run_list.unwrap().contains("[chromium] > "));

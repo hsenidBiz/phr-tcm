@@ -5,6 +5,8 @@
 //! `structure` reads what is in the clone and whether it can be used. It
 //! only reads: nothing there writes in the clone or starts a process.
 //!
+//! `ask` is one press of the webview, so it can be stopped wherever it is.
+//!
 //! `process` runs a repo command (`npx playwright …` or `npm run users …`)
 //! in a Windows job of its own, one at a time, streaming its output.
 //!
@@ -38,6 +40,7 @@
 //! Offered while the Playwright module is on (`modules::on`): with it off
 //! every command of the tab, and Export to Playwright, is refused.
 
+pub mod ask;
 pub mod handoff;
 pub mod kind;
 pub mod layout;

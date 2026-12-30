@@ -11,6 +11,7 @@
 use super::pw_new_repo;
 use crate::pw_repo::kind::{self, RepoKind};
 use crate::pw_repo::new_repo::reports;
+use crate::pw_repo::ask::Ask;
 use crate::pw_repo::process::{self, Launch, RepoRun, RunEvent};
 use crate::pw_repo::runner::{self, BrowserMode, PwReport, RunAction, RunPreview, RunStart, TestTree};
 use crate::pw_export::export::{self, ExportResult};
@@ -26,9 +27,15 @@ use tauri_specta::Event;
 
 /// A sink that emits a run's events to the webview as `PwOutput` / `PwDone`.
 pub(super) fn emitter(app: tauri::AppHandle) -> process::Sink {
+    emitter_for(app, None, None)
+}
+
+/// `emitter`, naming on each line the ask and environment of the new repo's
+/// command it is from.
+pub(super) fn emitter_for(app: tauri::AppHandle, ask: Option<String>, env: Option<String>) -> process::Sink {
     Arc::new(move |event| match event {
         RunEvent::Output { run, line } => {
-            let _ = crate::events::PwOutput { run, line }.emit(&app);
+            let _ = crate::events::PwOutput { run, line, ask: ask.clone(), env: env.clone() }.emit(&app);
         }
         RunEvent::Done { run, code } => {
             let _ = crate::events::PwDone { run, code }.emit(&app);
@@ -180,6 +187,9 @@ pub struct PwRunning {
     pub env: Option<String>,
     /// The new repo's run this is, for a window that opens while it goes.
     pub repo_run: Option<RepoRun>,
+    /// The id the webview gave the press or query this is for; `None` for the
+    /// current repo's.
+    pub ask: Option<String>,
 }
 
 /// End run `run` and every process it started. A run already over is fine.
@@ -191,13 +201,25 @@ pub fn pw_repo_stop(run: u32) -> Result<(), String> {
     process::stop(run)
 }
 
+/// Stops the ask `ask` of the new repo wherever it is, and nothing else; a
+/// stopped ask starts nothing afterwards. `false` when no such ask is going:
+/// one sent this instant may not have arrived, so the webview asks again
+/// while it still waits for its answer.
+#[tauri::command]
+#[specta::specta]
+pub fn pw_stop_ask(ask: String) -> Result<bool, String> {
+    let _t = crate::pw_repo::timed("pw_stop_ask");
+    crate::pw_repo::ensure_offered(crate::modules::on(crate::modules::Module::Playwright))?;
+    Ok(crate::pw_repo::ask::stop(&ask))
+}
+
 /// The repo command going now, if any.
 #[tauri::command]
 #[specta::specta]
 pub fn pw_repo_running() -> Result<Option<PwRunning>, String> {
     let _t = crate::pw_repo::timed("pw_repo_running");
     crate::pw_repo::ensure_offered(crate::modules::on(crate::modules::Module::Playwright))?;
-    Ok(process::running_details().map(|r| PwRunning { run: r.run, label: r.label, brief: r.brief, kind: r.kind, env: r.env, repo_run: r.repo_run }))
+    Ok(process::running_details().map(|r| PwRunning { run: r.run, label: r.label, brief: r.brief, kind: r.kind, env: r.env, repo_run: r.repo_run, ask: r.ask }))
 }
 
 /// The clone's tests as a tree, from `npx playwright test --list`. The
@@ -206,12 +228,23 @@ pub fn pw_repo_running() -> Result<Option<PwRunning>, String> {
 /// for the current repo (so too in `pw_run` and `pw_preview`).
 #[tauri::command]
 #[specta::specta]
-pub async fn pw_list(app: tauri::AppHandle, clone: String, env: Option<String>, refresh: bool) -> Result<TestTree, String> {
+pub async fn pw_list(
+    app: tauri::AppHandle,
+    clone: String,
+    env: Option<String>,
+    refresh: bool,
+    ask: Option<String>,
+) -> Result<TestTree, String> {
     let _t = crate::pw_repo::timed("pw_list");
-    let show = emitter(app);
     match chosen(&clone)? {
-        (_, RepoKind::Current) => blocking(clone, true, move |clone, start| runner::list(clone, refresh, &show, start)).await,
-        (path, RepoKind::New) => pw_new_repo::list(path, env, refresh, show).await,
+        (_, RepoKind::Current) => {
+            let show = emitter(app);
+            blocking(clone, true, move |clone, start| runner::list(clone, refresh, &show, start)).await
+        }
+        (path, RepoKind::New) => {
+            let show = emitter_for(app, ask.clone(), env.clone());
+            pw_new_repo::list(path, env, refresh, ask.map(|id| Ask::begin(&id)), show).await
+        }
     }
 }
 
@@ -230,14 +263,18 @@ pub async fn pw_run(
     action: RunAction,
     mode: BrowserMode,
     confirm: bool,
+    ask: Option<String>,
 ) -> Result<RunStart, String> {
     let _t = crate::pw_repo::timed("pw_run");
-    let show = emitter(app);
     match chosen(&clone)? {
         (_, RepoKind::Current) => {
+            let show = emitter(app);
             blocking(clone, false, move |clone, start| runner::run(clone, &picked, action, mode, confirm, &show, start)).await
         }
-        (path, RepoKind::New) => pw_new_repo::run(path, env, picked, action, mode, confirm, show).await,
+        (path, RepoKind::New) => {
+            let show = emitter_for(app, ask.clone(), env.clone());
+            pw_new_repo::run(path, env, picked, action, mode, confirm, ask.map(|id| Ask::begin(&id)), show).await
+        }
     }
 }
 
@@ -251,14 +288,18 @@ pub async fn pw_preview(
     picked: Vec<String>,
     action: RunAction,
     mode: BrowserMode,
+    ask: Option<String>,
 ) -> Result<RunPreview, String> {
     let _t = crate::pw_repo::timed("pw_preview");
-    let show = emitter(app);
     match chosen(&clone)? {
         (_, RepoKind::Current) => {
+            let show = emitter(app);
             blocking(clone, false, move |clone, start| runner::preview(clone, &picked, action, mode, &show, start)).await
         }
-        (path, RepoKind::New) => pw_new_repo::preview(path, env, picked, action, mode, show).await,
+        (path, RepoKind::New) => {
+            let show = emitter_for(app, ask.clone(), env.clone());
+            pw_new_repo::preview(path, env, picked, action, mode, ask.map(|id| Ask::begin(&id)), show).await
+        }
     }
 }
 

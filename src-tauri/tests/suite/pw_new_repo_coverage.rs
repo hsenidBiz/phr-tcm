@@ -99,7 +99,7 @@ impl Fake {
 
     fn read_as(&self, refresh: bool) -> Result<Coverage, String> {
         let (show, _rx) = collect();
-        coverage::read(&self.clone, Some(&self.env), refresh, &show, &|a, e| self.launch(a, e))
+        coverage::read(&self.clone, Some(&self.env), refresh, None, &show, &|a, e| self.launch(a, e))
     }
 
     /// What one of the two listings answers from now on.
@@ -111,7 +111,7 @@ impl Fake {
 /// The record alone: any start is a failure of the test.
 fn record_of(clone: &Path) -> Result<Coverage, String> {
     let (show, _rx) = collect();
-    coverage::read(clone, None, false, &show, &|_, _| panic!("nothing is started without an environment"))
+    coverage::read(clone, None, false, None, &show, &|_, _| panic!("nothing is started without an environment"))
 }
 
 fn case_of<'a>(cases: &'a [CoverageCase], id: i32) -> &'a CoverageCase {
@@ -145,7 +145,7 @@ fn the_record_alone_is_read_with_nothing_started() {
     assert!(!c.listed);
     assert_eq!(c.skipped, 0);
     let (show, _rx) = collect();
-    let empty = coverage::read(d.path(), Some(""), true, &show, &|_, _| panic!("an empty name is no environment"));
+    let empty = coverage::read(d.path(), Some(""), true, None, &show, &|_, _| panic!("an empty name is no environment"));
     assert_eq!(empty, Ok(c.clone()));
     assert_eq!(ids(&c.cases), [9, 20, 30, 100], "by number");
     let done = case_of(&c.cases, 100);
@@ -547,7 +547,7 @@ fn a_refresh_makes_both_listings_of_that_environment_again() {
     assert_eq!((alpha.starts(), starts_of_every(&alpha)), (4, 2));
     // The Runner's Refresh forgets the listing of every release too.
     let (show, _rx) = collect();
-    listing::list(r, "qa_alpha", true, &show, &|a, e| alpha.launch(a, e)).unwrap();
+    listing::list(r, "qa_alpha", true, None, &show, &|a, e| alpha.launch(a, e)).unwrap();
     assert_eq!(alpha.starts(), 5);
     alpha.read().unwrap();
     assert_eq!((alpha.starts(), starts_of_every(&alpha)), (6, 3));
@@ -573,7 +573,7 @@ fn stopped_at(fake: &Fake, hang: usize) -> Result<Coverage, String> {
         process::stop(run).unwrap();
     });
     let started = std::cell::Cell::new(0);
-    let answer = coverage::read(&fake.clone, Some(&fake.env), false, &show, &|args, extra| {
+    let answer = coverage::read(&fake.clone, Some(&fake.env), false, None, &show, &|args, extra| {
         let n = started.replace(started.get() + 1);
         if n != hang {
             return fake.launch(args, extra);

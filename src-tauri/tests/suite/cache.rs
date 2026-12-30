@@ -365,6 +365,8 @@ const NOT_CACHES: &[(&str, &str, &str)] = &[
     ("autorun/closed_errors.rs", "HERE", "a tally for the case being run, held by its task and gone with it; nothing fetched, so nothing to go stale"),
     ("mcp_relay.rs", "SESSIONS", "process coordination: what each connector session has been told (role notes), dropped after 20 idle minutes; nothing fetched, so nothing to go stale"),
     ("mcp/coerce.rs", "TOOL_PROPS","this build's own tool schema, derived once from code: nothing fetched, so nothing to go stale"),
+    ("pw_repo/ask.rs", "LIVE", "live handles: the asks a command or a run still holds, removed when the last holder lets go; nothing fetched, so nothing to go stale"),
+    ("pw_repo/new_repo/flight.rs", "ALL", "process coordination: who is making which listing right now, gone when the last one waiting leaves; the list itself is kept in crate::cache"),
 ];
 
 /// Every static in `text` whose type holds a `HashMap` or `BTreeMap`,

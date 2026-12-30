@@ -437,6 +437,10 @@ pub struct SkillPageChanged {
 pub struct PwOutput {
     pub run: u32,
     pub line: String,
+    /// The ask and environment of the new repo's command; `None` for the
+    /// current repo's.
+    pub ask: Option<String>,
+    pub env: Option<String>,
 }
 
 /// A Playwright tab repo command ended, after its last `PwOutput`. `code`

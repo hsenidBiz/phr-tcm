@@ -14,6 +14,7 @@
 
 use super::listing::{self, PROJECT, SPECS};
 use super::{environments, reports};
+use crate::pw_repo::ask::Ask;
 use crate::pw_repo::process::{self, Launch, RepoRun, Sink};
 use crate::pw_repo::runner::{
     self, BrowserMode, ListedTest, Planned, RunAction, RunOptions, RunPreview, RunStart, Target, TestTree, NOTHING_FAILED, NOTHING_PICKED,
@@ -174,10 +175,11 @@ fn planned(
     picked: &[String],
     action: RunAction,
     mode: BrowserMode,
+    ask: Option<&Ask>,
     show: &Sink,
     launch: Starter,
 ) -> Result<(Planned, PathBuf), String> {
-    let tree = listing::list(clone, env, false, show, launch)?;
+    let tree = listing::list(clone, env, false, ask, show, launch)?;
     let list_path = reports::run_list_path(clone, id)?;
     let p = plan(clone, env, &tree, picked, action, mode, &list_path.to_string_lossy())?;
     Ok((p, list_path))
@@ -190,10 +192,12 @@ pub fn preview(
     picked: &[String],
     action: RunAction,
     mode: BrowserMode,
+    ask: Option<&Ask>,
     show: &Sink,
     launch: Starter,
 ) -> Result<RunPreview, String> {
-    let (p, _) = planned(clone, env, &new_run_id(chrono::Utc::now()), picked, action, mode, show, launch)?;
+    let (p, _) = planned(clone, env, &new_run_id(chrono::Utc::now()), picked, action, mode, ask, show, launch)?;
+    Ask::check(ask)?;
     Ok(RunPreview {
         run_list: p.run_list,
         command: runner::describe_command(&p.args),
@@ -221,14 +225,19 @@ pub fn run(
     action: RunAction,
     mode: BrowserMode,
     confirm: bool,
+    ask: Option<&Ask>,
     show: &Sink,
     launch: Starter,
 ) -> Result<RunStart, String> {
     let _preparing = runner::preparing()?;
+    // Every command of this run is its ask's: the dry count and the run too.
+    let theirs = |args: &[String], extra| launch(args, extra).map(|l| l.for_ask(ask));
+    let launch: Starter = &theirs;
     let shared = environments::ready(clone, env)?.shared;
     let repo_run = RepoRun { run_id: new_run_id(chrono::Utc::now()), env: env.to_string() };
     let id = &repo_run.run_id;
-    let (p, list_path) = planned(clone, env, id, picked, action, mode, show, launch)?;
+    let (p, list_path) = planned(clone, env, id, picked, action, mode, ask, show, launch)?;
+    Ask::check(ask)?;
     let folder = reports::folder(clone)?;
     let started_in = (folder.to_string_lossy().to_string(), env.to_string());
     let first = !confirmed().as_ref().is_some_and(|c| c.contains(&started_in));

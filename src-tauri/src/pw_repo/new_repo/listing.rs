@@ -7,8 +7,9 @@
 //! here. The setup stages, the clean-up and the other browsers are left out.
 
 use super::running::Starter;
-use super::{environments, reports};
+use super::{environments, flight, reports};
 use crate::cache::{self, keys};
+use crate::pw_repo::ask::Ask;
 use crate::pw_repo::process::Sink;
 use crate::pw_repo::runner::{self, ListedTest, NotRunnable, Spec, TestTree};
 use serde_json::Value;
@@ -137,21 +138,21 @@ fn print_with(clone: &Path, profile: Option<PathBuf>) -> String {
 /// one. Kept as the current repo's is (`runner::list`), one per environment.
 /// A `refresh` forgets the environment's listing of every release too, so it
 /// is made again when coverage next needs it.
-pub fn list(clone: &Path, env: &str, refresh: bool, show: &Sink, launch: Starter) -> Result<TestTree, String> {
+pub fn list(clone: &Path, env: &str, refresh: bool, ask: Option<&Ask>, show: &Sink, launch: Starter) -> Result<TestTree, String> {
     let at = clone.to_string_lossy();
     if refresh {
         cache::forget(&keys::pw_new_list_all(&at, env));
     }
-    listed(clone, env, &keys::pw_new_list(&at, env), refresh, Keep::Always, vec![], show, launch)
+    listed(clone, env, &keys::pw_new_list(&at, env), refresh, Keep::Always, vec![], ask, show, launch)
 }
 
 /// Environment `env`'s tests of every release, the ones it leaves out
 /// included: for coverage. Kept under a key of its own, and only when every
 /// test loaded: nothing but a Refresh would remake a broken one.
-pub fn list_every_release(clone: &Path, env: &str, show: &Sink, launch: Starter) -> Result<TestTree, String> {
+pub fn list_every_release(clone: &Path, env: &str, ask: Option<&Ask>, show: &Sink, launch: Starter) -> Result<TestTree, String> {
     let key = keys::pw_new_list_all(&clone.to_string_lossy(), env);
     let extra = vec![("RELEASE".to_string(), OsString::from("all"))];
-    listed(clone, env, &key, false, Keep::OnlyWhole, extra, show, launch)
+    listed(clone, env, &key, false, Keep::OnlyWhole, extra, ask, show, launch)
 }
 
 /// Which new listings are kept.
@@ -170,22 +171,24 @@ fn listed(
     refresh: bool,
     keep: Keep,
     extra: Vec<(String, OsString)>,
+    ask: Option<&Ask>,
     show: &Sink,
     launch: Starter,
 ) -> Result<TestTree, String> {
     environments::ready(clone, env)?;
     let print = runner::fingerprint_hash(&fingerprint(clone, env));
-    let raw = match if refresh { None } else { runner::kept_for(key, &[&print]) } {
+    let kept = || if refresh { None } else { runner::kept_for(key, &[&print]) };
+    let raw = match kept() {
         Some(v) => v,
-        None => {
-            let start = |args: &[String]| launch(args, extra.clone());
+        None => flight::one_at_a_time(&format!("{key}\n{print}"), ask, show, kept, |show| {
+            let start = |args: &[String]| launch(args, extra.clone()).map(|l| l.for_ask(ask));
             let full = runner::parse_list_stdout(&runner::capture(&runner::list_args(&[]), show, &start)?)?;
-            if keep == Keep::OnlyWhole && !runner::load_errors(clone, &full).is_empty() {
+            Ok(if keep == Keep::OnlyWhole && !runner::load_errors(clone, &full).is_empty() {
                 Arc::new(full)
             } else {
-                runner::keep_listing(key, print, &full)
-            }
-        }
+                runner::keep_listing(key, print.clone(), &full)
+            })
+        })?,
     };
     Ok(build(clone, env, &raw))
 }

@@ -52,6 +52,7 @@ use super::new_repo::environments;
 use serde::Serialize;
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
+use crate::pw_repo::ask::Ask;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -80,6 +81,8 @@ pub struct Running {
     /// The environment of a new-repo command; `None` for the current repo's.
     pub env: Option<String>,
     pub repo_run: Option<RepoRun>,
+    /// The id of the ask the command is for (the new repo).
+    pub ask: Option<String>,
 }
 
 /// Variables of the person's own shell that would change what the new repo
@@ -296,6 +299,8 @@ pub struct Launch {
     /// The new repo's environment; `None` for the current repo.
     new_env: Option<String>,
     repo_run: Option<RepoRun>,
+    /// The press or query this command is for.
+    ask: Option<Ask>,
 }
 
 impl Launch {
@@ -358,6 +363,7 @@ impl Launch {
             env: vec![],
             new_env: None,
             repo_run: None,
+            ask: None,
         })
     }
 
@@ -409,6 +415,7 @@ impl Launch {
             env: vars,
             new_env: Some(env.to_string()),
             repo_run: None,
+            ask: None,
         })
     }
 
@@ -418,6 +425,13 @@ impl Launch {
         let env = self.new_env.clone().ok_or_else(|| NOT_A_NEW_REPO_RUN.to_string())?;
         self.repo_run = Some(RepoRun { run_id, env });
         Ok(self)
+    }
+
+    /// The same command as part of `ask`: not started once that is stopped,
+    /// and ended by stopping it.
+    pub fn for_ask(mut self, ask: Option<&Ask>) -> Launch {
+        self.ask = ask.cloned();
+        self
     }
 
     /// Any program, for the tests of the job and the output: never reached
@@ -435,6 +449,7 @@ impl Launch {
             env: vec![],
             new_env: None,
             repo_run: None,
+            ask: None,
         }
     }
 
@@ -652,6 +667,7 @@ struct Current {
     kind: RepoKind,
     env: Option<String>,
     repo_run: Option<RepoRun>,
+    ask: Option<Ask>,
     state: Mutex<RunState>,
     /// `None` for a `Hold`, which has no process.
     #[cfg(windows)]
@@ -723,6 +739,7 @@ pub fn running_details() -> Option<Running> {
         kind: c.kind,
         env: c.env.clone(),
         repo_run: c.repo_run.clone(),
+        ask: c.ask.as_ref().map(|a| a.id().to_string()),
     })
 }
 
@@ -763,6 +780,7 @@ pub fn hold(label: &str) -> Result<Hold, String> {
         kind: RepoKind::Current,
         env: None,
         repo_run: None,
+        ask: None,
         state: Mutex::new(RunState::default()),
         #[cfg(windows)]
         job: None,
@@ -788,6 +806,7 @@ pub fn start_split(launch: Launch, out: Sink, err: Sink) -> Result<RunId, String
     // Behind a short command, a start that asked to wait polls until it
     // ends or the wait is over; behind a real run it is refused at once.
     while let Some(c) = current.as_ref() {
+        Ask::check(launch.ask.as_ref())?;
         if !(c.brief && asked.elapsed() < launch.wait) {
             return Err(busy_sentence(&c.label));
         }
@@ -795,6 +814,9 @@ pub fn start_split(launch: Launch, out: Sink, err: Sink) -> Result<RunId, String
         std::thread::sleep(Duration::from_millis(100));
         current = slot();
     }
+    // Read with the slot held, which is kept until the run is in it: a stop
+    // either is seen here or finds the run (`end_ask`).
+    Ask::check(launch.ask.as_ref())?;
     if let Some(dir) = &launch.npm_logs {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -872,6 +894,7 @@ pub fn start_split(launch: Launch, out: Sink, err: Sink) -> Result<RunId, String
         kind: if launch.new_env.is_some() { RepoKind::New } else { RepoKind::Current },
         env: launch.new_env.clone(),
         repo_run: launch.repo_run.clone(),
+        ask: launch.ask.clone(),
         state: Mutex::new(RunState::default()),
         #[cfg(windows)]
         job: Some(job),
@@ -942,6 +965,15 @@ pub fn stop(run: RunId) -> Result<(), String> {
         c.end();
     }
     Ok(())
+}
+
+/// End the run of `ask`, if the slot holds one.
+pub(crate) fn end_ask(ask: &Ask) {
+    let current = slot().as_ref().cloned();
+    if let Some(c) = current.filter(|c| c.ask.as_ref().is_some_and(|a| a.is(ask))) {
+        crate::applog::info(format!("pw-repo: run {} stop asked", c.id));
+        c.end();
+    }
 }
 
 /// End whatever run is going, as the app exits. Returns whether one was.
