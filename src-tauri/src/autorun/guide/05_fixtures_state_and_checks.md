@@ -7,7 +7,8 @@ A shared draft: a step's value may hold `{{fixture.<id>.<output>}}`. When
 the case starts it is replaced with that fixture's current output, the one
 its newest successful run gave. Every case that names it uses the same
 draft. A fixture that never ran is built by the first case that needs it, once
-per run, on a test environment, never for a case that must not save. A run
+per run, on a test environment, for a case that must not save too (`no_save`
+is about what the case does, not the data it starts with). A run
 builds it only when what it creates carries the test prefix and every creating
 step is listed in its `creates`; otherwise the case is Blocked until a person
 runs it from API Templates, Fixtures. An unknown fixture or output is refused

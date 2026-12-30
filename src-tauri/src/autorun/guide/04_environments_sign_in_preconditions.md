@@ -219,7 +219,8 @@ Mark such a script:
     { "case_id": 501, "title": "...", "no_save": true, "steps": [ ... ] }
 
 Set `"no_save": true` on any script that works on a shared draft and must
-not change it. While it runs, the app stops every save the page tries to
+not change it. Data the case needs may still be built before it starts, on a
+test environment. While it runs, the app stops every save the page tries to
 send before it leaves the browser. A save is a POST, PUT, PATCH or DELETE
 whose address path (the query is ignored, and case does not matter)
 contains one of the built-in save words - save, update, delete, submit,
@@ -366,7 +367,10 @@ run: a browser of its own signs in as the setup's account (the case's own
 when the setup names none), runs the setup's actions, and the find rule is
 asked again. What it builds is on the Clean up list, and the case says what
 was built. Nothing is built on an environment not marked as a test
-environment, or for a case that must not save (`no_save`). A record that is
+environment. A case marked `no_save` has its data built the same way, before
+it starts, in a browser of its own: `no_save` is about what the case does.
+Nothing is built from a browser that is already held to no saves, such as a
+discovery's. A record that is
 not there and is not built makes the case Blocked, not failed halfway:
 
     the case needs the AUTOTEST rating scale (setup "Rating scale"), which is not there - run_setup Rating scale builds it; it is built only on an environment marked as a test environment

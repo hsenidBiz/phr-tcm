@@ -303,6 +303,25 @@ impl Driver for Either {
             Either::Case(d) => d.set_deadline(deadline),
         }
     }
+    // The case's page is a `ScriptedDriver`, whose guard is real to it.
+    async fn guard_saves(&mut self, patterns: &[String]) -> Result<(), CdpError> {
+        match self {
+            Either::Setup(d) => d.guard_saves(patterns).await,
+            Either::Case(d) => d.guard_saves(patterns).await,
+        }
+    }
+    fn is_guarding_saves(&self) -> bool {
+        match self {
+            Either::Setup(d) => d.is_guarding_saves(),
+            Either::Case(d) => d.is_guarding_saves(),
+        }
+    }
+    fn take_save_blocked(&mut self) -> Option<String> {
+        match self {
+            Either::Setup(d) => d.take_save_blocked(),
+            Either::Case(d) => d.take_save_blocked(),
+        }
+    }
 }
 
 /// A setup's browser, then the case's, and again for a retry; records
@@ -1563,13 +1582,13 @@ async fn a_build_nobody_may_make_says_todays_sentence_and_opens_nothing() {
 
     let got = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::No("not here"), &NO_STOP).await;
     assert_eq!(got.map(|p| p.script), todays);
-    let mut no_save = shared_script(1);
-    no_save.no_save = true;
-    let got = start_case(&mut b, &r, &no_save, &memory, MayBuild::Yes, &NO_STOP).await;
-    assert_eq!(got.map(|p| p.script), todays);
     set_test_environment(r.root.path(), false);
     let got = start_case(&mut b, &r, &shared_script(1), &memory, MayBuild::Yes, &NO_STOP).await;
     assert_eq!(got.map(|p| p.script), todays);
+    let mut no_save = shared_script(1);
+    no_save.no_save = true;
+    let got = start_case(&mut b, &r, &no_save, &memory, MayBuild::Yes, &NO_STOP).await;
+    assert_eq!(got.map(|p| p.script), todays, "not a test environment");
     set_test_environment(r.root.path(), true);
     let got = start_with(&mut b, &r, &shared_script(1), &CaseData::none(), &NO_STOP, &mut nothing_to_make_way).await;
     assert_eq!(got.map(|p| p.script), todays, "a caller with no run data builds nothing");
@@ -2244,4 +2263,35 @@ async fn a_shared_build_that_cannot_list_what_it_made_says_so() {
     .await
     .expect("the case still starts");
     assert_eq!(got.not_listed, vec!["Fixture shared".to_string()]);
+}
+
+/// A case that must not save has its shared fixture built too, in the
+/// build's own browser; the case's own save is still stopped.
+#[tokio::test]
+async fn a_case_that_must_not_save_has_its_shared_fixture_built_and_is_still_stopped_from_saving() {
+    let _slot = crate::serial::api_template_run();
+    let _act = crate::serial::activity_log();
+    let mut r = build_rig(vec![the_cycle()]);
+    let mut sc = shared_script(1);
+    sc.no_save = true;
+    store::save_script(r.root.path(), &sc).unwrap();
+    let mut page = case_page(&["274"]);
+    page.saves_when.push((
+        Box::new(|method, params| method == "Runtime.callFunctionOn" && params["arguments"][0]["value"] == "274"),
+        "POST".into(),
+        "https://hr.example.internal/hr/cycle/save".into(),
+    ));
+
+    let mut browsers = ordered(&mut r, page);
+    let run = run_one(&r, &mut browsers, 1).await;
+
+    let case = &run.cases[0];
+    assert_eq!(case.built, ["Fixture shared"], "{case:?}");
+    assert_eq!(case.proposed, "Failed", "{case:?}");
+    let said = case.reason.strip_prefix("step 1: ").unwrap_or_default();
+    assert!(v2_lib::browser::save_guard::is_blocked(said), "{}", case.reason);
+    assert_eq!(
+        *browsers.events.lock().unwrap(),
+        vec!["setup opened", "setup closed", "case opened, setup account leased: false", "case closed"]
+    );
 }

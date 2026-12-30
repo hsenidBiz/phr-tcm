@@ -1798,7 +1798,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                     // both before its browser opens, so a case that cannot
                     // start never signs in.
                     let mut notice = None;
-                    let may = case_start::may_build(&script, false);
+                    let may = case_start::may_build(false);
                     let mut records = RecordValues::default();
                     let ready = match nav::route_for(&nav_file, script.area.as_deref(), case.module.as_deref(), account) {
                         Err(why) => Err(why),
@@ -1877,7 +1877,7 @@ async fn run_cases_planned_in<B: Browsers, P: StageDb + DbRows, G: ResetGate>(
                             let go = Go { video: &video, root, organization, project, script: &ready, data: &data, account, route: route.as_ref(), timing, cancel, db: &db_source };
                             // Whether the browser the case before kept can be
                             // used; either way the app log says which.
-                            let next = kept_browser::Next { account, has_route: route.is_some(), pause_between: paused };
+                            let next = kept_browser::Next { account, has_route: route.is_some(), pause_between: paused, no_save: script.no_save };
                             let decision = kept_browser::may_reuse(kept.as_ref().map(|k| &k.ended), &next);
                             match &decision {
                                 Ok(()) => crate::applog::info(format!("{}: uses the browser the case before kept", who(case_id))),

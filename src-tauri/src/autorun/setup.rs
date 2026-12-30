@@ -699,7 +699,7 @@ async fn prepare_case_inside<B: Browsers>(
     };
 
     let mut fixtures = fixture_values(root, org, project, &script.steps);
-    let may_build = data.may == MayBuild::Yes && !script.no_save && fixture_build::on_a_test_environment(root);
+    let may_build = data.may == MayBuild::Yes && fixture_build::on_a_test_environment(root);
     let to_build =
         if may_build { fixture_build::never_built(root, org, project, &fixtures)? } else { Vec::new() };
     let coming: BTreeSet<&str> = to_build.iter().map(|now| now.fixture.id.as_str()).collect();
@@ -1043,7 +1043,7 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
         Err(why) => return PreconditionCheck { blocked: Some(why), ..Default::default() },
     };
     let memory = RunMemory::default();
-    let may = case_start::may_build(&script, false);
+    let may = case_start::may_build(false);
     let mut built = Built::default();
     let mut check = PreconditionCheck::default();
     let mut records = RecordValues::default();

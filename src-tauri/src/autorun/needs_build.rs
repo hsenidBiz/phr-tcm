@@ -52,7 +52,7 @@ pub enum MayBuild {
 }
 
 pub const NOT_A_TEST_ENVIRONMENT: &str = "it is built only on an environment marked as a test environment";
-pub const MUST_NOT_SAVE: &str = "this case must not save, so nothing was built";
+pub const MUST_NOT_SAVE: &str = "this browser must not save, so nothing was built";
 
 /// The Blocked sentence of a case whose build a stop ended. A run that was
 /// stopped treats the case as not run.
@@ -188,7 +188,6 @@ pub async fn ready_case<B: Browsers, D: StageDb, W: MakeWay>(
             (MayBuild::No(why), _) => Some(why),
             (_, Some(e)) if !e.test_environment => Some(NOT_A_TEST_ENVIRONMENT),
             (_, None) => Some(NOT_A_TEST_ENVIRONMENT),
-            _ if script.no_save => Some(MUST_NOT_SAVE),
             _ => None,
         };
         let (None, Some(env)) = (refused, &environment) else {
