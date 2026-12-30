@@ -367,7 +367,7 @@ export default function Playwright({ org, project }: { org: string; project: str
         <div className="flex flex-wrap items-center gap-2">
           {s && <HealthLine issues={s.health} />}
           {structure.isLoading && <Hint>Reading the clone…</Hint>}
-          {settings.isSuccess && !shownClone && <Hint>Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION repo.</Hint>}
+          {settings.isSuccess && !shownClone && <Hint>Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION or PHR-QADEV-AUTOMATION repo.</Hint>}
         </div>
         {error && <p className="text-xs text-danger">{error}</p>}
         {clone && structure.isError && <p className="text-xs text-danger">{structure.error.message}</p>}
