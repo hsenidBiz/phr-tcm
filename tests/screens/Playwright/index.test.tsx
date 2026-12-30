@@ -91,7 +91,7 @@ function mount(clone: string, structure: RepoStructure | (() => RepoStructure) =
   mockIPC((cmd, args) => {
     calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
     if (cmd === "get_app_settings") return { playwright_clone: saved };
-    if (cmd === "set_playwright_clone") {
+    if (cmd === "choose_playwright_folder") {
       saved = (args as { path: string }).path;
       return { playwright_clone: saved };
     }
@@ -359,7 +359,7 @@ test("with no folder chosen nothing is read, and Choose sets one", async () => {
   pick.mockResolvedValueOnce("D:/clone");
   fireEvent.click(screen.getByRole("button", { name: "Choose" }));
   expect(await screen.findByText("D:/clone")).toBeInTheDocument();
-  expect(calls.find((c) => c.cmd === "set_playwright_clone")?.args).toEqual({ path: "D:/clone" });
+  expect(calls.find((c) => c.cmd === "choose_playwright_folder")?.args).toEqual({ path: "D:/clone" });
   await screen.findByText("All good");
   expect(calls.find((c) => c.cmd === "pw_repo_structure")?.args).toEqual({ clone: "D:/clone" });
   expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();

@@ -109,7 +109,8 @@ export const cacheKeys = {
   sharedStepTitle: (org: string, id: number) => `shared-step:${org}/${id}`,
   // The steps inside a Shared Steps item, as the runner shows them (shelf: CACHE.outcomes).
   sharedStepSteps: (org: string, id: number) => `shared-step-steps:${org}/${id}`,
-  pwTicks: (clone: string) => `pw-ticks:${clone}`,
+  // `env` is the new repo's environment: its ticks are apart from another's.
+  pwTicks: (clone: string, env?: string) => (env ? `pw-ticks:new:${env}:${clone}` : `pw-ticks:${clone}`),
   // What a person last answered for the fields a Bug requires (shelf: CACHE.picks).
   bugFieldValues: (org: string, project: string) => `bug-fields:${org}/${project}`,
 };

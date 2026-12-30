@@ -12,6 +12,20 @@ function stats(s: { passed: number; failed: number; flaky: number; skipped: numb
     .join(", ");
 }
 
+/** What a run's report says when its sign-in or another setup step failed. */
+export const SETUP_FAILED = "Sign-in or another setup step failed, so no test ran.";
+
+/** When a run started. The new repo's ids are in UTC and are shown in local
+ * time; the current repo's are local already. */
+function startedAt(runId: string) {
+  const utc = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-/.exec(runId);
+  if (!utc) return runId.replace("T", " ").replace(/-(\d\d)-(\d\d)$/, ":$1:$2");
+  const [y, mo, d, h, mi, s] = utc.slice(1).map(Number);
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, s));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())} ${two(t.getHours())}:${two(t.getMinutes())}:${two(t.getSeconds())}`;
+}
+
 export default function Reports({
   reports,
   error,
@@ -30,13 +44,14 @@ export default function Reports({
       <ul className="divide-y divide-border">
         {(reports ?? []).map((r) => (
           <li key={r.run_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
-            <span className="font-mono text-xs text-text">{r.run_id.replace("T", " ").replace(/-(\d\d)-(\d\d)$/, ":$1:$2")}</span>
+            <span className="font-mono text-xs text-text">{startedAt(r.run_id)}</span>
+            {r.env && <span className="text-xs text-muted">{r.env}</span>}
             <span
-              className={`min-w-0 flex-1 text-xs ${r.stats?.failed ? "text-danger" : r.stats ? "text-success" : "text-muted"}`}
+              className={`min-w-0 flex-1 text-xs ${r.stats?.failed || r.stats?.setup_failed ? "text-danger" : r.stats ? "text-success" : "text-muted"}`}
             >
-              {stats(r.stats)}
+              {r.stats?.setup_failed ? SETUP_FAILED : stats(r.stats)}
             </span>
-            <Button size="sm" variant="ghost" aria-label={`Open the report of ${r.run_id}`} onClick={() => onOpen(r.run_id)}>
+            <Button size="sm" variant="ghost" aria-label={`Open the report of ${r.env ? `${r.env}, ${startedAt(r.run_id)}` : r.run_id}`} onClick={() => onOpen(r.run_id)}>
               <IconOpenInBrowser aria-hidden />
               Open
             </Button>

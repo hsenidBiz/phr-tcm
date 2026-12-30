@@ -3,15 +3,21 @@
 // a run whose count disagrees (pw_repo::runner); this screen picks, shows the
 // output as it streams, stops, and lists the reports.
 //
+// The same screen runs either repo (`kind`). The new repo's runs, ticks,
+// results and reports belong to one environment (`env`), and its caller keys
+// this screen by folder and environment, so nothing crosses from one to
+// another.
+//
 // A toolbar of run actions and the browser mode; then the tree and, beside
 // it on a wide window, the output console (its own Stop, following new lines
 // while it is scrolled to the bottom) and the reports.
 //
-// The ticks are remembered per clone (lib/cache, `cacheKeys.pwTicks`).
+// The ticks are remembered per clone, and for the new repo per environment
+// (lib/cache, `cacheKeys.pwTicks`).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { commands, type BrowserMode, type RunAction, type RunPreview } from "../../bindings";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { commands, type BrowserMode, type RepoKind, type RepoRun, type RunAction, type RunPreview } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
 import {
@@ -25,10 +31,13 @@ import {
 } from "../../lib/actionIcons";
 import { CACHE, cacheKeys, cacheRead, cacheWrite } from "../../lib/cache";
 import { unwrapStr } from "../../lib/ipc";
+import { isRunSlotBusy } from "../../lib/pwSpecs";
 import { Card, Hint } from "./parts";
 import OutputPanel, { useRunOutput } from "./OutputPanel";
-import Reports from "./Reports";
+import Reports, { SETUP_FAILED } from "./Reports";
+import RunConfirm from "./RunConfirm";
 import RunnerTree, { buildBranches } from "./RunnerTree";
+import StoppedNote, { keepStoppedRun, stoppedRun } from "./StoppedNote";
 import { useRunWatch } from "./useRunWatch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -36,18 +45,46 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The query keys of the clone's tests and reports; the folder is part of each. */
 export const TESTS_KEY = "pw-tests";
 export const REPORTS_KEY = "pw-reports";
-/** The debug question: the run it is about, in the mode it was asked in. */
-type Ask = { action: RunAction; count: number; mode: BrowserMode };
+/** A question before a run: the run it is about, in the mode and with the
+ * tests it was asked with. `confirm` is the new repo's own question. */
+type Ask = {
+  action: RunAction;
+  count: number;
+  mode: BrowserMode;
+  picked: string[];
+  confirm?: { shared: boolean; debug: boolean };
+};
 
-function readTicks(clone: string): Set<string> {
-  return new Set(cacheRead<string[]>(cacheKeys.pwTicks(clone), CACHE.picks.ttlMs) ?? []);
-}
-
-export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (busy: boolean) => void }) {
+export default function Runner({
+  clone,
+  kind = "Current",
+  env = "",
+  locked = false,
+  onBusy,
+}: {
+  clone: string;
+  kind?: RepoKind;
+  /** The new repo's environment; empty until one is chosen. */
+  env?: string;
+  /** The repo or environment is being changed: nothing starts meanwhile. */
+  locked?: boolean;
+  onBusy?: (busy: boolean) => void;
+}) {
   const qc = useQueryClient();
+  const isNew = kind === "New";
+  /** What the commands take: `null` for the current repo. */
+  const envArg = isNew ? env : null;
+  const ready = !isNew || env !== "";
+  const testsKey = isNew ? [TESTS_KEY, clone, env] : [TESTS_KEY, clone];
+  const ticksKey = cacheKeys.pwTicks(clone, isNew ? env : undefined);
   const tests = useQuery({
-    queryKey: [TESTS_KEY, clone],
-    queryFn: () => unwrapStr(commands.pwList(clone, null, false)),
+    queryKey: testsKey,
+    queryFn: () => unwrapStr(commands.pwList(clone, envArg, false)),
+    enabled: ready,
+    // Rust keeps the new repo's list and makes it again when its files
+    // change, so asking each time the screen opens is cheap. The current
+    // repo's changes are seen by the specs watch.
+    refetchOnMount: isNew ? "always" : true,
     // A failed listing is a repo command that failed: running it again
     // unasked would only take the run slot again. The list's Refresh is the retry.
     retry: false,
@@ -64,7 +101,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
   });
   const fetchReports = () => qc.fetchQuery({ queryKey: [REPORTS_KEY, clone], queryFn: () => unwrapStr(commands.pwReports(clone)), retry: false });
 
-  const [ticked, setTicked] = useState<Set<string>>(() => readTicks(clone));
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(cacheRead<string[]>(ticksKey, CACHE.picks.ttlMs) ?? []));
   const [mode, setMode] = useState<BrowserMode>("Hidden");
   /** A list, preview or start in flight. */
   const [busy, setBusy] = useState(false);
@@ -74,22 +111,46 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
   const [warnings, setWarnings] = useState<string[]>([]);
   const [preview, setPreview] = useState<RunPreview | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
+  /** The new repo's last stopped run here, whose clean-up is still to do. */
+  const [stopped, setStopped] = useState(() => (isNew ? stoppedRun(clone, env) : null));
+  /** Counts actions, so a slow end does not speak over a newer one. */
+  const action_ = useRef(0);
+  /** This environment's reports; all of them for the current repo. */
+  const mine = <T extends { env: string | null }>(all: T[]) => (isNew ? all.filter((r) => r.env === env) : all);
   /** The run ended: say how, show the results, and open its report. */
-  const finish = (code: number | null, before: Set<string>) => {
+  const finish = (code: number | null, before: Set<string>, repoRun: RepoRun | null) => {
+    const at = action_.current;
+    if (repoRun && code === null) {
+      keepStoppedRun(clone, env, repoRun.run_id);
+      setStopped(repoRun.run_id);
+    }
     setNote(code === null ? "The run was stopped." : code === 0 ? "The run passed." : `The run ended with failures (exit ${code}).`);
     void (async () => {
       void qc.invalidateQueries({ queryKey: [TESTS_KEY, clone] });
       try {
         const now = await fetchReports();
-        // Only a report this run made: one that was not listed before it.
-        const fresh = now.find((r) => !before.has(r.run_id));
+        // Only a report this run made: the one of its id, or one that was
+        // not listed before it.
+        const fresh = repoRun ? now.find((r) => r.run_id === repoRun.run_id) : mine(now).find((r) => !before.has(r.run_id));
+        if (fresh?.stats?.setup_failed && action_.current === at) setNote(SETUP_FAILED);
         if (fresh) await unwrapStr(commands.pwOpenReport(clone, fresh.run_id));
       } catch (err) {
         setError(message(err));
       }
     })();
   };
-  const { running, waitingOn, started, setReportsBefore } = useRunWatch({ busy, addLine, fetchReports, onEnd: finish });
+  const { running, waiting, foreign, started, setReportsBefore } = useRunWatch({
+    kind,
+    env,
+    busy,
+    addLine,
+    fetchReports,
+    onEnd: finish,
+    onOtherEnd: () => {
+      // A list refused while that run held the slot is asked for again.
+      if (tests.isError) void tests.refetch();
+    },
+  });
 
   // Stable, so the tree (memo) renders again only when the ticks or the
   // tests change, never for a line of output.
@@ -101,26 +162,33 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           if (on) next.add(id);
           else next.delete(id);
         }
-        cacheWrite(cacheKeys.pwTicks(clone), [...next]);
+        cacheWrite(ticksKey, [...next]);
         return next;
       });
     },
-    [clone],
+    [ticksKey],
   );
 
   const list = useMemo(() => tests.data?.tests ?? [], [tests.data]);
   const loadErrors = tests.data?.load_errors ?? [];
   const branches = useMemo(() => buildBranches(list), [list]);
-  const known = useMemo(() => new Set(list.map((t) => t.id)), [list]);
+  const runnable = useMemo(() => list.filter((t) => !t.not_runnable).map((t) => t.id), [list]);
+  const known = useMemo(() => new Set(runnable), [runnable]);
   const picked = [...ticked].filter((id) => known.has(id));
-  const active = busy || running !== null || waitingOn !== null;
-  // The screen around says so while a command of this Runner is going.
+  const going = busy || running !== null || waiting !== null;
+  const active = going || foreign !== null || locked || !ready;
+  /** What Stop may end: this Runner's, or a listing that may be its own. */
+  const stoppable = busy || running !== null || (waiting !== null && waiting.mine !== "no");
+  // The screen around says so while a command of this Runner is going. Not
+  // for another's: the person has to be able to switch to it.
+  const own = busy || running !== null || waiting?.mine === "yes";
   useEffect(() => {
-    onBusy?.(active);
-  }, [onBusy, active]);
+    onBusy?.(own);
+  }, [onBusy, own]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
 
   const begin = () => {
+    action_.current += 1;
     setBusy(true);
     setError("");
     setNote("");
@@ -133,7 +201,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     begin();
     clearOutput();
     try {
-      qc.setQueryData([TESTS_KEY, clone], await unwrapStr(commands.pwList(clone, null, true)));
+      qc.setQueryData(testsKey, await unwrapStr(commands.pwList(clone, envArg, true)));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -141,23 +209,29 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     }
   };
 
-  const run = async (action: RunAction, confirm = false, as: BrowserMode = mode) => {
+  const run = async (action: RunAction, confirm = false, as: BrowserMode = mode, ids: string[] = picked) => {
     begin();
     clearOutput();
     try {
       // What was listed before the run, so its end opens only its own report.
       const before = reports.data ?? (await fetchReports());
-      setReportsBefore(new Set(before.map((r) => r.run_id)));
-      const r = await unwrapStr(commands.pwRun(clone, null, picked, action, as, confirm));
+      setReportsBefore(new Set(mine(before).map((r) => r.run_id)));
+      const r = await unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm));
       if (r.kind === "ConfirmDebug") {
-        setAsk({ action, count: r.count, mode: as });
+        setAsk({ action, count: r.count, mode: as, picked: ids });
         return;
       }
-      // The new repo's own question; this screen runs the current repo only.
-      if (r.kind === "ConfirmRun") return;
+      if (r.kind === "ConfirmRun") {
+        if (r.env === env) setAsk({ action, count: r.count, mode: as, picked: ids, confirm: { shared: r.shared, debug: r.debug } });
+        return;
+      }
       setWarnings(r.warnings);
-      setOutput((o) => [`$ ${r.command}`, r.summary, ...o]);
-      started(r.run);
+      setOutput((o) => [...(isNew ? [`Environment: ${env}`] : []), `$ ${r.command}`, r.summary, ...o]);
+      if (isNew) {
+        keepStoppedRun(clone, env, null);
+        setStopped(null);
+      }
+      started(r.run, r.repo_run);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -168,7 +242,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
   const showPreview = async (action: RunAction) => {
     begin();
     try {
-      const p = await unwrapStr(commands.pwPreview(clone, null, picked, action, mode));
+      const p = await unwrapStr(commands.pwPreview(clone, envArg, picked, action, mode));
       setPreview(p);
       setWarnings(p.warnings);
     } catch (e) {
@@ -180,7 +254,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
 
   const stop = async () => {
     try {
-      const now = running ?? waitingOn ?? (await unwrapStr(commands.pwRepoRunning()))?.run ?? null;
+      const now = running ?? waiting?.run ?? (await unwrapStr(commands.pwRepoRunning()))?.run ?? null;
       if (now !== null) await unwrapStr(commands.pwRepoStop(now));
     } catch (e) {
       setError(message(e));
@@ -196,13 +270,13 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     }
   };
 
-  const working = running !== null || waitingOn !== null || busy;
+  const working = going;
   const status = running !== null ? "Running…" : working ? "Working…" : note;
   const statusTone = working
     ? "text-accent"
     : running === null && note === "The run passed."
       ? "text-success"
-      : note.startsWith("The run ended with failures")
+      : note === SETUP_FAILED || note.startsWith("The run ended with failures")
         ? "text-danger"
         : "text-muted";
 
@@ -216,7 +290,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           <IconRun aria-hidden />
           {`Run picked (${picked.length})`}
         </Button>
-        <Button size="sm" variant="outline" disabled={active || list.length === 0} onClick={() => void run("All")}>
+        <Button size="sm" variant="outline" disabled={active || runnable.length === 0} onClick={() => void run("All")}>
           <IconRun aria-hidden />
           Run all
         </Button>
@@ -243,12 +317,22 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
         </Select>
       </div>
 
-      {ask && (
+      {ask?.confirm && (
+        <RunConfirm
+          env={env}
+          count={ask.count}
+          shared={ask.confirm.shared}
+          debug={ask.confirm.debug}
+          onRun={() => void run(ask.action, true, ask.mode, ask.picked)}
+          onCancel={() => setAsk(null)}
+        />
+      )}
+      {ask && !ask.confirm && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2" role="alert">
           <span className="min-w-0 flex-1 text-sm text-text">
             {`Debug pauses at the start of every test, and this runs ${ask.count}. Run them all in debug mode?`}
           </span>
-          <Button size="sm" onClick={() => void run(ask.action, true, ask.mode)}>
+          <Button size="sm" onClick={() => void run(ask.action, true, ask.mode, ask.picked)}>
             <IconConfirm aria-hidden />
             Run in debug
           </Button>
@@ -258,6 +342,12 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           </Button>
         </div>
       )}
+      {foreign && (
+        <p role="status" className="text-xs text-warning">
+          {foreign}
+        </p>
+      )}
+      {stopped && running === null && <StoppedNote runId={stopped} env={env} />}
       {error && <p className="whitespace-pre-wrap text-xs text-danger">{error}</p>}
       {warnings.map((w) => (
         <p key={w} className="text-xs text-warning">
@@ -275,7 +365,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           }
           actions={
             <div className="flex items-center gap-1">
-              <Button size="sm" variant="ghost" disabled={list.length === 0} onClick={() => tick(list.map((t) => t.id), true)}>
+              <Button size="sm" variant="ghost" disabled={runnable.length === 0} onClick={() => tick(runnable, true)}>
                 <IconSetDefault aria-hidden />
                 Tick all
               </Button>
@@ -299,7 +389,11 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
           bodyClassName="max-h-[34rem] overflow-auto p-2 min-[1400px]:max-h-none min-[1400px]:min-h-0 min-[1400px]:flex-1"
         >
           {tests.isLoading && <Hint className="p-2">Listing the tests…</Hint>}
-          {tests.isError && <p className="whitespace-pre-wrap p-2 text-xs text-danger">{tests.error.message}</p>}
+          {!ready && <Hint className="p-2">Choose an environment above to list its tests.</Hint>}
+          {/* A list asked for while a run holds the slot keeps the one shown. */}
+          {tests.isError && !(tests.data && isRunSlotBusy(tests.error.message)) && (
+            <p className="whitespace-pre-wrap p-2 text-xs text-danger">{tests.error.message}</p>
+          )}
           {tests.isSuccess && loadErrors.length > 0 && (
             // Playwright lists no test at all when one file cannot load, so
             // "no tests" would send the person looking in the wrong place.
@@ -315,7 +409,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
             </div>
           )}
           {tests.isSuccess && list.length === 0 && loadErrors.length === 0 && (
-            <Hint className="p-2">No tests under suites yet.</Hint>
+            <Hint className="p-2">{isNew ? "No tests listed for this environment." : "No tests under suites yet."}</Hint>
           )}
           {branches.length > 0 && <RunnerTree branches={branches} ticked={ticked} onTick={tick} />}
         </Card>
@@ -323,16 +417,20 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
         <div className="flex min-w-0 flex-col gap-3 min-[1400px]:min-h-0">
           {preview && (
             <Card title="Preview" aria-label="Preview" className="shrink-0" bodyClassName="space-y-1 p-3">
-              <Hint>{`Would run ${preview.expected}:`}</Hint>
+              <Hint>
+                {isNew
+                  ? `Would run ${preview.expected} in ${env}. For information: the run list it names is made when the run starts.`
+                  : `Would run ${preview.expected}:`}
+              </Hint>
               <pre className="overflow-x-auto rounded-md bg-surface-2 p-2 font-mono text-xs text-text">
                 {`${preview.run_list ?? ""}${preview.run_list ? "\n" : ""}${preview.command}`}
               </pre>
             </Card>
           )}
 
-          <OutputPanel output={output} status={status} statusTone={statusTone} active={active} onStop={() => void stop()} />
+          <OutputPanel output={output} status={status} statusTone={statusTone} active={stoppable} onStop={() => void stop()} />
 
-          <Reports error={reports.isError ? reports.error.message : ""} reports={reports.data} onOpen={(id) => void open(id)} />
+          <Reports error={reports.isError ? reports.error.message : ""} reports={ready && reports.data ? mine(reports.data) : undefined} onOpen={(id) => void open(id)} />
         </div>
       </div>
     </section>

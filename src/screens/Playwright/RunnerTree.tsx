@@ -2,11 +2,12 @@
 // feature (any depth), then spec, test, as the repo's own `npm run qa` shows
 // it. Every branch and test has a tick box; a branch's
 // box ticks or clears everything under it, and says how many of its tests
-// are ticked. Each level hangs from a guide line, and a test's last result
+// are ticked. A test that cannot be run on its own has its box disabled with
+// the reason, and no branch counts or ticks it. Each level hangs from a guide line, and a test's last result
 // is a coloured dot beside its word.
 
 import { memo, useState } from "react";
-import type { LastResult, ListedTest } from "../../bindings";
+import type { LastResult, ListedTest, NotRunnable } from "../../bindings";
 import { Checkbox } from "../../components/ui/checkbox";
 import { IconHideDetails, IconShowDetails } from "../../lib/actionIcons";
 import { cn } from "../../lib/cn";
@@ -17,7 +18,7 @@ export type Branch = {
   children: Branch[];
   /** Only on a spec: its tests, in line order. */
   tests: ListedTest[];
-  /** Every test id at or below this branch. */
+  /** Every test id at or below this branch that can be ticked. */
   ids: string[];
 };
 
@@ -31,7 +32,7 @@ export const toTitle = (s: string) =>
 
 /** A level's shown name: the first folder uppercased (`SL`), the shared tree
  * as `Common Components`, any other folder title-cased. Mirrors
- * `level_name` in runner.rs. */
+ * `level_name` in pw_repo/runner/listing.rs. */
 export const levelName = (index: number, folder: string) =>
   folder === "common-components" ? "Common Components" : index === 0 ? folder.toUpperCase() : toTitle(folder);
 
@@ -48,14 +49,15 @@ export function buildBranches(tests: ListedTest[]): Branch[] {
   const root: Branch = { id: "", label: "", children: [], tests: [], ids: [] };
   for (const t of tests) {
     let at = root;
-    at.ids.push(t.id);
+    const own = t.not_runnable ? [] : [t.id];
+    at.ids.push(...own);
     for (const [id, label] of levels(t)) {
       let next = at.children.find((b) => b.id === id);
       if (!next) {
         next = { id, label, children: [], tests: [], ids: [] };
         at.children.push(next);
       }
-      next.ids.push(t.id);
+      next.ids.push(...own);
       at = next;
     }
     at.tests.push(t);
@@ -68,6 +70,11 @@ const RESULT: Record<LastResult, { text: string; cls: string; dot: string }> = {
   Failed: { text: "failed", cls: "text-danger", dot: "bg-danger" },
   Flaky: { text: "flaky", cls: "text-warning", dot: "bg-warning" },
   Skipped: { text: "skipped", cls: "text-muted", dot: "bg-faint" },
+};
+
+const ALONE: Record<NotRunnable, string> = {
+  SettingsTest: "Changes a setting for the whole environment, so it can only run with every other test",
+  SignInTest: "Signs in by itself, so it can only run with every other test",
 };
 
 type Props = {
@@ -113,6 +120,7 @@ function RunnerTree({ branches, ticked, onTick }: Props) {
             ariaLabel={`Tick ${b.label}`}
             checked={on > 0 && on === b.ids.length}
             indeterminate={on > 0 && on < b.ids.length}
+            disabled={b.ids.length === 0}
             onCheckedChange={(v) => onTick(b.ids, v)}
           />
           <span className={cn("min-w-0 truncate text-sm", spec ? "font-mono text-xs text-text" : "font-medium text-text")}>
@@ -130,9 +138,17 @@ function RunnerTree({ branches, ticked, onTick }: Props) {
               return (
                 <li key={t.id} className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-surface-2">
                   <span className="w-5 shrink-0" aria-hidden />
-                  <Checkbox ariaLabel={`Tick ${t.title}`} checked={ticked.has(t.id)} onCheckedChange={(v) => onTick([t.id], v)} />
-                  <span className="min-w-0 flex-1 truncate text-sm text-text" title={t.title}>
-                    {t.title}
+                  <Checkbox
+                    ariaLabel={`Tick ${t.title}`}
+                    checked={!t.not_runnable && ticked.has(t.id)}
+                    disabled={!!t.not_runnable}
+                    onCheckedChange={(v) => onTick([t.id], v)}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-text" title={t.title}>
+                      {t.title}
+                    </span>
+                    {t.not_runnable && <span className="block text-xs text-muted">{ALONE[t.not_runnable]}</span>}
                   </span>
                   {t.ado_ids.length > 0 && <span className="shrink-0 font-mono text-xs text-faint">{`ADO ${t.ado_ids.join(", ")}`}</span>}
                   <span className="flex w-16 shrink-0 items-center justify-end gap-1.5">

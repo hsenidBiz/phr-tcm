@@ -46,7 +46,7 @@ export type SpecsView = {
 };
 
 /** What `busy_sentence` in pw_repo/process.rs says after the running command's
- * label, and how PREPARING_ALREADY in pw_repo/runner.rs begins
+ * label, and how PREPARING_ALREADY in pw_repo/runner/mod.rs begins
  * (tests/suite/pw_repo_specs_status.rs keeps both equal to the Rust). */
 export const RUN_BUSY_TAIL = " is still running. Stop it, or wait for it to finish, before starting another.";
 export const RUN_PREPARING_HEAD = "Another run is being prepared.";
