@@ -28,12 +28,14 @@ import FeatureTree from "./FeatureTree";
 import HealthLine, { HEALTH_TEXT, WARNING_ONLY } from "./HealthLine";
 import LockWhy from "./LockWhy";
 import NewEnvironment, { ENVS_KEY, useNewEnvironments } from "./NewEnvironment";
+import { OVERVIEW_KEY, useNewOverview } from "./NewOverview";
 import NewRepo from "./NewRepo";
 import { Hint, STRUCTURE_KEY, Stat, SubTabs, type TabSpec } from "./parts";
 import PlaywrightExportDialog from "./PlaywrightExportDialog";
 import RepoSwitch from "./RepoSwitch";
 import Runner, { REPORTS_KEY, TESTS_KEY } from "./Runner";
 import Sync, { SYNC_KEY } from "./Sync";
+import { COVERAGE_KEY, SPECS_PRINT_KEY } from "./useCoverage";
 import { useSpecsWatch } from "./useSpecsWatch";
 
 const FOLDER_LOCKED = "A run of the new repo is going. The folder can be changed when it ends.";
@@ -124,6 +126,9 @@ export default function Playwright({ org, project }: { org: string; project: str
   const envs = useNewEnvironments(isNew ? newClone : "");
   // A remembered environment the repo no longer has counts as none chosen.
   const env = envs.data && !envs.data.some((e) => e.name === remembered) ? "" : remembered;
+  // What stops the new repo working; a missing environment has its own badge.
+  const newHealth = useNewOverview(isNew ? newClone : "", env).data?.health;
+  const newIssues = newHealth?.filter((i) => i !== "NoEnvironment");
   /** A run of the new repo is going: its folder stays. */
   const [newRun, setNewRun] = useState(false);
   const onNewRun = useCallback((going: boolean) => setNewRun(going), []);
@@ -236,7 +241,7 @@ export default function Playwright({ org, project }: { org: string; project: str
    * listing, Sync) failed; the specs pill (`useSpecsWatch`) says so. The pill
    * runs this too when the spec files change, and only then. */
   const rereadAll = async () => {
-    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY, ENVS_KEY];
+    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY, ENVS_KEY, OVERVIEW_KEY, SPECS_PRINT_KEY, COVERAGE_KEY];
     const done = await Promise.allSettled(keys.map((k) => qc.invalidateQueries({ queryKey: [k] }, { throwOnError: true })));
     const bad = done.find((r, i) => r.status === "rejected" && READS_SPECS.has(keys[i]));
     if (bad && bad.status === "rejected") throw bad.reason;
@@ -350,6 +355,7 @@ export default function Playwright({ org, project }: { org: string; project: str
         {!isNew && <ExportEnvironment />}
         <div className="flex flex-wrap items-center gap-2">
           {s && <HealthLine issues={s.health} />}
+          {isNew && newIssues && (newIssues.length > 0 || newHealth?.length === 0) && <HealthLine issues={newIssues} />}
           {structure.isLoading && <Hint>Reading the clone…</Hint>}
           {settings.isSuccess && !shownClone && <Hint>Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION repo.</Hint>}
         </div>
@@ -357,7 +363,7 @@ export default function Playwright({ org, project }: { org: string; project: str
         {clone && structure.isError && <p className="text-xs text-danger">{structure.error.message}</p>}
       </header>
 
-      {isNew && <NewRepo clone={newClone} env={env} locked={saving || busy} onBusy={onRunnerBusy} onNewRun={onNewRun} onLasting={onLasting} />}
+      {isNew && <NewRepo clone={newClone} env={env} org={org} project={project} locked={saving || busy} onBusy={onRunnerBusy} onNewRun={onNewRun} onLasting={onLasting} />}
 
       {s && !usable && (
         <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-8 text-center">

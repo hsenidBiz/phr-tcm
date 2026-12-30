@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AppSettings, ListedTest, PwReport, PwRunning, RepoEnvironment, RepoKind, RunStart } from "../../../src/bindings";
 import { CACHE, cacheKeys, cacheRead, cacheStoredKeys, cacheWriteAtForTests, clearCache } from "../../../src/lib/cache";
 import Playwright from "../../../src/screens/Playwright/index";
+import { openNewTabForTests } from "../../../src/screens/Playwright/NewRepo";
 import { addStoppedRun, resetStoppedRunsForTests } from "../../../src/lib/stoppedRuns";
 
 const pick = vi.hoisted(() => vi.fn());
@@ -21,6 +22,7 @@ vi.mock("../../../src/lib/clipboard", () => ({ copyText: copied }));
 beforeEach(() => {
   clearCache();
   resetStoppedRunsForTests();
+  openNewTabForTests("runner");
 });
 afterEach(() => {
   clearMocks();
@@ -219,7 +221,7 @@ test("only the new folder: its screens, without Accounts, Sync or the export env
   expect(await screen.findByRole("combobox", { name: "Environment" })).toBeInTheDocument();
   expect(screen.getByText(NEW_CLONE)).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Repository" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Runner", "Coverage"]);
   expect(t.of("pw_repo_structure")).toHaveLength(0);
   expect(t.of("pw_repo_specs_status")).toHaveLength(0);
   expect(t.of("pw_export_env")).toHaveLength(0);
