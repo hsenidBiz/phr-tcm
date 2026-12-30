@@ -712,7 +712,7 @@ fn a_debug_run_of_more_than_one_test_needs_confirm() {
 fn the_runner_writes_only_through_one_atomic_write() {
     // Source tripwire: the runner writes one file, through atomic_write,
     // and never writes qa-options.json.
-    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pw_repo/runner.rs")).unwrap().replace("\r\n", "\n");
+    let src = crate::mcp_source::folder_text("pw_repo/runner", &["rs"]);
     assert_eq!(src.matches("atomic_write(").count(), 1);
     assert!(!src.contains("fs::write("));
     assert!(!src.contains("File::create"));
