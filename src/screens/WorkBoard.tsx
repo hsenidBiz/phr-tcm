@@ -7,6 +7,8 @@ import { toast } from "../lib/toast";
 import { commands, type BoardData, type BoardItem, type PbiHit, type PrLink } from "../bindings";
 import PbiPicker from "../components/PbiPicker";
 import ProjectChip from "../components/ProjectChip";
+import { PrPreview } from "../components/previews";
+import { HoverCard } from "../components/ui/hovercard";
 import WorkItemDrawer from "../components/WorkItemDrawer";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -163,34 +165,40 @@ const Card = memo(function Card({
         {prLinks.length > 0 && (
           <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
             {prLinks.map((l) => (
-              <button
+              <HoverCard
                 key={l.pr_id}
-                className={cn(
-                  "relative z-10 flex min-w-0 max-w-32 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                  l.status === "active"
-                    ? "bg-accent-soft text-accent"
-                    : "bg-surface-2 text-muted",
-                )}
-                title={`${l.status === "active" ? "Active" : "Completed"} PR !${l.pr_id} in ${l.repo}: ${l.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openUrl(l.web_url).catch(() => toast.error("Could not open the browser."));
-                }}
+                content={
+                  <PrPreview number={l.pr_id} title={l.title} repo={l.repo} status={l.status} reviewers={l.reviewers} />
+                }
               >
-                <GitPullRequest size={10} className="shrink-0" />
-                <span className="label-trim truncate">{l.repo}</span>
-                {/* The status mark is geometry, not a glyph. As text, "●"
-                    carries its ink about 1.5px below the repo name's at
-                    this size and "✓" about half that - they sit low next
-                    to the label however the line is aligned, because the
-                    offset is inside the glyph, not the box. A shaped span
-                    and an SVG both centre exactly on the flex line. */}
-                {l.status === "active" ? (
-                  <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
-                ) : (
-                  <Check size={11} aria-hidden className="shrink-0" />
-                )}
-              </button>
+                <button
+                  className={cn(
+                    "relative z-10 flex min-w-0 max-w-32 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                    l.status === "active"
+                      ? "bg-accent-soft text-accent"
+                      : "bg-surface-2 text-muted",
+                  )}
+                  aria-label={`${l.status === "active" ? "Active" : "Completed"} PR !${l.pr_id} in ${l.repo}: ${l.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openUrl(l.web_url).catch(() => toast.error("Could not open the browser."));
+                  }}
+                >
+                  <GitPullRequest size={10} className="shrink-0" />
+                  <span className="label-trim truncate">{l.repo}</span>
+                  {/* The status mark is geometry, not a glyph. As text, "●"
+                      carries its ink about 1.5px below the repo name's at
+                      this size and "✓" about half that - they sit low next
+                      to the label however the line is aligned, because the
+                      offset is inside the glyph, not the box. A shaped span
+                      and an SVG both centre exactly on the flex line. */}
+                  {l.status === "active" ? (
+                    <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+                  ) : (
+                    <Check size={11} aria-hidden className="shrink-0" />
+                  )}
+                </button>
+              </HoverCard>
             ))}
           </span>
         )}

@@ -26,6 +26,8 @@ pub struct Next<'a> {
     pub account: Option<&'a str>,
     pub has_route: bool,
     pub pause_between: bool,
+    /// The next case must not save.
+    pub no_save: bool,
 }
 
 /// Why a case starts in a fresh browser.
@@ -40,6 +42,7 @@ pub enum Fresh {
     BeforeSignedInByScript,
     BeforeNoSave,
     Paused,
+    NoSave,
 }
 
 const PASSED: &str = "Passed";
@@ -71,6 +74,10 @@ pub fn may_reuse(before: Option<&Ended>, next: &Next) -> Result<(), Fresh> {
         } else {
             Fresh::AccountChanged
         });
+    }
+    // A kept browser was never guarded: a case that must not save opens its own.
+    if next.no_save {
+        return Err(Fresh::NoSave);
     }
     if next.pause_between {
         return Err(Fresh::Paused);

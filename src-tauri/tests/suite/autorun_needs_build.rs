@@ -13,7 +13,7 @@ use v2_lib::autorun::cleanup::{self, CleanupQuery, SETUP_MADE};
 use v2_lib::autorun::kept_browser::{Ended, KeptBrowser};
 use v2_lib::autorun::lease::{self, Held, Holder};
 use v2_lib::autorun::nav::{save_nav, ModulePath, NavFile};
-use v2_lib::autorun::needs_build::{ready_case, MayBuild, Ready, MUST_NOT_SAVE, NOT_A_TEST_ENVIRONMENT, STOPPED};
+use v2_lib::autorun::needs_build::{ready_case, MayBuild, Ready, NOT_A_TEST_ENVIRONMENT, STOPPED};
 use v2_lib::autorun::needs_records::{RunMemory, DID_NOT_ANSWER, NEED_DB, NOT_CHECKED};
 use v2_lib::autorun::preconditions::{PreconditionDb, NEED_DB as PRE_NEED_DB};
 use v2_lib::autorun::replay::Browsers;
@@ -378,6 +378,21 @@ async fn a_record_built_this_run_and_gone_again_is_not_built_twice() {
     assert_eq!(b.opened, 1);
 }
 
+/// Must not save is about what the case does. Its data is built first, in a
+/// browser of its own that nothing guards.
+#[tokio::test]
+async fn a_case_that_must_not_save_has_its_record_built() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let no_save = script(json!({ "no_save": true }));
+    let mut b = Fake::with(vec![app()]);
+    let r = ready(dir.path(), &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &no_save, &RunMemory::default()).await;
+    assert_eq!(r.check.blocked, None);
+    assert_eq!(r.check.built, ["Rating scale"]);
+    assert_eq!((b.opened, b.closed.len()), (1, 1));
+    assert!(b.closed[0].calls_to("Fetch.enable").is_empty());
+}
+
 #[tokio::test]
 async fn nothing_is_built_where_it_may_not_be() {
     let dir = project();
@@ -390,12 +405,12 @@ async fn nothing_is_built_where_it_may_not_be() {
     let r = ready_with(root, &mut b, &db(&[EMPTY]), &s, None, MayBuild::No("the replay is guarded"), &memory, &quick(), &cancel).await;
     assert_eq!(blocked(&r), format!("{NOT_THERE}; the replay is guarded"));
 
-    let no_save = script(json!({ "no_save": true }));
-    let r = ready(root, &mut b, &db(&[EMPTY]), &no_save, &memory).await;
-    assert_eq!(blocked(&r), format!("{NOT_THERE}; {MUST_NOT_SAVE}"));
-
     set_test_environment(root, false);
     let r = ready(root, &mut b, &db(&[EMPTY]), &s, &memory).await;
+    assert_eq!(blocked(&r), format!("{NOT_THERE}; {NOT_A_TEST_ENVIRONMENT}"));
+    // A case that must not save is refused for the environment alone.
+    let no_save = script(json!({ "no_save": true }));
+    let r = ready(root, &mut b, &db(&[EMPTY]), &no_save, &memory).await;
     assert_eq!(blocked(&r), format!("{NOT_THERE}; {NOT_A_TEST_ENVIRONMENT}"));
     set_test_environment(root, true);
 

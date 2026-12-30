@@ -18,7 +18,6 @@ use v2_lib::autorun::case_start::{Built, Preparing, STILL_PREPARING};
 use v2_lib::autorun::lease::{Held, Holder};
 use v2_lib::autorun::network::{Network, WaitEnd};
 use v2_lib::autorun::plan::Pause;
-use v2_lib::autorun::needs_build::MUST_NOT_SAVE;
 use v2_lib::autorun::preconditions::{PreconditionCheck, PreconditionDb};
 use v2_lib::autorun::replay::{run_cases_checked, run_cases_planned, ResetGate, Browsers, CaseToRun, STOPPED_BEFORE_FINISHED};
 use v2_lib::autorun::replay_to::{replay_to_checked, ReplayAnswer, ReplayEnd, ReplayRequest, ReplayState};
@@ -176,15 +175,106 @@ async fn a_case_blocked_on_its_second_record_still_says_what_was_built() {
     assert_eq!(got[0].built, [NAME]);
 }
 
+// ---- a case that must not save -----------------------------------------------
+
+/// The case's own step: it types the built record's id, then presses Save.
+fn fills_and_saves() -> Value {
+    json!({ "no_save": true, "steps": [{ "step_number": 1, "actions": [
+        fill_id(), { "kind": "click", "selector": { "css": "#save" } }
+    ] }] })
+}
+
+/// `app`, whose page sends a save at the first click after `typed_first` has
+/// been typed. Only a guarded browser stops it.
+fn app_that_saves_after(typed_first: &'static str) -> ScriptedDriver {
+    let mut d = app();
+    let mut armed = false;
+    d.saves_when.push((
+        Box::new(move |method, params| {
+            armed |= method == "Input.insertText" && params["text"] == typed_first;
+            armed && method == "Input.dispatchMouseEvent"
+        }),
+        "POST".into(),
+        "https://hr.example.internal/hr/scale/save".into(),
+    ));
+    d
+}
+
+/// The build's browser: its own Save click sends the save.
+fn building_app() -> ScriptedDriver {
+    app_that_saves_after("AUTOTEST Rating")
+}
+
+/// Not guarded at any moment, so the save its click sent went through.
+fn assert_built_unguarded(d: &ScriptedDriver) {
+    assert!(d.calls_to("Fetch.enable").is_empty(), "the build was guarded: {:?}", d.methods());
+    assert!(d.saves_stopped.is_empty(), "{:?}", d.saves_stopped);
+    assert!(!d.calls_to("Input.insertText").is_empty(), "the build ran");
+}
+
+/// Guarded before its first page, and its save stopped.
+fn assert_case_guarded_and_stopped(d: &ScriptedDriver) {
+    let methods = d.methods();
+    let at = |what: &str| methods.iter().position(|m| m == what);
+    let guard = at("Fetch.enable").expect("the case was never guarded");
+    for first in ["Page.navigate", "Input.insertText", "Input.dispatchMouseEvent"] {
+        assert!(at(first).is_none_or(|i| guard < i), "{first} came before the guard: {methods:?}");
+    }
+    assert!(d.calls_to("Fetch.disable").is_empty(), "{methods:?}");
+    assert_eq!(d.saves_stopped.len(), 1, "{:?}", d.saves_stopped);
+}
+
+/// Notes how many browsers had been closed as each one opened.
+struct Watching {
+    inner: Fake,
+    closed_at_open: Vec<usize>,
+}
+
+impl Browsers for Watching {
+    type D = ScriptedDriver;
+    async fn open(&mut self) -> Result<ScriptedDriver, String> {
+        self.closed_at_open.push(self.inner.closed.len());
+        self.inner.open().await
+    }
+    async fn close(&mut self, d: ScriptedDriver) {
+        self.inner.close(d).await;
+    }
+}
+
 #[tokio::test]
-async fn an_unattended_case_that_must_not_save_builds_nothing() {
+async fn an_unattended_case_that_must_not_save_has_its_record_built_and_is_still_stopped_from_saving() {
+    let _leases = crate::serial::account_leases();
     let dir = project();
-    save(dir.path(), &case(7, json!({ "no_save": true })));
-    let mut b = Fake::none();
-    let got = run_plain(dir.path(), &mut b, &db(&[EMPTY]), &[7], false).await;
-    assert_eq!(got[0].proposed, "Blocked");
-    assert!(got[0].reason.ends_with(MUST_NOT_SAVE), "{}", got[0].reason);
-    assert_eq!(b.opened, 0);
+    save(dir.path(), &case(7, fills_and_saves()));
+    let inner = Fake::with(vec![building_app(), app_that_saves_after("12")]);
+    let mut b = Watching { inner, closed_at_open: vec![] };
+    let got = run(dir.path(), &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &[7], false, &AtomicBool::new(false)).await;
+    assert_eq!(got[0].built, [NAME], "{:?}", got[0]);
+    assert_eq!(got[0].proposed, "Failed", "{:?}", got[0]);
+    let said = got[0].reason.strip_prefix("step 1: ").unwrap_or_default();
+    assert!(v2_lib::browser::save_guard::is_blocked(said), "{}", got[0].reason);
+    assert_eq!(b.closed_at_open, [0, 1], "the build's browser closes before the case's opens");
+    assert_built_unguarded(&b.inner.closed[0]);
+    assert_case_guarded_and_stopped(&b.inner.closed[1]);
+}
+
+#[tokio::test]
+async fn a_guard_that_cannot_go_on_after_a_build_blocks_the_case() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, fills_and_saves()));
+    let no_guard = ScriptedDriver::new(|method, _| match method {
+        "Network.setBypassServiceWorker" => Err(v2_lib::browser::cdp::CdpError::Closed),
+        _ => Ok(json!({})),
+    });
+    let mut b = Fake::with(vec![app(), no_guard]);
+    let got = run_plain(dir.path(), &mut b, &db(&[EMPTY, EMPTY, &found_rows()]), &[7], false).await;
+    assert_eq!(got[0].proposed, "Blocked", "{:?}", got[0]);
+    assert!(got[0].reason.starts_with(v2_lib::browser::save_guard::SETUP_FAILED), "{}", got[0].reason);
+    assert_eq!(got[0].built, [NAME]);
+    let case_browser = &b.closed[1];
+    assert!(case_browser.calls_to("Page.navigate").is_empty(), "{:?}", case_browser.methods());
+    assert!(typed(case_browser).is_empty());
 }
 
 #[tokio::test]
@@ -332,10 +422,96 @@ async fn a_guarded_replay_that_may_not_lift_the_guard_builds_nothing() {
     v2_lib::browser::cdp::Driver::call(&mut d, "Fetch.enable", json!({})).await.unwrap();
     let end = replay(dir.path(), &mut d, &mut build, db(&[EMPTY]), false, &state).await;
     match end {
-        ReplayEnd::Blocked(why) => assert!(why.ends_with(MUST_NOT_SAVE), "{why}"),
+        ReplayEnd::Blocked(why) => assert!(why.ends_with("; this browser must not save, so nothing was built"), "{why}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(build.opened, 0);
+}
+
+#[tokio::test]
+async fn a_replay_of_a_case_that_must_not_save_builds_and_is_still_stopped_from_saving() {
+    let _leases = crate::serial::account_leases();
+    let dir = replay_project(fills_and_saves());
+    let (mut d, state) = (app_that_saves_after("12"), ReplayState::new());
+    let mut build = Fake::with(vec![building_app()]);
+    let end = replay(dir.path(), &mut d, &mut build, db(&[EMPTY, EMPTY, &found_rows()]), true, &state).await;
+    assert_eq!(state.built(), [NAME]);
+    match end {
+        ReplayEnd::StoppedAt { step: 1, why, .. } => assert!(v2_lib::browser::save_guard::is_blocked(&why), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_built_unguarded(&build.closed[0]);
+    assert_case_guarded_and_stopped(&d);
+    case_setup::forget(7);
+}
+
+// ---- the watched sign-in ----------------------------------------------------
+
+/// What `auto_run_sign_in` does to the browser for case 7: the guard the case
+/// asks for, then, only if that worked, the sign-in.
+async fn watched_sign_in(root: &Path, d: &mut ScriptedDriver) -> Result<(), String> {
+    let mut guarded = None;
+    v2_lib::commands::autorun::guard_for_case(d, &mut guarded, root, ORG, PROJECT, 7, true).await?;
+    let (mut held, mut account) = (Held::supervised(), None);
+    let out = v2_lib::autorun::signin::sign_in_leased(d, root, ORG, PROJECT, RUNNER, &mut held, &mut account, &quick()).await?;
+    assert!(out.ok, "{out:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_watched_case_that_must_not_save_is_guarded_before_its_sign_in() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({ "no_save": true })));
+    let mut d = app();
+    watched_sign_in(dir.path(), &mut d).await.unwrap();
+    let methods = d.methods();
+    let at = |what: &str| methods.iter().position(|m| m == what).unwrap_or_else(|| panic!("{what}: {methods:?}"));
+    assert!(at("Fetch.enable") < at("Page.navigate"), "{methods:?}");
+}
+
+#[tokio::test]
+async fn a_watched_case_that_may_save_is_not_guarded_at_its_sign_in() {
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    save(dir.path(), &case(7, json!({})));
+    let mut d = app();
+    watched_sign_in(dir.path(), &mut d).await.unwrap();
+    assert!(d.calls_to("Fetch.enable").is_empty(), "{:?}", d.methods());
+}
+
+#[tokio::test]
+async fn a_watched_sign_in_whose_guard_cannot_go_on_signs_nobody_in() {
+    let dir = project();
+    save(dir.path(), &case(7, json!({ "no_save": true })));
+    let mut d = ScriptedDriver::new(|method, _| match method {
+        "Network.setBypassServiceWorker" => Err(v2_lib::browser::cdp::CdpError::Closed),
+        _ => Ok(json!({})),
+    });
+    let why = watched_sign_in(dir.path(), &mut d).await.unwrap_err();
+    assert!(why.starts_with(v2_lib::browser::save_guard::SETUP_FAILED), "{why}");
+    assert!(d.calls_to("Page.navigate").is_empty() && typed(&d).is_empty());
+}
+
+/// The command takes an `AppHandle`, so its order is held in the source. A
+/// discovery is refused before the guard: the person's sign-in may lift a
+/// guard, and a mapping run's must stay on.
+#[test]
+fn the_sign_in_command_refuses_a_discovery_then_guards_then_signs_in() {
+    let source = crate::mcp_source::folder_text("commands/autorun", &["rs"]).replace("\r\n", "\n");
+    let body = &source[source.find("pub async fn auto_run_sign_in").unwrap()..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let at = |what: &str| body.find(what).unwrap_or_else(|| panic!("{what}"));
+    let order = [
+        "SESSION.lock().await",
+        "crate::ai_bridge::refuse_while_discovering(&mut slot)?",
+        "make_persons().await?",
+        "guard_supervised(session, &root, &organization, &project, case_id, true).await?",
+        "sign_in_leased(",
+    ];
+    for pair in order.windows(2) {
+        assert!(at(pair[0]) < at(pair[1]), "{} comes after {}", pair[0], pair[1]);
+    }
 }
 
 // ---- watched ----------------------------------------------------------------
@@ -384,6 +560,27 @@ async fn a_watched_start_builds_and_its_steps_resolve_the_record() {
     let check = watched(root, &mut Fake::with(vec![broken_save()]), db(&[EMPTY])).await;
     assert!(check.blocked.is_some());
     assert!(case_setup::resolve_step(root, ORG, PROJECT, 7, &script.steps[0]).is_err());
+}
+
+#[tokio::test]
+async fn a_watched_start_builds_for_a_case_that_must_not_save_and_its_step_is_guarded() {
+    let _claims = crate::serial::autorun();
+    let _leases = crate::serial::account_leases();
+    let dir = project();
+    let root = dir.path();
+    save(root, &case(7, fills_and_saves()));
+    let mut b = Fake::with(vec![building_app()]);
+    let check = watched(root, &mut b, db(&[EMPTY, EMPTY, &found_rows()])).await;
+    assert_eq!(check.blocked, None);
+    assert_eq!(check.built, [NAME]);
+    assert_built_unguarded(&b.closed[0]);
+    // The person's step puts the guard on, whatever was built.
+    let mut d = app();
+    let mut guarded = None;
+    v2_lib::commands::autorun::guard_for_case(&mut d, &mut guarded, root, ORG, PROJECT, 7, true).await.unwrap();
+    assert!(v2_lib::browser::cdp::Driver::is_guarding_saves(&d));
+    assert_eq!(guarded, Some(7));
+    case_setup::forget(7);
 }
 
 #[test]

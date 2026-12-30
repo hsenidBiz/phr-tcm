@@ -356,3 +356,17 @@ test("demo and capture mode read the extras switch as locked, whatever the machi
     vi.resetModules();
   }
 });
+
+// The sample pull request's linked work item is not one of the board's sample
+// items (the help screenshots use those), yet its preview has an assignee.
+test("the sample pull requests have reviewers, and their linked work item an assignee", async () => {
+  const { commands } = await boot({ demo: true, capture: false });
+  const data = async <T>(answer: Promise<unknown>) => ((await answer) as { data: T }).data;
+  const links = await data<{ reviewers: unknown[] }[]>(commands.boardPrLinks("DemoOrg", "Demo Project"));
+  expect(Math.max(...links.map((l) => l.reviewers.length))).toBeGreaterThan(1);
+  const [wi] = await data<{ id: number }[]>(commands.prWorkItems("DemoOrg", "Demo Project", "r", 501));
+  const detail = await data<{ assigned_to: string }>(commands.workItemDetail("DemoOrg", "Demo Project", wi.id));
+  expect(detail.assigned_to).not.toBe("");
+  const board = await data<{ items: { id: number }[] }>(commands.fetchBoard("DemoOrg", "Demo Project"));
+  expect(board.items.map((i) => i.id)).not.toContain(wi.id);
+});

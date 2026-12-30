@@ -12,7 +12,7 @@ fn before() -> Ended {
 }
 
 fn next() -> Next<'static> {
-    Next { account: Some("a"), has_route: true, pause_between: false }
+    Next { account: Some("a"), has_route: true, pause_between: false, no_save: false }
 }
 
 #[test]
@@ -75,6 +75,12 @@ fn before_signed_in_by_script() {
 fn before_no_save() {
     let b = Ended { no_save: true, ..before() };
     assert_eq!(may_reuse(Some(&b), &next()), Err(Fresh::BeforeNoSave));
+}
+
+/// The kept browser was never guarded: a case that must not save opens its own.
+#[test]
+fn a_case_that_must_not_save_never_reuses() {
+    assert_eq!(may_reuse(Some(&before()), &Next { no_save: true, ..next() }), Err(Fresh::NoSave));
 }
 
 #[test]

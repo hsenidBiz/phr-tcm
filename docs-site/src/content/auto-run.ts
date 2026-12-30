@@ -56,7 +56,7 @@ const BLOCKED_BY_SETUP =
 /** Said under both ways of running: what the run builds before a case. */
 const MISSING_DATA =
   "**Missing data is built first.** When a record or a fixture the case needs is not there, the run builds it before the case signs in, once in a run. The case then says **Built before the run** with what was built, and carries the label **Built data** in the run's review and in **Past runs**. " +
-  "Data is built only on an environment marked as a test environment, and never for a **Must not save** case. Records are looked for and built only while the Database Access module is on; a case whose steps use such a record is **Blocked** while it is off. " +
+  "Data is built only on an environment marked as a test environment. A **Must not save** case has its data built the same way, before it starts, and is then stopped from saving. Records are looked for and built only while the Database Access module is on; a case whose steps use such a record is **Blocked** while it is off. " +
   "A case whose data could not be built is **Blocked** with the reason. Once a build has reached the application, it is not tried again in that run. Some fixtures cannot be built safely by a run: run those yourself on the API Templates tab, under **Fixtures**. What a run builds is listed under **Clean up drafts** on that tab; when something it made may be missing from that list, the case says so.";
 /** Said on the run's review and on Past runs. */
 const ERROR_POPUP =
@@ -566,7 +566,7 @@ export const autoRun: Screen = {
       locate: { role: "checkbox", name: "Must not save" },
       name: "Must not save",
       does:
-        "Not shown in Basic, which says **Must not save: a save the page tries to send is stopped.** in plain text when it is set. For a case that works on shared data and must never change it. While the case runs, any save the page tries to send is stopped before it reaches the site, and the case fails. " +
+        "Not shown in Basic, which says **Must not save: a save the page tries to send is stopped.** in plain text when it is set. For a case that works on shared data and must never change it. While the case runs, any save the page tries to send is stopped before it reaches the site, and the case fails. Data the case needs may still be built before it starts, on a test environment. When you watch a script that names no account and sign in yourself, saves are stopped from the first step you run. " +
         "Only you can turn it off, here. The (i) beside it reads the same explanation as a tooltip.",
     },
     {

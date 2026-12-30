@@ -190,11 +190,16 @@ struct Fake {
     /// each count was.
     shots: Option<std::path::PathBuf>,
     videos_at_open: Vec<usize>,
+    /// Every browser's page saves as its step's check runs (stopped only in
+    /// a guarded one).
+    saves_on_check: bool,
+    /// The browsers closed, in the order they closed.
+    ended: Vec<ScriptedDriver>,
 }
 
 impl Fake {
     fn new(quirks: &[Quirk]) -> Fake {
-        Fake { log: Arc::new(Mutex::new(vec![])), quirks: quirks.to_vec(), fetches: Arc::default(), opened: 0, closed: 0, alive: 0, most_alive: 0, video: false, shots: None, videos_at_open: vec![] }
+        Fake { log: Arc::new(Mutex::new(vec![])), quirks: quirks.to_vec(), fetches: Arc::default(), opened: 0, closed: 0, alive: 0, most_alive: 0, video: false, shots: None, videos_at_open: vec![], saves_on_check: false, ended: vec![] }
     }
     fn count(&self, what: &str) -> usize {
         self.log.lock().unwrap().iter().filter(|l| *l == what).count()
@@ -219,9 +224,20 @@ impl Browsers for Fake {
         }
         self.most_alive = self.most_alive.max(self.alive);
         self.log.lock().unwrap().push("open".into());
-        Ok(app(self.log.clone(), quirk, self.fetches.clone()))
+        let mut d = app(self.log.clone(), quirk, self.fetches.clone());
+        if self.saves_on_check {
+            d.saves_when.push((
+                Box::new(|method, params| {
+                    method == "Runtime.callFunctionOn" && params["functionDeclaration"].as_str() == Some(CHECK_TEXT_JS)
+                }),
+                "POST".into(),
+                "https://hr.example.internal/hr/leave/save".into(),
+            ));
+        }
+        Ok(d)
     }
-    async fn close(&mut self, _d: ScriptedDriver) {
+    async fn close(&mut self, d: ScriptedDriver) {
+        self.ended.push(d);
         self.closed += 1;
         self.alive -= 1;
         self.log.lock().unwrap().push("close".into());
@@ -907,7 +923,7 @@ async fn a_divergence_blocked_case_in_a_reused_browser_keeps_it_and_is_not_rerun
 }
 
 #[tokio::test]
-async fn a_no_save_guard_that_fails_in_a_reused_browser_closes_it_without_a_rerun() {
+async fn a_no_save_guard_that_fails_blocks_the_case_without_a_rerun() {
     let _l = crate::serial::account_leases();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -917,18 +933,46 @@ async fn a_no_save_guard_that_fails_in_a_reused_browser_closes_it_without_a_reru
     guarded.no_save = true;
     store::save_script(root, &guarded).unwrap();
     store::save_script(root, &case(3, "a", "yes")).unwrap();
-    let mut fake = Fake::new(&[Quirk::GuardFails]);
+    // The second browser is case 2's own.
+    let mut fake = Fake::new(&[Quirk::Plain, Quirk::GuardFails]);
     let run = run(&mut fake, root, &[1, 2, 3]).await;
     assert_eq!(run.cases.len(), 3, "the blocked case is recorded once");
     assert_eq!(run.cases[1].proposed, "Blocked", "{:?}", proposals(&run));
     assert!(run.cases[1].reason.starts_with(v2_lib::browser::save_guard::SETUP_FAILED), "{}", run.cases[1].reason);
     assert_eq!(run.cases[2].proposed, "Passed", "{:?}", proposals(&run));
-    // Case 2 went once, in case 1's browser, which was closed after it; case 3 opened its own.
-    assert_eq!((fake.opened, fake.closed), (2, 2));
-    assert_eq!(fake.sign_ins(), 2);
-    let step0 = run.cases[2].steps.iter().find(|s| s.step_number == SIGN_IN_STEP).unwrap();
-    assert!(!step0.outcomes.last().unwrap().detail.starts_with(REUSED), "{:?}", step0.outcomes);
+    assert_eq!((fake.opened, fake.closed), (3, 3));
+    assert_eq!(fake.sign_ins(), 2, "case 2 never signed in");
+    assert!(fake.ended[1].calls_to("Page.navigate").is_empty());
+    // Every browser's account is let go.
     assert_eq!(lease::holder_of(&env_of(root), "a"), None);
+}
+
+#[tokio::test]
+async fn a_case_that_must_not_save_leaves_the_kept_browser_and_is_stopped_from_saving_in_its_own() {
+    let _l = crate::serial::account_leases();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    project(root, true);
+    store::save_script(root, &case(1, "a", "yes")).unwrap();
+    let mut second = case(2, "a", "yes");
+    second.no_save = true;
+    store::save_script(root, &second).unwrap();
+    let mut fake = Fake::new(&[]);
+    fake.saves_on_check = true;
+    let run = run(&mut fake, root, &[1, 2]).await;
+    assert_eq!(run.cases[0].proposed, "Passed", "{:?}", proposals(&run));
+    assert_eq!(run.cases[1].proposed, "Failed", "{:?}", proposals(&run));
+    let said = run.cases[1].reason.strip_prefix("step 1: ").unwrap_or_default();
+    assert!(v2_lib::browser::save_guard::is_blocked(said), "{}", run.cases[1].reason);
+    assert_eq!((fake.opened, fake.closed), (2, 2), "case 1's browser was kept, and not used");
+    assert_eq!(fake.sign_ins(), 2);
+    let (before, own) = (&fake.ended[0], &fake.ended[1]);
+    assert!(before.calls_to("Fetch.enable").is_empty());
+    let methods = own.methods();
+    let at = |what: &str| methods.iter().position(|m| m == what).unwrap_or_else(|| panic!("{what}: {methods:?}"));
+    assert!(at("Fetch.enable") < at("Page.navigate"), "guarded before its first page: {methods:?}");
+    assert!(own.calls_to("Fetch.disable").is_empty());
+    assert_eq!(own.saves_stopped.len(), 1);
 }
 
 #[tokio::test]

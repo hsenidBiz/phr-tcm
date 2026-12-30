@@ -1,6 +1,6 @@
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { cacheKeys, cacheStoredKeys, resetCacheForTests } from "../../src/lib/cache";
 import { useState, type ComponentProps } from "react";
@@ -418,8 +418,8 @@ test("PR chips render from board links and active outranks completed", async () 
   renderBoard();
   const card = (await screen.findByText("Write docs")).closest("[draggable]")!;
   // Chips are labelled by REPO (active first) so multi-repo items read apart.
-  const active = await within(card as HTMLElement).findByTitle("Active PR !12 in web: New");
-  const done = within(card as HTMLElement).getByTitle("Completed PR !9 in database: Old");
+  const active = await within(card as HTMLElement).findByRole("button", { name: "Active PR !12 in web: New" });
+  const done = within(card as HTMLElement).getByRole("button", { name: "Completed PR !9 in database: Old" });
   expect(active.textContent).toContain("web");
   expect(done.textContent).toContain("database");
   expect(
@@ -1437,8 +1437,8 @@ test("combined PR chips come from every project", async () => {
   renderBoard(combined);
   const hrm = (await screen.findByText("Leave form")).closest("[draggable]") as HTMLElement;
   const pay = screen.getByText("Run payroll").closest("[draggable]") as HTMLElement;
-  expect(await within(hrm).findByTitle("Active PR !5 in hrm-web: Leave")).toBeInTheDocument();
-  expect(await within(pay).findByTitle("Active PR !8 in payroll-api: Pay")).toBeInTheDocument();
+  expect(await within(hrm).findByRole("button", { name: "Active PR !5 in hrm-web: Leave" })).toBeInTheDocument();
+  expect(await within(pay).findByRole("button", { name: "Active PR !8 in payroll-api: Pay" })).toBeInTheDocument();
   // One organization-wide read, under its own cache key; the per-project read is never asked.
   expect(calls.filter((c) => c.cmd === "board_pr_links_all").map((c) => c.args)).toEqual([
     { organization: "acme" },
@@ -1543,10 +1543,58 @@ test("a card's title is its button: Enter opens it, and the id and PR chips stay
   const card = id.closest("[draggable]") as HTMLElement;
   expect(card).not.toHaveAttribute("role");
   expect(id).toHaveClass("z-10");
-  const chip = await within(card).findByTitle("Active PR !12 in web: New");
+  const chip = await within(card).findByRole("button", { name: "Active PR !12 in web: New" });
   expect(chip).toHaveClass("z-10");
   const title = within(card).getByRole("button", { name: "Write docs" });
   expect(title.tagName).toBe("BUTTON");
   fireEvent.click(title);
   await vi.waitFor(() => expect(opened).toEqual(["work_item_detail"]));
+});
+
+test("resting on a pull request chip previews the pull request, reading nothing", async () => {
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "fetch_board") return boardData;
+    if (cmd === "classification_paths") return [];
+    if (cmd === "board_pr_links")
+      return [{ work_item_id: 11, pr_id: 12, status: "active", title: "New", repo: "web", web_url: "https://x/12" }];
+  });
+  renderBoard();
+  const chip = await screen.findByRole("button", { name: "Active PR !12 in web: New" });
+  // No tooltip of its own, nor the card's: the preview replaces it.
+  expect(chip).toHaveAttribute("title", "");
+  const before = calls.length;
+  fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+  const card = await waitFor(() => {
+    const el = document.querySelector("[data-hover-card]");
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+  expect(card).toHaveTextContent("New");
+  expect(card).toHaveTextContent("!12");
+  expect(card).toHaveTextContent("web");
+  expect(card).toHaveTextContent("Active");
+  // A link kept on disk by an older version has no reviewers field: the board
+  // still draws, and never says there are none.
+  expect(card).not.toHaveTextContent(/reviewer/i);
+  expect(calls.length).toBe(before);
+});
+
+test("a pull request chip's preview lists the reviewers that came with the links", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "fetch_board") return boardData;
+    if (cmd === "classification_paths") return [];
+    if (cmd === "board_pr_links")
+      return [
+        {
+          work_item_id: 11, pr_id: 12, status: "active", title: "New", repo: "web", web_url: "https://x/12",
+          reviewers: [{ display_name: "Kim", vote: 10 }],
+        },
+      ];
+    return null;
+  });
+  renderBoard();
+  fireEvent.pointerEnter(await screen.findByRole("button", { name: "Active PR !12 in web: New" }), { pointerType: "mouse" });
+  await waitFor(() => expect(document.querySelector("[data-hover-card]")).toHaveTextContent("Kim — approved"));
 });

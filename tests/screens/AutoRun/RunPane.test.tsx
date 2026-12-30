@@ -366,7 +366,8 @@ test("a case that names an account is signed in once the browser opens", async (
   renderPane([{ id: 1, title: "Leave request" }]);
   fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
   expect(await screen.findByText("signed in as HR Admin from a saved session")).toBeInTheDocument();
-  expect(s.asked).toEqual([{ organization: "acme", project: "Web", accountKey: "hr.admin", environment: "" }]);
+  // The case too: the app reads its script to guard the browser before the sign-in.
+  expect(s.asked).toEqual([{ organization: "acme", project: "Web", accountKey: "hr.admin", caseId: 1, environment: "" }]);
 });
 
 test("a case with no account signs nobody in", async () => {
@@ -810,6 +811,20 @@ test("a start refused because the last one is still preparing is not Blocked, an
 });
 
 const NO_GUARD = "the no-save guard could not be set up: Fetch.enable was refused";
+
+test("a guard that cannot start at the sign-in Blocks the case, and is no failed sign-in", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "auto_run_load_script") return { case_id: 1, title: "s", steps: STEPS, account: "hr.admin", no_save: true };
+    if (cmd === "auto_run_sign_in") throw NO_GUARD;
+    if (cmd === "auto_run_new_id") return "run-1";
+    return null;
+  });
+  renderPane([{ id: 1, title: "Leave request" }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Open browser" }));
+  expect(await screen.findByText(`Blocked before step 1: ${NO_GUARD}`)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Sign in again" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Run step 1/ })).toBeDisabled();
+});
 
 test("a no-save case whose guard cannot start is Blocked with the sentence, as an unattended run records it", async () => {
   const saved: { cases: Record<string, unknown>[] }[] = [];

@@ -65,6 +65,9 @@ test("Runs as, Area and Must not save sit in one row, and the long note is a too
   expect(info.getAttribute("title")).toContain(note);
   const describedBy = info.getAttribute("aria-describedby") ?? "";
   expect(document.getElementById(describedBy)?.textContent).toContain(note);
+  // The same words as How To Use says of this box.
+  expect(info.getAttribute("title")).toContain("Data the case needs may still be built before it starts, on a test environment.");
+  expect(info.getAttribute("title")).toContain("saves are stopped from the first step you run");
 });
 
 test("each case step renders beside its actions, and its not-checked parts under them", async () => {

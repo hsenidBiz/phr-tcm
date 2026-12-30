@@ -24,7 +24,7 @@
 - Only records named with the test name prefix. Everything built goes on the Clean up list, also when the build stops halfway.
 - Only a check that ran and found nothing starts a build. A database that did not answer, or Database Access off, never does.
 - One build per setup per run. A failed build is not tried again: every case that needs it is Blocked with the build's reason, never Failed.
-- A run that must not save builds nothing.
+- A run that must not save builds nothing. (Changed by the owner, 2026-12-30: a case marked Must not save has its data built like any other case, before it starts; only a browser already held to no saves builds nothing.)
 - Account leases are kept: the build takes the account as any run does, and lets go before the case signs in.
 - A setup input with no value and no unique name cannot be filled in by a run: Blocked, naming the input.
 

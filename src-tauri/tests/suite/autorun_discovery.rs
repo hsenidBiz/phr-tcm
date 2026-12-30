@@ -4271,7 +4271,8 @@ async fn the_person_open_browser_is_still_refused_while_discovering() {
         calls += 1;
     }
     assert!(calls >= 1, "no call of replay_supervised was found to check");
-    assert_eq!(source.matches("refuse_while_discovering(&mut slot)").count(), 3, "a refusal went missing");
+    // Open browser, sign-in, Run step and the replay.
+    assert_eq!(source.matches("refuse_while_discovering(&mut slot)").count(), 4, "a refusal went missing");
 }
 
 // ------------------------------------------ a page read during a discovery

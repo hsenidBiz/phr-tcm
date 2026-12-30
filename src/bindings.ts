@@ -1269,8 +1269,11 @@ export const commands = {
 	 *  first step, and by the `sign_in` action in the middle of one. An account
 	 *  anything else holds (`autorun::lease`) is refused at once, with the
 	 *  sentence that says who has it, and the browser is left as it was.
+	 *  `case_id` is the case the person signs in for: the browser is guarded for
+	 *  it before its first page, and a discovery's browser is refused first, as
+	 *  this guard may lift another.
 	 */
-	autoRunSignIn: (organization: string, project: string, accountKey: string, environment: string) => typedError<SignInOutcome_Serialize, string>(__TAURI_INVOKE("auto_run_sign_in", { organization, project, accountKey, environment })),
+	autoRunSignIn: (organization: string, project: string, accountKey: string, caseId: number, environment: string) => typedError<SignInOutcome_Serialize, string>(__TAURI_INVOKE("auto_run_sign_in", { organization, project, accountKey, caseId, environment })),
 	/**  Throw a saved session away, so the next sign-in goes through the form. */
 	autoRunForgetSession: (accountKey: string, environment: string) => typedError<null, string>(__TAURI_INVOKE("auto_run_forget_session", { accountKey, environment })),
 	/**
@@ -7515,6 +7518,8 @@ export type PrLink = {
 	/**  The project the pull request's repository belongs to. */
 	project: string,
 	web_url: string,
+	/**  The pull request's reviewers as its list answer named them. */
+	reviewers: PrReviewer[],
 };
 
 /**  The actionable slices for the PR panel's top groups. */

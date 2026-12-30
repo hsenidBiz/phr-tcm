@@ -648,8 +648,8 @@ pub async fn prepare_case_within<B: Browsers>(
 /// 1. its setup's fixture as saved now: one that is not saved is
 ///    `setup_failed`, and nothing opens;
 /// 2. its shared fixtures' current outputs: one that is not saved, or that
-///    this start may not build (`data.may`, a test environment, a script
-///    that may save) and never ran, is `not_built`, and nothing opens. So is
+///    this start may not build (`data.may`, a test environment) and never
+///    ran, is `not_built`, and nothing opens. So is
 ///    a record a step names that `data.records` does not hold, one an earlier
 ///    case of the run failed to build, and a case awaiting a ruling;
 /// 3. a first build of each shared fixture that never ran, once per run
@@ -699,7 +699,7 @@ async fn prepare_case_inside<B: Browsers>(
     };
 
     let mut fixtures = fixture_values(root, org, project, &script.steps);
-    let may_build = data.may == MayBuild::Yes && !script.no_save && fixture_build::on_a_test_environment(root);
+    let may_build = data.may == MayBuild::Yes && fixture_build::on_a_test_environment(root);
     let to_build =
         if may_build { fixture_build::never_built(root, org, project, &fixtures)? } else { Vec::new() };
     let coming: BTreeSet<&str> = to_build.iter().map(|now| now.fixture.id.as_str()).collect();
@@ -1043,7 +1043,7 @@ pub async fn check_supervised<B: Browsers, D: StageDb, W: MakeWay>(
         Err(why) => return PreconditionCheck { blocked: Some(why), ..Default::default() },
     };
     let memory = RunMemory::default();
-    let may = case_start::may_build(&script, false);
+    let may = case_start::may_build(false);
     let mut built = Built::default();
     let mut check = PreconditionCheck::default();
     let mut records = RecordValues::default();

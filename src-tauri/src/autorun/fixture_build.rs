@@ -3,7 +3,7 @@
 //! `run_before_case`.
 //!
 //! A shared fixture is built where the run may (`setup::CaseData::may`, a test
-//! environment, a script that may save), once per run (`RunMemory`), and only
+//! environment), once per run (`RunMemory`), and only
 //! when what it makes will carry the test prefix and reach the Clean up list.
 //! Every one a case needs is checked before the first is built. A sentence
 //! about a build carries no captured value, no response and no address.

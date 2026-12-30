@@ -65,7 +65,9 @@ const PLACEHOLDER = `[
 
 /** What Must not save does: the checkbox's tooltip and its accessible description. */
 const NO_SAVE_HELP =
-  "For a case that works on a shared draft: while it runs, any save the page tries to send is stopped before it reaches the server, and the case fails.";
+  "For a case that works on a shared draft: while it runs, any save the page tries to send is stopped before it reaches the server, and the case fails. " +
+  "Data the case needs may still be built before it starts, on a test environment. " +
+  "When you watch a script that names no account and sign in yourself, saves are stopped from the first step you run.";
 
 /** The button beside the script's label takes no more height than the
  * label line it replaced, so nothing under the script moves down. */

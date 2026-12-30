@@ -838,7 +838,7 @@ pub async fn replay_to_traced<D: Driver, P: StageDb + DbRows, B: Browsers>(
     let db_source = precondition_db.as_ref().map(|p| p.source()).unwrap_or_default();
     // A browser guarded against saves, by a guard this replay may not lift,
     // builds nothing.
-    let may = case_start::may_build(&script, d.is_guarding_saves() && !may_lift);
+    let may = case_start::may_build(d.is_guarding_saves() && !may_lift);
     let memory = RunMemory::default();
     let mut built = Built::default();
     // A build or a setup that signs in as the account this browser holds:

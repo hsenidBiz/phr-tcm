@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import MoreActionsMenu from "../../src/components/MoreActionsMenu";
+import { IconBulkEdit, IconReport } from "../../src/lib/actionIcons";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -192,4 +193,79 @@ test("the open menu is itself focusable, so its role is reachable", () => {
   const { trigger } = setup();
   fireEvent.mouseEnter(trigger);
   expect(screen.getByRole("menu")).toHaveAttribute("tabindex", "-1");
+});
+
+function keyed() {
+  render(
+    <MoreActionsMenu
+      label="More"
+      actions={[
+        { label: "Manage", icon: IconBulkEdit, onSelect: () => {} },
+        { label: "Run Tests", onSelect: () => {} },
+        { label: "Report", divider: true, icon: IconReport, description: "Every result.", onSelect: () => {} },
+        { label: "Rename", disabled: true, onSelect: () => {} },
+      ]}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "More" });
+  fireEvent.click(trigger);
+  const item = (name: string) => screen.getByRole("menuitem", { name });
+  const press = (key: string, extra = {}) => fireEvent.keyDown(document.activeElement!, { key, ...extra });
+  return { trigger, item, press };
+}
+
+test("an item can carry an icon and a line above it", () => {
+  const { item } = keyed();
+  expect(item("Manage").querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  expect(item("Run Tests").querySelector("svg")).toBeNull();
+  const lines = screen.getAllByRole("separator");
+  expect(lines).toHaveLength(1);
+  expect(lines[0].nextElementSibling).toBe(item("Report"));
+  // Neither changes the item's name or its description.
+  expect(item("Report")).toHaveAccessibleDescription("Every result.");
+});
+
+test("a letter jumps to the next item starting with it; Home and End go to the ends", () => {
+  const { item, press } = keyed();
+  item("Manage").focus();
+  press("r");
+  expect(item("Run Tests")).toHaveFocus();
+  press("r");
+  expect(item("Report")).toHaveFocus();
+  // The disabled one is passed over.
+  press("r");
+  expect(item("Run Tests")).toHaveFocus();
+  press("m", { ctrlKey: true });
+  expect(item("Run Tests")).toHaveFocus();
+  press("End");
+  expect(item("Report")).toHaveFocus();
+  press("Home");
+  expect(item("Manage")).toHaveFocus();
+});
+
+test("Escape closes the menu only: nothing behind it hears the key", () => {
+  const { trigger, item } = keyed();
+  let behind = 0;
+  const onKey = () => behind++;
+  window.addEventListener("keydown", onKey);
+  item("Manage").focus();
+  fireEvent.keyDown(item("Manage"), { key: "Escape" });
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+  expect(behind).toBe(0);
+  window.removeEventListener("keydown", onKey);
+});
+
+test("letters, Home and End work straight after a click, with the focus on the trigger", () => {
+  const { trigger, item } = keyed();
+  const press = (key: string) => {
+    act(() => trigger.focus());
+    fireEvent.keyDown(trigger, { key });
+  };
+  press("r");
+  expect(item("Run Tests")).toHaveFocus();
+  press("End");
+  expect(item("Report")).toHaveFocus();
+  press("Home");
+  expect(item("Manage")).toHaveFocus();
 });

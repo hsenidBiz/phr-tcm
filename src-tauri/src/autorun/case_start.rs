@@ -4,15 +4,15 @@
 //! watched start prepares.
 
 use super::needs_build::{MayBuild, MUST_NOT_SAVE};
-use super::CaseScript;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-/// A case that must not save builds nothing: one its script marks
-/// `no_save`, or one started in a browser a no-save guard the start may not
-/// lift is holding (`guarded`).
-pub fn may_build(script: &CaseScript, guarded: bool) -> MayBuild {
-    if script.no_save || guarded {
+/// A start in a browser a no-save guard the start may not lift is holding
+/// (`guarded`) builds nothing: that guard is about the session. A script's own
+/// `no_save` is about what the case does, not the data it starts with: data is
+/// built before the case, never in the browser the case then runs in.
+pub fn may_build(guarded: bool) -> MayBuild {
+    if guarded {
         MayBuild::No(MUST_NOT_SAVE)
     } else {
         MayBuild::Yes

@@ -1123,13 +1123,27 @@ function applyPatches() {
       title: "Add PBI scope to the board", repo: "demo-web", repo_id: "demo-repo-1",
       project: "Demo Project",
       web_url: "https://example.invalid/demo-pr/501",
+      reviewers: [
+        { display_name: "Demo Tester", vote: 10 },
+        { display_name: "Demo User", vote: -5 },
+        { display_name: "Dilshan Kaviratne", vote: 0 },
+      ],
     },
     {
       work_item_id: 2001, pr_id: 499, status: "completed",
       title: "Earlier slice", repo: "demo-db", project: "Demo Project",
       web_url: "https://example.invalid/demo-pr/499",
+      reviewers: [{ display_name: "Demo Tester", vote: 10 }],
     },
   ];
+
+  // The sample pull requests' linked work item: its chip and its preview's
+  // read. Not on the sample board, which the help screenshots use.
+  const demoLinkedItem = {
+    id: BORROWED_WORK_ITEM, work_item_type: "Bug",
+    title: "Participants - Selected employees and department inconsistencies",
+    state: "In Progress", state_color: "007acc",
+  };
 
   const demoPw = playwrightPatches({ getAppSettings: realGetAppSettings });
   let demoAutorunMode: AutorunMode = "advanced";
@@ -1373,9 +1387,7 @@ function applyPatches() {
     prWorkItems: () =>
       ok([
         {
-          id: BORROWED_WORK_ITEM, work_item_type: "Bug",
-          title: "Participants - Selected employees and department inconsistencies",
-          state: "In Progress", state_color: "007acc",
+          ...demoLinkedItem,
           url: `https://example.invalid/demo-wi/${BORROWED_WORK_ITEM}`,
         },
       ]),
@@ -1618,6 +1630,10 @@ function applyPatches() {
       return ok(state);
     },
     workItemDetail: (_o: string, _p: string, id: number) => {
+      // Capture mode asks for the linked item by its stand-in number.
+      if (id === BORROWED_WORK_ITEM || id === CAPTURE_WORK_ITEM) {
+        return ok(detailFor({ ...boardItems[2], ...demoLinkedItem, assigned_to: "Demo Tester", tags: "" }));
+      }
       const item = boardItems.find((b) => b.id === id);
       return item ? ok(detailFor(item)) : err({ kind: "notFound" });
     },
@@ -2064,7 +2080,7 @@ function applyPatches() {
     autoRunOpenBrowser: () => ok(null),
     autoRunCloseBrowser: () => ok(null),
     autoRunReleaseBrowser: () => ok("no Auto Test browser was held, and none of the app's own browsers was open - nothing to release"),
-    autoRunSignIn: (_o: string, _p: string, accountKey: string) =>
+    autoRunSignIn: (_o: string, _p: string, accountKey: string, _caseId: number) =>
       ok({ ok: true, detail: `Signed in as ${accountKey}`, used_saved_session: false, steps: [] }),
     autoRunForgetSession: () => ok(null),
     autoRunCheckPreconditions: () => ok({ blocked: null, notice: null }),

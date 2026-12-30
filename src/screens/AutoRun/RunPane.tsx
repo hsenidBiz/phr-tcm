@@ -398,7 +398,14 @@ export default function RunPane({
         const forgot = await commands.autoRunForgetSession(account, setUpIn());
         if (forgot.status === "error") throw new Error(forgot.error);
       }
-      const r = await commands.autoRunSignIn(org, project, account, setUpIn());
+      const r = await commands.autoRunSignIn(org, project, account, caseId, setUpIn());
+      // Nobody was signed in: the case is Blocked, as a step's guard does.
+      if (r.status === "error" && r.error.startsWith(GUARD_NOT_SET_UP)) {
+        if (launchRef.current !== forLaunch) return false;
+        setPre((p) => ({ state: "blocked", reason: r.error, notice: p.notice }));
+        setSignIn({ state: "idle", account: "", out: null });
+        return false;
+      }
       const out: SignInOutcome =
         r.status === "error" ? { ok: false, detail: r.error, used_saved_session: false, steps: [] } : r.data;
       if (launchRef.current !== forLaunch) return false;
