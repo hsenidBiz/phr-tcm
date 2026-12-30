@@ -533,6 +533,13 @@ fn a_new_repo_launch_is_npx_playwright_in_its_environment() {
             ("RELEASE".to_string(), None),
             ("INCLUDE_PENDING".to_string(), None),
             ("DISCOVER_VERIFY".to_string(), None),
+            ("PW_RUN_ID".to_string(), None),
+            ("PLAYWRIGHT_HTML_OPEN".to_string(), None),
+            ("PLAYWRIGHT_HTML_OUTPUT_DIR".to_string(), None),
+            ("PLAYWRIGHT_JSON_OUTPUT_FILE".to_string(), None),
+            ("PLAYWRIGHT_JSON_OUTPUT_DIR".to_string(), None),
+            ("PLAYWRIGHT_JSON_OUTPUT_NAME".to_string(), None),
+            ("PW_OUTPUT_DIR".to_string(), None),
             ("PW_RUN_ID".to_string(), set("20260101T000000Z-abc123")),
         ]
     );
@@ -633,7 +640,19 @@ fn the_persons_own_variables_do_not_reach_a_new_repo_run() {
     let _g = crate::serial::pw_repo();
     let d = ready_repo();
     // Windows reads a name whatever its case.
-    let names = ["Release", "include_pending", "Discover_Verify", "App_Env"];
+    let names = [
+        "Release",
+        "include_pending",
+        "Discover_Verify",
+        "App_Env",
+        "pw_run_id",
+        "Playwright_Html_Output_Dir",
+        "playwright_json_output_file",
+        "PLAYWRIGHT_JSON_OUTPUT_DIR",
+        "Playwright_Json_Output_Name",
+        "pw_output_dir",
+        "playwright_html_open",
+    ];
     let before: Vec<Option<OsString>> = names.iter().map(std::env::var_os).collect();
     for n in names {
         std::env::set_var(n, "from-the-shell");
@@ -654,7 +673,17 @@ fn the_persons_own_variables_do_not_reach_a_new_repo_run() {
     };
     assert_eq!(value("APP_ENV").as_deref(), Some("qa_alpha"));
     assert_eq!(value("PLAYWRIGHT_HTML_OPEN").as_deref(), Some("never"));
-    for gone in ["RELEASE", "INCLUDE_PENDING", "DISCOVER_VERIFY"] {
+    for gone in [
+        "RELEASE",
+        "INCLUDE_PENDING",
+        "DISCOVER_VERIFY",
+        "PW_RUN_ID",
+        "PLAYWRIGHT_HTML_OUTPUT_DIR",
+        "PLAYWRIGHT_JSON_OUTPUT_FILE",
+        "PLAYWRIGHT_JSON_OUTPUT_DIR",
+        "PLAYWRIGHT_JSON_OUTPUT_NAME",
+        "PW_OUTPUT_DIR",
+    ] {
         assert_eq!(value(gone), None, "{gone}");
     }
 }

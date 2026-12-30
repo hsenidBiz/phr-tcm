@@ -84,6 +84,11 @@ pub struct Running {
 /// lists or runs.
 const NOT_FOR_THE_NEW_REPO: [&str; 3] = ["RELEASE", "INCLUDE_PENDING", "DISCOVER_VERIFY"];
 
+/// Where Playwright puts its reports and results, when the person's shell says:
+/// removed too, so a listing's JSON reaches TCM and a run's files go where TCM
+/// sends them.
+const OUTPUT_SETTINGS: [&str; 3] = ["PLAYWRIGHT_JSON_OUTPUT_DIR", "PLAYWRIGHT_JSON_OUTPUT_NAME", "PW_OUTPUT_DIR"];
+
 /// The variables the app may set for a new-repo command, whatever their case.
 const RUN_SETTINGS: [&str; 4] = ["PW_RUN_ID", "PLAYWRIGHT_HTML_OPEN", "PLAYWRIGHT_HTML_OUTPUT_DIR", "PLAYWRIGHT_JSON_OUTPUT_FILE"];
 
@@ -358,7 +363,8 @@ impl Launch {
     /// Refused for any other command, a Playwright file outside the clone, a
     /// folder that is not the new repo, a clone without `node_modules`, or an
     /// environment nothing can run in. The child gets `APP_ENV`, none of
-    /// `NOT_FOR_THE_NEW_REPO`, then `extra`, which holds `run_setting`s only.
+    /// `NOT_FOR_THE_NEW_REPO`, `RUN_SETTINGS` or `OUTPUT_SETTINGS` of the
+    /// person's shell, then `extra`, which holds `run_setting`s only.
     pub fn new_repo(
         clone: &Path,
         env: &str,
@@ -387,7 +393,8 @@ impl Launch {
         all.extend(args.iter().map(OsString::from));
 
         let mut vars: Vec<(String, Option<OsString>)> = vec![("APP_ENV".to_string(), Some(env.into()))];
-        vars.extend(NOT_FOR_THE_NEW_REPO.iter().map(|n| (n.to_string(), None)));
+        let gone = NOT_FOR_THE_NEW_REPO.iter().chain(&RUN_SETTINGS).chain(&OUTPUT_SETTINGS);
+        vars.extend(gone.map(|n| (n.to_string(), None)));
         vars.extend(extra.into_iter().map(|(n, v)| (n, Some(v))));
         Ok(Launch {
             exe: resolved.exe,
