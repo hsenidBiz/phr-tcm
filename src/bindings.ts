@@ -1920,6 +1920,14 @@ export const commands = {
 	setPlaywrightNewEnv: (env: string) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_new_env", { env })),
 	/**  The environments of the new repo at `clone`, which must be the saved one. */
 	pwNewEnvironments: (clone: string) => typedError<RepoEnvironment[], string>(__TAURI_INVOKE("pw_new_environments", { clone })),
+	/**  The new repo's specs by module, its environments and its health line. */
+	pwNewOverview: (clone: string) => typedError<NewRepoOverview, string>(__TAURI_INVOKE("pw_new_overview", { clone })),
+	/**
+	 *  Which test cases have a test. Without an environment the repo's record
+	 *  alone, with nothing started; with one, what that environment would run
+	 *  too, its listing's output to the panel like any other.
+	 */
+	pwNewCoverage: (clone: string, env: string | null) => typedError<Coverage, string>(__TAURI_INVOKE("pw_new_coverage", { clone, env })),
 	/**
 	 *  The command that removes what a stopped run left behind, for the person to
 	 *  copy. Refused for anything but a run id and an environment's name: both
@@ -4894,6 +4902,17 @@ export type CaseScript_Serialize = {
 	cleanup?: CleanupKind[],
 };
 
+/**  What the record says of a case. */
+export type CaseStatus = "Automated" | "NotAutomated" | 
+/**  Automated, and the case changed after its tests were recorded. */
+"ChangedSince";
+
+export type CaseTest = {
+	/**  As `ListedTest::file` names it. */
+	file: string,
+	title: string,
+};
+
 export type CellMatch = "exact" | "contains";
 
 /**
@@ -5192,6 +5211,30 @@ export type CopySource = {
 	removed: boolean,
 	/**  Whole days a removed folder is still kept; `None` for an environment. */
 	days_left: number | null,
+};
+
+export type Coverage = {
+	/**  The record's cases, by number. */
+	cases: CoverageCase[],
+	/**  Cases that have a test and are not among `cases`, by number. */
+	unrecorded: CoverageCase[],
+	/**  Whether an environment's list was asked. */
+	listed: boolean,
+};
+
+export type CoverageCase = {
+	id: number,
+	title: string,
+	/**  The folders of its `moduleFile`; empty for an unrecorded case. */
+	module: string[],
+	status: CaseStatus,
+	/**  Why it has no test, when the record says; else empty. */
+	blocked_reason: string,
+	tests: CaseTest[],
+	/**  `None` without an environment. */
+	here: InEnvironment | null,
+	/**  The record and the environment's list disagree. */
+	out_of_date: boolean,
 };
 
 export type CreatedItem = {
@@ -6223,7 +6266,9 @@ export type HealthIssue =
 /**  No `node` on PATH. */
 "NoNode" | 
 /**  No `qa-options.json` at the clone's root: the runner uses its defaults. */
-"NoQaOptions";
+"NoQaOptions" | 
+/**  The new repo, with no environment chosen that a command can run in. */
+"NoEnvironment";
 
 export type Here = { state: "confirmed"; last_failure: HereFailure | null } | { state: "unconfirmed" } | { state: "failed"; failure: HereFailure };
 
@@ -6332,6 +6377,15 @@ export type ImportScriptsPlan = {
 	 */
 	unreadable: number,
 };
+
+/**  Where a case's test is, for the chosen environment. */
+export type InEnvironment = 
+/**  It runs there. */
+"Yes" | 
+/**  Only the list of every release has it. */
+"OtherRelease" | 
+/**  Listed, but only as part of every other test. */
+"SettingsTest" | "Missing";
 
 /**
  *  One downloaded rich-text image: the (entity-unescaped) src URL and the
@@ -6979,6 +7033,12 @@ export type ModuleRecordResult = {
 	failure: string,
 };
 
+export type ModuleSpecs = {
+	/**  `<app>/<side>/<module>`; fewer for a spec kept higher up. */
+	path: string[],
+	specs: number,
+};
+
 export type ModuleTryResult = {
 	ok: boolean,
 	detail: string,
@@ -7055,6 +7115,15 @@ export type NewFolder = {
 	path: string,
 	/**  The files written, relative to the clone, forward slashes. */
 	files: string[],
+};
+
+export type NewRepoOverview = {
+	/**  Sorted by path. */
+	modules: ModuleSpecs[],
+	/**  Every spec file under `tests/specs/`. */
+	specs: number,
+	environments: number,
+	health: HealthIssue[],
 };
 
 /**

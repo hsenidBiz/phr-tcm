@@ -364,6 +364,13 @@ pub fn pw_new_list(clone: &str, env: &str) -> String {
     format!("{PW_NEW_LIST_PREFIX}{clone}\u{1f}{env}")
 }
 
+/// The same environment's listing of every release (`RELEASE=all`). The
+/// marker is in the environment's part, so eviction still sees one clone, and
+/// `:` is in no environment name.
+pub fn pw_new_list_all(clone: &str, env: &str) -> String {
+    format!("{}:all", pw_new_list(clone, env))
+}
+
 /// How long the cases an export wrote this run are remembered for Finish in
 /// the repo (session tier only): in effect the session.
 pub const PW_WRITTEN_TTL: Duration = Duration::from_secs(24 * 60 * 60);

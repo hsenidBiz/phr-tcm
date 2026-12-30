@@ -29,6 +29,8 @@ pub enum HealthIssue {
     NoNode,
     /// No `qa-options.json` at the clone's root: the runner uses its defaults.
     NoQaOptions,
+    /// The new repo, with no environment chosen that a command can run in.
+    NoEnvironment,
 }
 
 /// One feature folder under `suites/`.

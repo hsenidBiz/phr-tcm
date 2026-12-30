@@ -460,13 +460,13 @@ fn the_commands_only_the_current_repo_has_refuse_the_new_folder() {
     let refused = |e: String| assert_eq!(e, NOT_THE_CHOSEN_CLONE);
 
     refused(cmd::pw_repo_structure(clone.clone()).unwrap_err());
-    refused(cmd::pw_repo_specs_status(clone.clone()).unwrap_err());
     refused(cmd::pw_repo_create_folder(clone.clone(), "sl/admin/area".into()).unwrap_err());
     refused(cmd::pw_users_list(clone.clone()).unwrap_err());
     refused(cmd::pw_users_password(clone.clone(), "someone".into()).unwrap_err());
     assert!(!new.path().join("suites").exists());
 
-    // The reports are kept for either repo, each its own way.
+    // The specs look and the reports take either repo, each its own way.
+    assert!(cmd::pw_repo_specs_status(clone.clone()).is_ok());
     assert_eq!(tauri::async_runtime::block_on(cmd::pw_reports(clone.clone())), Ok(vec![]));
     assert_eq!(cmd::pw_open_report(clone.clone(), "run".into()).unwrap_err(), reports::NOT_KEPT);
 
@@ -477,7 +477,7 @@ fn the_commands_only_the_current_repo_has_refuse_the_new_folder() {
 }
 
 /// The commands that take an app handle cannot be called here, so the source
-/// is read: only listing, running and the reports take either repo, and every
+/// is read: only the specs look, listing, running and the reports take either repo, and every
 /// other one reaches the clone through `chosen_current`.
 #[test]
 fn only_listing_running_and_reports_take_either_kind_of_folder() {
@@ -492,7 +492,7 @@ fn only_listing_running_and_reports_take_either_kind_of_folder() {
             either.push(name);
         }
     }
-    assert_eq!(either, ["chosen_current", "pw_list", "pw_run", "pw_preview", "pw_reports", "pw_open_report"]);
+    assert_eq!(either, ["chosen_current", "pw_repo_specs_status", "pw_list", "pw_run", "pw_preview", "pw_reports", "pw_open_report"]);
 }
 
 // ---- Starting a command ----------------------------------------------------

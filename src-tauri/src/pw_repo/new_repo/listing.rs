@@ -6,14 +6,15 @@
 //! (`sys-param`) runs is listed too, shown as one that cannot be run from
 //! here. The setup stages, the clean-up and the other browsers are left out.
 
-use super::running::{plain, Starter};
+use super::running::Starter;
 use super::{environments, reports};
 use crate::cache::keys;
 use crate::pw_repo::process::Sink;
 use crate::pw_repo::runner::{self, ListedTest, NotRunnable, Spec, TestTree};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 /// The one project a run of the new repo uses.
 pub const PROJECT: &str = "chromium";
@@ -110,11 +111,21 @@ pub fn build(clone: &Path, env: &str, json: &Value) -> TestTree {
 /// `tests/`, the config, the files directly in `specs/` (the releases) and the
 /// environment's `profile.json`, each by path, size and modified time.
 pub fn fingerprint(clone: &Path, env: &str) -> String {
+    print_with(clone, Some(clone.join("profiles").join(env).join("profile.json")))
+}
+
+/// `fingerprint` without any environment's profile: what the specs look
+/// watches.
+pub fn repo_fingerprint(clone: &Path) -> String {
+    print_with(clone, None)
+}
+
+fn print_with(clone: &Path, profile: Option<PathBuf>) -> String {
     let mut files = Vec::new();
     runner::files_under(&clone.join("tests"), ".spec.ts", &mut files);
     files.extend(std::fs::read_dir(clone.join("specs")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()));
     files.push(clone.join("playwright.config.ts"));
-    files.push(clone.join("profiles").join(env).join("profile.json"));
+    files.extend(profile);
     let mut parts: Vec<String> = files.iter().map(|f| runner::stamp(f, clone)).collect();
     parts.sort();
     parts.join("\n")
@@ -123,14 +134,35 @@ pub fn fingerprint(clone: &Path, env: &str) -> String {
 /// Environment `env`'s tests: the kept listing unless `refresh`, else a new
 /// one. Kept as the current repo's is (`runner::list`), one per environment.
 pub fn list(clone: &Path, env: &str, refresh: bool, show: &Sink, launch: Starter) -> Result<TestTree, String> {
-    environments::ready(clone, env)?;
     let key = keys::pw_new_list(&clone.to_string_lossy(), env);
+    listed(clone, env, &key, refresh, vec![], show, launch)
+}
+
+/// Environment `env`'s tests of every release, the ones it leaves out
+/// included: for coverage. Kept under a key of its own.
+pub fn list_every_release(clone: &Path, env: &str, show: &Sink, launch: Starter) -> Result<TestTree, String> {
+    let key = keys::pw_new_list_all(&clone.to_string_lossy(), env);
+    let extra = vec![("RELEASE".to_string(), OsString::from("all"))];
+    listed(clone, env, &key, false, extra, show, launch)
+}
+
+fn listed(
+    clone: &Path,
+    env: &str,
+    key: &str,
+    refresh: bool,
+    extra: Vec<(String, OsString)>,
+    show: &Sink,
+    launch: Starter,
+) -> Result<TestTree, String> {
+    environments::ready(clone, env)?;
     let print = runner::fingerprint_hash(&fingerprint(clone, env));
-    let raw = match if refresh { None } else { runner::kept_for(&key, &[&print]) } {
+    let raw = match if refresh { None } else { runner::kept_for(key, &[&print]) } {
         Some(v) => v,
         None => {
-            let full = runner::parse_list_stdout(&runner::capture(&runner::list_args(&[]), show, &plain(launch))?)?;
-            runner::keep_listing(&key, print, &full)
+            let start = |args: &[String]| launch(args, extra.clone());
+            let full = runner::parse_list_stdout(&runner::capture(&runner::list_args(&[]), show, &start)?)?;
+            runner::keep_listing(key, print, &full)
         }
     };
     Ok(build(clone, env, &raw))

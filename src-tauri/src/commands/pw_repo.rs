@@ -25,7 +25,7 @@ use std::sync::Arc;
 use tauri_specta::Event;
 
 /// A sink that emits a run's events to the webview as `PwOutput` / `PwDone`.
-fn emitter(app: tauri::AppHandle) -> process::Sink {
+pub(super) fn emitter(app: tauri::AppHandle) -> process::Sink {
     Arc::new(move |event| match event {
         RunEvent::Output { run, line } => {
             let _ = crate::events::PwOutput { run, line }.emit(&app);
@@ -87,8 +87,10 @@ pub fn pw_repo_structure(clone: String) -> Result<RepoStructure, String> {
 #[specta::specta]
 pub fn pw_repo_specs_status(clone: String) -> Result<SpecsStatus, String> {
     let _t = crate::pw_repo::timed("pw_repo_specs_status");
-    let clone = chosen_current(&clone)?;
-    specs_status::read(&clone)
+    match chosen(&clone)? {
+        (clone, RepoKind::Current) => specs_status::read(&clone),
+        (clone, RepoKind::New) => specs_status::read_new(&clone),
+    }
 }
 
 /// Makes the feature folder `path` (under `suites/`) in the clone, with

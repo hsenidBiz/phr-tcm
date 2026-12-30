@@ -32,7 +32,7 @@ use v2_lib::pw_repo::runner::{
 const ALPHA: &str = "specs/sl/admin/area-one/widgets.spec.ts";
 const MIXED: &str = "specs/ph/self/area-two/gadgets.spec.ts";
 
-fn write(root: &Path, rel: &str, text: &str) {
+pub(crate) fn write(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
@@ -40,7 +40,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 
 /// A made-up repo of the new layout, installed, with `qa_alpha` (shared) and
 /// `qa_beta` set up.
-fn repo() -> tempfile::TempDir {
+pub(crate) fn repo() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     let r = d.path();
     write(r, "playwright.config.ts", "// config");
@@ -58,30 +58,30 @@ fn repo() -> tempfile::TempDir {
 }
 
 /// The app's reports folder for one test, set for the process.
-fn home() -> tempfile::TempDir {
+pub(crate) fn home() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     reports::set_dir(d.path().join("pw reports"));
     d
 }
 
-struct Entry {
-    file: &'static str,
-    describe: &'static str,
-    title: &'static str,
-    tags: &'static [&'static str],
-    projects: &'static [&'static str],
-    id: &'static str,
-    line: u32,
+pub(crate) struct Entry {
+    pub(crate) file: &'static str,
+    pub(crate) describe: &'static str,
+    pub(crate) title: &'static str,
+    pub(crate) tags: &'static [&'static str],
+    pub(crate) projects: &'static [&'static str],
+    pub(crate) id: &'static str,
+    pub(crate) line: u32,
 }
 
-fn entry(file: &'static str, title: &'static str, projects: &'static [&'static str], id: &'static str) -> Entry {
+pub(crate) fn entry(file: &'static str, title: &'static str, projects: &'static [&'static str], id: &'static str) -> Entry {
     Entry { file, describe: "Group", title, tags: &[], projects, id, line: 3 }
 }
 
 const CHROMIUM: &[&str] = &["chromium"];
 
 /// A `--list --reporter=json` output holding `entries`, one spec object each.
-fn listing_json(entries: &[Entry]) -> Value {
+pub(crate) fn listing_json(entries: &[Entry]) -> Value {
     let suites: Vec<Value> = entries
         .iter()
         .map(|e| {
@@ -116,7 +116,7 @@ fn strings(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
-fn cmd() -> PathBuf {
+pub(crate) fn cmd() -> PathBuf {
     std::env::var_os("ComSpec").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"))
 }
 
@@ -164,7 +164,7 @@ impl Fake {
     }
 }
 
-fn collect() -> (Sink, Receiver<RunEvent>) {
+pub(crate) fn collect() -> (Sink, Receiver<RunEvent>) {
     let (tx, rx) = channel();
     let tx = Mutex::new(tx);
     let sink: Sink = Arc::new(move |e| {

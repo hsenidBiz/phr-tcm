@@ -1,12 +1,15 @@
-//! Choosing between the two Playwright repos, the new repo's environments,
-//! and listing and running its tests (`commands::pw_repo` hands those here).
+//! Choosing between the two Playwright repos; the new repo's environments,
+//! overview and coverage; and listing and running its tests
+//! (`commands::pw_repo` hands those here).
 
 use crate::app_settings::AppSettings;
 use crate::pw_repo::kind::{self, RepoKind};
+use crate::pw_repo::new_repo::coverage::{self, Coverage};
 use crate::pw_repo::new_repo::environments::{self, RepoEnvironment};
+use crate::pw_repo::new_repo::overview::{self, NewRepoOverview};
 use crate::pw_repo::new_repo::{listing, running};
 use crate::pw_repo::process::{self, Launch, RepoRun, Sink};
-use crate::pw_repo::runner::{BrowserMode, RunAction, RunPreview, RunStart, TestTree, NOT_THE_CHOSEN_CLONE};
+use crate::pw_repo::runner::{self, BrowserMode, RunAction, RunPreview, RunStart, TestTree, NOT_THE_CHOSEN_CLONE};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -51,10 +54,46 @@ pub async fn set_playwright_new_env(app: tauri::AppHandle, env: String) -> Resul
 #[specta::specta]
 pub fn pw_new_environments(clone: String) -> Result<Vec<RepoEnvironment>, String> {
     let _t = crate::pw_repo::timed("pw_new_environments");
-    match super::pw_repo::chosen(&clone)? {
-        (root, RepoKind::New) => Ok(environments::list(&root)),
+    Ok(environments::list(&chosen_new(&clone)?))
+}
+
+/// `pw_repo::chosen`, for what only the new repo has.
+fn chosen_new(clone: &str) -> Result<PathBuf, String> {
+    match super::pw_repo::chosen(clone)? {
+        (root, RepoKind::New) => Ok(root),
         _ => Err(NOT_THE_CHOSEN_CLONE.to_string()),
     }
+}
+
+/// The new repo's specs by module, its environments and its health line.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn pw_new_overview(clone: String) -> Result<NewRepoOverview, String> {
+    let _t = crate::pw_repo::timed("pw_new_overview");
+    let root = chosen_new(&clone)?;
+    let env = crate::app_settings::current().playwright_new_env;
+    overview::read(&root, &env, crate::pw_repo::structure::node_found())
+}
+
+/// Which test cases have a test. Without an environment the repo's record
+/// alone, with nothing started; with one, what that environment would run
+/// too, its listing's output to the panel like any other.
+#[tauri::command]
+#[specta::specta]
+pub async fn pw_new_coverage(app: tauri::AppHandle, clone: String, env: Option<String>) -> Result<Coverage, String> {
+    let _t = crate::pw_repo::timed("pw_new_coverage");
+    let root = chosen_new(&clone)?;
+    let env = env.filter(|e| !e.is_empty());
+    let show = super::pw_repo::emitter(app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let start = |args: &[String], extra| {
+            let env = env.as_deref().unwrap_or_default();
+            Launch::new_repo(&root, env, args, extra, process::resolve_here).map(|l| l.waiting(process::SLOT_WAIT))
+        };
+        coverage::read(&root, env.as_deref(), &show, &start)
+    })
+    .await
+    .map_err(|_| runner::LIST_UNREADABLE.to_string())?
 }
 
 /// The command that removes what a stopped run left behind, for the person to

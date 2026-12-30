@@ -489,6 +489,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             pw_new_repo::set_playwright_shown,
             pw_new_repo::set_playwright_new_env,
             pw_new_repo::pw_new_environments,
+            pw_new_repo::pw_new_overview,
+            pw_new_repo::pw_new_coverage,
             pw_new_repo::pw_cleanup_command,
             pw_rules::pw_rules_status,
             pw_export::pw_export_preview,

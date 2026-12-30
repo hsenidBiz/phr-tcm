@@ -11,6 +11,7 @@ export const HEALTH_TEXT: Record<HealthIssue, string> = {
   NoNodeModules: "The clone has no node_modules: run npm install in it.",
   NoNode: "Node was not found on this machine: install Node.js, then restart the app.",
   NoQaOptions: "No qa-options.json in the clone: runs use the default options.",
+  NoEnvironment: "No environment is chosen: choose one to list and run tests.",
 };
 
 /** Each issue on its badge. Exported for the tests. */
@@ -19,6 +20,7 @@ export const HEALTH_LABEL: Record<HealthIssue, string> = {
   NoNodeModules: "No node_modules",
   NoNode: "Node not found",
   NoQaOptions: "No qa-options.json",
+  NoEnvironment: "No environment",
 };
 
 /** A missing qa-options.json only means defaults; everything else stops the tab. */
