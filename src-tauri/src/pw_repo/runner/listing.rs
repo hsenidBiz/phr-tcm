@@ -49,8 +49,6 @@ pub(crate) struct Spec {
     pub(crate) line: u32,
     /// The finished tags, without `@`.
     pub(crate) tags: Vec<String>,
-    /// Playwright's test id, as `.last-run.json` names it.
-    pub(crate) id: String,
     /// `(project, status)` per test entry.
     pub(crate) tests: Vec<(String, String)>,
 }
@@ -78,7 +76,6 @@ pub(crate) fn specs_of(json: &Value) -> Vec<Spec> {
                 title,
                 line: spec.get("line").and_then(Value::as_u64).unwrap_or(0) as u32,
                 tags: spec.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect(),
-                id: str_of(spec, "id"),
                 tests,
             });
         }

@@ -2,7 +2,7 @@
 //!
 //! In the app's own data folder, one folder per clone:
 //! `<run id>/index.html`, `<run id>.json`, `<run id>.meta.json` (the
-//! environment), and the run list. The newest `KEPT` are kept. **Only names in
+//! environment) and `<run id>.list` (its run list). The newest `KEPT` are kept. **Only names in
 //! the run id format are ever removed, and a link is never followed.**
 
 use super::listing::{PROJECT, SPECS};
@@ -11,7 +11,7 @@ use super::environments;
 use crate::pw_repo::runner::{self, LastResult, PwReport, ReportStats};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -47,9 +47,13 @@ pub fn folder(clone: &Path) -> Result<PathBuf, String> {
     Ok(dir.join(&runner::fingerprint_hash(&path)[..16]))
 }
 
-/// Where the clone's run list is written: an absolute path beside its reports.
-pub fn run_list_path(clone: &Path) -> Result<PathBuf, String> {
-    Ok(folder(clone)?.join("run.list"))
+/// Where run `id`'s run list is written: an absolute path beside its report.
+pub fn run_list_path(clone: &Path, id: &str) -> Result<PathBuf, String> {
+    Ok(list_file(&folder(clone)?, id))
+}
+
+fn list_file(folder: &Path, id: &str) -> PathBuf {
+    folder.join(format!("{id}.list"))
 }
 
 fn meta_file(folder: &Path, id: &str) -> PathBuf {
@@ -69,9 +73,10 @@ pub(super) fn write_meta(folder: &Path, id: &str, env: &str) -> Result<(), Strin
     })
 }
 
-/// Removes the note of a run that did not start.
-pub(super) fn forget_meta(folder: &Path, id: &str) {
+/// Removes the note and the run list of a run that did not start.
+pub(super) fn forget_run(folder: &Path, id: &str) {
     remove(&meta_file(folder, id));
+    remove(&list_file(folder, id));
 }
 
 /// The environment run `id`'s note names, when it is an environment's name.
@@ -99,7 +104,7 @@ fn run_ids(folder: &Path) -> Vec<String> {
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .filter_map(|name| {
-            let id = name.strip_suffix(".meta.json").or_else(|| name.strip_suffix(".json")).unwrap_or(&name);
+            let id = [".meta.json", ".json", ".list"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(&name);
             is_run_id(id).then(|| id.to_string())
         })
         .collect();
@@ -140,6 +145,7 @@ pub fn trim(folder: &Path, current: &str) {
         remove(&folder.join(id));
         remove(&json_file(folder, id));
         remove(&meta_file(folder, id));
+        remove(&list_file(folder, id));
     }
 }
 
@@ -167,16 +173,20 @@ pub fn report_index(clone: &Path, run_id: &str) -> Result<PathBuf, String> {
     Ok(folder.join(run_id).join("index.html"))
 }
 
-/// The newest report of environment `env`: its run id, and its result for
-/// each test `chromium` ran, keyed by test id.
-pub(super) fn last_results(clone: &Path, env: &str) -> (Option<String>, HashMap<String, LastResult>) {
-    let none = (None, HashMap::new());
-    let Ok(folder) = folder(clone) else { return none };
-    let newest = run_ids(&folder).into_iter().find(|id| has_report(&folder, id) && env_of(&folder, id).as_deref() == Some(env));
-    let Some(newest) = newest else { return none };
-    let json = std::fs::read_to_string(json_file(&folder, &newest)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    let out = json
-        .as_ref()
+/// Environment `env`'s kept runs that left a report, newest first.
+fn runs_of<'a>(folder: &'a Path, env: &'a str) -> impl Iterator<Item = String> + 'a {
+    run_ids(folder).into_iter().filter(move |id| has_report(folder, id) && env_of(folder, id).as_deref() == Some(env))
+}
+
+/// Whether run `id`'s sign-in or another setup step failed.
+fn setup_failed(folder: &Path, id: &str) -> bool {
+    runner::cached_stats(&json_file(folder, id), stats_of).is_some_and(|s| s.setup_failed)
+}
+
+/// Run `id`'s result for each test `chromium` ran, keyed by test id.
+fn results_in(folder: &Path, id: &str) -> HashMap<String, LastResult> {
+    let json = std::fs::read_to_string(json_file(folder, id)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    json.as_ref()
         .map(runner::specs_of)
         .unwrap_or_default()
         .into_iter()
@@ -185,8 +195,33 @@ pub(super) fn last_results(clone: &Path, env: &str) -> (Option<String>, HashMap<
             let status = s.tests.iter().find(|(p, _)| p == PROJECT).map(|(_, s)| s.as_str())?;
             Some((runner::test_id(&s.file, &s.title_path), runner::result_of(status)?))
         })
-        .collect();
-    (Some(newest), out)
+        .collect()
+}
+
+/// The newest report of environment `env` in which tests ran (a failed
+/// sign-in's says nothing about them): its run id and results.
+pub(super) fn last_results(clone: &Path, env: &str) -> (Option<String>, HashMap<String, LastResult>) {
+    let none = (None, HashMap::new());
+    let Ok(folder) = folder(clone) else { return none };
+    let found = runs_of(&folder, env).find(|id| !setup_failed(&folder, id));
+    let Some(id) = found else { return none };
+    let results = results_in(&folder, &id);
+    (Some(id), results)
+}
+
+/// What failed in environment `env`'s newest report.
+pub(super) struct Failures {
+    pub(super) setup_failed: bool,
+    /// Test ids; a flaky test passed and is not one.
+    pub(super) tests: HashSet<String>,
+}
+
+/// `None` when the environment has no kept report.
+pub(super) fn last_failures(clone: &Path, env: &str) -> Option<Failures> {
+    let folder = folder(clone).ok()?;
+    let id = runs_of(&folder, env).next()?;
+    let tests = results_in(&folder, &id).into_iter().filter(|(_, r)| *r == LastResult::Failed).map(|(t, _)| t).collect();
+    Some(Failures { setup_failed: setup_failed(&folder, &id), tests })
 }
 
 // ---- A report's numbers ---------------------------------------------------------

@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use v2_lib::pw_repo::new_repo::{listing, reports, running};
 use v2_lib::pw_repo::process::{self, Launch, RunEvent, RunId, Sink};
-use v2_lib::pw_repo::runner::{BrowserMode, NotRunnable, ReportStats, RunAction, RunStart};
+use v2_lib::pw_repo::runner::{BrowserMode, LastResult, ListedTest, NotRunnable, ReportStats, RunAction, RunStart};
 
 /// The junction to the real `node_modules`: the link alone is removed.
 struct Junction(PathBuf);
@@ -101,6 +101,7 @@ test.describe('Things', () => {
         r#"import { test } from '@playwright/test';
 import { mark } from '../../../../mark';
 test('a setting flips', { tag: ['@sys-param', '@tc-103'] }, async () => { mark('settings'); });
+test('kept > whole', async () => { mark('widened'); });
 "#,
     );
     write(root, "tests/reporters/run-log.ts", "export default class RunLog { onBegin() {} }\n");
@@ -187,15 +188,14 @@ fn a_real_playwright_runs_the_picks_and_their_stages() {
 
         // The list.
         let listed = listing::list(&repo, "qa_alpha", false, &show, &launch).unwrap();
-        let by = |title: &str| listed.tree.tests.iter().find(|t| t.title == title).unwrap().clone();
-        for t in &listed.tree.tests {
+        let by = |title: &str| listed.tests.iter().find(|t| t.title == title).unwrap().clone();
+        for t in &listed.tests {
             println!("listed: {} | {} | {:?} | {:?}", t.file, t.title_path.join(" > "), t.ado_ids, t.not_runnable);
         }
-        assert_eq!(listed.tree.tests.len(), 4);
-        assert_eq!(listed.tree.load_errors, Vec::<String>::new());
+        assert_eq!(listed.tests.len(), 5);
+        assert_eq!(listed.load_errors, Vec::<String>::new());
         assert_eq!(by("a setting flips").not_runnable, Some(NotRunnable::SettingsTest));
         assert_eq!((by("a thing fails").ado_ids, by("a thing fails").not_runnable), (vec![102], None));
-        assert_eq!(listed.spec_ids.len(), 3);
         assert!(took().is_empty(), "listing runs nothing");
 
         let run = |picked: &[String], action| {
@@ -213,17 +213,6 @@ fn a_real_playwright_runs_the_picks_and_their_stages() {
             Ok::<(String, ReportStats), String>((summary, report.stats.expect("the report reads")))
         };
         let numbers = |s: &ReportStats| (s.passed, s.failed, s.skipped, s.setup_failed);
-        let failed_ids = || -> Vec<String> {
-            let text = fs::read_to_string(repo.join("test-results/.last-run.json")).unwrap();
-            println!("  .last-run.json: {}", text.split_whitespace().collect::<String>());
-            serde_json::from_str::<serde_json::Value>(&text).unwrap()["failedTests"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_str().unwrap().to_string())
-                .collect()
-        };
-
         // One picked test runs exactly that test and the stages.
         let one = vec![by("a thing passes").id];
         let (summary, stats) = run(&one, RunAction::Picked).unwrap();
@@ -231,38 +220,45 @@ fn a_real_playwright_runs_the_picks_and_their_stages() {
         assert_eq!(took(), ["setup", "capabilities", "pool", "passes", "cleanup"]);
         assert_eq!(numbers(&stats), (1, 0, 0, false));
 
-        // The failed test's id is the listing's, and a later list leaves it.
+        // A later list reads the run's report, and Playwright's own record of
+        // failures plays no part.
         let two = vec![by("a thing passes").id, by("a thing fails").id];
         let (_, stats) = run(&two, RunAction::Picked).unwrap();
         assert_eq!(took(), ["setup", "capabilities", "pool", "passes", "fails", "cleanup"]);
         assert_eq!(numbers(&stats), (1, 1, 0, false));
-        let failed = failed_ids();
-        assert_eq!(failed.len(), 1);
-        assert!(listed.spec_ids.contains(&failed[0]), "{failed:?} {:?}", listed.spec_ids);
-        let again = listing::list(&repo, "qa_alpha", true, &show, &launch).unwrap();
-        assert_eq!(again.spec_ids, listed.spec_ids);
-        assert_eq!(failed_ids(), failed, "listing keeps the last run");
+        let again = listing::list(&repo, "qa_alpha", false, &show, &launch).unwrap();
+        let result = |tests: &[ListedTest], title: &str| tests.iter().find(|t| t.title == title).unwrap().last_result;
+        assert_eq!(result(&again.tests, "a thing passes"), Some(LastResult::Passed));
+        assert_eq!(result(&again.tests, "a thing fails"), Some(LastResult::Failed));
+        fs::remove_file(repo.join("test-results/.last-run.json")).unwrap();
 
         let (summary, stats) = run(&[], RunAction::Failed).unwrap();
-        assert_eq!(summary, "Re-running 1 failed test(s).");
+        assert_eq!(summary, "1 selected · 1 matched");
         assert_eq!(took(), ["setup", "capabilities", "pool", "fails", "cleanup"]);
         assert_eq!(numbers(&stats), (0, 1, 0, false));
 
+        // A title the list cannot address runs its spec, without the settings test.
+        let (summary, stats) = run(&[by("kept > whole").id], RunAction::Picked).unwrap();
+        assert_eq!(summary, "1 selected · 1 matched");
+        assert_eq!(took(), ["setup", "capabilities", "pool", "widened", "cleanup"]);
+        assert_eq!(numbers(&stats), (1, 0, 0, false));
+
         // Run all leaves the settings test out.
         let (summary, stats) = run(&[], RunAction::All).unwrap();
-        assert_eq!(summary, "3 selected · 3 matched");
+        assert_eq!(summary, "4 selected · 4 matched");
         let lines = took();
         assert!(!lines.contains(&"settings".to_string()), "{lines:?}");
-        assert_eq!(lines.len(), 7, "{lines:?}");
-        assert_eq!(numbers(&stats), (2, 1, 0, false));
+        assert_eq!(lines.len(), 8, "{lines:?}");
+        assert_eq!(numbers(&stats), (3, 1, 0, false));
 
         // A sign-in that throws: no test ran, and Re-run failures says why.
         fs::write(&flag, "").unwrap();
         let (_, stats) = run(&one, RunAction::Picked).unwrap();
         assert_eq!(numbers(&stats), (0, 0, 1, true));
         assert_eq!(took(), ["setup", "cleanup"], "the teardown still runs");
-        failed_ids();
         assert_eq!(run(&[], RunAction::Failed).unwrap_err(), running::SETUP_FAILED_LAST);
+        let after = listing::list(&repo, "qa_alpha", false, &show, &launch).unwrap();
+        assert_eq!(result(&after.tests, "a thing passes"), Some(LastResult::Passed), "a failed sign-in hides nothing");
 
         assert_eq!(files(&repo), before, "nothing but Playwright's results folder was written");
     }

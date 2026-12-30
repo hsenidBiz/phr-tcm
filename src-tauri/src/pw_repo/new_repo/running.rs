@@ -1,21 +1,26 @@
-//! Running the new repo's tests: `chromium` with a run list (or
-//! `--last-failed`), after the same dry count as the current repo's, with the
-//! run's reports sent to the app's own folder.
+//! Running the new repo's tests: `chromium` with a run list, after the same
+//! dry count as the current repo's, with the run's reports sent to the app's
+//! own folder.
+//!
+//! Re-run failures takes the failed tests of this environment's newest report
+//! and runs them as picks. Playwright's `--last-failed` is not used: its
+//! record is one for all environments, and it runs everything when the record
+//! is missing.
 //!
 //! **Always `--project=chromium`, never `--no-deps`**: the run list then runs
 //! the picks and the stages they depend on, and nothing else. TCM writes
 //! nothing in the repo; what Playwright and the repo's own reporter write
 //! during a run is theirs.
 
-use super::listing::{self, Listing, PROJECT, SPECS};
+use super::listing::{self, PROJECT, SPECS};
 use super::{environments, reports};
 use crate::pw_repo::process::{self, Launch, RepoRun, Sink};
 use crate::pw_repo::runner::{
-    self, BrowserMode, ListedTest, Planned, RunAction, RunOptions, RunPreview, RunStart, Target, NOTHING_FAILED, NOTHING_PICKED,
+    self, BrowserMode, ListedTest, Planned, RunAction, RunOptions, RunPreview, RunStart, Target, TestTree, NOTHING_FAILED, NOTHING_PICKED,
 };
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Builds the launch for Playwright arguments with the variables a run sets:
@@ -37,12 +42,12 @@ pub const SETUP_FAILED_LAST: &str =
 pub const RUN_LIST_NOT_WRITTEN: &str = "The run list could not be written, so nothing was run. Settings → Logs has the details.";
 pub const NOT_A_RUN: &str = "That is not a run of the repo.";
 
-/// The refusal for a title that would widen to a spec holding a test that
-/// cannot run.
-pub fn cannot_widen(title: &str) -> String {
-    format!(
-        "\"{title}\" has \">\" in its title, so it can only run with the rest of its spec, and that spec also has a test that cannot run on its own. Tick every test of that spec that can be ticked, then run again."
-    )
+pub const NONE_CAN_RUN_AGAIN: &str = "The tests that failed last time are no longer in the repo's list, or can no longer be run on their own, so nothing was run. Use Run picked instead.";
+
+/// The warning for failed tests a re-run cannot take.
+pub fn left_out(n: usize) -> String {
+    let (tests, are, they) = if n == 1 { ("test", "is", "it was") } else { ("tests", "are", "they were") };
+    format!("{n} {tests} that failed last time {are} no longer in the list or can no longer be run alone, so {they} left out.")
 }
 
 // ---- Run ids ------------------------------------------------------------------
@@ -84,53 +89,43 @@ fn args(target: Target, list: bool, mode: BrowserMode) -> Result<Vec<String>, St
     Ok(args)
 }
 
-/// The test ids Playwright's last run recorded as failed.
-fn failed_ids(clone: &Path) -> HashSet<String> {
-    std::fs::read_to_string(clone.join("test-results/.last-run.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v.get("failedTests").and_then(|f| f.as_array()).cloned())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|id| id.as_str().map(str::to_string))
-        .collect()
-}
-
-/// A title the run list cannot address on its own.
-fn has_delimiter(t: &ListedTest) -> bool {
-    t.title_path.iter().any(|p| p.contains('>') || p.contains('\u{203A}'))
-}
-
 /// Works out a run of `action` over `listing`, with the run list at
 /// `list_path`.
 pub fn plan(
     clone: &Path,
-    listing: &Listing,
+    env: &str,
+    tree: &TestTree,
     picked: &[String],
     action: RunAction,
     mode: BrowserMode,
     list_path: &str,
 ) -> Result<Planned, String> {
-    if action == RunAction::Failed {
-        let failed = failed_ids(clone);
-        if failed.is_empty() {
-            return Err(NOTHING_FAILED.to_string());
-        }
-        let matched = listing.spec_ids.iter().filter(|id| failed.contains(*id)).count();
-        if matched == 0 {
-            return Err(SETUP_FAILED_LAST.to_string());
-        }
-        let args = args(Target::LastFailed, false, mode)?;
-        return Ok(Planned { run_list: None, args, dry_args: None, expected: matched, warnings: vec![] });
-    }
-    let all = &listing.tree.tests;
+    let all = &tree.tests;
     let runnable: Vec<ListedTest> = all.iter().filter(|t| t.not_runnable.is_none()).cloned().collect();
     if runnable.is_empty() {
         return Err(NO_TESTS_HERE.to_string());
     }
+    let mut warnings = Vec::new();
     let selection: HashSet<String> = match action {
         RunAction::All => runnable.iter().map(|t| t.id.clone()).collect(),
-        _ => picked.iter().cloned().collect(),
+        RunAction::Picked => picked.iter().cloned().collect(),
+        RunAction::Failed => {
+            let last = reports::last_failures(clone, env).ok_or_else(|| NOTHING_FAILED.to_string())?;
+            if last.setup_failed {
+                return Err(SETUP_FAILED_LAST.to_string());
+            }
+            if last.tests.is_empty() {
+                return Err(NOTHING_FAILED.to_string());
+            }
+            let can: HashSet<String> = runnable.iter().filter(|t| last.tests.contains(&t.id)).map(|t| t.id.clone()).collect();
+            if can.is_empty() {
+                return Err(NONE_CAN_RUN_AGAIN.to_string());
+            }
+            if can.len() < last.tests.len() {
+                warnings.push(left_out(last.tests.len() - can.len()));
+            }
+            can
+        }
     };
     if action == RunAction::Picked {
         let known: HashMap<&str, bool> = all.iter().map(|t| (t.id.as_str(), t.not_runnable.is_none())).collect();
@@ -140,14 +135,6 @@ pub fn plan(
         }
         if selection.iter().any(|id| known.get(id.as_str()) == Some(&false)) {
             return Err(NOT_RUNNABLE_PICKED.to_string());
-        }
-    }
-    // A title that cannot be addressed runs its whole spec, which is refused
-    // where the spec also holds a test that cannot run.
-    for t in runnable.iter().filter(|t| selection.contains(&t.id) && has_delimiter(t)) {
-        let widens = runnable.iter().any(|o| o.file == t.file && !selection.contains(&o.id));
-        if widens && all.iter().any(|o| o.file == t.file && o.not_runnable.is_some()) {
-            return Err(cannot_widen(&t.title));
         }
     }
     let list = runner::build_test_list(&runnable, &selection);
@@ -160,7 +147,7 @@ pub fn plan(
         args: args(target, false, mode)?,
         dry_args: Some(args(target, true, mode)?),
         expected: list.expected.len(),
-        warnings: list.warnings,
+        warnings: warnings.into_iter().chain(list.warnings).collect(),
     })
 }
 
@@ -175,19 +162,21 @@ pub fn count_matches(raw: &str) -> Result<usize, String> {
 
 // ---- Running ------------------------------------------------------------------
 
-/// The listing, the run list's path and the plan over them.
+/// The listing and the plan over it, with run `id`'s own run list.
+#[allow(clippy::too_many_arguments)]
 fn planned(
     clone: &Path,
     env: &str,
+    id: &str,
     picked: &[String],
     action: RunAction,
     mode: BrowserMode,
     show: &Sink,
     launch: Starter,
-) -> Result<(Planned, std::path::PathBuf), String> {
-    let listing = listing::list(clone, env, false, show, launch)?;
-    let list_path = reports::run_list_path(clone)?;
-    let p = plan(clone, &listing, picked, action, mode, &list_path.to_string_lossy())?;
+) -> Result<(Planned, PathBuf), String> {
+    let tree = listing::list(clone, env, false, show, launch)?;
+    let list_path = reports::run_list_path(clone, id)?;
+    let p = plan(clone, env, &tree, picked, action, mode, &list_path.to_string_lossy())?;
     Ok((p, list_path))
 }
 
@@ -201,7 +190,7 @@ pub fn preview(
     show: &Sink,
     launch: Starter,
 ) -> Result<RunPreview, String> {
-    let (p, _) = planned(clone, env, picked, action, mode, show, launch)?;
+    let (p, _) = planned(clone, env, &new_run_id(chrono::Utc::now()), picked, action, mode, show, launch)?;
     Ok(RunPreview {
         run_list: p.run_list,
         command: runner::describe_command(&p.args),
@@ -234,7 +223,9 @@ pub fn run(
 ) -> Result<RunStart, String> {
     let _preparing = runner::preparing()?;
     let shared = environments::ready(clone, env)?.shared;
-    let (p, list_path) = planned(clone, env, picked, action, mode, show, launch)?;
+    let repo_run = RepoRun { run_id: new_run_id(chrono::Utc::now()), env: env.to_string() };
+    let id = &repo_run.run_id;
+    let (p, list_path) = planned(clone, env, id, picked, action, mode, show, launch)?;
     let folder = reports::folder(clone)?;
     let started_in = (folder.to_string_lossy().to_string(), env.to_string());
     let first = !confirmed().as_ref().is_some_and(|c| c.contains(&started_in));
@@ -242,29 +233,25 @@ pub fn run(
     if !confirm && (first || action == RunAction::All || (debug && p.expected > 1)) {
         return Ok(RunStart::ConfirmRun { env: env.to_string(), count: p.expected as u32, shared, debug });
     }
-    let summary = match (&p.run_list, &p.dry_args) {
-        (Some(text), Some(dry)) => {
-            runner::write_list_file(&list_path, text).map_err(|e| {
-                crate::applog::warn(format!("pw-repo: the run list could not be written: {e}"));
-                RUN_LIST_NOT_WRITTEN.to_string()
-            })?;
-            runner::dry_count(dry, p.expected, show, &plain(launch), count_matches)?
-        }
-        _ => format!("Re-running {} failed test(s).", p.expected),
-    };
-    let repo_run = RepoRun { run_id: new_run_id(chrono::Utc::now()), env: env.to_string() };
-    let id = &repo_run.run_id;
-    reports::write_meta(&folder, id, env)?;
+    let (Some(text), Some(dry)) = (&p.run_list, &p.dry_args) else { return Err(NOTHING_PICKED.to_string()) };
     let extra = vec![
         ("PW_RUN_ID".to_string(), OsString::from(id)),
         ("PLAYWRIGHT_HTML_OPEN".to_string(), OsString::from("never")),
         ("PLAYWRIGHT_HTML_OUTPUT_DIR".to_string(), folder.join(id).into_os_string()),
         ("PLAYWRIGHT_JSON_OUTPUT_FILE".to_string(), folder.join(format!("{id}.json")).into_os_string()),
     ];
-    let started = launch(&runner::npx_args(&p.args), extra)
-        .and_then(|l| l.for_run(id.clone()))
-        .and_then(|l| process::start(l.waiting(process::SLOT_WAIT), show.clone()));
-    let run = started.inspect_err(|_| reports::forget_meta(&folder, id))?;
+    runner::write_list_file(&list_path, text).map_err(|e| {
+        crate::applog::warn(format!("pw-repo: the run list could not be written: {e}"));
+        RUN_LIST_NOT_WRITTEN.to_string()
+    })?;
+    // The dry count, the run's note, the start: a run that does not start
+    // leaves neither its note nor its run list.
+    let started = runner::dry_count(dry, p.expected, show, &plain(launch), count_matches).and_then(|summary| {
+        reports::write_meta(&folder, id, env)?;
+        let l = launch(&runner::npx_args(&p.args), extra)?.for_run(id.clone())?;
+        Ok((summary, process::start(l.waiting(process::SLOT_WAIT), show.clone())?))
+    });
+    let (summary, run) = started.inspect_err(|_| reports::forget_run(&folder, id))?;
     confirmed().get_or_insert_with(HashSet::new).insert(started_in);
     reports::trim(&folder, id);
     Ok(RunStart::Started {

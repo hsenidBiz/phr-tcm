@@ -9068,7 +9068,7 @@ export type RunAction =
 "Picked" | 
 /**  Every test in the tree. */
 "All" | 
-/**  What failed last time (`--last-failed`). */
+/**  What failed last time. */
 "Failed";
 
 export type RunAttachment = {
@@ -9179,7 +9179,7 @@ export type RunOutcome = {
 
 /**  What a run would do, without doing it. */
 export type RunPreview = {
-	/**  The run list's text; none for a re-run of failures. */
+	/**  The run list's text; none for the current repo's re-run of failures. */
 	run_list: string | null,
 	command: string,
 	/**  How many tests it runs. */

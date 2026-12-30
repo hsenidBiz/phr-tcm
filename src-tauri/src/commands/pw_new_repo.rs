@@ -90,7 +90,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 pub(super) async fn list(clone: PathBuf, env: Option<String>, refresh: bool, show: Sink) -> Result<TestTree, String> {
-    blocking(clone, env, true, move |clone, env, start| listing::list(clone, env, refresh, &show, start).map(|l| l.tree)).await
+    blocking(clone, env, true, move |clone, env, start| listing::list(clone, env, refresh, &show, start)).await
 }
 
 pub(super) async fn run(

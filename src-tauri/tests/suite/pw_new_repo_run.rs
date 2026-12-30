@@ -26,7 +26,7 @@ use v2_lib::pw_repo::new_repo::{environments, listing, reports, running};
 use v2_lib::pw_repo::process::{Launch, Program, RepoRun, Resolved, RunEvent, RunId, Sink};
 use v2_lib::pw_repo::runner::{
     BrowserMode, LastResult, ListedTest, NotRunnable, PwReport, ReportStats, RunAction, RunStart, NOTHING_FAILED,
-    NOTHING_PICKED,
+    NOTHING_PICKED, TestTree,
 };
 
 const ALPHA: &str = "specs/sl/admin/area-one/widgets.spec.ts";
@@ -128,6 +128,8 @@ struct Fake {
     env: String,
     dir: tempfile::TempDir,
     asked: RefCell<Vec<Asked>>,
+    /// The run itself cannot be started.
+    broken_run: bool,
 }
 
 impl Fake {
@@ -135,7 +137,7 @@ impl Fake {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("list.json"), list.to_string()).unwrap();
         fs::write(dir.path().join("dry.json"), dry.to_string()).unwrap();
-        Fake { clone: clone.to_path_buf(), env: env.to_string(), dir, asked: RefCell::new(vec![]) }
+        Fake { clone: clone.to_path_buf(), env: env.to_string(), dir, asked: RefCell::new(vec![]), broken_run: false }
     }
 
     fn launch(&self, args: &[String], extra: Vec<(String, OsString)>) -> Result<Launch, String> {
@@ -148,7 +150,8 @@ impl Fake {
         } else {
             ["/D", "/C", "echo", "ran", "&rem"].map(OsString::from).to_vec()
         };
-        Launch::new_repo(&self.clone, &self.env, args, extra, move |_: Program| Some(Resolved { exe: cmd(), lead: words }))
+        let exe = if self.broken_run && !listing { self.dir.path().join("no-such-node.exe") } else { cmd() };
+        Launch::new_repo(&self.clone, &self.env, args, extra, move |_: Program| Some(Resolved { exe, lead: words }))
     }
 
     fn listings(&self) -> usize {
@@ -205,7 +208,7 @@ macro_rules! locks {
     };
 }
 
-fn the_listing(clone: &Path) -> listing::Listing {
+fn the_listing(clone: &Path) -> TestTree {
     listing::build(clone, "qa_alpha", &listing_json(&made_up()))
 }
 
@@ -224,11 +227,11 @@ fn the_tree_holds_the_specs_with_their_numbers_and_what_cannot_run() {
     locks!();
     let (d, _home) = (repo(), home());
     let l = the_listing(d.path());
-    let t = &l.tree.tests;
+    let t = &l.tests;
     // Only what is under specs/, once per file and title, and nothing that
     // runs in another browser only.
     assert_eq!(titles(t), ["lists gadgets", "flips a setting", "signs in twice", "makes a widget", "removes a widget"]);
-    assert_eq!(l.tree.projects, ["chromium"]);
+    assert_eq!(l.projects, ["chromium"]);
     assert!(t.iter().all(|t| t.project == "chromium"));
 
     let widget = find(t, "makes a widget");
@@ -241,10 +244,6 @@ fn the_tree_holds_the_specs_with_their_numbers_and_what_cannot_run() {
     assert_eq!(find(t, "removes a widget").ado_ids, Vec::<i32>::new());
     assert_eq!(find(t, "flips a setting").not_runnable, Some(NotRunnable::SettingsTest));
     assert_eq!(find(t, "signs in twice").not_runnable, Some(NotRunnable::SignInTest));
-    // Only what chromium runs is matched against the last run.
-    let mut ids = l.spec_ids.clone();
-    ids.sort();
-    assert_eq!(ids, ["a-1", "a-2", "m-1"]);
 }
 
 #[test]
@@ -312,22 +311,24 @@ fn the_two_repos_keep_their_own_listings() {
 fn every_run_is_chromium_with_dependencies() {
     locks!();
     let (d, _home) = (repo(), home());
+    let folder = reports::folder(d.path()).unwrap();
+    keep(&folder, &at(1), "qa_alpha", &report_json(&[(ALPHA, "makes a widget", "chromium", "unexpected")]));
     let l = the_listing(d.path());
-    write(d.path(), "test-results/.last-run.json", r#"{"status":"failed","failedTests":["a-1"]}"#);
     let picked = vec![id_of(ALPHA, "makes a widget")];
     let list = "C:/app data/run.list";
     let reporter = "--reporter=./tests/reporters/run-log.ts,line,html,json";
     for (action, select) in [
         (RunAction::Picked, format!("--test-list={list}")),
         (RunAction::All, format!("--test-list={list}")),
-        (RunAction::Failed, "--last-failed".to_string()),
+        (RunAction::Failed, format!("--test-list={list}")),
     ] {
         for (mode, flag) in [(BrowserMode::Hidden, None), (BrowserMode::Shown, Some("--headed")), (BrowserMode::Debug, Some("--debug"))] {
-            let p = running::plan(d.path(), &l, &picked, action, mode, list).unwrap();
+            let p = running::plan(d.path(), "qa_alpha", &l, &picked, action, mode, list).unwrap();
             let mut want = strings(&["test", "--project=chromium", &select]);
             want.extend(flag.map(String::from));
             want.push(reporter.to_string());
             assert_eq!(p.args, want, "{action:?} {mode:?}");
+            assert!(!p.args.iter().any(|a| a.contains("last-failed")));
             if let Some(dry) = p.dry_args {
                 assert_eq!(
                     dry,
@@ -337,7 +338,7 @@ fn every_run_is_chromium_with_dependencies() {
         }
     }
     // The run list's lines: chromium, no tag.
-    let p = running::plan(d.path(), &l, &picked, RunAction::Picked, BrowserMode::Hidden, list).unwrap();
+    let p = running::plan(d.path(), "qa_alpha", &l, &picked, RunAction::Picked, BrowserMode::Hidden, list).unwrap();
     let text = p.run_list.unwrap();
     assert_eq!(
         text.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>(),
@@ -352,7 +353,7 @@ fn all_is_every_runnable_test_and_a_pick_that_cannot_run_is_refused() {
     locks!();
     let (d, _home) = (repo(), home());
     let l = the_listing(d.path());
-    let plan = |picked: &[String], action| running::plan(d.path(), &l, picked, action, BrowserMode::Hidden, "C:/run.list");
+    let plan = |picked: &[String], action| running::plan(d.path(), "qa_alpha", &l, picked, action, BrowserMode::Hidden, "C:/run.list");
     let all = plan(&[], RunAction::All).unwrap();
     assert_eq!(all.expected, 3);
     assert_eq!(
@@ -367,60 +368,89 @@ fn all_is_every_runnable_test_and_a_pick_that_cannot_run_is_refused() {
     assert!(plan(&["[\"gone\"]".to_string()], RunAction::Picked).unwrap_err().starts_with("1 ticked test is no longer"));
     let empty = listing::build(d.path(), "qa_alpha", &listing_json(&[]));
     for action in [RunAction::All, RunAction::Picked] {
-        let e = running::plan(d.path(), &empty, &[], action, BrowserMode::Hidden, "C:/run.list").unwrap_err();
+        let e = running::plan(d.path(), "qa_alpha", &empty, &[], action, BrowserMode::Hidden, "C:/run.list").unwrap_err();
         assert_eq!(e, running::NO_TESTS_HERE);
     }
 }
 
 #[test]
-fn a_title_with_a_delimiter_widens_only_in_a_spec_that_can_all_run() {
+fn a_title_with_a_delimiter_runs_its_spec_without_the_tests_that_cannot_run() {
     locks!();
     let (d, _home) = (repo(), home());
     let entries = vec![
-        entry(ALPHA, "goes a > b", CHROMIUM, "a-1"),
-        entry(ALPHA, "stays", CHROMIUM, "a-2"),
         entry(MIXED, "goes c > d", CHROMIUM, "m-1"),
         entry(MIXED, "rests", CHROMIUM, "m-2"),
         entry(MIXED, "flips a setting", &["sys-param"], "m-3"),
     ];
     let l = listing::build(d.path(), "qa_alpha", &listing_json(&entries));
-    let plan = |picked: &[String]| running::plan(d.path(), &l, picked, RunAction::Picked, BrowserMode::Hidden, "C:/run.list");
+    let picked = [id_of(MIXED, "goes c > d")];
+    let p = running::plan(d.path(), "qa_alpha", &l, &picked, RunAction::Picked, BrowserMode::Hidden, "C:/run.list").unwrap();
+    // `chromium` leaves the settings test out of its own spec line.
+    assert_eq!(p.expected, 2);
+    assert!(p.run_list.unwrap().ends_with(&format!("\n[chromium] > {MIXED}\n")));
+    assert_eq!(p.warnings.len(), 1);
+}
 
-    let widened = plan(&[id_of(ALPHA, "goes a > b")]).unwrap();
-    assert_eq!(widened.expected, 2);
-    assert!(widened.run_list.unwrap().ends_with(&format!("\n[chromium] > {ALPHA}\n")));
-    assert_eq!(widened.warnings.len(), 1);
+fn failed_plan(clone: &Path, env: &str) -> Result<v2_lib::pw_repo::runner::Planned, String> {
+    let l = listing::build(clone, env, &listing_json(&made_up()));
+    running::plan(clone, env, &l, &[], RunAction::Failed, BrowserMode::Hidden, "C:/run.list")
+}
 
-    assert_eq!(plan(&[id_of(MIXED, "goes c > d")]).unwrap_err(), running::cannot_widen("goes c > d"));
-    // Every test that can run is ticked: the spec line is what was asked.
-    let whole = plan(&[id_of(MIXED, "goes c > d"), id_of(MIXED, "rests")]).unwrap();
-    assert_eq!(whole.expected, 2);
-    // A tick on another test of that spec is addressed on its own.
-    assert_eq!(plan(&[id_of(MIXED, "rests")]).unwrap().expected, 1);
+/// The run list's lines of a re-run of failures.
+fn failed_lines(clone: &Path, env: &str) -> Vec<String> {
+    let text = failed_plan(clone, env).unwrap().run_list.unwrap();
+    text.lines().filter(|l| !l.starts_with('#')).map(String::from).collect()
 }
 
 #[test]
-fn re_run_failures_matches_the_last_runs_ids() {
+fn re_run_failures_takes_this_environments_newest_report() {
     locks!();
     let (d, _home) = (repo(), home());
-    let l = the_listing(d.path());
-    let plan = || running::plan(d.path(), &l, &[], RunAction::Failed, BrowserMode::Hidden, "C:/run.list");
-    let last = |ids: &[&str]| write(d.path(), "test-results/.last-run.json", &json!({"failedTests": ids}).to_string());
-    assert_eq!(plan().unwrap_err(), NOTHING_FAILED);
-    last(&[]);
-    assert_eq!(plan().unwrap_err(), NOTHING_FAILED);
-    // A setup step, or a test chromium does not run.
-    for ids in [&["s-1"][..], &["s-1", "m-2"]] {
-        last(ids);
-        assert_eq!(plan().unwrap_err(), running::SETUP_FAILED_LAST, "{ids:?}");
-    }
+    let r = d.path();
+    let folder = reports::folder(r).unwrap();
+    let line = |title: &str| format!("[chromium] > {ALPHA} > Group > {title}");
+    assert_eq!(failed_plan(r, "qa_alpha").unwrap_err(), NOTHING_FAILED);
+
+    // It fails in A, then in B: each asks for its own.
+    let a = report_json(&[(ALPHA, "makes a widget", "chromium", "unexpected"), (MIXED, "lists gadgets", "chromium", "flaky")]);
+    keep(&folder, &at(1), "qa_alpha", &a);
+    assert_eq!(failed_plan(r, "qa_beta").unwrap_err(), NOTHING_FAILED);
+    keep(&folder, &at(2), "qa_beta", &report_json(&[(ALPHA, "removes a widget", "chromium", "unexpected")]));
+    assert_eq!(failed_lines(r, "qa_alpha"), [line("makes a widget")]);
+    assert_eq!(failed_lines(r, "qa_beta"), [line("removes a widget")]);
+
+    // A run in A leaves B's failures, and what Playwright keeps changes nothing.
+    write(r, "test-results/.last-run.json", &json!({"status":"failed","failedTests":["m-1"]}).to_string());
+    keep(&folder, &at(3), "qa_alpha", &report_json(&[(ALPHA, "makes a widget", "chromium", "expected")]));
+    assert_eq!(failed_lines(r, "qa_beta"), [line("removes a widget")]);
+    assert_eq!(failed_plan(r, "qa_alpha").unwrap_err(), NOTHING_FAILED);
+
+    // A newest report whose sign-in failed says so.
+    let setup = ("stages/auth.setup.ts", "signs in", "setup", "unexpected");
+    keep(&folder, &at(4), "qa_beta", &report_json(&[setup, (ALPHA, "removes a widget", "chromium", "skipped")]));
+    assert_eq!(failed_plan(r, "qa_beta").unwrap_err(), running::SETUP_FAILED_LAST);
     assert_eq!(
         running::SETUP_FAILED_LAST,
         "What failed last time was sign-in or another setup step, not a test. Use Run picked instead."
     );
-    last(&["s-1", "a-1", "m-1"]);
-    let p = plan().unwrap();
-    assert_eq!((p.expected, p.run_list, p.dry_args), (2, None, None));
+}
+
+#[test]
+fn failures_that_can_no_longer_run_are_left_out_and_counted() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let r = d.path();
+    let folder = reports::folder(r).unwrap();
+    let gone = (ALPHA, "was removed", "chromium", "unexpected");
+    let setting = (MIXED, "flips a setting", "chromium", "unexpected");
+    keep(&folder, &at(1), "qa_alpha", &report_json(&[gone, setting, (ALPHA, "makes a widget", "chromium", "unexpected")]));
+    let p = failed_plan(r, "qa_alpha").unwrap();
+    assert_eq!(p.expected, 1);
+    assert_eq!(p.warnings, [running::left_out(2)]);
+    keep(&folder, &at(2), "qa_alpha", &report_json(&[gone]));
+    assert_eq!(failed_plan(r, "qa_alpha").unwrap_err(), running::NONE_CAN_RUN_AGAIN);
+    assert!(running::left_out(1).starts_with("1 test that failed last time"), "{}", running::left_out(1));
+    assert!(running::left_out(2).starts_with("2 tests that failed last time"), "{}", running::left_out(2));
 }
 
 // ---- Running ------------------------------------------------------------------
@@ -483,7 +513,7 @@ fn a_run_asks_first_then_starts_with_reports_of_its_own() {
     let id = &repo_run.run_id;
     assert_eq!(fs::read_to_string(folder.join(format!("{id}.meta.json"))).unwrap(), r#"{"env":"qa_alpha"}"#);
     let (args, extra) = yes.fake.runs().pop().unwrap();
-    let list = folder.join("run.list");
+    let list = folder.join(format!("{id}.list"));
     assert!(list.is_absolute() && list.is_file());
     assert_eq!(
         args,
@@ -534,9 +564,59 @@ fn a_refused_run_starts_nothing_and_leaves_the_environment_unconfirmed() {
     assert_eq!(short.asked, Err(v2_lib::pw_repo::runner::explain_mismatch(2, 1)));
     assert!(short.fake.runs().is_empty());
     let folder = reports::folder(r).unwrap();
-    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "the run list alone");
+    assert_eq!(fs::read_dir(&folder).map(|d| d.count()).unwrap_or(0), 0, "a refused run leaves nothing");
     let next = run_with(r, "qa_alpha", &two, RunAction::Picked, BrowserMode::Hidden, false, 2);
     assert!(matches!(next.asked, Ok(RunStart::ConfirmRun { .. })), "{:?}", next.asked);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_run_that_cannot_start_leaves_no_note_and_stays_unconfirmed() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let r = d.path();
+    let list = listing_json(&made_up());
+    let dry = listing_json(&made_up()[..1]);
+    let mut fake = Fake::new(r, "qa_alpha", &list, &dry);
+    fake.broken_run = true;
+    let (show, _rx) = collect();
+    let one = [id_of(ALPHA, "makes a widget")];
+    let asked = running::run(r, "qa_alpha", &one, RunAction::Picked, BrowserMode::Hidden, true, &show, &|a, e| fake.launch(a, e));
+    assert_eq!(asked, Err(v2_lib::pw_repo::process::COULD_NOT_START.to_string()));
+    assert_eq!(fake.runs().len(), 1, "the dry count passed and the start was tried");
+    assert_eq!(fs::read_dir(reports::folder(r).unwrap()).unwrap().count(), 0, "no note and no run list are left");
+    let next = run_with(r, "qa_alpha", &one, RunAction::Picked, BrowserMode::Hidden, false, 1);
+    assert!(matches!(next.asked, Ok(RunStart::ConfirmRun { .. })), "{:?}", next.asked);
+}
+
+#[cfg(windows)]
+#[test]
+fn each_run_has_its_own_list_and_old_runs_are_trimmed_when_one_starts() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let r = d.path();
+    let folder = reports::folder(r).unwrap();
+    for n in 1..=22 {
+        keep(&folder, &at(n), "qa_alpha", "{}");
+        write(&folder, &format!("{}.list", at(n)), "old");
+    }
+    let run = |title: &str| {
+        let ran = run_with(r, "qa_alpha", &[id_of(ALPHA, title)], RunAction::Picked, BrowserMode::Hidden, true, 1);
+        let (_, _, repo_run) = started(&ran);
+        let path = folder.join(format!("{}.list", repo_run.run_id));
+        assert!(ran.fake.runs()[0].0.contains(&format!("--test-list={}", path.to_string_lossy())));
+        (path, ran)
+    };
+    let (first, _a) = run("makes a widget");
+    let text = fs::read_to_string(&first).unwrap();
+    // The first run started: every older report past the newest 19 went.
+    assert!(!folder.join(at(1)).exists() && !folder.join(format!("{}.list", at(3))).exists());
+    assert!(folder.join(at(4)).is_dir() && folder.join(format!("{}.list", at(4))).is_file());
+    let (second, _b) = run("removes a widget");
+    assert_ne!(first, second);
+    assert!(fs::read_to_string(&second).unwrap().contains("removes a widget"));
+    // The fake run left no report, so the first run's files went at the second.
+    assert!(!first.exists(), "{text}");
 }
 
 #[cfg(windows)]
@@ -624,6 +704,11 @@ fn the_clean_up_command_names_the_run_and_refuses_anything_else() {
 
 // ---- Reports ------------------------------------------------------------------
 
+/// The `n`th run id of a made-up day.
+fn at(n: u32) -> String {
+    format!("20260101T0000{n:02}Z-0000{n:02}")
+}
+
 fn report_json(tests: &[(&str, &str, &str, &str)]) -> String {
     let suites: Vec<Value> = tests
         .iter()
@@ -687,11 +772,15 @@ fn a_reports_numbers_count_the_specs_only() {
     // Last results come from the newest report of the same environment.
     let result = |env: &str, title: &str| {
         let l = listing::build(r, env, &listing_json(&made_up()));
-        (l.tree.last_report.clone(), find(&l.tree.tests, title).last_result)
+        (l.last_report.clone(), find(&l.tests, title).last_result)
     };
     assert_eq!(result("qa_alpha", "removes a widget"), (Some("20260101T000001Z-000001".into()), Some(LastResult::Failed)));
     assert_eq!(result("qa_beta", "makes a widget"), (Some("20260101T000003Z-000003".into()), Some(LastResult::Passed)));
     assert_eq!(result("qa_beta", "removes a widget").1, None);
+
+    // A newer report whose sign-in failed hides nothing.
+    keep(&folder, &at(6), "qa_alpha", &report_json(&[setup, (ALPHA, "removes a widget", "chromium", "skipped")]));
+    assert_eq!(result("qa_alpha", "removes a widget"), (Some("20260101T000001Z-000001".into()), Some(LastResult::Failed)));
 
     let index = reports::report_index(r, "20260101T000001Z-000001").unwrap();
     assert!(index.ends_with("20260101T000001Z-000001/index.html") && index.is_file());

@@ -177,7 +177,7 @@ pub enum RunAction {
     Picked,
     /// Every test in the tree.
     All,
-    /// What failed last time (`--last-failed`).
+    /// What failed last time.
     Failed,
 }
 
@@ -204,7 +204,7 @@ impl BrowserMode {
 /// What a run would do, without doing it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct RunPreview {
-    /// The run list's text; none for a re-run of failures.
+    /// The run list's text; none for the current repo's re-run of failures.
     pub run_list: Option<String>,
     pub command: String,
     /// How many tests it runs.

@@ -22,22 +22,11 @@ const SETTINGS_PROJECT: &str = "sys-param";
 /// The specs folder under the config's `testDir`, as Playwright names files.
 pub(super) const SPECS: &str = "specs/";
 
-/// A listing as the tab uses it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Listing {
-    pub tree: TestTree,
-    /// Playwright's ids of the tests `chromium` runs: what the last run's
-    /// failures are matched against.
-    pub spec_ids: Vec<String>,
-}
-
 /// One test, gathered from every project's entry of it.
 struct Gathered {
     spec: Spec,
     projects: HashSet<String>,
     tags: Vec<String>,
-    /// Playwright's ids of the `chromium` entries.
-    chromium_ids: Vec<String>,
 }
 
 /// The entries of one file and title path in several projects are one test.
@@ -49,13 +38,10 @@ fn gather(json: &Value) -> Vec<Gathered> {
             continue;
         }
         let i = *at.entry((spec.file.clone(), spec.title_path.clone())).or_insert_with(|| {
-            out.push(Gathered { spec: spec.clone(), projects: HashSet::new(), tags: vec![], chromium_ids: vec![] });
+            out.push(Gathered { spec: spec.clone(), projects: HashSet::new(), tags: vec![] });
             out.len() - 1
         });
         let test = &mut out[i];
-        if spec.tests.iter().any(|(p, _)| p == PROJECT) {
-            test.chromium_ids.push(spec.id.clone());
-        }
         test.projects.extend(spec.tests.iter().map(|(p, _)| p.clone()));
         for tag in spec.tags {
             if !test.tags.contains(&tag) {
@@ -84,11 +70,10 @@ fn case_ids(tags: &[String]) -> Vec<i32> {
 
 /// The listing `json` as environment `env`'s tree, with each test's result in
 /// that environment's newest report.
-pub fn build(clone: &Path, env: &str, json: &Value) -> Listing {
+pub fn build(clone: &Path, env: &str, json: &Value) -> TestTree {
     let (last_report, results) = reports::last_results(clone, env);
-    let mut spec_ids = Vec::new();
     let mut tests = Vec::new();
-    for Gathered { spec, projects, tags, chromium_ids } in gather(json) {
+    for Gathered { spec, projects, tags } in gather(json) {
         let not_runnable = if projects.contains(PROJECT) {
             None
         } else if !projects.contains(SETTINGS_PROJECT) {
@@ -99,7 +84,6 @@ pub fn build(clone: &Path, env: &str, json: &Value) -> Listing {
         } else {
             Some(NotRunnable::SettingsTest)
         };
-        spec_ids.extend(chromium_ids);
         let mut path: Vec<String> = spec.file[SPECS.len()..].split('/').map(str::to_string).collect();
         let name = path.pop().unwrap_or_default();
         let id = runner::test_id(&spec.file, &spec.title_path);
@@ -119,7 +103,7 @@ pub fn build(clone: &Path, env: &str, json: &Value) -> Listing {
     }
     runner::sort_tree(&mut tests);
     let projects = if tests.is_empty() { vec![] } else { vec![PROJECT.to_string()] };
-    Listing { tree: TestTree { tests, projects, last_report, load_errors: runner::load_errors(clone, json) }, spec_ids }
+    TestTree { tests, projects, last_report, load_errors: runner::load_errors(clone, json) }
 }
 
 /// What decides what `--list` returns in environment `env`: every spec under
@@ -138,7 +122,7 @@ pub fn fingerprint(clone: &Path, env: &str) -> String {
 
 /// Environment `env`'s tests: the kept listing unless `refresh`, else a new
 /// one. Kept as the current repo's is (`runner::list`), one per environment.
-pub fn list(clone: &Path, env: &str, refresh: bool, show: &Sink, launch: Starter) -> Result<Listing, String> {
+pub fn list(clone: &Path, env: &str, refresh: bool, show: &Sink, launch: Starter) -> Result<TestTree, String> {
     environments::ready(clone, env)?;
     let key = keys::pw_new_list(&clone.to_string_lossy(), env);
     let print = runner::fingerprint_hash(&fingerprint(clone, env));
