@@ -303,7 +303,7 @@ test("Stop during the listing or the count stops whatever runs", async () => {
   fireEvent.click(button("Run picked (2)"));
   await waitFor(() => expect(button("Stop")).toBeEnabled());
   // The dry count is going: its id is the slot's, not one this screen knows.
-  calls.setRunning({ run: 7, label: "npx playwright test", brief: true, kind: "Current", repo_run: null });
+  calls.setRunning({ run: 7, label: "npx playwright test", brief: true, kind: "Current", env: null, repo_run: null });
   fireEvent.click(button("Stop"));
   await waitFor(() => expect(calls.find((c) => c.cmd === "pw_repo_stop")?.args).toEqual({ run: 7 }));
   expect(calls.some((c) => c.cmd === "pw_repo_running")).toBe(true);
@@ -311,7 +311,7 @@ test("Stop during the listing or the count stops whatever runs", async () => {
 });
 
 test("a run started before the tab was opened is still this Runner's", async () => {
-  const calls = mount({ running: { run: 12, label: "npx playwright test", brief: false, kind: "Current", repo_run: null } });
+  const calls = mount({ running: { run: 12, label: "npx playwright test", brief: false, kind: "Current", env: null, repo_run: null } });
   await screen.findByText("User can create a new rating method");
   await waitFor(() => expect(button("Stop")).toBeEnabled());
   for (const name of [/^Run picked/, "Run all", "Re-run failures", "Preview", "Refresh the test list"]) expect(button(name)).toBeDisabled();
@@ -339,7 +339,7 @@ test("a run started before the tab was opened is still this Runner's", async () 
 });
 
 test("opened during a dry count, the Runner waits it out, then takes on the run it prepared", async () => {
-  const calls = mount({ running: { run: 20, label: "npx playwright test", brief: true, kind: "Current", repo_run: null } });
+  const calls = mount({ running: { run: 20, label: "npx playwright test", brief: true, kind: "Current", env: null, repo_run: null } });
   await screen.findByText("User can create a new rating method");
   // Busy, but the dry count is not this screen's run.
   await waitFor(() => expect(button("Run all")).toBeDisabled());
@@ -347,7 +347,7 @@ test("opened during a dry count, the Runner waits it out, then takes on the run 
   expect(screen.queryByText(/The run/)).not.toBeInTheDocument();
 
   // The dry count ends and the real run starts.
-  calls.setRunning({ run: 21, label: "npx playwright test", brief: false, kind: "Current", repo_run: null });
+  calls.setRunning({ run: 21, label: "npx playwright test", brief: false, kind: "Current", env: null, repo_run: null });
   calls.addReport(NEW);
   await act(async () => {
     await emit("pw-done", { run: 20, code: 0 });
@@ -375,7 +375,7 @@ test("opened during a dry count, the Runner waits it out, then takes on the run 
 });
 
 test("another kind of repo command going is not taken for a test run", async () => {
-  mount({ running: { run: 13, label: "npm run users", brief: true, kind: "Current", repo_run: null } });
+  mount({ running: { run: 13, label: "npm run users", brief: true, kind: "Current", env: null, repo_run: null } });
   await screen.findByText("User can create a new rating method");
   await new Promise((r) => setTimeout(r, 20));
   expect(button("Stop")).toBeDisabled();

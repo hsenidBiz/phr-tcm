@@ -710,7 +710,19 @@ fn the_running_command_says_whose_run_it_is() {
     let now = cmd::pw_repo_running().unwrap().unwrap();
     process::stop(run).unwrap();
     output(&rx, run);
+    assert_eq!(now.env.as_ref(), now.repo_run.as_ref().map(|r| &r.env));
     assert_eq!((now.run, now.kind, now.repo_run), (run, RepoKind::New, Some(whose)));
+
+    // A listing or a dry count is no run, and still says its environment.
+    let launch = Launch::new_repo(d.path(), "qa_alpha", &strings(&["playwright", "test", "--list"]), vec![], cmd_instead(WAIT))
+        .unwrap()
+        .brief();
+    let (sink, rx) = collect();
+    let run = process::start(launch, sink).unwrap();
+    let now = cmd::pw_repo_running().unwrap().unwrap();
+    process::stop(run).unwrap();
+    output(&rx, run);
+    assert_eq!((now.run, now.env.as_deref(), now.repo_run), (run, Some("qa_alpha"), None));
 
     let c = current_repo();
     fs::create_dir_all(c.path().join("node_modules")).unwrap();
@@ -720,5 +732,5 @@ fn the_running_command_says_whose_run_it_is() {
     let now = cmd::pw_repo_running().unwrap().unwrap();
     process::stop(run).unwrap();
     output(&rx, run);
-    assert_eq!((now.run, now.kind, now.repo_run), (run, RepoKind::Current, None));
+    assert_eq!((now.run, now.kind, now.repo_run, now.env), (run, RepoKind::Current, None, None));
 }

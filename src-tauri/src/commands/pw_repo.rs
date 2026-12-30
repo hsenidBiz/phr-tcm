@@ -175,6 +175,9 @@ pub struct PwRunning {
     pub brief: bool,
     /// Which repo started it.
     pub kind: RepoKind,
+    /// The environment of any new-repo command (a listing, a dry count, a
+    /// run); `None` for the current repo's.
+    pub env: Option<String>,
     /// The new repo's run this is, for a window that opens while it goes.
     pub repo_run: Option<RepoRun>,
 }
@@ -194,7 +197,7 @@ pub fn pw_repo_stop(run: u32) -> Result<(), String> {
 pub fn pw_repo_running() -> Result<Option<PwRunning>, String> {
     let _t = crate::pw_repo::timed("pw_repo_running");
     crate::pw_repo::ensure_offered(crate::modules::on(crate::modules::Module::Playwright))?;
-    Ok(process::running_details().map(|r| PwRunning { run: r.run, label: r.label, brief: r.brief, kind: r.kind, repo_run: r.repo_run }))
+    Ok(process::running_details().map(|r| PwRunning { run: r.run, label: r.label, brief: r.brief, kind: r.kind, env: r.env, repo_run: r.repo_run }))
 }
 
 /// The clone's tests as a tree, from `npx playwright test --list`. The

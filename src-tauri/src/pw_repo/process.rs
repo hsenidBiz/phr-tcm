@@ -77,6 +77,8 @@ pub struct Running {
     /// A short command (`Launch::brief`).
     pub brief: bool,
     pub kind: RepoKind,
+    /// The environment of a new-repo command; `None` for the current repo's.
+    pub env: Option<String>,
     pub repo_run: Option<RepoRun>,
 }
 
@@ -648,6 +650,7 @@ struct Current {
     label: String,
     brief: bool,
     kind: RepoKind,
+    env: Option<String>,
     repo_run: Option<RepoRun>,
     state: Mutex<RunState>,
     /// `None` for a `Hold`, which has no process.
@@ -718,6 +721,7 @@ pub fn running_details() -> Option<Running> {
         label: c.label.clone(),
         brief: c.brief,
         kind: c.kind,
+        env: c.env.clone(),
         repo_run: c.repo_run.clone(),
     })
 }
@@ -757,6 +761,7 @@ pub fn hold(label: &str) -> Result<Hold, String> {
         label: label.to_string(),
         brief: true,
         kind: RepoKind::Current,
+        env: None,
         repo_run: None,
         state: Mutex::new(RunState::default()),
         #[cfg(windows)]
@@ -865,6 +870,7 @@ pub fn start_split(launch: Launch, out: Sink, err: Sink) -> Result<RunId, String
         label: launch.label.clone(),
         brief: launch.brief,
         kind: if launch.new_env.is_some() { RepoKind::New } else { RepoKind::Current },
+        env: launch.new_env.clone(),
         repo_run: launch.repo_run.clone(),
         state: Mutex::new(RunState::default()),
         #[cfg(windows)]

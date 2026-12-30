@@ -2006,6 +2006,11 @@ export const commands = {
 	brief: boolean,
 	/**  Which repo started it. */
 	kind: RepoKind,
+	/**
+	 *  The environment of any new-repo command (a listing, a dry count, a
+	 *  run); `None` for the current repo's.
+	 */
+	env: string | null,
 	/**  The new repo's run this is, for a window that opens while it goes. */
 	repo_run: RepoRun | null,
 } | null, string>(__TAURI_INVOKE("pw_repo_running")),
@@ -8229,6 +8234,11 @@ export type PwRunning = {
 	brief: boolean,
 	/**  Which repo started it. */
 	kind: RepoKind,
+	/**
+	 *  The environment of any new-repo command (a listing, a dry count, a
+	 *  run); `None` for the current repo's.
+	 */
+	env: string | null,
 	/**  The new repo's run this is, for a window that opens while it goes. */
 	repo_run: RepoRun | null,
 };
