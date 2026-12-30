@@ -27,6 +27,32 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.3",
+    date: "2026-12-30",
+    items: [
+      "Auto Test: when data a case needs is missing, the run builds it before the case starts and puts it on the Clean up list. This happens only in an environment marked Test environment, and records also need Database Access to be on. A case whose data could not be built is Blocked with the reason",
+      "Auto Test: a run switches to the Admin or Self Service side an area needs, and areas remember whether Group Menu Items was on",
+      "Auto Test: PeoplesHR's page loading error is closed during a case, and a run waits for slow pages before clicking",
+      "Auto Test: a Case changed badge marks a script whose test case was edited in Azure DevOps after the script was written, and shows which steps differ",
+      "Auto Test: a Must not save case you watch is stopped from saving from its sign-in on, and a case you stop while it is opening counts as stopped",
+      "Auto Test: the Assistants card lists each assistant's recent tool calls",
+      "Pull Requests: the pipeline history and logs are one window. It opens on the step that failed or is running, shows errors and warnings under the log, and keeps itself up to date",
+      "Pull Requests: work items and reviewers sit at the side and stay in view while you scroll, and only the first two comment threads show until you choose View more",
+      "Pull Requests and Board: rest the pointer on a linked work item or a pull request label to see a short preview",
+      "Work board: pick a person on an Area board to see all of their items, and a large area says how many items it is showing out of how many",
+      "Work board: one Filters button replaces the Assignee and Type lists, and each choice shows as a chip you can remove",
+      "AI assistants can list your environments and switch to one marked Test environment. A message says when they do, and you can turn it off in AI Bridge. Assistants can never create, edit or delete an environment",
+      "In a test environment, AI assistants can add test logins from its database to your accounts. The app reads the passwords itself and never shows them to the assistant, and assistant queries that name the password column are refused",
+      "Importing test cases: an id in quotes that is not a plain whole number, such as \"1e3\", creates a new test case with a warning instead of updating the wrong work item",
+      "Test case text keeps (*) exactly as typed, so a step with two COUNT(*) no longer loses its asterisks in Azure DevOps",
+      "Keyboard and screen readers: every action on suite rows, pull request rows and Work board cards can be reached with Tab, and typing a letter in a More menu jumps to an item",
+      "Settings → General has a new Experimental features switch, off unless you turn it on, for features that are still being tried out",
+      "Experimental: the Test Case Generator follows the test case generation skills for a feature with your AI assistant, from its wiki page to an analysis with user journeys and open questions, a test design with a mind map, and test cases sent to the queue. TCM asks before anything is written to the wiki",
+      "Experimental: Skill Finder adds the phr-foundry skills recommended for your role to Claude Code, and Settings → Skills installs and updates the skills TCM uses",
+      "Experimental: Skill previews show a skill as a preview page that updates while your assistant changes it",
+    ],
+  },
+  {
     version: "2.5.3-beta.35",
     date: "2026-12-30",
     items: [
