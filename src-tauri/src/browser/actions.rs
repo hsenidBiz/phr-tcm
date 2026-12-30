@@ -15,6 +15,7 @@ use super::expect::{self, Check};
 use super::highlight::{self, Say};
 use super::input::{self, Blocked};
 use super::locator::{resolve_explained, Target};
+use super::net_record::LONG_LIVED;
 use super::page;
 use super::page_messages::PageMessage;
 use super::timing::Timing;
@@ -2682,7 +2683,8 @@ pub const SETTLE_CAP: Duration = Duration::from_secs(2);
 /// costs one light call. A driver with no network record waits for
 /// nothing. How long it waited.
 pub async fn settle<D: Driver>(d: &mut D, timing: &Timing) -> Duration {
-    settle_within(d, timing, SETTLE_CAP, None).await.1
+    let for_a_click = SettleFor { longest: SETTLE_CAP, long_lived: LONG_LIVED, past_dialogs: false, stop: None };
+    settle_within(d, timing, for_a_click).await.1
 }
 
 /// How a wait for the page's requests ended (`settle_within`).
@@ -2690,27 +2692,38 @@ pub async fn settle<D: Driver>(d: &mut D, timing: &Timing) -> Duration {
 pub enum Settled {
     /// Quiet, or a driver with no network record.
     Quiet,
-    /// Still busy when the time was up.
+    /// Still busy, or still held by a dialog, when the time was up.
     Capped,
-    /// A JavaScript dialog holds the page.
+    /// A JavaScript dialog holds the page (and the wait ends on one).
     Dialog,
     /// The run's Stop was set.
     Stopped,
 }
 
-/// `settle` with its own longest wait: how the wait ended, and how long it
-/// was. `stop` is the run's Stop, heard at every look.
-pub async fn settle_within<D: Driver>(
-    d: &mut D,
-    timing: &Timing,
-    longest: Duration,
-    stop: Option<&AtomicBool>,
-) -> (Settled, Duration) {
+/// What one wait for the page's requests is for (`settle_within`).
+#[derive(Debug, Clone, Copy)]
+pub struct SettleFor<'a> {
+    /// The longest the whole wait takes, dialogs included.
+    pub longest: Duration,
+    /// A request in flight for longer than this stops counting
+    /// (`NetRecord::quiet_for`).
+    pub long_lived: Duration,
+    /// Wait on through a JavaScript dialog rather than end on it. The page
+    /// is not quiet while one is open.
+    pub past_dialogs: bool,
+    /// The run's Stop, heard at every look.
+    pub stop: Option<&'a AtomicBool>,
+}
+
+/// `settle` with the caller's own terms: how the wait ended, and how long it
+/// was.
+pub async fn settle_within<D: Driver>(d: &mut D, timing: &Timing, wanted: SettleFor<'_>) -> (Settled, Duration) {
+    let SettleFor { longest, long_lived, past_dialogs, stop } = wanted;
     let began = Instant::now();
-    if d.net_quiet().is_none() {
+    if d.net_quiet_for(long_lived).is_none() {
         return (Settled::Quiet, Duration::ZERO);
     }
-    if d.dialog_open() {
+    if d.dialog_open() && !past_dialogs {
         return (Settled::Dialog, Duration::ZERO);
     }
     let cap = began + longest;
@@ -2721,20 +2734,22 @@ pub async fn settle_within<D: Driver>(
         }
         // Carries nothing: reading its answer reads every event before it.
         let _ = d.call("Runtime.evaluate", json!({ "expression": "1", "returnByValue": true })).await;
-        if d.dialog_open() {
+        let held = d.dialog_open();
+        if held && !past_dialogs {
             break Settled::Dialog;
         }
-        let Some(q) = d.net_quiet() else { break Settled::Quiet };
+        let Some(q) = d.net_quiet_for(long_lived) else { break Settled::Quiet };
         let still_for = q.since_change.unwrap_or(SETTLE_QUIET);
         let now = Instant::now();
-        if q.in_flight == 0 && still_for >= SETTLE_QUIET {
+        let idle = q.in_flight == 0 && !held;
+        if idle && still_for >= SETTLE_QUIET {
             break Settled::Quiet;
         }
         if now >= cap {
             break Settled::Capped;
         }
         // Nothing in flight: only the rest of the quiet time is left.
-        let pause = if q.in_flight == 0 {
+        let pause = if idle {
             SETTLE_QUIET - still_for
         } else {
             Duration::from_millis(timing.poll_ms.max(10))

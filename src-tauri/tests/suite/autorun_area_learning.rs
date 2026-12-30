@@ -1017,13 +1017,13 @@ async fn waiting_out_a_slow_switch_does_not_cut_the_search_short() {
     let w = app.w.clone();
     let until = std::sync::OnceLock::new();
     // Busy for longer than the whole search is given, from the switch's click.
-    d.quiet = Some(Arc::new(move || {
+    d.quiet = Some(Arc::new(move |_| {
         let clicked = w.lock().unwrap().offers_clicked > 0;
-        let busy = clicked && std::time::Instant::now() < *until.get_or_init(|| std::time::Instant::now() + std::time::Duration::from_millis(2_500));
+        let busy = clicked && std::time::Instant::now() < *until.get_or_init(|| std::time::Instant::now() + std::time::Duration::from_secs(8));
         NetQuiet { in_flight: usize::from(busy), since_change: None }
     }));
     let (dir, mut route) = project(real_area(json!({})));
-    route.teach.as_mut().unwrap().search_for = std::time::Duration::from_millis(2_000);
+    route.teach.as_mut().unwrap().search_for = std::time::Duration::from_secs(6);
     let (out, _) = reach_module_noted(&mut d, &route, TripFrom::SignIn, &slow(), "test", Some("admin")).await;
     learned(&d, &dir, &out, ADMIN, Some(true));
     assert_eq!(app.goes().last().map(String::as_str), Some("Admin/grouped"));

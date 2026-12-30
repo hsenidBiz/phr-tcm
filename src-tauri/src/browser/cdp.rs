@@ -2794,6 +2794,12 @@ impl<T: Transport> Cdp<T> {
         self.current().map(|t| t.net_record.quiet(Instant::now()))
     }
 
+    /// `net_quiet`, counting a request still in flight until it is
+    /// `long_lived` old (`NetRecord::quiet_for`).
+    pub fn net_quiet_for(&self, long_lived: Duration) -> Option<super::net_record::NetQuiet> {
+        self.current().map(|t| t.net_record.quiet_for(Instant::now(), long_lived))
+    }
+
     /// The requests the current tab started since `mark`, oldest first
     /// (`NetRecord::since`). Empty unless `page_log::watch` switched the
     /// Network domain on.
@@ -3048,6 +3054,12 @@ pub trait Driver {
     /// driver that keeps no record: nothing is ever waited on.
     fn net_quiet(&self) -> Option<super::net_record::NetQuiet> {
         None
+    }
+    /// `net_quiet` with the caller's own age at which a request still in
+    /// flight stops counting. A driver with no record of its own ages
+    /// answers as `net_quiet`.
+    fn net_quiet_for(&self, _long_lived: Duration) -> Option<super::net_record::NetQuiet> {
+        self.net_quiet()
     }
     /// Is a JavaScript dialog open, as far as the events read so far say
     /// (`Cdp::dialog_open`)? A driver that reads no dialogs says no.
@@ -3352,6 +3364,9 @@ impl<T: Transport> Driver for Cdp<T> {
     }
     fn net_quiet(&self) -> Option<super::net_record::NetQuiet> {
         Cdp::net_quiet(self)
+    }
+    fn net_quiet_for(&self, long_lived: Duration) -> Option<super::net_record::NetQuiet> {
+        Cdp::net_quiet_for(self, long_lived)
     }
     fn dialog_open(&self) -> bool {
         Cdp::dialog_open(self)

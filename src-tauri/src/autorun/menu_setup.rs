@@ -9,11 +9,12 @@
 use super::nav::{load_home, Home};
 use super::recipe::{MenuMode, MenuPreferences};
 use super::signin;
-use crate::browser::actions::{execute_in, settle_within, Action, ActionOutcome, Policy, Settled};
+use crate::browser::actions::{execute_in, settle_within, Action, ActionOutcome, Policy, SettleFor, Settled};
 use crate::browser::cdp::Driver;
 use crate::browser::expect::{expect, Check};
 use crate::browser::input::clickable_now;
 use crate::browser::locator::{resolve, Target};
+use crate::browser::net_record::LONG_LIVED;
 use crate::browser::page;
 use crate::browser::timing::Timing;
 use std::collections::BTreeMap;
@@ -459,6 +460,12 @@ const SIDE_SENTINEL_KEPT_JS: &str = "window.__tcmSideSwitch === true";
 /// click and again once the new side shows. The application keeps the side in
 /// a cookie that every response writes again, so an answer still on its way
 /// when the switch is clicked can put the old side back.
+///
+/// Before the click a request still in flight is waited for until it is this
+/// old, so one slow answer is covered to the whole cap. After the switch it
+/// counts only to `LONG_LIVED` (10 s), so that a page with a stream that never
+/// ends does not cost the whole cap twice on every switch. Neither wait counts
+/// a request the page repeats to the same path (`net_record::POLL_REPEAT`).
 pub const SIDE_SETTLE_CAP: Duration = Duration::from_secs(20);
 
 /// `SIDE_SETTLE_CAP`, and never longer than a page is given to load.
@@ -466,25 +473,41 @@ pub fn side_settle_cap(timing: &Timing) -> Duration {
     SIDE_SETTLE_CAP.min(Duration::from_millis(timing.nav_ms))
 }
 
-/// Let the page's requests end around a switch of sides. Never a failure: a
-/// page still busy at the end of the time is said in the log and the trip
-/// goes on. A Stop ends the wait.
+/// Which side of a switch a wait is on.
+#[derive(Clone, Copy, PartialEq)]
+enum Around {
+    Before,
+    After,
+}
+
+/// Let the page's requests end around a switch of sides (`SIDE_SETTLE_CAP`),
+/// through any dialog the page opens meanwhile. Never a failure: a page still
+/// busy at the end of the time, or a request still in flight before the
+/// click, is said in the log and the trip goes on. A Stop ends the wait.
 async fn settle_side<D: Driver>(
     d: &mut D,
     timing: &Timing,
     cancel: Option<&AtomicBool>,
-    when: &str,
+    around: Around,
     touched: &mut Touched,
 ) {
     let cap = side_settle_cap(timing);
-    let (ended, waited) = settle_within(d, timing, cap, cancel).await;
+    let long_lived = if around == Around::Before { cap } else { LONG_LIVED };
+    let wanted = SettleFor { longest: cap, long_lived, past_dialogs: true, stop: cancel };
+    let (ended, waited) = settle_within(d, timing, wanted).await;
     touched.waited += waited;
-    if ended == Settled::Capped {
-        crate::applog::info(format!(
-            "Auto Test: the page's requests had not settled after {} s, {when} the switch of sides; it goes on",
-            cap.as_secs()
-        ));
-    }
+    // A request can grow too old to count while still unanswered. Asked with
+    // the time waited added, it is one this wait was counting.
+    let unanswered = around == Around::Before
+        && ended != Settled::Stopped
+        && d.net_quiet_for(long_lived + waited).is_some_and(|q| q.in_flight > 0);
+    let what = match (ended, unanswered) {
+        (Settled::Capped, _) => "the page's requests had not settled",
+        (_, true) => "a request was still unanswered",
+        _ => return,
+    };
+    let when = if around == Around::Before { "before" } else { "after" };
+    crate::applog::info(format!("Auto Test: {what} after {} s, {when} the switch of sides; it goes on", waited.as_secs()));
 }
 
 /// Why a switch of sides did not happen.
@@ -577,7 +600,7 @@ pub(super) async fn match_mode_noting<D: Driver>(
     // An answer still on its way can put the old side back (`SIDE_SETTLE_CAP`).
     // Waited for outside the hold: what the page saves meanwhile is its own.
     // The pop-ups are closed afterwards, so a late error box is closed too.
-    settle_side(d, timing, cancel, "before", touched).await;
+    settle_side(d, timing, cancel, Around::Before, touched).await;
     close_messages(d, home, &[&target.switch], timing, "before a side switch").await;
     d.hold_saves(true);
     let switched = switch_and_wait(d, home, target, &from, timing).await;
@@ -587,7 +610,7 @@ pub(super) async fn match_mode_noting<D: Driver>(
     // that nothing navigates over one. Also outside the hold: the switch is
     // made once the new side shows, and a case that must save nothing has what
     // that page then sends stopped, as anywhere else.
-    settle_side(d, timing, cancel, "after", touched).await;
+    settle_side(d, timing, cancel, Around::After, touched).await;
     Ok(Some(format!("switched from {from} to {} mode", target.name)))
 }
 

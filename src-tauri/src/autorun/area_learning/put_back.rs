@@ -80,6 +80,10 @@ async fn put_back<D: Driver>(
         None => look(d, home, timing).await.side,
     };
     let mut lost: Vec<&String> = Vec::new();
+    // The put-back's switches (`match_mode`) do not hear the run's Stop on
+    // purpose: the account is left as it was found. So after a Stop, each can
+    // still wait out a slow page, up to `menu_setup::SIDE_SETTLE_CAP` before
+    // its click and again after it.
     if !touched.settings.is_empty() {
         if let Err(why) = match_mode(d, home, control_side, timing).await {
             warn(why.to_string());

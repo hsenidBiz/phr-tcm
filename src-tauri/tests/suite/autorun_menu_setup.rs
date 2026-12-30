@@ -10,14 +10,14 @@ use v2_lib::ai_bridge::{discover_area_in, DiscoveryBrowser, DiscoveryParts};
 use v2_lib::autorun::accounts::save_accounts;
 use v2_lib::autorun::lease::Held;
 use std::time::{Duration, Instant};
-use v2_lib::autorun::menu_setup::{match_mode, side_settle_cap, CONTROL_STATE_JS};
+use v2_lib::autorun::menu_setup::{match_mode, side_settle_cap, CONTROL_STATE_JS, SIDE_SETTLE_CAP};
 use v2_lib::autorun::nav::{find_area, go_to_module_noted, load_nav, ModulePath, Route, TripFrom};
 use v2_lib::autorun::recipe::{save_recipe, SignInRecipe};
-use v2_lib::browser::actions::{settle, CHECK_TEXT_JS, HIGHLIGHT_JS, SETTLE_CAP};
+use v2_lib::browser::actions::{settle, settle_within, SettleFor, Settled, CHECK_TEXT_JS, HIGHLIGHT_JS, SETTLE_CAP};
 use v2_lib::browser::cdp::{Driver, Event};
 use v2_lib::browser::input::{FOCUS_JS, HAS_FOCUS_JS, PROBE_JS, SHOWN_JS};
 use v2_lib::browser::locator::{Target, VISIBLE_JS};
-use v2_lib::browser::net_record::NetQuiet;
+use v2_lib::browser::net_record::{NetQuiet, NetRecord, LONG_LIVED};
 use v2_lib::browser::timing::Timing;
 use v2_lib::commands::autorun::{DiscoveryState, GuardOwner};
 
@@ -1199,7 +1199,7 @@ async fn a_close_click_meeting_a_late_reload_does_not_wait_an_actions_whole_time
 
 /// Requests in flight until `until`, and still ever since.
 fn busy_until(d: &mut ScriptedDriver, until: Arc<Mutex<Option<Instant>>>) {
-    d.quiet = Some(Arc::new(move || match *until.lock().unwrap() {
+    d.quiet = Some(Arc::new(move |_| match *until.lock().unwrap() {
         Some(end) if Instant::now() < end => NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) },
         Some(end) => NetQuiet { in_flight: 0, since_change: Some(end.elapsed()) },
         None => NetQuiet { in_flight: 0, since_change: None },
@@ -1207,7 +1207,7 @@ fn busy_until(d: &mut ScriptedDriver, until: Arc<Mutex<Option<Instant>>>) {
 }
 
 /// Longer than a click's own wait for the page (`SETTLE_CAP`).
-const SLOW: Duration = Duration::from_millis(2_600);
+const SLOW: Duration = Duration::from_secs(4);
 
 /// `quick`, with the time a switch of sides may wait for the page's requests
 /// (no longer than `nav_ms`).
@@ -1272,7 +1272,7 @@ async fn a_page_that_never_goes_quiet_is_switched_all_the_same() {
     let _tail = crate::serial::log_tail();
     let (mut d, app) = app(false);
     *app.mode.lock().unwrap() = "Admin".to_string();
-    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
+    d.quiet = Some(Arc::new(|_| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
     let out = trip_timed(&mut d, &recipe(), "Self Service", &patient(300)).await;
     assert_eq!(out, Ok("/hr/leave".to_string()));
     assert_eq!(app.count("switch Self Service"), 1, "{:?}", app.log());
@@ -1282,16 +1282,27 @@ async fn a_page_that_never_goes_quiet_is_switched_all_the_same() {
     }
 }
 
-#[tokio::test]
-async fn a_stop_ends_the_wait_around_a_switch() {
-    let (d, app) = app(false);
+/// The page stays busy, and Stop is pressed half a second into the wait that
+/// begins once `from` says so. How long the whole trip took.
+async fn trip_stopped_in_a_wait(after_the_click: bool) -> Duration {
+    let (mut d, app) = app(false);
     *app.mode.lock().unwrap() = "Admin".to_string();
-    let mut d = d;
-    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (press, probed) = (stop.clone(), app.probed.clone());
+    let since = Mutex::new(None::<Instant>);
+    d.quiet = Some(Arc::new(move |_| {
+        // Busy from the start, or only from the switch's click.
+        if after_the_click && *probed.lock().unwrap() != "css:#to-ss" {
+            return NetQuiet { in_flight: 0, since_change: None };
+        }
+        if since.lock().unwrap().get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(500) {
+            press.store(true, Ordering::SeqCst);
+        }
+        NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }
+    }));
     let mut path = leave(json!({}));
     path.mode = Some("Self Service".to_string());
     let route = Route::new(&recipe(), path);
-    let stop = AtomicBool::new(true);
     let began = Instant::now();
     let _ = v2_lib::autorun::nav::go_to_module_stoppable(
         &mut d,
@@ -1302,9 +1313,108 @@ async fn a_stop_ends_the_wait_around_a_switch() {
         &mut Vec::new(),
     )
     .await;
-    // Each click still has its own two seconds; neither wait of twenty does.
-    assert!(began.elapsed() < Duration::from_secs(30), "{:?}", began.elapsed());
+    assert!(stop.load(Ordering::SeqCst), "Stop was never pressed");
     assert_eq!(app.count("switch Self Service"), 1, "{:?}", app.log());
+    began.elapsed()
+}
+
+// Each click still has its own two seconds; neither wait of twenty does.
+
+#[tokio::test]
+async fn a_stop_during_the_wait_before_a_switch_ends_it() {
+    let took = trip_stopped_in_a_wait(false).await;
+    assert!(took < Duration::from_secs(15), "{took:?}");
+}
+
+#[tokio::test]
+async fn a_stop_during_the_wait_after_a_switch_ends_it() {
+    let took = trip_stopped_in_a_wait(true).await;
+    assert!(took < Duration::from_secs(15), "{took:?}");
+}
+
+#[tokio::test]
+async fn only_the_wait_before_the_click_counts_a_request_to_the_side_cap() {
+    let (mut d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (ages, probed) = (asked.clone(), app.probed.clone());
+    d.quiet = Some(Arc::new(move |age| {
+        ages.lock().unwrap().push((*probed.lock().unwrap() == "css:#to-ss", age));
+        NetQuiet { in_flight: 0, since_change: None }
+    }));
+    let route = Route::new(&recipe(), leave(json!({})));
+    let out = match_mode(&mut d, &route.home, Some("Self Service"), &patient(60_000)).await;
+    assert!(matches!(out, Ok(Some(_))), "{out:?}");
+    let asked = asked.lock().unwrap();
+    assert!(asked.contains(&(false, SIDE_SETTLE_CAP)), "{asked:?}");
+    let after: Vec<Duration> = asked.iter().filter(|(clicked, _)| *clicked).map(|(_, age)| *age).collect();
+    assert!(!after.is_empty() && after.iter().all(|age| *age == LONG_LIVED), "{after:?}");
+}
+
+/// A request too old to count, though never answered: the switch goes on,
+/// and the log says so.
+#[tokio::test]
+async fn a_request_still_unanswered_at_the_switch_is_said_in_the_log() {
+    let _tail = crate::serial::log_tail();
+    let (mut d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    d.quiet = Some(Arc::new(|age| NetQuiet { in_flight: usize::from(age > SIDE_SETTLE_CAP), since_change: None }));
+    let route = Route::new(&recipe(), leave(json!({})));
+    let out = match_mode(&mut d, &route.home, Some("Self Service"), &patient(60_000)).await;
+    assert!(matches!(out, Ok(Some(_))), "{out:?}");
+    let said: Vec<String> = v2_lib::applog::recent(500).iter().map(|l| format!("{l:?}")).collect();
+    assert!(said.iter().any(|l| l.contains("still unanswered") && l.contains("before the switch of sides")), "{said:?}");
+}
+
+/// A real record: a request fourteen seconds old is still waited for before a
+/// switch, and is a stream to a click.
+#[test]
+fn a_fourteen_second_old_request_counts_for_the_side_cap_only() {
+    let mut record = NetRecord::default();
+    record.observe(&Event {
+        method: "Network.requestWillBeSent".into(),
+        params: json!({ "requestId": "1", "type": "XHR", "request": { "method": "GET", "url": "https://hr.example.internal/slow" } }),
+    });
+    let later = std::time::Instant::now() + Duration::from_secs(14);
+    assert_eq!(record.quiet_for(later, SIDE_SETTLE_CAP).in_flight, 1);
+    assert_eq!(record.quiet(later).in_flight, 0);
+}
+
+#[tokio::test]
+async fn a_dialog_does_not_end_the_wait_before_a_switch() {
+    let (d, app) = app(false);
+    *app.mode.lock().unwrap() = "Admin".to_string();
+    let until = Arc::new(Mutex::new(Some(Instant::now() + SLOW)));
+    let clicked = Arc::new(Mutex::new(None));
+    let (at, probed) = (clicked.clone(), app.probed.clone());
+    let mut d = d.answering_first(move |method, params| {
+        if method == "Input.dispatchMouseEvent" && params["type"] == "mouseReleased" && *probed.lock().unwrap() == "css:#to-ss" {
+            at.lock().unwrap().get_or_insert(Instant::now());
+        }
+        None
+    });
+    busy_until(&mut d, until.clone());
+    let closes = Instant::now() + Duration::from_millis(600);
+    d.dialog_up = Some(Arc::new(move || Instant::now() < closes));
+    let out = trip_timed(&mut d, &recipe(), "Self Service", &patient(10_000)).await;
+    assert_eq!(out, Ok("/hr/leave".to_string()));
+    let clicked = clicked.lock().unwrap().expect("the switch was clicked");
+    let ended = until.lock().unwrap().unwrap();
+    assert!(clicked >= ended, "clicked {:?} before the request ended", ended - clicked);
+}
+
+/// One cap for the whole wait, and a click's own wait still ends on a dialog.
+#[tokio::test]
+async fn a_dialog_that_stays_ends_a_side_wait_at_its_cap_and_a_clicks_at_once() {
+    let mut d = ScriptedDriver::new(|_, _| Ok(json!({})));
+    d.quiet = Some(Arc::new(|_| NetQuiet { in_flight: 0, since_change: None }));
+    d.dialog_up = Some(Arc::new(|| true));
+    assert_eq!(settle(&mut d, &quick()).await, Duration::ZERO);
+    let wanted = SettleFor { longest: Duration::from_millis(700), long_lived: LONG_LIVED, past_dialogs: true, stop: None };
+    let (ended, waited) = settle_within(&mut d, &quick(), wanted).await;
+    assert_eq!(ended, Settled::Capped);
+    assert!(waited >= Duration::from_millis(700) && waited < Duration::from_secs(2), "{waited:?}");
+    assert!(d.deadline_was_cleared());
 }
 
 #[tokio::test]
@@ -1313,7 +1423,7 @@ async fn an_account_already_on_the_side_waits_for_nothing() {
     *app.mode.lock().unwrap() = "Admin".to_string();
     let asked = Arc::new(AtomicUsize::new(0));
     let count = asked.clone();
-    d.quiet = Some(Arc::new(move || {
+    d.quiet = Some(Arc::new(move |_| {
         count.fetch_add(1, Ordering::SeqCst);
         NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }
     }));
@@ -1357,7 +1467,7 @@ async fn a_message_that_arrives_while_waiting_is_closed_before_the_switch() {
     // The page's last request ends and leaves its error box behind.
     let (arrives, box_up) = (Instant::now() + Duration::from_millis(500), up.clone());
     let came = AtomicBool::new(false);
-    d.quiet = Some(Arc::new(move || {
+    d.quiet = Some(Arc::new(move |_| {
         if Instant::now() < arrives {
             return NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) };
         }
@@ -1389,7 +1499,7 @@ async fn a_save_sent_while_waiting_before_the_switch_is_still_stopped() {
         "POST".to_string(),
         "https://hr.example.internal/User/PageLoaded".to_string(),
     ));
-    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 0, since_change: None }));
+    d.quiet = Some(Arc::new(|_| NetQuiet { in_flight: 0, since_change: None }));
     let route = Route::new(&recipe(), leave(json!({})));
     let out = match_mode(&mut d, &route.home, Some("Self Service"), &patient(10_000)).await;
     assert!(matches!(out, Ok(Some(_))), "{out:?}");
@@ -1405,7 +1515,7 @@ async fn the_wait_after_the_switch_is_outside_the_hold() {
     *app.mode.lock().unwrap() = "Admin".to_string();
     d.honour_hold = true;
     d.call("Fetch.enable", json!({})).await.unwrap();
-    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 0, since_change: None }));
+    d.quiet = Some(Arc::new(|_| NetQuiet { in_flight: 0, since_change: None }));
     let mut looks = 0;
     let probed = app.probed.clone();
     // The first look after the switch was clicked that is a wait's own.
@@ -1432,7 +1542,7 @@ async fn a_click_and_a_switch_have_their_own_caps() {
     assert_eq!(side_settle_cap(&Timing::default()), Duration::from_secs(20));
     assert_eq!(side_settle_cap(&quick()), Duration::from_millis(quick().nav_ms));
     let mut d = ScriptedDriver::new(|_, _| Ok(json!({})));
-    d.quiet = Some(Arc::new(|| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
+    d.quiet = Some(Arc::new(|_| NetQuiet { in_flight: 1, since_change: Some(Duration::ZERO) }));
     let waited = settle(&mut d, &quick()).await;
     assert!(waited >= SETTLE_CAP && waited < SETTLE_CAP + Duration::from_secs(1), "{waited:?}");
     assert!(d.deadline_was_cleared());
