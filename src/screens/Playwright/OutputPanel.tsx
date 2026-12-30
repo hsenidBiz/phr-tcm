@@ -89,7 +89,10 @@ export default function OutputPanel({
       bodyClassName="min-[1400px]:flex min-[1400px]:min-h-0 min-[1400px]:flex-1 min-[1400px]:flex-col"
       actions={
         <>
-          {status && <span className={`text-xs ${statusTone}`}>{status}</span>}
+          {/* Always there, so a screen reader hears it change. */}
+        <span role="status" className={status ? `text-xs ${statusTone}` : "sr-only"}>
+          {status}
+        </span>
           <Button size="sm" variant="outline" disabled={!active} onClick={onStop}>
             <IconStop aria-hidden />
             Stop

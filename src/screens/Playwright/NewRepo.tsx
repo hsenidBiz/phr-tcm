@@ -9,6 +9,7 @@ export default function NewRepo({
   env,
   locked,
   onBusy,
+  onNewRun,
 }: {
   clone: string;
   /** Empty until one is chosen. */
@@ -16,11 +17,12 @@ export default function NewRepo({
   /** The repo or environment is being changed. */
   locked: boolean;
   onBusy: (busy: boolean) => void;
+  onNewRun: (going: boolean) => void;
 }) {
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6">
       {/* One Runner per folder and environment: nothing carries over. */}
-      <Runner key={JSON.stringify([clone, env])} kind="New" clone={clone} env={env} locked={locked} onBusy={onBusy} />
+      <Runner key={JSON.stringify([clone, env])} kind="New" clone={clone} env={env} locked={locked} onBusy={onBusy} onNewRun={onNewRun} />
     </div>
   );
 }

@@ -16,25 +16,30 @@ const WHY_NOT: Record<Exclude<EnvState, "Ready">, string> = {
   BadProfile: "profile cannot be read",
 };
 
+/** The environments of the new repo at `clone`; empty reads nothing. */
+export function useNewEnvironments(clone: string) {
+  return useQuery({
+    queryKey: [ENVS_KEY, clone],
+    queryFn: () => unwrapStr(commands.pwNewEnvironments(clone)),
+    enabled: clone !== "",
+    retry: false,
+    staleTime: Infinity,
+    refetchOnMount: "always",
+  });
+}
+
 export default function NewEnvironment({
-  clone,
+  envs,
   chosen,
   disabled,
   onChoose,
 }: {
-  clone: string;
+  envs: ReturnType<typeof useNewEnvironments>;
   /** Empty until one is chosen. */
   chosen: string;
   disabled: boolean;
   onChoose: (env: string) => void;
 }) {
-  const envs = useQuery({
-    queryKey: [ENVS_KEY, clone],
-    queryFn: () => unwrapStr(commands.pwNewEnvironments(clone)),
-    retry: false,
-    staleTime: Infinity,
-    refetchOnMount: "always",
-  });
   const all = envs.data ?? [];
   const now = all.find((e) => e.name === chosen);
   return (
@@ -66,7 +71,13 @@ export default function NewEnvironment({
       {!chosen && <StatusBadge tone="warning">No environment chosen</StatusBadge>}
       {now?.shared && <StatusBadge tone="info">Shared with other people</StatusBadge>}
       {now?.version && <span className="text-xs text-muted">{`Version ${now.version}`}</span>}
-      {envs.data && all.length === 0 && <Hint>The repo has no environments.</Hint>}
+      {envs.data && !all.some((e) => e.state === "Ready") && (
+        <Hint>
+          {all.length === 0
+            ? "The repo has no environments."
+            : "No environment of the repo is ready here. Each one says why in the list."}
+        </Hint>
+      )}
       {envs.isError && <p className="text-xs text-danger">{envs.error.message}</p>}
     </div>
   );

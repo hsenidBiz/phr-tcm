@@ -12,7 +12,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import { commands, type AppSettings, type HealthIssue, type RepoKind, type RepoStructure } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { IconBrowse, IconRefresh } from "../../lib/actionIcons";
@@ -26,7 +26,7 @@ import Accounts, { ACCOUNTS_KEY } from "./Accounts";
 import ExportEnvironment from "./ExportEnvironment";
 import FeatureTree from "./FeatureTree";
 import HealthLine, { HEALTH_TEXT, WARNING_ONLY } from "./HealthLine";
-import NewEnvironment, { ENVS_KEY } from "./NewEnvironment";
+import NewEnvironment, { ENVS_KEY, useNewEnvironments } from "./NewEnvironment";
 import NewRepo from "./NewRepo";
 import { Hint, STRUCTURE_KEY, Stat, SubTabs, type TabSpec } from "./parts";
 import PlaywrightExportDialog from "./PlaywrightExportDialog";
@@ -34,6 +34,8 @@ import RepoSwitch from "./RepoSwitch";
 import Runner, { REPORTS_KEY, TESTS_KEY } from "./Runner";
 import Sync, { SYNC_KEY } from "./Sync";
 import { useSpecsWatch } from "./useSpecsWatch";
+
+const FOLDER_LOCKED = "A run of the new repo is going. The folder can be changed when it ends.";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -109,7 +111,7 @@ export default function Playwright({ org, project }: { org: string; project: str
   const settings = useQuery({ queryKey: ["app-settings"], queryFn: () => commands.getAppSettings() });
   const currentClone = settings.data?.playwright_clone ?? "";
   const newClone = settings.data?.playwright_new_clone ?? "";
-  const env = settings.data?.playwright_new_env ?? "";
+  const remembered = settings.data?.playwright_new_env ?? "";
   /** The switch is offered with a folder of each; with one, that one shows. */
   const both = currentClone !== "" && newClone !== "";
   const isNew = both ? settings.data?.playwright_shown === "New" : newClone !== "";
@@ -117,6 +119,15 @@ export default function Playwright({ org, project }: { org: string; project: str
    * nothing below reads or watches it from the new repo's screens. */
   const clone = isNew ? "" : currentClone;
   const shownClone = isNew ? newClone : currentClone;
+  const envs = useNewEnvironments(isNew ? newClone : "");
+  // A remembered environment the repo no longer has counts as none chosen.
+  const env = envs.data && !envs.data.some((e) => e.name === remembered) ? "" : remembered;
+  /** A run of the new repo is going: its folder stays. */
+  const [newRun, setNewRun] = useState(false);
+  const onNewRun = useCallback((going: boolean) => setNewRun(going), []);
+  /** Change was pressed during a run no Runner here has seen. */
+  const [refused, setRefused] = useState(false);
+  const folderWhy = useId();
   /** The repo or environment choice is being saved. */
   const [saving, setSaving] = useState(false);
   const structure = useQuery({
@@ -131,7 +142,14 @@ export default function Playwright({ org, project }: { org: string; project: str
   const choose = async () => {
     setBusy(true);
     setError("");
+    setRefused(false);
     try {
+      // Another folder's Runner would take on the run.
+      const going = await unwrapStr(commands.pwRepoRunning());
+      if (going && going.kind === "New" && !going.brief) {
+        setRefused(true);
+        return;
+      }
       const picked = await open({ directory: true });
       if (typeof picked !== "string" || !picked) return;
       const s = await unwrapStr(commands.choosePlaywrightFolder(picked));
@@ -222,7 +240,7 @@ export default function Playwright({ org, project }: { org: string; project: str
   ];
   const panels: Record<Tab, ReactNode> = {
     overview: s && <Overview s={s} clone={clone} shown={tab === "overview"} onCreated={changed} />,
-    runner: runnable ? <Runner key={clone} clone={clone} onBusy={onRunnerBusy} /> : s && <Blocked area="Runner" issues={s.health} />,
+    runner: runnable ? <Runner key={clone} clone={clone} onBusy={onRunnerBusy} onNewRun={onNewRun} /> : s && <Blocked area="Runner" issues={s.health} />,
     accounts: runnable ? (
       <Accounts key={clone} clone={clone} onChanged={changed} onBusy={onAccountsBusy} />
     ) : (
@@ -251,7 +269,13 @@ export default function Playwright({ org, project }: { org: string; project: str
               <IconRefresh aria-hidden />
               Refresh
             </Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void choose()}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || newRun}
+              aria-describedby={newRun ? folderWhy : undefined}
+              onClick={() => void choose()}
+            >
               <IconBrowse aria-hidden />
               {shownClone ? "Change" : "Choose"}
             </Button>
@@ -265,13 +289,21 @@ export default function Playwright({ org, project }: { org: string; project: str
             {isNew && (
               <NewEnvironment
                 key={newClone}
-                clone={newClone}
+                envs={envs}
                 chosen={env}
                 disabled={busy || saving || runnerBusy}
                 onChoose={chooseEnv}
               />
             )}
           </div>
+        )}
+        {(newRun || refused) && (
+          <Hint>
+            <span id={folderWhy}>{FOLDER_LOCKED}</span>
+          </Hint>
+        )}
+        {(both || isNew) && (runnerBusy || accountsBusy) && (
+          <Hint>The repo and environment can be changed when what is going here has finished.</Hint>
         )}
         {!isNew && <ExportEnvironment />}
         <div className="flex flex-wrap items-center gap-2">
@@ -283,7 +315,7 @@ export default function Playwright({ org, project }: { org: string; project: str
         {clone && structure.isError && <p className="text-xs text-danger">{structure.error.message}</p>}
       </header>
 
-      {isNew && <NewRepo clone={newClone} env={env} locked={saving || busy} onBusy={onRunnerBusy} />}
+      {isNew && <NewRepo clone={newClone} env={env} locked={saving || busy} onBusy={onRunnerBusy} onNewRun={onNewRun} />}
 
       {s && !usable && (
         <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-8 text-center">

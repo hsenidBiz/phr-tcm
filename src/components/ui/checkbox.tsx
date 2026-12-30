@@ -29,6 +29,7 @@ export function Checkbox({
   indeterminate = false,
   onCheckedChange,
   ariaLabel,
+  ariaDescribedBy,
   className,
   disabled,
 }: {
@@ -39,6 +40,8 @@ export function Checkbox({
   indeterminate?: boolean;
   onCheckedChange: (checked: boolean) => void;
   ariaLabel?: string;
+  /** The id of text that says more, such as why the box is disabled. */
+  ariaDescribedBy?: string;
   className?: string;
   /** Greyed out and inert - for a box with nothing it could act on. */
   disabled?: boolean;
@@ -52,6 +55,7 @@ export function Checkbox({
         indeterminate={!checked && indeterminate}
         onCheckedChange={(next) => onCheckedChange(next)}
         aria-labelledby={ariaLabel ? nameId : undefined}
+        aria-describedby={ariaDescribedBy}
         disabled={disabled}
         // The empty box keeps the stronger border it always had: at 16px the
         // field border XiodUI uses (`border-input`) is too faint to find.

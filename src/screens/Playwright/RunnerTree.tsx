@@ -6,7 +6,7 @@
 // the reason, and no branch counts or ticks it. Each level hangs from a guide line, and a test's last result
 // is a coloured dot beside its word.
 
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 import type { LastResult, ListedTest, NotRunnable } from "../../bindings";
 import { Checkbox } from "../../components/ui/checkbox";
 import { IconHideDetails, IconShowDetails } from "../../lib/actionIcons";
@@ -93,6 +93,7 @@ export default memo(RunnerTree);
 
 function RunnerTree({ branches, ticked, onTick }: Props) {
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  const ids = useId();
   const toggle = (id: string) =>
     setFolded((f) => {
       const next = new Set(f);
@@ -133,7 +134,9 @@ function RunnerTree({ branches, ticked, onTick }: Props) {
         {!shut && (
           <ul className={NESTED}>
             {b.children.map((c) => row(c, c.tests.length > 0))}
-            {b.tests.map((t) => {
+            {b.tests.map((t, i) => {
+              // Test ids hold spaces, which an id reference cannot.
+              const why = `${ids}-${b.id.replace(/\s/g, "_")}-${i}`;
               const r = t.last_result ? RESULT[t.last_result] : null;
               return (
                 <li key={t.id} className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-surface-2">
@@ -142,13 +145,18 @@ function RunnerTree({ branches, ticked, onTick }: Props) {
                     ariaLabel={`Tick ${t.title}`}
                     checked={!t.not_runnable && ticked.has(t.id)}
                     disabled={!!t.not_runnable}
+                    ariaDescribedBy={t.not_runnable ? why : undefined}
                     onCheckedChange={(v) => onTick([t.id], v)}
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm text-text" title={t.title}>
                       {t.title}
                     </span>
-                    {t.not_runnable && <span className="block text-xs text-muted">{ALONE[t.not_runnable]}</span>}
+                    {t.not_runnable && (
+                      <span id={why} className="block text-xs text-muted">
+                        {ALONE[t.not_runnable]}
+                      </span>
+                    )}
                   </span>
                   {t.ado_ids.length > 0 && <span className="shrink-0 font-mono text-xs text-faint">{`ADO ${t.ado_ids.join(", ")}`}</span>}
                   <span className="flex w-16 shrink-0 items-center justify-end gap-1.5">

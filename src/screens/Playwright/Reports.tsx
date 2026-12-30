@@ -17,7 +17,7 @@ export const SETUP_FAILED = "Sign-in or another setup step failed, so no test ra
 
 /** When a run started. The new repo's ids are in UTC and are shown in local
  * time; the current repo's are local already. */
-function startedAt(runId: string) {
+export function startedAt(runId: string) {
   const utc = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z-/.exec(runId);
   if (!utc) return runId.replace("T", " ").replace(/-(\d\d)-(\d\d)$/, ":$1:$2");
   const [y, mo, d, h, mi, s] = utc.slice(1).map(Number);

@@ -19,7 +19,7 @@ export const OTHER_REPO = "A run in the other repo is going.";
  * not told, so nothing of it is shown. "no": the other repo's. */
 type Waiting = { run: number; mine: "yes" | "maybe" | "no" };
 /** A run that is not this Runner's: the actions wait for it. */
-type Foreign = { run: number; why: string };
+type Foreign = { run: number; why: string; kind: RepoKind };
 
 export function useRunWatch({
   kind,
@@ -107,10 +107,12 @@ export function useRunWatch({
         now.kind !== kind
           ? OTHER_REPO
           : kind === "New" && now.repo_run?.env !== env
-            ? `A run in ${now.repo_run?.env ?? "another environment"} is going.`
+            ? now.repo_run
+              ? `A run in ${now.repo_run.env} is going. Choose that environment to watch or stop it.`
+              : "A run in another environment is going."
             : null;
       if (theirs) {
-        l.foreign = { run: now.run, why: theirs };
+        l.foreign = { run: now.run, why: theirs, kind: now.kind };
         setForeign(l.foreign);
         return;
       }
@@ -194,5 +196,8 @@ export function useRunWatch({
     live.current.reportsBefore = ids;
   };
 
-  return { running, waiting, foreign: foreign?.why ?? null, started, setReportsBefore };
+  /** The new repo's name for the run that is `running`. */
+  const repoRun = () => live.current.repoRun;
+
+  return { running, waiting, foreign, repoRun, started, setReportsBefore };
 }

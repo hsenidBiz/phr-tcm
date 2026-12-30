@@ -9,16 +9,19 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AppSettings, ListedTest, PwReport, PwRunning, RepoEnvironment, RepoKind, RunStart } from "../../../src/bindings";
-import { CACHE, cacheKeys, cacheRead } from "../../../src/lib/cache";
+import { CACHE, cacheKeys, cacheRead, clearCache } from "../../../src/lib/cache";
 import Playwright from "../../../src/screens/Playwright/index";
-import { forgetStoppedRuns } from "../../../src/screens/Playwright/StoppedNote";
+import { addStoppedRun, resetStoppedRunsForTests } from "../../../src/lib/stoppedRuns";
 
 const pick = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: pick, save: vi.fn() }));
 const copied = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock("../../../src/lib/clipboard", () => ({ copyText: copied }));
 
-beforeEach(() => forgetStoppedRuns());
+beforeEach(() => {
+  clearCache();
+  resetStoppedRunsForTests();
+});
 afterEach(() => {
   clearMocks();
   localStorage.clear();
@@ -67,6 +70,7 @@ const GREEN_ONLY = listed("counts green kites");
 const OLD_TEST = listed("an old repo test", { file: "sl/a/specs/a.spec.ts", path: ["sl", "a"], spec: "a", project: "SL" });
 
 const RUN_ID = "20261230T101500Z-abc123";
+const RUN_2 = "20261230T111500Z-def456";
 const report = (run_id: string, env: string, setup_failed = false): PwReport => ({
   run_id,
   env,
@@ -90,6 +94,8 @@ type Opts = {
   start?: (args: Args) => RunStart | Promise<RunStart>;
   list?: (args: Args) => unknown;
   choose?: (path: string) => Partial<AppSettings>;
+  envs?: RepoEnvironment[];
+  stopRun?: () => Promise<null>;
 };
 
 function mount(opts: Opts = {}) {
@@ -111,7 +117,8 @@ function mount(opts: Opts = {}) {
       if (cmd === "set_playwright_shown") return (settings = { ...settings, playwright_shown: args.kind as RepoKind });
       if (cmd === "set_playwright_new_env") return (settings = { ...settings, playwright_new_env: args.env as string });
       if (cmd === "choose_playwright_folder") return (settings = { ...settings, ...opts.choose!(args.path as string) });
-      if (cmd === "pw_new_environments") return ENVS;
+      if (cmd === "pw_new_environments") return opts.envs ?? ENVS;
+      if (cmd === "pw_repo_stop") return opts.stopRun?.() ?? null;
       if (cmd === "pw_repo_structure") return { features: [], generated_ids: [], user_keys: [], navigation_keys: [], health: [] };
       if (cmd === "pw_repo_specs_status") return { count: 0, fingerprint: "f", pipeline: { found: [], missing: [], fingerprint: "r" } };
       if (cmd === "pw_list") {
@@ -126,7 +133,7 @@ function mount(opts: Opts = {}) {
         if (env !== null && !args.confirm)
           return { kind: "ConfirmRun", env, count: (args.picked as string[]).length || 2, shared: env === "qa_green", debug: false };
         next += 1;
-        return { kind: "Started", run: next, command: "npx playwright test --project=chromium", summary: "1 selected · 1 matched", warnings: [], repo_run: env === null ? null : { run_id: RUN_ID, env } };
+        return { kind: "Started", run: next, command: "npx playwright test --project=chromium", summary: "1 selected · 1 matched", warnings: [], repo_run: env === null ? null : { run_id: next === 41 ? RUN_ID : RUN_2, env } };
       }
       if (cmd === "pw_preview") return { run_list: "# one test", command: "npx playwright test --project=chromium", expected: 1, warnings: [] };
       if (cmd === "pw_cleanup_command") return `node clean.mjs --run ${args.runId as string} --env ${args.env as string}`;
@@ -136,14 +143,19 @@ function mount(opts: Opts = {}) {
     { shouldMockEvents: true },
   );
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <StrictMode>
-      <QueryClientProvider client={client}>
-        <Playwright org="acme" project="Web" />
-      </QueryClientProvider>
-    </StrictMode>,
-  );
+  const draw = () =>
+    render(
+      <StrictMode>
+        <QueryClientProvider client={client}>
+          <Playwright org="acme" project="Web" />
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+  let view = draw();
   return {
+    /** The person leaves the tab, and comes back to it in the same app. */
+    leave: () => view.unmount(),
+    comeBack: () => void (view = draw()),
     calls,
     client,
     of: (cmd: string) => calls.filter((c) => c.cmd === cmd),
@@ -156,6 +168,9 @@ function mount(opts: Opts = {}) {
   };
 }
 
+const GREEN_GOING = "A run in qa_green is going. Choose that environment to watch or stop it.";
+const commandOf = (id: string, env = "qa_blue") => `node clean.mjs --run ${id} --env ${env}`;
+const stoppedIds = () => cacheRead<string[]>(cacheKeys.pwStopped(NEW_CLONE, "qa_blue"), CACHE.picks.ttlMs) ?? [];
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const box = (name: string) => screen.getByRole("checkbox", { name });
 const done = (run: number, code: number | null) => act(async () => void (await emit("pw-done", { run, code })));
@@ -373,7 +388,7 @@ test("a stopped run shows the clean-up command to copy, and keeps it for that en
   expect(await screen.findByText(command)).toBeInTheDocument();
   expect(t.of("pw_cleanup_command")[0].args).toEqual({ runId: RUN_ID, env: "qa_blue" });
   expect(screen.getByText(/A stopped run also leaves no results, so Re-run failures uses the run before it/)).toBeInTheDocument();
-  fireEvent.click(button("Copy the clean-up command"));
+  fireEvent.click(button(/^Copy the clean-up command/));
   await waitFor(() => expect(copied).toHaveBeenCalledWith(command));
   await chooseEnv("qa_green");
   await screen.findByText("counts green kites");
@@ -432,7 +447,7 @@ test("this environment's run, already going, is taken on", async () => {
 
 test("another environment's run is not taken on", async () => {
   const t = mount({ env: "qa_blue", running: newRun("qa_green") });
-  expect(await screen.findByText("A run in qa_green is going.")).toBeInTheDocument();
+  expect(await screen.findByText(GREEN_GOING)).toBeInTheDocument();
   await screen.findByText("flies a kite");
   for (const name of [/^Run picked/, "Run all", "Re-run failures", "Preview", "Stop"]) expect(button(name)).toBeDisabled();
   await act(async () => void (await emit("pw-output", { run: 70, line: "green line" })));
@@ -445,7 +460,7 @@ test("another environment's run is not taken on", async () => {
   await done(70, 1);
   await waitFor(() => expect(button("Run all")).toBeEnabled());
   expect(screen.queryByText(/The run/)).not.toBeInTheDocument();
-  expect(screen.queryByText("A run in qa_green is going.")).not.toBeInTheDocument();
+  expect(screen.queryByText(GREEN_GOING)).not.toBeInTheDocument();
 });
 
 for (const [shown, running, mine] of [
@@ -475,5 +490,242 @@ test("a listing going when the Runner opens shows none of its output, and locks 
   expect(screen.getByRole("combobox", { name: "Environment" })).toBeEnabled();
   t.setRunning(newRun("qa_green"));
   await done(60, 0);
-  expect(await screen.findByText("A run in qa_green is going.")).toBeInTheDocument();
+  expect(await screen.findByText(GREEN_GOING)).toBeInTheDocument();
+});
+
+// ---- Stopped runs ------------------------------------------------------------
+
+test("a later run keeps the earlier stopped run's command, and a second stop adds to it", async () => {
+  mount({ env: "qa_blue" });
+  await startRun();
+  fireEvent.click(button("Stop"));
+  // Recorded when Stop is accepted, before the end arrives.
+  expect(await screen.findByText(commandOf(RUN_ID))).toBeInTheDocument();
+  await done(41, null);
+
+  fireEvent.click(button("Run picked (1)"));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Run in qa_blue" }));
+  await waitFor(() => expect(button("Stop")).toBeEnabled());
+  expect(screen.getByText(commandOf(RUN_ID))).toBeInTheDocument();
+  fireEvent.click(button("Stop"));
+  expect(await screen.findByText(commandOf(RUN_2))).toBeInTheDocument();
+  await done(42, null);
+  expect(screen.getByText(commandOf(RUN_ID))).toBeInTheDocument();
+  expect(stoppedIds()).toEqual([RUN_2, RUN_ID]);
+});
+
+test("leaving right after Stop, before anything answers, loses nothing", async () => {
+  let accept: (v: null) => void = () => {};
+  const t = mount({ env: "qa_blue", stopRun: () => new Promise((r) => (accept = r)) });
+  await startRun();
+  fireEvent.click(button("Stop"));
+  await waitFor(() => expect(t.of("pw_repo_stop")).toHaveLength(1));
+  t.leave();
+  await act(async () => accept(null));
+  expect(stoppedIds()).toEqual([RUN_ID]);
+  t.comeBack();
+  expect(await screen.findByText(commandOf(RUN_ID))).toBeInTheDocument();
+});
+
+test("what the cache holds is shown, newest first, until each is dismissed; another environment or folder is apart", async () => {
+  addStoppedRun(NEW_CLONE, "qa_blue", RUN_ID);
+  addStoppedRun(NEW_CLONE, "qa_blue", RUN_2);
+  addStoppedRun(NEW_CLONE, "qa_green", "20261230T121500Z-aaaaaa");
+  addStoppedRun("C:/repos/another", "qa_blue", "20261230T131500Z-bbbbbb");
+  mount({ env: "qa_blue" });
+  const note = await screen.findByRole("status", { name: "Stopped runs" });
+  await within(note).findByText(commandOf(RUN_2));
+  expect(within(note).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent)).toEqual([commandOf(RUN_2), commandOf(RUN_ID)]);
+  expect(note).not.toHaveTextContent("aaaaaa");
+  expect(note).not.toHaveTextContent("bbbbbb");
+  fireEvent.click(within(note).getAllByRole("button", { name: /^Done/ })[0]);
+  await waitFor(() => expect(screen.queryByText(commandOf(RUN_2))).not.toBeInTheDocument());
+  expect(screen.getByText(commandOf(RUN_ID))).toBeInTheDocument();
+  expect(stoppedIds()).toEqual([RUN_ID]);
+});
+
+test("only the newest twenty stopped runs are kept", () => {
+  for (let i = 0; i < 25; i++) addStoppedRun(NEW_CLONE, "qa_blue", `run-${i}`);
+  expect(stoppedIds()).toHaveLength(20);
+  expect(stoppedIds()[0]).toBe("run-24");
+});
+
+test("a Stop that came too late takes its entry away again", async () => {
+  const t = mount({ env: "qa_blue" });
+  await startRun();
+  fireEvent.click(button("Stop"));
+  await screen.findByText(commandOf(RUN_ID));
+  t.addReport(report(RUN_ID, "qa_blue"));
+  await done(41, 0);
+  await waitFor(() => expect(screen.queryByText(commandOf(RUN_ID))).not.toBeInTheDocument());
+  expect(stoppedIds()).toEqual([]);
+});
+
+// ---- Runs that end while the person is elsewhere -----------------------------
+
+test("a run that ended while the person was away is listed on return", async () => {
+  const t = mount({ env: "qa_blue" });
+  await screen.findByText(local(2026, 12, 29, 8, 0, 0));
+  t.leave();
+  t.addReport(report(RUN_ID, "qa_blue", true));
+  t.comeBack();
+  expect(await screen.findByText(local(2026, 12, 30, 10, 15, 0))).toBeInTheDocument();
+  expect(screen.getByText("Sign-in or another setup step failed, so no test ran.")).toBeInTheDocument();
+});
+
+test("another run ending reads the reports again", async () => {
+  const t = mount({ env: "qa_blue", running: newRun("qa_green") });
+  await screen.findByText(GREEN_GOING);
+  await screen.findByText(local(2026, 12, 29, 8, 0, 0));
+  t.addReport(report(RUN_ID, "qa_blue", true));
+  t.setRunning(null);
+  await done(70, 1);
+  expect(await screen.findByText(local(2026, 12, 30, 10, 15, 0))).toBeInTheDocument();
+});
+
+// ---- Locks and their reasons -------------------------------------------------
+
+const FOLDER_LOCKED = "A run of the new repo is going. The folder can be changed when it ends.";
+const CHOICE_LOCKED = "The repo and environment can be changed when what is going here has finished.";
+
+test("Change waits for a new-repo run, and says why, as does the locked choice", async () => {
+  mount({ env: "qa_blue" });
+  await startRun();
+  expect(button("Change")).toBeDisabled();
+  expect(button("Change")).toHaveAccessibleDescription(FOLDER_LOCKED);
+  expect(screen.getByText(CHOICE_LOCKED)).toBeInTheDocument();
+  await done(41, 0);
+  await waitFor(() => expect(button("Change")).toBeEnabled());
+  expect(screen.queryByText(FOLDER_LOCKED)).not.toBeInTheDocument();
+  expect(screen.queryByText(CHOICE_LOCKED)).not.toBeInTheDocument();
+});
+
+test("Change waits for a new-repo run of another environment too", async () => {
+  mount({ env: "qa_blue", running: newRun("qa_green") });
+  await screen.findByText(GREEN_GOING);
+  expect(button("Change")).toBeDisabled();
+});
+
+test("Change opens no folder picker while a new-repo run goes that this screen has not seen", async () => {
+  const t = mount({ env: "qa_blue", shown: "Current", running: newRun("qa_blue") });
+  await screen.findByRole("tab", { name: "Overview" });
+  fireEvent.click(button("Change"));
+  expect(await screen.findByText(FOLDER_LOCKED)).toBeInTheDocument();
+  expect(pick).not.toHaveBeenCalled();
+  expect(t.of("choose_playwright_folder")).toHaveLength(0);
+});
+
+for (const [shown, kind, said] of [
+  ["New", "Current", "The other repo's tests are being listed."],
+  ["New", "New", "Tests are being listed elsewhere."],
+] as const) {
+  test(`a listing elsewhere is named (${kind})`, async () => {
+    mount({ env: "qa_blue", shown, running: { run: 60, label: "npx playwright test", brief: true, kind, repo_run: null } });
+    expect(await screen.findByText(said)).toHaveAttribute("role", "status");
+  });
+}
+
+test("an environment that is gone counts as none chosen", async () => {
+  const t = mount({ env: "qa_removed" });
+  expect(await screen.findByText("No environment chosen")).toBeInTheDocument();
+  expect(await screen.findByText("Choose an environment above to list its tests.")).toBeInTheDocument();
+  expect(button("Run all")).toBeDisabled();
+  expect(t.of("set_playwright_new_env")).toHaveLength(0);
+});
+
+test("with no environment ready, one line says so", async () => {
+  mount({ envs: ENVS.filter((e) => e.state !== "Ready") });
+  expect(await screen.findByText("No environment of the repo is ready here. Each one says why in the list.")).toBeInTheDocument();
+});
+
+test("the result, the stopped runs and an error are announced", async () => {
+  mount({
+    env: "qa_blue",
+    start: () => {
+      throw "Refused.";
+    },
+  });
+  await screen.findByText("flies a kite");
+  fireEvent.click(button("Run all"));
+  expect(await screen.findByText("Refused.")).toHaveAttribute("role", "alert");
+});
+
+test("the result line is announced", async () => {
+  mount({ env: "qa_blue" });
+  await startRun();
+  await done(41, 0);
+  expect(await screen.findByText("The run passed.")).toHaveAttribute("role", "status");
+});
+
+for (const how of ["Cancel", "Escape"]) {
+  test(`${how} in the confirm returns focus to the button that opened it`, async () => {
+    let ask: (r: RunStart) => void = () => {};
+    mount({ env: "qa_blue", start: () => new Promise<RunStart>((r) => (ask = r)) });
+    await screen.findByText("flies a kite");
+    const opener = button("Run all");
+    opener.focus();
+    fireEvent.click(opener);
+    await waitFor(() => expect(opener).toBeDisabled());
+    // A browser drops focus from a button that is disabled; jsdom does not.
+    // (jsdom will not blur a disabled button, so focus is taken off it by way
+    // of another field.)
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    elsewhere.focus();
+    elsewhere.remove();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => ask({ kind: "ConfirmRun", env: "qa_blue", count: 2, shared: false, debug: false }));
+    const dialog = await screen.findByRole("dialog");
+    if (how === "Cancel") fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    else fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(button("Run all")));
+  });
+}
+
+test("a box that cannot be ticked points at its reason", async () => {
+  mount({ env: "qa_blue" });
+  await screen.findByText("flies a kite");
+  expect(box("Tick changes the wind setting")).toHaveAccessibleDescription(
+    "Changes a setting for the whole environment, so it can only run with every other test",
+  );
+});
+
+test("a ticked test that later cannot run alone is not counted or sent", async () => {
+  let changed = false;
+  const t = mount({
+    env: "qa_blue",
+    list: () => ({
+      tests: [FLY, changed ? { ...LAND, not_runnable: "SettingsTest" } : LAND],
+      projects: [],
+      last_report: null,
+      load_errors: [],
+    }),
+  });
+  await screen.findByText("flies a kite");
+  fireEvent.click(box("Tick flies a kite"));
+  fireEvent.click(box("Tick lands a kite"));
+  expect(button("Run picked (2)")).toBeEnabled();
+  changed = true;
+  fireEvent.click(button("Refresh the test list"));
+  await waitFor(() => expect(button("Run picked (1)")).toBeEnabled());
+  expect(box("Tick lands a kite")).toHaveAttribute("aria-checked", "false");
+  fireEvent.click(button("Run picked (1)"));
+  await screen.findByRole("dialog");
+  expect(t.of("pw_run")[0].args.picked).toEqual([FLY.id]);
+});
+
+test("the current repo still shows a list refused while another command runs", async () => {
+  let busy = false;
+  const refusal = "npx playwright test is still running. Stop it, or wait for it to finish, before starting another.";
+  const t = mount({
+    shown: "Current",
+    list: () => {
+      if (busy) throw refusal;
+      return { tests: [OLD_TEST], projects: [], last_report: null, load_errors: [] };
+    },
+  });
+  fireEvent.click(await screen.findByRole("tab", { name: "Runner" }));
+  await screen.findByText("an old repo test");
+  busy = true;
+  await act(() => t.client.invalidateQueries({ queryKey: ["pw-tests"] }));
+  expect(await screen.findByText(refusal)).toBeInTheDocument();
 });

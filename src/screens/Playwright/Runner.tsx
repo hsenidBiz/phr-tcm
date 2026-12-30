@@ -32,12 +32,13 @@ import {
 import { CACHE, cacheKeys, cacheRead, cacheWrite } from "../../lib/cache";
 import { unwrapStr } from "../../lib/ipc";
 import { isRunSlotBusy } from "../../lib/pwSpecs";
+import { addStoppedRun, dismissStoppedRun, removeStoppedRun, useStoppedRuns } from "../../lib/stoppedRuns";
 import { Card, Hint } from "./parts";
 import OutputPanel, { useRunOutput } from "./OutputPanel";
 import Reports, { SETUP_FAILED } from "./Reports";
 import RunConfirm from "./RunConfirm";
 import RunnerTree, { buildBranches } from "./RunnerTree";
-import StoppedNote, { keepStoppedRun, stoppedRun } from "./StoppedNote";
+import StoppedNote from "./StoppedNote";
 import { useRunWatch } from "./useRunWatch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -61,6 +62,7 @@ export default function Runner({
   env = "",
   locked = false,
   onBusy,
+  onNewRun,
 }: {
   clone: string;
   kind?: RepoKind;
@@ -69,6 +71,8 @@ export default function Runner({
   /** The repo or environment is being changed: nothing starts meanwhile. */
   locked?: boolean;
   onBusy?: (busy: boolean) => void;
+  /** A run of the new repo is going, this Runner's or not. */
+  onNewRun?: (going: boolean) => void;
 }) {
   const qc = useQueryClient();
   const isNew = kind === "New";
@@ -98,6 +102,8 @@ export default function Runner({
     retry: false,
     // A run's end reads them again (`fetchReports`); Refresh does too.
     staleTime: Infinity,
+    // A new-repo run can end while another environment or tab is shown.
+    refetchOnMount: isNew ? "always" : true,
   });
   const fetchReports = () => qc.fetchQuery({ queryKey: [REPORTS_KEY, clone], queryFn: () => unwrapStr(commands.pwReports(clone)), retry: false });
 
@@ -111,8 +117,22 @@ export default function Runner({
   const [warnings, setWarnings] = useState<string[]>([]);
   const [preview, setPreview] = useState<RunPreview | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  /** The new repo's last stopped run here, whose clean-up is still to do. */
-  const [stopped, setStopped] = useState(() => (isNew ? stoppedRun(clone, env) : null));
+  /** A run is being started (not a list or a preview). */
+  const [starting, setStarting] = useState(false);
+  /** The new repo's stopped runs here, whose clean-up may still be to do. */
+  const stopped = useStoppedRuns(clone, env);
+  // A stopped run leaves no report: one listed means the Stop came too late.
+  useEffect(() => {
+    for (const id of stopped) if (reports.data?.some((r) => r.run_id === id)) removeStoppedRun(clone, env, id);
+  }, [stopped, reports.data, clone, env]);
+  /** The button that opened the new repo's question, for focus to go back to. */
+  const opener = useRef<HTMLElement | null>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (ask || !refocus.current) return;
+    refocus.current = false;
+    opener.current?.focus();
+  }, [ask]);
   /** Counts actions, so a slow end does not speak over a newer one. */
   const action_ = useRef(0);
   /** This environment's reports; all of them for the current repo. */
@@ -120,10 +140,8 @@ export default function Runner({
   /** The run ended: say how, show the results, and open its report. */
   const finish = (code: number | null, before: Set<string>, repoRun: RepoRun | null) => {
     const at = action_.current;
-    if (repoRun && code === null) {
-      keepStoppedRun(clone, env, repoRun.run_id);
-      setStopped(repoRun.run_id);
-    }
+    // Stop records it when accepted; this is for an end with no code of its own.
+    if (repoRun && code === null) addStoppedRun(clone, env, repoRun.run_id);
     setNote(code === null ? "The run was stopped." : code === 0 ? "The run passed." : `The run ended with failures (exit ${code}).`);
     void (async () => {
       void qc.invalidateQueries({ queryKey: [TESTS_KEY, clone] });
@@ -139,7 +157,7 @@ export default function Runner({
       }
     })();
   };
-  const { running, waiting, foreign, started, setReportsBefore } = useRunWatch({
+  const { running, waiting, foreign, repoRun, started, setReportsBefore } = useRunWatch({
     kind,
     env,
     busy,
@@ -149,6 +167,8 @@ export default function Runner({
     onOtherEnd: () => {
       // A list refused while that run held the slot is asked for again.
       if (tests.isError) void tests.refetch();
+      // Its row appears under its environment without being asked for.
+      if (isNew) void reports.refetch();
     },
   });
 
@@ -186,6 +206,11 @@ export default function Runner({
     onBusy?.(own);
   }, [onBusy, own]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
+  const newRun = foreign?.kind === "New" || (isNew && (running !== null || starting));
+  useEffect(() => {
+    onNewRun?.(newRun);
+  }, [onNewRun, newRun]);
+  useEffect(() => () => onNewRun?.(false), [onNewRun]);
 
   const begin = () => {
     action_.current += 1;
@@ -210,7 +235,10 @@ export default function Runner({
   };
 
   const run = async (action: RunAction, confirm = false, as: BrowserMode = mode, ids: string[] = picked) => {
+    // Before anything disables it: a disabled button loses focus.
+    if (!confirm) opener.current = document.activeElement as HTMLElement | null;
     begin();
+    setStarting(true);
     clearOutput();
     try {
       // What was listed before the run, so its end opens only its own report.
@@ -227,14 +255,11 @@ export default function Runner({
       }
       setWarnings(r.warnings);
       setOutput((o) => [...(isNew ? [`Environment: ${env}`] : []), `$ ${r.command}`, r.summary, ...o]);
-      if (isNew) {
-        keepStoppedRun(clone, env, null);
-        setStopped(null);
-      }
       started(r.run, r.repo_run);
     } catch (e) {
       setError(message(e));
     } finally {
+      setStarting(false);
       setBusy(false);
     }
   };
@@ -254,8 +279,18 @@ export default function Runner({
 
   const stop = async () => {
     try {
-      const now = running ?? waiting?.run ?? (await unwrapStr(commands.pwRepoRunning()))?.run ?? null;
-      if (now !== null) await unwrapStr(commands.pwRepoStop(now));
+      let now = running ?? waiting?.run ?? null;
+      let named = running !== null ? repoRun() : null;
+      if (running === null) {
+        // Its start may not have answered yet: the slot names it.
+        const slot = await unwrapStr(commands.pwRepoRunning());
+        now ??= slot?.run ?? null;
+        if (slot && slot.run === now) named = slot.repo_run;
+      }
+      if (now === null) return;
+      await unwrapStr(commands.pwRepoStop(now));
+      // Recorded once the Stop is accepted, so leaving now loses nothing.
+      if (isNew && named && named.env === env) addStoppedRun(clone, env, named.run_id);
     } catch (e) {
       setError(message(e));
     }
@@ -271,7 +306,14 @@ export default function Runner({
   };
 
   const working = going;
-  const status = running !== null ? "Running…" : working ? "Working…" : note;
+  /** A listing that is not this screen's, named rather than "Working…". */
+  const elsewhere =
+    busy || !waiting || waiting.mine === "yes"
+      ? ""
+      : waiting.mine === "no"
+        ? "The other repo's tests are being listed."
+        : "Tests are being listed elsewhere.";
+  const status = running !== null ? "Running…" : working ? elsewhere || "Working…" : note;
   const statusTone = working
     ? "text-accent"
     : running === null && note === "The run passed."
@@ -324,7 +366,10 @@ export default function Runner({
           shared={ask.confirm.shared}
           debug={ask.confirm.debug}
           onRun={() => void run(ask.action, true, ask.mode, ask.picked)}
-          onCancel={() => setAsk(null)}
+          onCancel={() => {
+            refocus.current = true;
+            setAsk(null);
+          }}
         />
       )}
       {ask && !ask.confirm && (
@@ -344,11 +389,17 @@ export default function Runner({
       )}
       {foreign && (
         <p role="status" className="text-xs text-warning">
-          {foreign}
+          {foreign.why}
         </p>
       )}
-      {stopped && running === null && <StoppedNote runId={stopped} env={env} />}
-      {error && <p className="whitespace-pre-wrap text-xs text-danger">{error}</p>}
+      {isNew && stopped.length > 0 && (
+        <StoppedNote runs={stopped} env={env} onDone={(id) => dismissStoppedRun(clone, env, id)} />
+      )}
+      {error && (
+        <p role="alert" className="whitespace-pre-wrap text-xs text-danger">
+          {error}
+        </p>
+      )}
       {warnings.map((w) => (
         <p key={w} className="text-xs text-warning">
           {w}
@@ -391,7 +442,7 @@ export default function Runner({
           {tests.isLoading && <Hint className="p-2">Listing the tests…</Hint>}
           {!ready && <Hint className="p-2">Choose an environment above to list its tests.</Hint>}
           {/* A list asked for while a run holds the slot keeps the one shown. */}
-          {tests.isError && !(tests.data && isRunSlotBusy(tests.error.message)) && (
+          {tests.isError && !(isNew && tests.data && isRunSlotBusy(tests.error.message)) && (
             <p className="whitespace-pre-wrap p-2 text-xs text-danger">{tests.error.message}</p>
           )}
           {tests.isSuccess && loadErrors.length > 0 && (

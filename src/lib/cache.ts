@@ -111,6 +111,8 @@ export const cacheKeys = {
   sharedStepSteps: (org: string, id: number) => `shared-step-steps:${org}/${id}`,
   // `env` is the new repo's environment: its ticks are apart from another's.
   pwTicks: (clone: string, env?: string) => (env ? `pw-ticks:new:${env}:${clone}` : `pw-ticks:${clone}`),
+  // The new repo's stopped runs still to be cleaned up (shelf: CACHE.picks).
+  pwStopped: (clone: string, env: string) => `pw-stopped:${env}:${clone}`,
   // What a person last answered for the fields a Bug requires (shelf: CACHE.picks).
   bugFieldValues: (org: string, project: string) => `bug-fields:${org}/${project}`,
 };
