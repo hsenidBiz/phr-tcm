@@ -1,7 +1,7 @@
 # The new Playwright repo in TCM, step 1: Runner and coverage
 
 Date: 2026-12-30
-Status: written for the owner's review. Nothing is built yet.
+Status: approved by the owner on 2026-12-30, with the five choices at the end.
 Builds on: `2026-10-12-playwright-tab-design.md`, `2026-10-18-pw-runner-speed-design.md`.
 
 ## Why
