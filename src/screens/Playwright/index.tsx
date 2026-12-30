@@ -35,11 +35,12 @@ import PlaywrightExportDialog from "./PlaywrightExportDialog";
 import RepoSwitch from "./RepoSwitch";
 import Runner, { REPORTS_KEY, TESTS_KEY } from "./Runner";
 import Sync, { SYNC_KEY } from "./Sync";
-import { COVERAGE_KEY, SPECS_PRINT_KEY } from "./useCoverage";
+import { COVERAGE_KEY } from "./useCoverage";
 import { useSpecsWatch } from "./useSpecsWatch";
 
 const FOLDER_LOCKED = "A run of the new repo is going. The folder can be changed when it ends.";
 const CHOICE_LOCKED = "The repo and environment can be changed when what is going here has finished.";
+const BOTH_LOCKED = "The folder, repo and environment can be changed when what is going here has finished.";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -169,6 +170,9 @@ export default function Playwright({ org, project }: { org: string; project: str
     wasNew.current = isNew;
   }, [isNew, loaded, qc]);
   const choiceLocked = (both || isNew) && (runnerBusy || accountsBusy);
+  const folderLocked = newRun || refused !== null;
+  /** The new repo says both locks in one line, so both controls name it. */
+  const folderWhyId = isNew && choiceLocked ? choiceWhy : folderWhy;
   const structure = useQuery({
     queryKey: [STRUCTURE_KEY, clone],
     queryFn: () => unwrapStr(commands.pwRepoStructure(clone)),
@@ -241,7 +245,7 @@ export default function Playwright({ org, project }: { org: string; project: str
    * listing, Sync) failed; the specs pill (`useSpecsWatch`) says so. The pill
    * runs this too when the spec files change, and only then. */
   const rereadAll = async () => {
-    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY, ENVS_KEY, OVERVIEW_KEY, SPECS_PRINT_KEY, COVERAGE_KEY];
+    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY, ENVS_KEY, OVERVIEW_KEY, COVERAGE_KEY];
     const done = await Promise.allSettled(keys.map((k) => qc.invalidateQueries({ queryKey: [k] }, { throwOnError: true })));
     const bad = done.find((r, i) => r.status === "rejected" && READS_SPECS.has(keys[i]));
     if (bad && bad.status === "rejected") throw bad.reason;
@@ -265,7 +269,7 @@ export default function Playwright({ org, project }: { org: string; project: str
     if (now && (now.data !== undefined || now.error !== null || now.fetchStatus === "fetching")) return;
     void qc.prefetchQuery({
       queryKey: [TESTS_KEY, clone],
-      queryFn: () => unwrapStr(commands.pwList(clone, null, false)),
+      queryFn: () => unwrapStr(commands.pwList(clone, null, false, null)),
       retry: false,
       staleTime: Infinity,
     });
@@ -312,7 +316,7 @@ export default function Playwright({ org, project }: { org: string; project: str
               size="sm"
               variant="outline"
               disabled={busy || newRun}
-              aria-describedby={newRun ? folderWhy : undefined}
+              aria-describedby={newRun ? folderWhyId : undefined}
               onClick={() => void choose()}
             >
               <IconBrowse aria-hidden />
@@ -340,14 +344,21 @@ export default function Playwright({ org, project }: { org: string; project: str
                 onChoose={chooseEnv}
               />
             )}
+            {/* Beside the environment, chosen or not, so nothing below moves. */}
+            {isNew && newIssues && (newIssues.length > 0 || newHealth?.length === 0) && <HealthLine issues={newIssues} />}
+            {isNew && (folderLocked || choiceLocked) && (
+              <LockWhy id={choiceLocked ? choiceWhy : folderWhy} visible={lasting || refused !== null}>
+                {folderLocked && choiceLocked ? BOTH_LOCKED : folderLocked ? FOLDER_LOCKED : CHOICE_LOCKED}
+              </LockWhy>
+            )}
           </div>
         )}
-        {(newRun || refused !== null) && (
+        {!isNew && folderLocked && (
           <LockWhy id={folderWhy} visible={lasting || refused !== null}>
             {FOLDER_LOCKED}
           </LockWhy>
         )}
-        {choiceLocked && (
+        {!isNew && choiceLocked && (
           <LockWhy id={choiceWhy} visible={lasting}>
             {CHOICE_LOCKED}
           </LockWhy>
@@ -355,7 +366,6 @@ export default function Playwright({ org, project }: { org: string; project: str
         {!isNew && <ExportEnvironment />}
         <div className="flex flex-wrap items-center gap-2">
           {s && <HealthLine issues={s.health} />}
-          {isNew && newIssues && (newIssues.length > 0 || newHealth?.length === 0) && <HealthLine issues={newIssues} />}
           {structure.isLoading && <Hint>Reading the clone…</Hint>}
           {settings.isSuccess && !shownClone && <Hint>Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION repo.</Hint>}
         </div>

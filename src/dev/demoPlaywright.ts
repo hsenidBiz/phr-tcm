@@ -275,7 +275,7 @@ function streamRun(run: number, count: number) {
     "  1 failed",
     "  3 passed (31.6s)",
   ];
-  lines.forEach((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line }), 250 * (i + 1)));
+  lines.forEach((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line, ask: null, env: null }), 250 * (i + 1)));
   setTimeout(() => {
     // The report first, so the run's end finds it and opens it.
     reports = [{ run_id: new Date().toISOString().slice(0, 19).replace(/:/g, "-"), env: null, stats: { passed: 3, failed: 1, flaky: 0, skipped: 0, duration_ms: 31600, setup_failed: false } }, ...reports];
@@ -412,7 +412,7 @@ function newRunOf(env: string, picked: string[], action: RunAction, confirm: boo
         ? Object.keys(newResults[env] ?? {}).filter((id) => newResults[env][id] === "Failed")
         : picked;
   newRuns.set(run, { repo_run, timers: [
-    ...lines.map((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line }), 1000 * (i + 1))),
+    ...lines.map((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line, ask: null, env: null }), 1000 * (i + 1))),
     setTimeout(() => {
       newRuns.delete(run);
       if (!fails) {

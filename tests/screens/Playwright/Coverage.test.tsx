@@ -10,6 +10,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AppSettings, Coverage, CoverageCase, NewRepoOverview, PwRunning } from "../../../src/bindings";
 import { clearCache } from "../../../src/lib/cache";
+import { forgetAsksForTests } from "../../../src/screens/Playwright/asks";
 import Playwright from "../../../src/screens/Playwright/index";
 import { openNewTabForTests } from "../../../src/screens/Playwright/NewRepo";
 
@@ -20,6 +21,7 @@ const CLONE = "C:/repos/new";
 
 beforeEach(() => {
   clearCache();
+  forgetAsksForTests();
   openNewTabForTests("coverage");
 });
 afterEach(() => {
@@ -188,7 +190,7 @@ test("a case number opens the case in Azure DevOps", async () => {
   expect(opened).toHaveBeenCalledWith("https://dev.azure.com/acme/Big%20Web/_workitems/edit/11");
 });
 
-test("a failed listing keeps the record, says why above it, and only Try again lists again", async () => {
+test("a failed listing keeps the record, says why above it, and only Refresh lists again", async () => {
   const REFUSED = "npx playwright test is still running. Stop it, or wait for it to finish, before starting another.";
   const t = mount({
     coverage: (a) => {
@@ -208,42 +210,44 @@ test("a failed listing keeps the record, says why above it, and only Try again l
   await screen.findByRole("alert");
   await settle();
   expect(t.listings()).toEqual(["qa_blue"]);
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await screen.findByText("Checked against the tests of qa_blue.");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(t.listings()).toEqual(["qa_blue", "qa_blue refresh"]);
 });
 
-test("one listing per environment: reopening and switching back ask for none", async () => {
+test("shown again or switched back to, the environment is asked again, never as a refresh", async () => {
   const t = mount();
   await screen.findByText("Checked against the tests of qa_blue.");
   openTab("Overview");
   openTab("Coverage");
-  await settle();
+  await waitFor(() => expect(t.listings()).toEqual(["qa_blue", "qa_blue"]));
   t.leave();
   t.comeBack();
-  await screen.findByText("Checked against the tests of qa_blue.");
+  await waitFor(() => expect(t.listings()).toEqual(["qa_blue", "qa_blue", "qa_blue"]));
   await t.setEnv("qa_green");
   await screen.findByText("Checked against the tests of qa_green.");
   await t.setEnv("qa_blue");
-  await screen.findByText("Checked against the tests of qa_blue.");
-  await settle();
-  expect(t.listings()).toEqual(["qa_blue", "qa_green"]);
+  await waitFor(() => expect(t.listings()).toEqual(["qa_blue", "qa_blue", "qa_blue", "qa_green", "qa_blue"]));
 });
 
-test("changed specs are listed again when Coverage is next shown, and not while it is hidden", async () => {
-  const t = mount();
+test("a change to the profile alone is seen when Coverage is next shown, and not while it is hidden", async () => {
+  let title = "before";
+  const t = mount({
+    coverage: (a) =>
+      a.env === null ? RECORD : { ...answer(a.env), cases: [kase(11, "Fly a kite", { tests: [{ file: "specs/a.spec.ts", title, here: "Yes" }] })] },
+  });
   await screen.findByText("Checked against the tests of qa_blue.");
+  fireEvent.click(await module(KITES));
+  expect(screen.getByText("before")).toBeInTheDocument();
   openTab("Overview");
-  t.setPrint("f2");
-  await t.setEnv("qa_green");
+  // profiles/qa_blue/profile.json changed: no spec file did.
+  title = "after";
   await settle();
   expect(t.listings()).toEqual(["qa_blue"]);
-  await t.setEnv("qa_blue");
-  // The settings reach the screen a tick later.
-  await settle();
   openTab("Coverage");
-  await waitFor(() => expect(t.listings()).toEqual(["qa_blue", "qa_blue"]));
+  expect(await screen.findByText("after")).toBeInTheDocument();
+  expect(t.of("pw_repo_specs_status")).toHaveLength(0);
 });
 
 test("a record that changed is read into the environment's answer too, with the lists kept", async () => {
@@ -257,6 +261,7 @@ test("a record that changed is read into the environment's answer too, with the 
   openTab("Coverage");
   expect(await screen.findByText("Fly two kites")).toBeInTheDocument();
   expect(screen.getByText("flies in qa_blue")).toBeInTheDocument();
+  await settle();
   expect(t.listings()).toEqual(["qa_blue", "qa_blue"]);
 });
 
@@ -273,20 +278,143 @@ test("a late answer stays under its own environment", async () => {
   expect(screen.queryByText("flies in qa_blue")).not.toBeInTheDocument();
 });
 
-test("the listing's output is here, and Stop ends it without another being asked for", async () => {
+/** The ask of the latest listing of `env`. */
+const askOf = (t: ReturnType<typeof mount>, env: string) => {
+  const mine = t.of("pw_new_coverage").filter((c) => c.args.env === env);
+  return mine[mine.length - 1].args.ask as string;
+};
+const say = (run: number, line: string, env: string, ask: string | null) => act(async () => void (await emit("pw-output", { run, line, env, ask })));
+const outputLog = () => screen.getByRole("log", { name: "Run output" });
+const stops = (t: ReturnType<typeof mount>) => t.of("pw_stop_ask").map((c) => c.args.ask);
+
+test("while listing there is one status and Stop; the output shows after a failure, and Stop ends this view's ask", async () => {
   let fail: (e: unknown) => void = () => {};
   const t = mount({ coverage: (a) => (a.env === null ? RECORD : new Promise((_, r) => (fail = r))) });
   await screen.findByText("Checking which tests run in qa_blue");
-  t.setRunning({ run: 60, label: "npx playwright test", brief: true, kind: "New", env: "qa_blue", repo_run: null });
-  await act(async () => void (await emit("pw-output", { run: 60, line: "reading the specs" })));
-  await waitFor(() => expect(screen.getByRole("log", { name: "Run output" })).toHaveTextContent("reading the specs"));
+  const region = await panel();
+  expect(within(region).getAllByRole("status").filter((s) => s.textContent)).toHaveLength(1);
+  expect(screen.queryByRole("log", { name: "Run output" })).not.toBeInTheDocument();
+  const ask = askOf(t, "qa_blue");
+  await say(60, "reading the specs", "qa_blue", ask);
+  await say(61, "somebody else's line", "qa_blue", "not-ours");
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-  await waitFor(() => expect(t.of("pw_repo_stop")[0]?.args).toEqual({ run: 60 }));
+  await waitFor(() => expect(stops(t)).toContain(ask));
+  expect(new Set(stops(t))).toEqual(new Set([ask]));
+  expect(t.of("pw_repo_stop")).toEqual([]);
   await act(async () => fail("The listing was stopped."));
   expect(await screen.findByRole("alert")).toHaveTextContent("The listing was stopped.");
-  expect(screen.getByRole("log", { name: "Run output" })).toHaveTextContent("reading the specs");
+  expect(outputLog()).toHaveTextContent("reading the specs");
+  expect(outputLog()).not.toHaveTextContent("somebody else's line");
+  // A line that arrives just after the answer is this ask's still.
+  await say(60, "the last line", "qa_blue", ask);
+  await waitFor(() => expect(outputLog()).toHaveTextContent("the last line"));
   await settle();
   expect(t.listings()).toEqual(["qa_blue"]);
+});
+
+test("each environment keeps its own output, back and forth between two that fail", async () => {
+  const fail: Record<string, (e: unknown) => void> = {};
+  const t = mount({ coverage: (a) => (a.env === null ? RECORD : new Promise((_, r) => (fail[a.env as string] = r))) });
+  const failing = async (env: string, run: number) => {
+    await screen.findByText(`Checking which tests run in ${env}`);
+    await say(run, `output of ${env}`, env, askOf(t, env));
+    await act(async () => fail[env](`${env} failed`));
+    expect(await screen.findByRole("alert")).toHaveTextContent(`${env} failed`);
+  };
+  await failing("qa_blue", 60);
+  await t.setEnv("qa_green");
+  await failing("qa_green", 61);
+  expect(outputLog()).toHaveTextContent("output of qa_green");
+  expect(outputLog()).not.toHaveTextContent("output of qa_blue");
+  await t.setEnv("qa_blue");
+  await settle();
+  expect(screen.getByRole("alert")).toHaveTextContent("qa_blue failed");
+  expect(outputLog()).toHaveTextContent("output of qa_blue");
+  expect(outputLog()).not.toHaveTextContent("output of qa_green");
+  await t.setEnv("qa_green");
+  await settle();
+  expect(outputLog()).toHaveTextContent("output of qa_green");
+  expect(t.listings()).toEqual(["qa_blue", "qa_green"]);
+});
+
+test("a refusal keeps the environment's last good answer under it, marked as from before", async () => {
+  let refuse = false;
+  mount({
+    coverage: (a) => {
+      if (a.env === null) return RECORD;
+      if (refuse) throw "Refresh to try again.";
+      return answer(a.env);
+    },
+  });
+  await screen.findByText("Checked against the tests of qa_blue.");
+  fireEvent.click(await module(KITES));
+  refuse = true;
+  openTab("Overview");
+  openTab("Coverage");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Refresh to try again.");
+  expect(screen.getByText("What is below is from before: qa_blue could not be checked now.")).toBeInTheDocument();
+  expect(screen.getByText("flies in qa_blue")).toBeInTheDocument();
+  refuse = false;
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(screen.queryByText(/is from before/)).not.toBeInTheDocument();
+});
+
+test("a record that cannot be read is said, the last good one kept, and its return reaches the environment", async () => {
+  const BROKEN = "coverage-map.json could not be read.";
+  let broken = false;
+  let title = "Fly a kite";
+  const titled = (c: Coverage): Coverage => ({ ...c, cases: c.cases.map((k) => (k.id === 11 ? { ...k, title } : k)) });
+  mount({
+    coverage: (a) => {
+      if (broken) throw BROKEN;
+      return titled(a.env === null ? RECORD : answer(a.env));
+    },
+  });
+  await screen.findByText("Checked against the tests of qa_blue.");
+  fireEvent.click(await module(KITES));
+  broken = true;
+  openTab("Overview");
+  openTab("Coverage");
+  expect(await screen.findByRole("alert")).toHaveTextContent(BROKEN);
+  expect(screen.getByText("Fly a kite")).toBeInTheDocument();
+  await settle();
+  broken = false;
+  title = "Fly two kites";
+  openTab("Overview");
+  openTab("Coverage");
+  expect(await screen.findByText("Fly two kites")).toBeInTheDocument();
+  expect(screen.getByText("flies in qa_blue")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("Show all moves focus to the first case it shows", async () => {
+  const many = Array.from({ length: 53 }, (_, i) => kase(100 + i, `case ${i}`));
+  mount({ env: "", coverage: () => ({ ...RECORD, cases: many }) });
+  fireEvent.click(await module(KITES));
+  const all = screen.getByRole("button", { name: "Show all 53" });
+  all.focus();
+  fireEvent.click(all);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open test case 150 in Azure DevOps" }));
+});
+
+test("with no list, a search that finds nothing says cases outside the record were not searched", async () => {
+  mount({ env: "" });
+  await module(KITES);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search test cases" }), { target: { value: "99" } });
+  expect(await screen.findByText("No case of the record matches. Cases outside the record were not searched.")).toHaveAttribute("role", "status");
+  expect(screen.queryByText("No case matches.")).not.toBeInTheDocument();
+});
+
+test("the overview is read again when shown", async () => {
+  const t = mount();
+  await screen.findByText("Checked against the tests of qa_blue.");
+  openTab("Overview");
+  await settle();
+  const before = t.of("pw_new_overview").length;
+  openTab("Coverage");
+  openTab("Overview");
+  await waitFor(() => expect(t.of("pw_new_overview").length).toBe(before + 1));
 });
 
 test("a search opens its matches, the filter keeps only cases with no test, and both are announced", async () => {

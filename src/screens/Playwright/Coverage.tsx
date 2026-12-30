@@ -3,38 +3,23 @@
 // once; the environment's answers arrive with its test list, whose output and
 // Stop are here too.
 
-import { useEffect } from "react";
-import { commands, events } from "../../bindings";
 import { Button } from "../../components/ui/button";
-import { IconRefresh } from "../../lib/actionIcons";
-import { unwrapStr } from "../../lib/ipc";
+import { IconRefresh, IconStop } from "../../lib/actionIcons";
 import { countCases } from "../../lib/pwCoverage";
+import { stopOwn } from "./asks";
 import type { Where } from "./CoverageCaseRow";
 import CoverageList from "./CoverageList";
-import OutputPanel, { useRunOutput } from "./OutputPanel";
+import OutputPanel from "./OutputPanel";
 import { Hint, Stat } from "./parts";
-import { useCoverage } from "./useCoverage";
-import { useOwnListing } from "./useOwnListing";
+import { useAskOutput } from "./useAskOutput";
+import { coverageAsks, useCoverage } from "./useCoverage";
 
 export default function Coverage({ clone, env, shown, org, project }: { clone: string; env: string; shown: boolean } & Where) {
-  const { coverage, error, checking, reading, refresh } = useCoverage({ clone, env, shown });
-  const { output, addLine, clearOutput } = useRunOutput();
-  const offer = useOwnListing({ env, listing: checking, onLine: addLine });
-  useEffect(() => {
-    const lines = events.pwOutput.listen((e) => offer(e.payload.run, e.payload.line));
-    return () => void lines.then((un) => un()).catch(() => {});
-  }, [offer]);
-  // The panel holds one listing: the newest, of the environment shown.
-  useEffect(() => {
-    if (checking) clearOutput();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checking, env]);
+  const { coverage, error, stale, checking, reading, refresh } = useCoverage({ clone, env, shown });
+  const output = useAskOutput(env, (e) => coverageAsks(clone, e));
 
-  /** Ends this environment's listing; nothing asks for it again. */
-  const stop = async () => {
-    const now = await unwrapStr(commands.pwRepoRunning()).catch(() => null);
-    if (now?.brief && now.kind === "New" && now.env === env) await unwrapStr(commands.pwRepoStop(now.run)).catch(() => {});
-  };
+  /** Ends this view's own listing of this environment; nothing asks again. */
+  const stop = () => void stopOwn(coverageAsks(clone, env)).catch(() => {});
 
   const totals = coverage && countCases(coverage.cases);
   return (
@@ -51,9 +36,15 @@ export default function Coverage({ clone, env, shown, org, project }: { clone: s
                   ? "This is the repo's record only."
                   : ""}
         </p>
+        {checking && (
+          <Button size="sm" variant="outline" onClick={stop}>
+            <IconStop aria-hidden />
+            Stop
+          </Button>
+        )}
         <Button size="sm" variant="outline" disabled={checking || reading} onClick={refresh}>
           <IconRefresh aria-hidden />
-          {error ? "Try again" : "Refresh"}
+          Refresh
         </Button>
       </div>
       {error && (
@@ -61,8 +52,10 @@ export default function Coverage({ clone, env, shown, org, project }: { clone: s
           {error}
         </p>
       )}
-      {env && (checking || (error && output.length > 0)) && (
-        <OutputPanel output={output} status={checking ? "Listing the tests…" : ""} statusTone="text-accent" active={checking} onStop={() => void stop()} />
+      {stale && <p className="text-xs text-warning">{`What is below is from before: ${env} could not be checked now.`}</p>}
+      {/* Only after a failure: while listing, the line above says so. */}
+      {env && !checking && error && output.length > 0 && (
+        <OutputPanel output={output} status="" statusTone="" active={false} onStop={stop} />
       )}
       {!coverage && !error && <Hint>Reading the coverage record…</Hint>}
       {coverage && totals && (

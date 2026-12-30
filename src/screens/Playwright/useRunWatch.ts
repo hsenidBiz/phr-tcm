@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { commands, events, type PwReport, type RepoKind, type RepoRun } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
-import { useOwnListing } from "./useOwnListing";
+import { isOwn } from "./asks";
 
 /** The most ends of other runs kept, for a run whose start comes back late. */
 export const ENDED_CAP = 20;
@@ -15,9 +15,9 @@ const ADOPT_TRIES = 8;
 
 export const OTHER_REPO = "A run in the other repo is going.";
 
-/** A listing or dry count being waited out. "yes": this repo's and, in the
- * new repo, this environment's: shown and counted as this Runner's.
- * "elsewhere": another environment's. "no": the other repo's. */
+/** A listing or dry count being waited out. "yes": the current repo's, or an
+ * ask of this Runner's in the new repo: shown and counted as this Runner's.
+ * "elsewhere": anyone else's in the new repo. "no": the other repo's. */
 type Waiting = { run: number; mine: "yes" | "elsewhere" | "no" };
 /** A run that is not this Runner's: the actions wait for it. */
 type Foreign = { run: number; why: string; kind: RepoKind };
@@ -25,8 +25,8 @@ type Foreign = { run: number; why: string; kind: RepoKind };
 export function useRunWatch({
   kind,
   env,
+  asksKey,
   busy,
-  listing,
   addLine,
   fetchReports,
   onEnd,
@@ -35,10 +35,10 @@ export function useRunWatch({
   kind: RepoKind;
   /** The new repo's environment; empty for the current repo. */
   env: string;
+  /** Whose the new repo's asks of this Runner are (`asks`). */
+  asksKey: string;
   /** A list, preview or start of this Runner is in flight. */
   busy: boolean;
-  /** The new repo's own list of this environment is being asked for. */
-  listing: boolean;
   addLine: (line: string) => void;
   fetchReports: () => Promise<PwReport[]>;
   /** This Runner's run ended; `repoRun` names it in the new repo. */
@@ -102,7 +102,7 @@ export function useRunWatch({
       }
       if (!now.label.startsWith("npx playwright") || l.ended.has(now.run)) return;
       if (now.brief) {
-        const mine = now.kind !== kind ? "no" : kind === "New" && now.env !== env ? "elsewhere" : "yes";
+        const mine = now.kind !== kind ? "no" : kind === "New" && !isOwn(asksKey, now.ask) ? "elsewhere" : "yes";
         const w: Waiting = { run: now.run, mine };
         l.waiting = w;
         setWaiting(w);
@@ -137,7 +137,6 @@ export function useRunWatch({
     onEnd(code, live.current.reportsBefore, live.current.repoRun);
   };
 
-  const offer = useOwnListing({ env: kind === "New" ? env : "", listing, onLine: addLine });
   const append = useRef(addLine);
   append.current = addLine;
   const otherEnd = useRef(onOtherEnd);
@@ -145,14 +144,19 @@ export function useRunWatch({
 
   useEffect(() => {
     const lines = events.pwOutput.listen((e) => {
-      // Once the run's id is known, only its lines. Before that (the listing
-      // and the dry count, whose ids are not exposed) only while this
-      // screen is itself starting something.
       const { busy, running, waiting } = live.current;
+      // The new repo: a line says whose ask it is for. A run adopted after a
+      // reload is followed by its id.
+      // The current repo: once the run's id is known, only its lines. Before
+      // that (the listing and the dry count, whose ids are not exposed) only
+      // while this screen is itself starting something.
       const ours =
-        running !== null ? e.payload.run === running : (waiting?.mine === "yes" && e.payload.run === waiting.run) || busy;
+        kind === "New"
+          ? e.payload.run === running || isOwn(asksKey, e.payload.ask)
+          : running !== null
+            ? e.payload.run === running
+            : (waiting?.mine === "yes" && e.payload.run === waiting.run) || busy;
       if (ours) append.current(e.payload.line);
-      else if (running === null) offer(e.payload.run, e.payload.line);
     });
     let gone = false;
     const done = events.pwDone.listen((e) => {

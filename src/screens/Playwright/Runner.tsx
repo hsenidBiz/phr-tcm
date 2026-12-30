@@ -33,6 +33,7 @@ import { CACHE, cacheKeys, cacheRead, cacheWrite } from "../../lib/cache";
 import { unwrapStr } from "../../lib/ipc";
 import { isRunSlotBusy } from "../../lib/pwSpecs";
 import { addStoppedRun, dismissStoppedRun, removeStoppedRun, useStoppedRuns } from "../../lib/stoppedRuns";
+import { asked, stopOwn } from "./asks";
 import { Card, Hint } from "./parts";
 import OutputPanel, { useRunOutput } from "./OutputPanel";
 import Reports, { SETUP_FAILED } from "./Reports";
@@ -87,9 +88,12 @@ export default function Runner({
   const ready = !isNew || env !== "";
   const testsKey = isNew ? [TESTS_KEY, clone, env] : [TESTS_KEY, clone];
   const ticksKey = cacheKeys.pwTicks(clone, isNew ? env : undefined);
+  /** Whose the new repo's asks made here are; the current repo makes none. */
+  const asksKey = JSON.stringify(["runner", clone, env]);
+  const ofThis = <T,>(command: (ask: string | null) => Promise<T>) => (isNew ? asked(asksKey, command) : command(null));
   const tests = useQuery({
     queryKey: testsKey,
-    queryFn: () => unwrapStr(commands.pwList(clone, envArg, false)),
+    queryFn: () => ofThis((id) => unwrapStr(commands.pwList(clone, envArg, false, id))),
     enabled: ready,
     // Rust keeps the new repo's list and makes it again when its files
     // change, so asking each time the screen opens is cheap. The current
@@ -167,8 +171,8 @@ export default function Runner({
   const { running, waiting, foreign, repoRun, started, setReportsBefore } = useRunWatch({
     kind,
     env,
+    asksKey,
     busy,
-    listing: isNew && ready && tests.isFetching,
     addLine,
     fetchReports,
     onEnd: finish,
@@ -206,7 +210,7 @@ export default function Runner({
   const going = busy || running !== null || waiting !== null;
   const active = going || foreign !== null || locked || !ready;
   /** What Stop may end: this Runner's. */
-  const stoppable = busy || running !== null || waiting?.mine === "yes";
+  const stoppable = busy || running !== null || waiting?.mine === "yes" || (isNew && tests.isFetching);
   // The screen around says so while a command of this Runner is going. Not
   // for another's: the person has to be able to switch to it.
   const own = busy || running !== null || waiting?.mine === "yes";
@@ -240,7 +244,7 @@ export default function Runner({
     begin();
     clearOutput();
     try {
-      qc.setQueryData(testsKey, await unwrapStr(commands.pwList(clone, envArg, true)));
+      qc.setQueryData(testsKey, await ofThis((id) => unwrapStr(commands.pwList(clone, envArg, true, id))));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -258,7 +262,7 @@ export default function Runner({
       // What was listed before the run, so its end opens only its own report.
       const before = reports.data ?? (await fetchReports());
       setReportsBefore(new Set(mine(before).map((r) => r.run_id)));
-      const r = await unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm));
+      const r = await ofThis((id) => unwrapStr(commands.pwRun(clone, envArg, ids, action, as, confirm, id)));
       if (r.kind === "ConfirmDebug") {
         setAsk({ action, count: r.count, mode: as, picked: ids });
         return;
@@ -282,7 +286,7 @@ export default function Runner({
     begin();
     setPreviewing(true);
     try {
-      const p = await unwrapStr(commands.pwPreview(clone, envArg, picked, action, mode));
+      const p = await ofThis((id) => unwrapStr(commands.pwPreview(clone, envArg, picked, action, mode, id)));
       setPreview(p);
       setWarnings(p.warnings);
     } catch (e) {
@@ -295,6 +299,8 @@ export default function Runner({
 
   const stop = async () => {
     try {
+      // Before its run is known, the new repo stops its own asks only.
+      if (isNew && running === null) return await stopOwn(asksKey);
       let now = running ?? waiting?.run ?? null;
       let named = running !== null ? repoRun() : null;
       if (running === null) {
