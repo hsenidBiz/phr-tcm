@@ -58,6 +58,8 @@ export function useCoverage({ clone, env, shown }: { clone: string; env: string;
     const before = last.current;
     last.current = now;
     if (before === now) return;
+    // Owed only to the view as it was: hidden or switched, `left` takes over.
+    again.current = "";
     const fetching = (e: string) => qc.getQueryState([COVERAGE_KEY, clone, e])?.fetchStatus === "fetching";
     if (before && fetching(before)) left.current.add(before);
     if (!now) return;

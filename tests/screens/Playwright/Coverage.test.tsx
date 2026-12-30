@@ -74,6 +74,7 @@ type Opts = {
   env?: string;
   coverage?: (args: { env: string | null; refresh: boolean }) => unknown;
   overview?: NewRepoOverview;
+  stopAsk?: () => unknown;
 };
 
 function mount(opts: Opts = {}) {
@@ -100,7 +101,7 @@ function mount(opts: Opts = {}) {
         if (opts.coverage) return opts.coverage(a);
         return a.env === null ? RECORD : answer(a.env);
       }
-      if (cmd === "pw_stop_ask") return true;
+      if (cmd === "pw_stop_ask") return opts.stopAsk?.() ?? true;
       if (cmd === "pw_repo_running") return current;
       return null;
     },
@@ -516,4 +517,30 @@ test("with only the environment missing, the health line does not claim all is g
   mount({ env: "", overview: { ...OVERVIEW, health: ["NoEnvironment"] } });
   await screen.findByRole("list", { name: "Modules and their specs" });
   expect(screen.queryByRole("status", { name: "Repo health" })).not.toBeInTheDocument();
+});
+
+test("left again after being shown mid-ask, coming back asks once", async () => {
+  const release: ((c: Coverage) => void)[] = [];
+  const t = mount({ coverage: (a) => (a.env === null ? RECORD : new Promise((r) => release.push(r))) });
+  await screen.findByText("Checking which tests run in qa_blue");
+  for (const tab of ["Overview", "Coverage", "Overview"]) {
+    openTab(tab);
+    await settle();
+  }
+  await act(async () => release[0](answer("qa_blue")));
+  await settle();
+  openTab("Coverage");
+  await settle();
+  expect(t.listings()).toEqual(["qa_blue", "qa_blue"]);
+});
+
+test("a Stop that itself fails says so", async () => {
+  const COULD_NOT = "The listing could not be stopped.";
+  mount({
+    coverage: (a) => (a.env === null ? RECORD : new Promise(() => {})),
+    stopAsk: () => Promise.reject(COULD_NOT),
+  });
+  await screen.findByText("Checking which tests run in qa_blue");
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(COULD_NOT);
 });

@@ -3,6 +3,7 @@
 // once; the environment's answers arrive with its test list, whose output and
 // Stop are here too.
 
+import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { IconRefresh, IconStop } from "../../lib/actionIcons";
 import { countCases } from "../../lib/pwCoverage";
@@ -18,8 +19,13 @@ export default function Coverage({ clone, env, shown, org, project }: { clone: s
   const { coverage, error, stale, checking, reading, refresh } = useCoverage({ clone, env, shown });
   const output = useAskOutput(env, (e) => coverageAsks(clone, e));
 
+  /** Why the last Stop could not be made. */
+  const [stopFailed, setStopFailed] = useState("");
   /** Ends this view's own listing of this environment; nothing asks again. */
-  const stop = () => void stopOwn(coverageAsks(clone, env)).catch(() => {});
+  const stop = () => {
+    setStopFailed("");
+    void stopOwn(coverageAsks(clone, env)).catch((e: unknown) => setStopFailed(e instanceof Error ? e.message : String(e)));
+  };
 
   const totals = coverage && countCases(coverage.cases);
   return (
@@ -53,6 +59,11 @@ export default function Coverage({ clone, env, shown, org, project }: { clone: s
       {error && (
         <p role="alert" className="whitespace-pre-wrap text-xs text-danger">
           {error}
+        </p>
+      )}
+      {checking && stopFailed && (
+        <p role="alert" className="whitespace-pre-wrap text-xs text-danger">
+          {stopFailed}
         </p>
       )}
       {stale && <p className="text-xs text-warning">{`What is below is from before: ${env} could not be checked now.`}</p>}
