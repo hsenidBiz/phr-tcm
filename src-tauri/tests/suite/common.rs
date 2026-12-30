@@ -204,7 +204,15 @@ pub struct ScriptedDriver {
     /// When (epoch ms) a command that delivers input was last made, as `Cdp` notes the moment the browser
     /// answered it (`Driver::last_input_ms`).
     pub last_input: Option<u64>,
+    /// How busy the page's requests are (`net_quiet`), asked afresh at every
+    /// look with the age a request stops counting at. `None` keeps the trait's default: no record, nothing waited for.
+    pub quiet: Option<QuietNow>,
+    /// Whether a JavaScript dialog is open now (`dialog_open`). `None`: never.
+    pub dialog_up: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
+
+/// What a test says the page's requests are doing right now.
+pub type QuietNow = Arc<dyn Fn(Duration) -> v2_lib::browser::net_record::NetQuiet + Send + Sync>;
 
 /// A test's yes or no to a call, by method and parameters.
 pub type SaysYes = Box<dyn FnMut(&str, &serde_json::Value) -> bool + Send>;
@@ -320,6 +328,8 @@ impl ScriptedDriver {
             covered_until: None,
             no_text_notebook: false,
             last_input: None,
+            quiet: None,
+            dialog_up: None,
         }
     }
 
@@ -621,6 +631,18 @@ impl Driver for ScriptedDriver {
 
     fn page_log(&self) -> Vec<String> {
         self.page_log.clone()
+    }
+
+    fn net_quiet(&self) -> Option<v2_lib::browser::net_record::NetQuiet> {
+        self.net_quiet_for(v2_lib::browser::net_record::LONG_LIVED)
+    }
+
+    fn net_quiet_for(&self, long_lived: Duration) -> Option<v2_lib::browser::net_record::NetQuiet> {
+        self.quiet.as_ref().map(|now| now(long_lived))
+    }
+
+    fn dialog_open(&self) -> bool {
+        self.dialog_up.as_ref().is_some_and(|up| up())
     }
 
     fn last_input_ms(&self) -> Option<u64> {

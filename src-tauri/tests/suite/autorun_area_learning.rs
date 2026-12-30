@@ -27,6 +27,7 @@ use v2_lib::browser::actions::{ActionOutcome, HIGHLIGHT_JS};
 use v2_lib::browser::cdp::{CdpError, Event};
 use v2_lib::browser::input::{FOCUS_JS, HAS_FOCUS_JS, PROBE_JS, SHOWN_JS};
 use v2_lib::browser::locator::VISIBLE_JS;
+use v2_lib::browser::net_record::NetQuiet;
 use v2_lib::browser::timing::Timing;
 use v2_lib::autorun::area_memory::remembered_for;
 use v2_lib::cache::keys::{AREA_SEARCH_SHORT_TTL, AREA_SEARCH_TTL};
@@ -1006,6 +1007,26 @@ async fn no_new_go_starts_after_the_time_limit() {
     assert!(!out.ok);
     assert_eq!(app.goes(), ["Admin/flat", "Admin/flat", "Admin/grouped"]);
     assert_eq!((app.now().side, app.now().group), (ADMIN, false), "put back past the limit");
+}
+
+/// The wait for the page's requests around a switch of sides is not searching:
+/// a slow page does not use up the search's time.
+#[tokio::test]
+async fn waiting_out_a_slow_switch_does_not_cut_the_search_short() {
+    let (mut d, app) = app(real_world(SS, false, ADMIN, Some(true)));
+    let w = app.w.clone();
+    let until = std::sync::OnceLock::new();
+    // Busy for longer than the whole search is given, from the switch's click.
+    d.quiet = Some(Arc::new(move |_| {
+        let clicked = w.lock().unwrap().offers_clicked > 0;
+        let busy = clicked && std::time::Instant::now() < *until.get_or_init(|| std::time::Instant::now() + std::time::Duration::from_secs(8));
+        NetQuiet { in_flight: usize::from(busy), since_change: None }
+    }));
+    let (dir, mut route) = project(real_area(json!({})));
+    route.teach.as_mut().unwrap().search_for = std::time::Duration::from_secs(6);
+    let (out, _) = reach_module_noted(&mut d, &route, TripFrom::SignIn, &slow(), "test", Some("admin")).await;
+    learned(&d, &dir, &out, ADMIN, Some(true));
+    assert_eq!(app.goes().last().map(String::as_str), Some("Admin/grouped"));
 }
 
 #[tokio::test]

@@ -1353,6 +1353,11 @@ impl<'a> Trip<'a> {
         }
     }
 
+    /// The run's Stop, for a wait made on the trip's behalf.
+    pub(super) fn cancel(&self) -> Option<&'a AtomicBool> {
+        self.cancel
+    }
+
     pub(super) fn stop_asked(&self) -> bool {
         self.cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::SeqCst))
     }
@@ -1548,7 +1553,8 @@ async fn walk_primary<D: Driver>(
     let mut from = from;
     let mut switched = false;
     let wanted = route.path.mode.as_deref();
-    match super::menu_setup::match_mode_noting(d, &route.home, wanted, timing, &mut trip.touched).await {
+    let cancel = trip.cancel;
+    match super::menu_setup::match_mode_noting(d, &route.home, wanted, timing, cancel, &mut trip.touched).await {
         Ok(Some(note)) => {
             notes.push(note);
             from = TripFrom::Elsewhere;
@@ -1584,10 +1590,13 @@ async fn walk_primary<D: Driver>(
             }
             trip.control_missing = true;
             let was = trip.touched.side.clone();
-            match super::menu_setup::match_mode(d, &route.home, was.as_deref(), timing).await {
+            // Its own notes: only the time it waited is the trip's.
+            let mut back = super::menu_setup::Touched::default();
+            match super::menu_setup::match_mode_noting(d, &route.home, was.as_deref(), timing, cancel, &mut back).await {
                 Ok(_) => switched_side = false,
                 Err(why) => crate::applog::warn(format!("Auto Test: the side was not put back: {why}")),
             }
+            trip.touched.waited += back.waited;
             let home = load_home_said(d, &route.home, timing, notes).await;
             if !home.ok {
                 return Err(PathFailure { at: Where::Home, reason: home.detail, harness: home.harness });

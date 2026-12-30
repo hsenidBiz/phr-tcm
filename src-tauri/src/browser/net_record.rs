@@ -100,11 +100,13 @@ struct Times {
 /// every click wait its whole cap.
 pub const POLL_REPEAT: Duration = Duration::from_secs(2);
 
-/// How busy the page's own requests are right now (`NetRecord::quiet`).
+/// How busy the page's own requests are right now (`NetRecord::quiet`,
+/// `NetRecord::quiet_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetQuiet {
-    /// Requests still in flight that started within `LONG_LIVED`, polls
-    /// left out (`POLL_REPEAT`) - every kind the record keeps: a document,
+    /// Requests still in flight that started within the age asked for
+    /// (`LONG_LIVED` unless the caller chose another), polls left out
+    /// (`POLL_REPEAT`) - every kind the record keeps: a document,
     /// an XHR, a fetch, a request of type Other, or one with no type.
     pub in_flight: usize,
     /// How long since such a request last started, finished or failed;
@@ -263,11 +265,17 @@ impl NetRecord {
     /// (`LONG_LIVED`), and how long since any started or ended. What a
     /// click or a fill waits on (`actions::settle`).
     pub fn quiet(&self, now: Instant) -> NetQuiet {
+        self.quiet_for(now, LONG_LIVED)
+    }
+
+    /// `quiet`, with the caller's own age at which a request still in flight
+    /// stops counting. Polls stay left out whatever the age.
+    pub fn quiet_for(&self, now: Instant, long_lived: Duration) -> NetQuiet {
         let counted = self.entries.iter().filter_map(|e| self.times.get(&e.seq).filter(|t| !t.polling).map(|t| (e, t)));
         let mut in_flight = 0;
         let mut last: Option<Instant> = None;
         for (e, t) in counted {
-            if e.state == NetState::Pending && now.saturating_duration_since(t.started) < LONG_LIVED {
+            if e.state == NetState::Pending && now.saturating_duration_since(t.started) < long_lived {
                 in_flight += 1;
             }
             last = Some(last.map_or(t.changed, |l| l.max(t.changed)));

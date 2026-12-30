@@ -148,6 +148,7 @@ impl Lesson {
         let mut tried = Tried::new(other);
         let mut scratch = Vec::new();
         let began = Instant::now();
+        let waited = trip.touched.waited;
         for step in 0..3 {
             let next = match step {
                 0 if !flip_here.is_empty() => Combination { side: None, settings: flip_here.clone() },
@@ -167,7 +168,9 @@ impl Lesson {
                 tried.ended = Ended::Stopped;
                 break;
             }
-            if began.elapsed() >= self.at.search_for {
+            // Waiting for the page around a switch of sides is not searching:
+            // a slow page does not cut the search short.
+            if began.elapsed().saturating_sub(trip.touched.waited - waited) >= self.at.search_for {
                 crate::applog::info(format!("area {}: the search ran out of time", self.route.path.name()));
                 tried.ended = Ended::CutShort;
                 break;
@@ -255,7 +258,8 @@ impl Lesson {
                 Err(_) if nav::dead(d).await => return Err(Ended::Harness),
                 Err(why) => return Err(cut_short(why)),
             }
-            match match_mode_noting(d, home, route.path.mode.as_deref(), timing, &mut trip.touched).await {
+            let cancel = trip.cancel();
+            match match_mode_noting(d, home, route.path.mode.as_deref(), timing, cancel, &mut trip.touched).await {
                 Ok(None) => {}
                 Ok(Some(note)) => {
                     *switched = true;
