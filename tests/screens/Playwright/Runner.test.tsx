@@ -45,14 +45,15 @@ function listed(title: string, over: Partial<ListedTest> = {}): ListedTest {
     title_path,
     line: 5,
     project: "SL",
-    ado_id: null,
+    ado_ids: [],
+    not_runnable: null,
     last_result: null,
     ...over,
   };
 }
 
-const CREATE = listed("User can create a new rating method", { ado_id: 135152, last_result: "Passed" });
-const DELETE = listed("User can delete a rating method", { ado_id: 135179, last_result: "Failed", line: 7 });
+const CREATE = listed("User can create a new rating method", { ado_ids: [135152], last_result: "Passed" });
+const DELETE = listed("User can delete a rating method", { ado_ids: [135179], last_result: "Failed", line: 7 });
 const SHELL = listed("the app shell loads", {
   path: ["sl", "self", "smoke", "framework-smoke"],
   spec: "framework-smoke",
@@ -69,9 +70,10 @@ const TREE: TestTree = { tests: [SHARED, CREATE, DELETE, SHELL], projects: ["SL"
 
 const OLD: PwReport = {
   run_id: "2026-10-12T16-00-00",
-  stats: { passed: 3, failed: 1, flaky: 0, skipped: 0, duration_ms: 9000 },
+  env: null,
+  stats: { passed: 3, failed: 1, flaky: 0, skipped: 0, duration_ms: 9000, setup_failed: false },
 };
-const NEW: PwReport = { run_id: "2026-10-13T09-14-00", stats: null };
+const NEW: PwReport = { run_id: "2026-10-13T09-14-00", env: null, stats: null };
 
 type Call = { cmd: string; args: Record<string, unknown> };
 
@@ -109,11 +111,11 @@ function mount(opts: Mount = {}) {
         return reports;
       }
       if (cmd === "pw_run") {
-        const r = opts.start?.(args) ?? { kind: "Started", run: 7, command: "npx playwright test --project=SL", summary: "2 selected · 2 matched", warnings: [] };
+        const r = opts.start?.(args) ?? { kind: "Started", run: 7, command: "npx playwright test --project=SL", summary: "2 selected · 2 matched", warnings: [], repo_run: null };
         return r;
       }
       if (cmd === "pw_preview")
-        return { run_list: `# header\n[SL] > ${RM}`, command: "npx playwright test --project=SL", expected: 2, warnings: [] };
+        return { run_list: `# header\n[SL] > ${RM}`, command: "npx playwright test --project=SL", expected: 2, warnings: [], repo_run: null };
       if (cmd === "pw_repo_running") return current;
       return null;
     },
@@ -244,7 +246,7 @@ test("a run sends the ticks and the mode, and every action waits while it runs",
   fireEvent.click(button("Run picked (2)"));
   await waitFor(() => expect(calls.some((c) => c.cmd === "pw_run")).toBe(true));
   const run = calls.find((c) => c.cmd === "pw_run")!;
-  expect(run.args).toEqual({ clone: "C:/repo", picked: [CREATE.id, DELETE.id], action: "Picked", mode: "Shown", confirm: false });
+  expect(run.args).toEqual({ clone: "C:/repo", env: null, picked: [CREATE.id, DELETE.id], action: "Picked", mode: "Shown", confirm: false });
 
   for (const name of [/^Run picked/, "Run all", "Re-run failures", "Preview", "Refresh the test list"]) {
     await waitFor(() => expect(button(name)).toBeDisabled());
@@ -410,7 +412,7 @@ test("the browser mode is locked while asking, and the answer keeps it", async (
   const calls = mount({
     start: (args) =>
       args.confirm
-        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [] }
+        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [], repo_run: null }
         : { kind: "ConfirmDebug", count: 2 },
   });
   await screen.findByText("User can create a new rating method");
@@ -441,7 +443,7 @@ test("a debug run of more than one test asks first", async () => {
   const calls = mount({
     start: (args) =>
       args.confirm
-        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [] }
+        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [], repo_run: null }
         : { kind: "ConfirmDebug", count: 2 },
   });
   await screen.findByText("User can create a new rating method");
@@ -483,7 +485,7 @@ test("a run that ends before its start comes back still ends", async () => {
   mount({
     start: async () => {
       await emit("pw-done", { run: 9, code: 1 });
-      return { kind: "Started", run: 9, command: "npx playwright test", summary: "2 selected · 2 matched", warnings: [] };
+      return { kind: "Started", run: 9, command: "npx playwright test", summary: "2 selected · 2 matched", warnings: [], repo_run: null };
     },
   });
   await screen.findByText("User can create a new rating method");

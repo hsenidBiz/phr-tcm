@@ -41,7 +41,7 @@ pub const NONE_CHOSEN: &str = "No environment is chosen. Choose one in the Playw
 pub const UNKNOWN: &str = "The repo has no environment of that name. Use Refresh, then choose one.";
 
 /// `^[a-z0-9][a-z0-9_]*$`: what the repo accepts, which leaves `_template` out.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     !name.starts_with('_') && !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 

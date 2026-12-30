@@ -1921,6 +1921,12 @@ export const commands = {
 	/**  The environments of the new repo at `clone`, which must be the saved one. */
 	pwNewEnvironments: (clone: string) => typedError<RepoEnvironment[], string>(__TAURI_INVOKE("pw_new_environments", { clone })),
 	/**
+	 *  The command that removes what a stopped run left behind, for the person to
+	 *  copy. Refused for anything but a run id and an environment's name: both
+	 *  come back from the webview and go into a command line.
+	 */
+	pwCleanupCommand: (runId: string, env: string) => typedError<string, string>(__TAURI_INVOKE("pw_cleanup_command", { runId, env })),
+	/**
 	 *  Called when the Auto Test screen opens: the generated agent files catch up
 	 *  with the repo's rules, then the status. Never an error. The files are read
 	 *  and written off the main thread.
@@ -1998,19 +2004,24 @@ export const commands = {
 	/**
 	 *  The clone's tests as a tree, from `npx playwright test --list`. The
 	 *  session's listing is reused unless `refresh`; ADO ids and last results
-	 *  are read again either way.
+	 *  are read again either way. `env` is the new repo's environment, and `None`
+	 *  for the current repo (so too in `pw_run` and `pw_preview`).
 	 */
-	pwList: (clone: string, refresh: boolean) => typedError<TestTree, string>(__TAURI_INVOKE("pw_list", { clone, refresh })),
+	pwList: (clone: string, env: string | null, refresh: boolean) => typedError<TestTree, string>(__TAURI_INVOKE("pw_list", { clone, env, refresh })),
 	/**
 	 *  Runs the picked tests, every test, or last time's failures, the way
 	 *  `npm run qa` does: the run list, the dry count, then the run. A count that
 	 *  disagrees refuses with both numbers. A debug run of more than one test
-	 *  answers `ConfirmDebug` until `confirm` is true.
+	 *  answers `ConfirmDebug` until `confirm` is true. The new repo answers
+	 *  `ConfirmRun` instead (`new_repo::running::run`).
 	 */
-	pwRun: (clone: string, picked: string[], action: RunAction, mode: BrowserMode, confirm: boolean) => typedError<RunStart, string>(__TAURI_INVOKE("pw_run", { clone, picked, action, mode, confirm })),
+	pwRun: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode, confirm: boolean) => typedError<RunStart, string>(__TAURI_INVOKE("pw_run", { clone, env, picked, action, mode, confirm })),
 	/**  The run list and the command a run would use, without running it. */
-	pwPreview: (clone: string, picked: string[], action: RunAction, mode: BrowserMode) => typedError<RunPreview, string>(__TAURI_INVOKE("pw_preview", { clone, picked, action, mode })),
-	/**  The clone's archived reports, newest first. */
+	pwPreview: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode) => typedError<RunPreview, string>(__TAURI_INVOKE("pw_preview", { clone, env, picked, action, mode })),
+	/**
+	 *  The clone's archived reports, newest first: the clone's own for the
+	 *  current repo, the ones the app keeps for the new one.
+	 */
 	pwReports: (clone: string) => typedError<PwReport[], string>(__TAURI_INVOKE("pw_reports", { clone })),
 	/**  Opens one archived report's `index.html` in the default browser. */
 	pwOpenReport: (clone: string, runId: string) => typedError<null, string>(__TAURI_INVOKE("pw_open_report", { clone, runId })),
@@ -6476,7 +6487,10 @@ export type ListedTest = {
 	line: number,
 	/**  The project that runs it. */
 	project: string,
-	ado_id: number | null,
+	/**  The test cases it covers: at most one in the current repo. */
+	ado_ids: number[],
+	/**  Why it cannot be run from here; `None` when it can. */
+	not_runnable: NotRunnable | null,
 	last_result: LastResult | null,
 };
 
@@ -7065,6 +7079,13 @@ export type NotAdded = {
 	login: string,
 	reason: string,
 };
+
+/**  A test of the new repo that only runs with every other test. */
+export type NotRunnable = 
+/**  It changes a setting for the whole environment. */
+"SettingsTest" | 
+/**  It signs in by itself. */
+"SignInTest";
 
 /**  A tag this app issued that nothing has cleaned up yet. */
 export type OpenTagView = {
@@ -8108,10 +8129,15 @@ export type PwOutput = {
 	line: string,
 };
 
-/**  One `reports/<runId>/` folder holding an `index.html`. */
+/**
+ *  One archived run: a `<runId>/` folder holding an `index.html`, under the
+ *  clone's `reports/`, or in the app's own folder for the new repo.
+ */
 export type PwReport = {
-	/**  The folder's name: the run's local start time. */
+	/**  The folder's name: the run's start time (the new repo's in UTC). */
 	run_id: string,
+	/**  The environment it ran in (the new repo). */
+	env: string | null,
 	/**  From the sibling `<runId>.json`, when it reads. */
 	stats: ReportStats | null,
 };
@@ -8917,6 +8943,8 @@ export type ReportStats = {
 	flaky: number,
 	skipped: number,
 	duration_ms: number,
+	/**  Sign-in or another setup step failed, so no test ran (the new repo). */
+	setup_failed: boolean,
 };
 
 /**
@@ -9206,9 +9234,15 @@ export type RunStart =
 /**  The run is going: its output comes as `PwOutput`, its end as `PwDone`. */
 { kind: "Started"; run: number; command: string; 
 /**  `N selected · N matched`, or how many failures re-run. */
-summary: string; warnings: string[] } | 
+summary: string; warnings: string[]; 
+/**  The new repo's run this is. */
+repo_run: RepoRun | null } | 
 /**  Debug pauses at every test: `count` tests need `confirm`. */
-{ kind: "ConfirmDebug"; count: number };
+{ kind: "ConfirmDebug"; count: number } | 
+/**  The new repo, before a run that needs a yes: `confirm` starts it. */
+{ kind: "ConfirmRun"; env: string; count: number; 
+/**  Other people use the environment's data. */
+shared: boolean; debug: boolean };
 
 /**
  *  A live run's identity plus every point's result row, so the runner can

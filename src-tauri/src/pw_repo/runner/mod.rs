@@ -29,23 +29,30 @@
 //! the plan, the preview and the start. `listing` lists the tests,
 //! `options` reads `qa-options.json`, `run_list` makes the run list and
 //! the arguments, `reports` reads what earlier runs left.
+//!
+//! The new repo (`pw_repo::new_repo`) lists, plans and keeps its reports its
+//! own way, and shares the types, the run list, the dry count and the one
+//! run being prepared at a time from here.
 
 mod listing;
 mod options;
 mod reports;
 mod run_list;
 
-use super::process::{self, Launch, RunEvent, Sink};
+use super::process::{self, Launch, RepoRun, RunEvent, Sink};
 pub use super::projects::{list_projects, listing_print};
 pub use listing::{
     build_tree, count_matches, fingerprint, fingerprint_hash, kept_listing, level_name, list, list_args, marker_above, marker_in,
     parse_list_stdout, test_id, test_titles, to_title,
 };
+pub(crate) use listing::{files_under, keep_listing, kept_for, load_errors, sort_tree, specs_of, stamp, Spec};
 pub use options::{read_options, OptionsRead, RunOptions, TRACE_MODES};
 pub use reports::{failed_count, report_index, reports};
+pub(crate) use reports::{cached_stats, count, result_of};
 pub use run_list::{
     build_test_list, describe_command, explain_mismatch, npx_args, render_test_list, run_args, write_run_list, Target, TestList,
 };
+pub(crate) use run_list::write_list_file;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -132,8 +139,20 @@ pub struct ListedTest {
     pub line: u32,
     /// The project that runs it.
     pub project: String,
-    pub ado_id: Option<i32>,
+    /// The test cases it covers: at most one in the current repo.
+    pub ado_ids: Vec<i32>,
+    /// Why it cannot be run from here; `None` when it can.
+    pub not_runnable: Option<NotRunnable>,
     pub last_result: Option<LastResult>,
+}
+
+/// A test of the new repo that only runs with every other test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+pub enum NotRunnable {
+    /// It changes a setting for the whole environment.
+    SettingsTest,
+    /// It signs in by itself.
+    SignInTest,
 }
 
 /// The clone's tests, in the tree's order.
@@ -204,9 +223,19 @@ pub enum RunStart {
         /// `N selected · N matched`, or how many failures re-run.
         summary: String,
         warnings: Vec<String>,
+        /// The new repo's run this is.
+        repo_run: Option<RepoRun>,
     },
     /// Debug pauses at every test: `count` tests need `confirm`.
     ConfirmDebug { count: u32 },
+    /// The new repo, before a run that needs a yes: `confirm` starts it.
+    ConfirmRun {
+        env: String,
+        count: u32,
+        /// Other people use the environment's data.
+        shared: bool,
+        debug: bool,
+    },
 }
 
 /// One archived run's headline numbers.
@@ -217,13 +246,18 @@ pub struct ReportStats {
     pub flaky: u32,
     pub skipped: u32,
     pub duration_ms: u32,
+    /// Sign-in or another setup step failed, so no test ran (the new repo).
+    pub setup_failed: bool,
 }
 
-/// One `reports/<runId>/` folder holding an `index.html`.
+/// One archived run: a `<runId>/` folder holding an `index.html`, under the
+/// clone's `reports/`, or in the app's own folder for the new repo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 pub struct PwReport {
-    /// The folder's name: the run's local start time.
+    /// The folder's name: the run's start time (the new repo's in UTC).
     pub run_id: String,
+    /// The environment it ran in (the new repo).
+    pub env: Option<String>,
     /// From the sibling `<runId>.json`, when it reads.
     pub stats: Option<ReportStats>,
 }
@@ -283,7 +317,7 @@ pub fn plan(clone: &Path, tree: &TestTree, picked: &[String], action: RunAction,
 
 /// Runs `args` (after `npx`) as a repo command and returns its stdout.
 /// stderr goes to `show`, so Playwright's warnings reach the output panel.
-fn capture(args: &[String], show: &Sink, launch: Starter) -> Result<String, String> {
+pub(crate) fn capture(args: &[String], show: &Sink, launch: Starter) -> Result<String, String> {
     // A listing or a dry count: short, so another short command may wait
     // for it rather than be refused.
     let launched = launch(args)?.brief();
@@ -337,6 +371,38 @@ pub fn preview(clone: &Path, picked: &[String], action: RunAction, mode: Browser
     })
 }
 
+/// Held from a run's listing to its start: one run is prepared at a time, so
+/// no second one rewrites the run list between this one's write, its dry
+/// count and its start. An `npm run qa` someone runs on the same clone
+/// outside the app is not covered. A run that panicked while preparing leaves
+/// nothing to protect: its lock is taken as free.
+pub(crate) fn preparing() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    match PREPARING.try_lock() {
+        Ok(g) => Ok(g),
+        Err(std::sync::TryLockError::Poisoned(p)) => Ok(p.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => Err(PREPARING_ALREADY.to_string()),
+    }
+}
+
+/// The dry count: `dry` (after `playwright`) run and counted by `count`. A
+/// count that disagrees with `expected` refuses with both numbers; one that
+/// agrees gives the run's summary.
+pub(crate) fn dry_count(
+    dry: &[String],
+    expected: usize,
+    show: &Sink,
+    launch: Starter,
+    count: impl FnOnce(&str) -> Result<usize, String>,
+) -> Result<String, String> {
+    let waits = |a: &[String]| launch(a).map(|l| l.waiting(process::SLOT_WAIT));
+    let matched = count(&capture(&npx_args(dry), show, &waits)?)?;
+    if matched != expected {
+        crate::applog::info(format!("pw-repo: the dry count matched {matched} of {expected}; the run was refused"));
+        return Err(explain_mismatch(expected, matched));
+    }
+    Ok(format!("{expected} selected · {matched} matched"))
+}
+
 /// Runs `action`: the run list, the dry count, then the run, its output to
 /// `show`. A dry count that disagrees refuses with both numbers and starts
 /// nothing more. A debug run of more than one test needs `confirm`.
@@ -349,16 +415,7 @@ pub fn run(
     show: &Sink,
     launch: Starter,
 ) -> Result<RunStart, String> {
-    // One run prepared at a time: no second `pw_run` rewrites the run list
-    // between this one's write, its dry count and its start. An `npm run qa`
-    // someone runs on the same clone outside the app is not covered.
-    // A run that panicked while preparing leaves nothing to protect: its
-    // lock is taken as free.
-    let _preparing = match PREPARING.try_lock() {
-        Ok(g) => g,
-        Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
-        Err(std::sync::TryLockError::WouldBlock) => return Err(PREPARING_ALREADY.to_string()),
-    };
+    let _preparing = preparing()?;
     let tree = list(clone, false, show, launch)?;
     let read = read_options(clone);
     let p = plan(clone, &tree, picked, action, mode, &read.options)?;
@@ -368,13 +425,7 @@ pub fn run(
     let summary = match (&p.run_list, &p.dry_args) {
         (Some(text), Some(dry)) => {
             write_run_list(clone, text)?;
-            let waits = |a: &[String]| launch(a).map(|l| l.waiting(process::SLOT_WAIT));
-            let matched = count_matches(&capture(&npx_args(dry), show, &waits)?)?;
-            if matched != p.expected {
-                crate::applog::info(format!("pw-repo: the dry count matched {matched} of {}; the run was refused", p.expected));
-                return Err(explain_mismatch(p.expected, matched));
-            }
-            format!("{} selected · {matched} matched", p.expected)
+            dry_count(dry, p.expected, show, launch, count_matches)?
         }
         _ => format!("Re-running {} failed test(s).", p.expected),
     };
@@ -388,5 +439,6 @@ pub fn run(
         command: describe_command(&p.args),
         summary,
         warnings: read.errors.into_iter().chain(p.warnings).collect(),
+        repo_run: None,
     })
 }

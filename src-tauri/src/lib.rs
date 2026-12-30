@@ -489,6 +489,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             pw_new_repo::set_playwright_shown,
             pw_new_repo::set_playwright_new_env,
             pw_new_repo::pw_new_environments,
+            pw_new_repo::pw_cleanup_command,
             pw_rules::pw_rules_status,
             pw_export::pw_export_preview,
             pw_export::pw_export_save_map,
@@ -827,6 +828,9 @@ pub fn run() {
                 let logs = dir.join("pw-npm-logs");
                 crate::pw_repo::process::empty_dir(&logs);
                 crate::pw_repo::process::set_npm_logs_dir(logs);
+                // The new Playwright repo keeps only its last report: the
+                // app keeps them here, with the run lists.
+                crate::pw_repo::new_repo::reports::set_dir(dir.join("pw-reports"));
                 crate::upload_journal::init(dir.join(crate::upload_journal::DIR_NAME));
             }
 

@@ -42,13 +42,17 @@ pub fn parse_list_stdout(raw: &str) -> Result<Value, String> {
 
 /// One spec of a listing or a report, with the describe chain above it.
 #[derive(Debug, Clone)]
-pub(super) struct Spec {
-    pub(super) file: String,
-    pub(super) title: String,
-    pub(super) title_path: Vec<String>,
-    pub(super) line: u32,
+pub(crate) struct Spec {
+    pub(crate) file: String,
+    pub(crate) title: String,
+    pub(crate) title_path: Vec<String>,
+    pub(crate) line: u32,
+    /// The finished tags, without `@`.
+    pub(crate) tags: Vec<String>,
+    /// Playwright's test id, as `.last-run.json` names it.
+    pub(crate) id: String,
     /// `(project, status)` per test entry.
-    pub(super) tests: Vec<(String, String)>,
+    pub(crate) tests: Vec<(String, String)>,
 }
 
 fn str_of(v: &Value, key: &str) -> String {
@@ -57,7 +61,7 @@ fn str_of(v: &Value, key: &str) -> String {
 
 /// Every spec under the top-level file suites, each with the describe titles
 /// that lead to it (the file suite's own title is not one).
-fn specs_of(json: &Value) -> Vec<Spec> {
+pub(crate) fn specs_of(json: &Value) -> Vec<Spec> {
     fn collect(suite: &Value, chain: &[String], out: &mut Vec<Spec>) {
         for spec in suite.get("specs").and_then(Value::as_array).into_iter().flatten() {
             let title = str_of(spec, "title");
@@ -73,6 +77,8 @@ fn specs_of(json: &Value) -> Vec<Spec> {
                 title_path: chain.iter().cloned().chain([title.clone()]).collect(),
                 title,
                 line: spec.get("line").and_then(Value::as_u64).unwrap_or(0) as u32,
+                tags: spec.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect(),
+                id: str_of(spec, "id"),
                 tests,
             });
         }
@@ -166,25 +172,32 @@ pub fn build_tree(clone: &Path, json: &Value) -> TestTree {
                 title_path: s.title_path,
                 line: s.line,
                 project,
-                ado_id,
+                ado_ids: ado_id.into_iter().collect(),
+                not_runnable: None,
             }
         })
         .collect();
+    sort_tree(&mut tests);
+    let mut projects: Vec<String> = tests.iter().map(|t| t.project.clone()).collect::<HashSet<_>>().into_iter().collect();
+    projects.sort();
+    TestTree { tests, projects, last_report, load_errors: load_errors(clone, json) }
+}
+
+/// The tree's order: level by level by their shown names, then spec, then
+/// tests by line.
+pub(crate) fn sort_tree(tests: &mut [ListedTest]) {
     let key = |t: &ListedTest| -> Vec<String> {
         let mut k: Vec<String> = t.path.iter().enumerate().map(|(i, f)| level_name(i, f).to_lowercase()).collect();
         k.push(t.spec.to_lowercase());
         k
     };
     tests.sort_by(|a, b| key(a).cmp(&key(b)).then(a.line.cmp(&b.line)).then(a.title.cmp(&b.title)));
-    let mut projects: Vec<String> = tests.iter().map(|t| t.project.clone()).collect::<HashSet<_>>().into_iter().collect();
-    projects.sort();
-    TestTree { tests, projects, last_report, load_errors: load_errors(clone, json) }
 }
 
 /// The listing's `errors`, one line each: the message's first line without
 /// colour codes, then `(file:line)` - the file relative to the clone when it
 /// is inside it. At most 20.
-fn load_errors(clone: &Path, json: &Value) -> Vec<String> {
+pub(crate) fn load_errors(clone: &Path, json: &Value) -> Vec<String> {
     fn plain(s: &str) -> String {
         let mut out = String::with_capacity(s.len());
         let mut chars = s.chars().peekable();
@@ -331,24 +344,7 @@ pub fn list(clone: &Path, refresh: bool, show: &Sink, launch: Starter) -> Result
     let projects = list_projects(clone);
     let print = listing_print(clone, &projects);
     let plain = listing_print(clone, &[]);
-    let kept = |print: &str| -> Option<Arc<Value>> {
-        if let Some((was, v)) = cache::session_fresh::<(String, Arc<Value>)>(&key, keys::SESSION_MAX_AGE) {
-            if was == print || was == plain {
-                return Some(v);
-            }
-        }
-        let (was, v) = cache::fresh::<(String, Value)>(&key, keys::PW_LIST_MAX_AGE_MS)?;
-        if was != print && was != plain {
-            // The clone changed since: the kept listing is of no more use.
-            cache::forget(&key);
-            return None;
-        }
-        // Read from disk once; this session reuses it from memory.
-        let v = Arc::new(v);
-        cache::session_put(&key, (was, v.clone()));
-        Some(v)
-    };
-    let raw = match if refresh { None } else { kept(&print) } {
+    let raw = match if refresh { None } else { kept_for(&key, &[&print, &plain]) } {
         Some(v) => v,
         None => {
             let list_once = |projects: &[String]| parse_list_stdout(&capture(&list_args(projects), show, launch)?);
@@ -362,13 +358,38 @@ pub fn list(clone: &Path, refresh: bool, show: &Sink, launch: Starter) -> Result
                 }
                 other => (other?, print),
             };
-            let v = Arc::new(kept_listing(&full));
-            cache::put(&key, &(&used, v.as_ref()));
-            cache::session_put(&key, (used, v.clone()));
-            v
+            keep_listing(&key, used, &full)
         }
     };
     Ok(build_tree(clone, &raw))
+}
+
+/// The listing kept under `key`, when it was made at one of the `prints`:
+/// from memory, else from disk (read once a session). One on disk made at
+/// another print is forgotten: the clone changed since.
+pub(crate) fn kept_for(key: &str, prints: &[&str]) -> Option<Arc<Value>> {
+    if let Some((was, v)) = cache::session_fresh::<(String, Arc<Value>)>(key, keys::SESSION_MAX_AGE) {
+        if prints.contains(&was.as_str()) {
+            return Some(v);
+        }
+    }
+    let (was, v) = cache::fresh::<(String, Value)>(key, keys::PW_LIST_MAX_AGE_MS)?;
+    if !prints.contains(&was.as_str()) {
+        cache::forget(key);
+        return None;
+    }
+    let v = Arc::new(v);
+    cache::session_put(key, (was, v.clone()));
+    Some(v)
+}
+
+/// Keeps the listing `full`, made at `print`, under `key`, on disk and in
+/// memory, and answers the part kept.
+pub(crate) fn keep_listing(key: &str, print: String, full: &Value) -> Arc<Value> {
+    let v = Arc::new(kept_listing(full));
+    cache::put(key, &(&print, v.as_ref()));
+    cache::session_put(key, (print, v.clone()));
+    v
 }
 
 /// The part of a `--list` listing the tree reads: its `suites` and its
@@ -394,33 +415,39 @@ pub fn fingerprint_hash(print: &str) -> String {
 /// `node_modules`) and `playwright.config.ts`, each by path, size and
 /// modified time, sorted. Adding, editing or deleting a spec changes it.
 pub fn fingerprint(clone: &Path) -> String {
-    fn stamp(file: &Path, rel: &Path) -> String {
-        let name = file.strip_prefix(rel).unwrap_or(file).to_string_lossy().replace('\\', "/");
-        match std::fs::metadata(file) {
-            Ok(m) => {
-                let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
-                format!("{name}:{}:{at}", m.len())
-            }
-            Err(_) => format!("{name}:missing"),
-        }
-    }
-    fn specs(dir: &Path, out: &mut Vec<PathBuf>) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let path = e.path();
-            if path.is_dir() {
-                if e.file_name() != "node_modules" {
-                    specs(&path, out);
-                }
-            } else if e.file_name().to_string_lossy().ends_with(".spec.ts") {
-                out.push(path);
-            }
-        }
-    }
     let suites = clone.join("suites");
     let mut found = Vec::new();
-    specs(&suites, &mut found);
+    files_under(&suites, ".spec.ts", &mut found);
     let mut parts: Vec<String> = found.iter().map(|f| stamp(f, &suites)).collect();
     parts.push(stamp(&clone.join("playwright.config.ts"), clone));
     parts.sort();
     parts.join("\n")
+}
+
+/// One file as a fingerprint holds it: its path under `rel`, size and
+/// modified time.
+pub(crate) fn stamp(file: &Path, rel: &Path) -> String {
+    let name = file.strip_prefix(rel).unwrap_or(file).to_string_lossy().replace('\\', "/");
+    match std::fs::metadata(file) {
+        Ok(m) => {
+            let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+            format!("{name}:{}:{at}", m.len())
+        }
+        Err(_) => format!("{name}:missing"),
+    }
+}
+
+/// Every file under `dir` whose name ends in `suffix`, skipping
+/// `node_modules`.
+pub(crate) fn files_under(dir: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            if e.file_name() != "node_modules" {
+                files_under(&path, suffix, out);
+            }
+        } else if e.file_name().to_string_lossy().ends_with(suffix) {
+            out.push(path);
+        }
+    }
 }

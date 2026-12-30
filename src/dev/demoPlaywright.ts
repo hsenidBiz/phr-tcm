@@ -77,7 +77,8 @@ function test(
     title_path,
     line,
     project: country === "common-components" ? "Shared" : "SL",
-    ado_id,
+    ado_ids: ado_id === null ? [] : [ado_id],
+    not_runnable: null,
     last_result,
   };
 }
@@ -113,9 +114,9 @@ const TESTS: ListedTest[] = [
 const TREE: TestTree = { tests: TESTS, projects: ["SL", "Shared"], last_report: "2026-10-13T09-14-00", load_errors: [] };
 
 let reports: PwReport[] = [
-  { run_id: "2026-10-13T09-14-00", stats: { passed: 11, failed: 2, flaky: 1, skipped: 1, duration_ms: 184000 } },
-  { run_id: "2026-10-12T16-02-41", stats: { passed: 9, failed: 0, flaky: 0, skipped: 0, duration_ms: 97000 } },
-  { run_id: "2026-10-10T11-30-05", stats: { passed: 4, failed: 1, flaky: 0, skipped: 0, duration_ms: 41000 } },
+  { run_id: "2026-10-13T09-14-00", env: null, stats: { passed: 11, failed: 2, flaky: 1, skipped: 1, duration_ms: 184000, setup_failed: false } },
+  { run_id: "2026-10-12T16-02-41", env: null, stats: { passed: 9, failed: 0, flaky: 0, skipped: 0, duration_ms: 97000, setup_failed: false } },
+  { run_id: "2026-10-10T11-30-05", env: null, stats: { passed: 4, failed: 1, flaky: 0, skipped: 0, duration_ms: 41000, setup_failed: false } },
 ];
 
 /** A demo account with what uses it (the CLI counts these; users.json has none). */
@@ -264,7 +265,7 @@ function streamRun(run: number, count: number) {
   lines.forEach((line, i) => setTimeout(() => void events.pwOutput.emit({ run, line }), 250 * (i + 1)));
   setTimeout(() => {
     // The report first, so the run's end finds it and opens it.
-    reports = [{ run_id: new Date().toISOString().slice(0, 19).replace(/:/g, "-"), stats: { passed: 3, failed: 1, flaky: 0, skipped: 0, duration_ms: 31600 } }, ...reports];
+    reports = [{ run_id: new Date().toISOString().slice(0, 19).replace(/:/g, "-"), env: null, stats: { passed: 3, failed: 1, flaky: 0, skipped: 0, duration_ms: 31600, setup_failed: false } }, ...reports];
     void events.pwDone.emit({ run, code: 1 });
   }, 250 * (lines.length + 2));
 }
@@ -342,8 +343,8 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
       void events.pwDone.emit({ run, code: null });
       return ok(null);
     },
-    pwList: (_clone: string, _refresh: boolean) => ok(TREE),
-    pwRun: (_clone: string, picked: string[], action: RunAction, _mode: unknown, _confirm: boolean) => {
+    pwList: (_clone: string, _env: string | null, _refresh: boolean) => ok(TREE),
+    pwRun: (_clone: string, _env: string | null, picked: string[], action: RunAction, _mode: unknown, _confirm: boolean) => {
       const run = ++nextRun;
       const count = action === "All" ? TESTS.length : action === "Failed" ? 3 : picked.length;
       setTimeout(() => streamRun(run, count), 50);
@@ -353,9 +354,10 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
         command: action === "Failed" ? "npx playwright test --last-failed" : "npx playwright test --project=SL --project=Shared",
         summary: action === "Failed" ? "3 failures re-run" : `${count} selected · ${count} matched`,
         warnings: [],
+        repo_run: null,
       });
     },
-    pwPreview: (_clone: string, picked: string[], _action: RunAction, _mode: unknown) =>
+    pwPreview: (_clone: string, _env: string | null, picked: string[], _action: RunAction, _mode: unknown) =>
       ok({
         run_list: `# ${picked.length} tests\n${TESTS.filter((t) => picked.includes(t.id)).map((t) => `[${t.project}] > ${t.file}:${t.line}`).join("\n")}`,
         command: "npx playwright test --project=SL",

@@ -443,7 +443,7 @@ test("pointing at the Runner tab starts its listing; a clone that cannot run is 
   expect(listed()).toBe(0);
   fireEvent.pointerEnter(screen.getByRole("tab", { name: "Runner" }));
   await waitFor(() => expect(listed()).toBe(1));
-  expect(calls.find((c) => c.cmd === "pw_list")?.args).toEqual({ clone: "C:/repo", refresh: false });
+  expect(calls.find((c) => c.cmd === "pw_list")?.args).toEqual({ clone: "C:/repo", env: null, refresh: false });
   // Pointing again asks for nothing more.
   fireEvent.pointerEnter(screen.getByRole("tab", { name: "Runner" }));
   expect(listed()).toBe(1);

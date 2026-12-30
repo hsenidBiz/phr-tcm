@@ -166,10 +166,15 @@ pub fn explain_mismatch(expected: usize, matched: usize) -> String {
 
 /// Writes `.qa-cli/run.list` in the clone, atomically.
 pub fn write_run_list(clone: &Path, text: &str) -> Result<(), String> {
-    let path = clone.join(RUN_LIST);
-    let made = path.parent().map(std::fs::create_dir_all).unwrap_or(Ok(()));
-    made.map_err(|e| e.to_string()).and_then(|_| crate::ai_tools::atomic_write(&path, text)).map_err(|e| {
+    write_list_file(&clone.join(RUN_LIST), text).map_err(|e| {
         crate::applog::warn(format!("pw-repo: the run list could not be written: {e}"));
         RUN_LIST_NOT_WRITTEN.to_string()
     })
+}
+
+/// Writes a run list at `path`, atomically, its folder made first. The error
+/// is for the log.
+pub(crate) fn write_list_file(path: &Path, text: &str) -> Result<(), String> {
+    let made = path.parent().map(std::fs::create_dir_all).unwrap_or(Ok(()));
+    made.map_err(|e| e.to_string()).and_then(|_| crate::ai_tools::atomic_write(path, text))
 }

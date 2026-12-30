@@ -76,7 +76,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
   const qc = useQueryClient();
   const tests = useQuery({
     queryKey: [TESTS_KEY, clone],
-    queryFn: () => unwrapStr(commands.pwList(clone, false)),
+    queryFn: () => unwrapStr(commands.pwList(clone, null, false)),
     // A failed listing is a repo command that failed: running it again
     // unasked would only take the run slot again. The list's Refresh is the retry.
     retry: false,
@@ -296,7 +296,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     begin();
     clearOutput();
     try {
-      qc.setQueryData([TESTS_KEY, clone], await unwrapStr(commands.pwList(clone, true)));
+      qc.setQueryData([TESTS_KEY, clone], await unwrapStr(commands.pwList(clone, null, true)));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -311,11 +311,13 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
       // What was listed before the run, so its end opens only its own report.
       const before = reports.data ?? (await fetchReports());
       live.current.reportsBefore = new Set(before.map((r) => r.run_id));
-      const r = await unwrapStr(commands.pwRun(clone, picked, action, as, confirm));
+      const r = await unwrapStr(commands.pwRun(clone, null, picked, action, as, confirm));
       if (r.kind === "ConfirmDebug") {
         setAsk({ action, count: r.count, mode: as });
         return;
       }
+      // The new repo's own question; this screen runs the current repo only.
+      if (r.kind === "ConfirmRun") return;
       setWarnings(r.warnings);
       setOutput((o) => [`$ ${r.command}`, r.summary, ...o]);
       const ended = live.current.ended;
@@ -334,7 +336,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
   const showPreview = async (action: RunAction) => {
     begin();
     try {
-      const p = await unwrapStr(commands.pwPreview(clone, picked, action, mode));
+      const p = await unwrapStr(commands.pwPreview(clone, null, picked, action, mode));
       setPreview(p);
       setWarnings(p.warnings);
     } catch (e) {

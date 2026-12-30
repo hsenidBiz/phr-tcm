@@ -134,7 +134,7 @@ function RunnerTree({ branches, ticked, onTick }: Props) {
                   <span className="min-w-0 flex-1 truncate text-sm text-text" title={t.title}>
                     {t.title}
                   </span>
-                  {t.ado_id !== null && <span className="shrink-0 font-mono text-xs text-faint">{`ADO ${t.ado_id}`}</span>}
+                  {t.ado_ids.length > 0 && <span className="shrink-0 font-mono text-xs text-faint">{`ADO ${t.ado_ids.join(", ")}`}</span>}
                   <span className="flex w-16 shrink-0 items-center justify-end gap-1.5">
                     {r && (
                       <>

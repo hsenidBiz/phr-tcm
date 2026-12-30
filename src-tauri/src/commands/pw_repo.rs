@@ -5,9 +5,12 @@
 //!
 //! The commands here are the current repo's (PHR-PLAYWRIGHT-AUTOMATION):
 //! each takes its folder through `chosen_current`, which refuses the new
-//! repo's.
+//! repo's. Listing, running and the reports take either (`chosen`), and hand
+//! the new repo's to `pw_new_repo`.
 
+use super::pw_new_repo;
 use crate::pw_repo::kind::{self, RepoKind};
+use crate::pw_repo::new_repo::reports;
 use crate::pw_repo::process::{self, Launch, RepoRun, RunEvent};
 use crate::pw_repo::runner::{self, BrowserMode, PwReport, RunAction, RunPreview, RunStart, TestTree};
 use crate::pw_export::export::{self, ExportResult};
@@ -194,24 +197,30 @@ pub fn pw_repo_running() -> Result<Option<PwRunning>, String> {
 
 /// The clone's tests as a tree, from `npx playwright test --list`. The
 /// session's listing is reused unless `refresh`; ADO ids and last results
-/// are read again either way.
+/// are read again either way. `env` is the new repo's environment, and `None`
+/// for the current repo (so too in `pw_run` and `pw_preview`).
 #[tauri::command]
 #[specta::specta]
-pub async fn pw_list(app: tauri::AppHandle, clone: String, refresh: bool) -> Result<TestTree, String> {
+pub async fn pw_list(app: tauri::AppHandle, clone: String, env: Option<String>, refresh: bool) -> Result<TestTree, String> {
     let _t = crate::pw_repo::timed("pw_list");
     let show = emitter(app);
-    blocking(clone, true, move |clone, start| runner::list(clone, refresh, &show, start)).await
+    match chosen(&clone)? {
+        (_, RepoKind::Current) => blocking(clone, true, move |clone, start| runner::list(clone, refresh, &show, start)).await,
+        (path, RepoKind::New) => pw_new_repo::list(path, env, refresh, show).await,
+    }
 }
 
 /// Runs the picked tests, every test, or last time's failures, the way
 /// `npm run qa` does: the run list, the dry count, then the run. A count that
 /// disagrees refuses with both numbers. A debug run of more than one test
-/// answers `ConfirmDebug` until `confirm` is true.
+/// answers `ConfirmDebug` until `confirm` is true. The new repo answers
+/// `ConfirmRun` instead (`new_repo::running::run`).
 #[tauri::command]
 #[specta::specta]
 pub async fn pw_run(
     app: tauri::AppHandle,
     clone: String,
+    env: Option<String>,
     picked: Vec<String>,
     action: RunAction,
     mode: BrowserMode,
@@ -219,7 +228,12 @@ pub async fn pw_run(
 ) -> Result<RunStart, String> {
     let _t = crate::pw_repo::timed("pw_run");
     let show = emitter(app);
-    blocking(clone, false, move |clone, start| runner::run(clone, &picked, action, mode, confirm, &show, start)).await
+    match chosen(&clone)? {
+        (_, RepoKind::Current) => {
+            blocking(clone, false, move |clone, start| runner::run(clone, &picked, action, mode, confirm, &show, start)).await
+        }
+        (path, RepoKind::New) => pw_new_repo::run(path, env, picked, action, mode, confirm, show).await,
+    }
 }
 
 /// The run list and the command a run would use, without running it.
@@ -228,23 +242,35 @@ pub async fn pw_run(
 pub async fn pw_preview(
     app: tauri::AppHandle,
     clone: String,
+    env: Option<String>,
     picked: Vec<String>,
     action: RunAction,
     mode: BrowserMode,
 ) -> Result<RunPreview, String> {
     let _t = crate::pw_repo::timed("pw_preview");
     let show = emitter(app);
-    blocking(clone, false, move |clone, start| runner::preview(clone, &picked, action, mode, &show, start)).await
+    match chosen(&clone)? {
+        (_, RepoKind::Current) => {
+            blocking(clone, false, move |clone, start| runner::preview(clone, &picked, action, mode, &show, start)).await
+        }
+        (path, RepoKind::New) => pw_new_repo::preview(path, env, picked, action, mode, show).await,
+    }
 }
 
-/// The clone's archived reports, newest first.
+/// The clone's archived reports, newest first: the clone's own for the
+/// current repo, the ones the app keeps for the new one.
 #[tauri::command]
 #[specta::specta]
 pub async fn pw_reports(clone: String) -> Result<Vec<PwReport>, String> {
     let _t = crate::pw_repo::timed("pw_reports");
-    let clone = chosen_current(&clone)?;
+    let (clone, kind) = chosen(&clone)?;
     // The first read parses every report: on a blocking thread.
-    tauri::async_runtime::spawn_blocking(move || runner::reports(&clone)).await.map_err(|e| {
+    tauri::async_runtime::spawn_blocking(move || match kind {
+        RepoKind::Current => runner::reports(&clone),
+        RepoKind::New => reports::list(&clone),
+    })
+    .await
+    .map_err(|e| {
         crate::applog::warn(format!("pw-repo: the reports could not be read: {e}"));
         runner::REPORTS_NOT_READ.to_string()
     })
@@ -255,7 +281,11 @@ pub async fn pw_reports(clone: String) -> Result<Vec<PwReport>, String> {
 #[specta::specta]
 pub fn pw_open_report(clone: String, run_id: String) -> Result<(), String> {
     let _t = crate::pw_repo::timed("pw_open_report");
-    let index = runner::report_index(&chosen_current(&clone)?, &run_id)?;
+    let (clone, kind) = chosen(&clone)?;
+    let index = match kind {
+        RepoKind::Current => runner::report_index(&clone, &run_id)?,
+        RepoKind::New => reports::report_index(&clone, &run_id)?,
+    };
     tauri_plugin_opener::open_path(&index, None::<&str>).map_err(|e| {
         crate::applog::warn(format!("pw-repo: a report could not be opened: {e}"));
         runner::REPORT_NOT_OPENED.to_string()

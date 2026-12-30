@@ -174,7 +174,7 @@ export default function Playwright({ org, project }: { org: string; project: str
     if (now && (now.data !== undefined || now.error !== null || now.fetchStatus === "fetching")) return;
     void qc.prefetchQuery({
       queryKey: [TESTS_KEY, clone],
-      queryFn: () => unwrapStr(commands.pwList(clone, false)),
+      queryFn: () => unwrapStr(commands.pwList(clone, null, false)),
       retry: false,
       staleTime: Infinity,
     });

@@ -29,16 +29,21 @@ pub(super) fn last_results(clone: &Path) -> (Option<String>, HashMap<String, Las
     let mut out = HashMap::new();
     for (spec, _, project) in json.as_ref().map(owned).unwrap_or_default() {
         let status = spec.tests.iter().find(|(p, _)| *p == project).map(|(_, s)| s.as_str());
-        let result = match status {
-            Some("expected") => LastResult::Passed,
-            Some("unexpected") => LastResult::Failed,
-            Some("flaky") => LastResult::Flaky,
-            Some("skipped") => LastResult::Skipped,
-            _ => continue,
-        };
+        let Some(result) = status.and_then(result_of) else { continue };
         out.insert(test_id(&spec.file, &spec.title_path), result);
     }
     (Some(newest), out)
+}
+
+/// A report's status of one test, as the tree shows it.
+pub(crate) fn result_of(status: &str) -> Option<LastResult> {
+    match status {
+        "expected" => Some(LastResult::Passed),
+        "unexpected" => Some(LastResult::Failed),
+        "flaky" => Some(LastResult::Flaky),
+        "skipped" => Some(LastResult::Skipped),
+        _ => None,
+    }
 }
 
 /// The run id of every `reports/<runId>/` under `root` with an
@@ -63,7 +68,7 @@ pub fn reports(clone: &Path) -> Vec<PwReport> {
     let root = clone.join("reports");
     report_ids(&root)
         .into_iter()
-        .map(|run_id| PwReport { stats: stats(&root.join(format!("{run_id}.json"))), run_id })
+        .map(|run_id| PwReport { stats: cached_stats(&root.join(format!("{run_id}.json")), stats_of), env: None, run_id })
         .collect()
 }
 
@@ -89,15 +94,15 @@ struct RawStats {
 }
 
 /// A count as a whole number: a fraction is cut, anything not a number is 0.
-fn count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+pub(crate) fn count<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     let v = Value::deserialize(d)?;
     Ok(v.as_f64().unwrap_or(0.0).clamp(0.0, u32::MAX as f64) as u32)
 }
 
-/// The stats of the report `file`, kept for the session by its path, size
+/// The stats `parse` reads from the report `file`, kept for the session by its path, size
 /// and modified time: a report already read is not parsed again until it
 /// changes.
-fn stats(file: &Path) -> Option<ReportStats> {
+pub(crate) fn cached_stats(file: &Path, parse: fn(&str) -> Option<ReportStats>) -> Option<ReportStats> {
     let meta = std::fs::metadata(file).ok()?;
     let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
     let key = keys::pw_report_stats(&file.to_string_lossy(), meta.len());
@@ -106,11 +111,22 @@ fn stats(file: &Path) -> Option<ReportStats> {
             return kept;
         }
     }
-    let read = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<ReportTop>(&t).ok()).and_then(|top| top.stats).map(|s| {
-        ReportStats { passed: s.expected, failed: s.unexpected, flaky: s.flaky, skipped: s.skipped, duration_ms: s.duration }
-    });
+    let read = std::fs::read_to_string(file).ok().and_then(|t| parse(&t));
     cache::session_put(&key, (at, read.clone()));
     read
+}
+
+/// The current repo's numbers: Playwright's own totals.
+fn stats_of(text: &str) -> Option<ReportStats> {
+    let s = serde_json::from_str::<ReportTop>(text).ok()?.stats?;
+    Some(ReportStats {
+        passed: s.expected,
+        failed: s.unexpected,
+        flaky: s.flaky,
+        skipped: s.skipped,
+        duration_ms: s.duration,
+        setup_failed: false,
+    })
 }
 
 /// A listed report's `index.html`. Only a plain folder name under

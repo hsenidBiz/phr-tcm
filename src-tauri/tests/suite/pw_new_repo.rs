@@ -18,6 +18,7 @@ use v2_lib::commands::pw_repo as cmd;
 use v2_lib::modules::Module;
 use v2_lib::pw_repo::kind::{self, RepoKind, NEITHER, WRONG_BRANCH};
 use v2_lib::pw_repo::new_repo::environments::{self, EnvState, RepoEnvironment};
+use v2_lib::pw_repo::new_repo::reports;
 use v2_lib::pw_repo::process::{
     self, Launch, Program, RepoRun, Resolved, RunEvent, RunId, Sink, NO_NODE_MODULES, ONLY_NPX_AND_NPM,
     OUTSIDE_THE_CLONE,
@@ -463,9 +464,11 @@ fn the_commands_only_the_current_repo_has_refuse_the_new_folder() {
     refused(cmd::pw_repo_create_folder(clone.clone(), "sl/admin/area".into()).unwrap_err());
     refused(cmd::pw_users_list(clone.clone()).unwrap_err());
     refused(cmd::pw_users_password(clone.clone(), "someone".into()).unwrap_err());
-    refused(cmd::pw_open_report(clone.clone(), "run".into()).unwrap_err());
-    refused(tauri::async_runtime::block_on(cmd::pw_reports(clone.clone())).unwrap_err());
     assert!(!new.path().join("suites").exists());
+
+    // The reports are kept for either repo, each its own way.
+    assert_eq!(tauri::async_runtime::block_on(cmd::pw_reports(clone.clone())), Ok(vec![]));
+    assert_eq!(cmd::pw_open_report(clone.clone(), "run".into()).unwrap_err(), reports::NOT_KEPT);
 
     // The new repo's own command takes the new folder and no other.
     let names: Vec<String> = pw_new_environments(clone).unwrap().into_iter().map(|e| e.name).collect();
@@ -474,16 +477,22 @@ fn the_commands_only_the_current_repo_has_refuse_the_new_folder() {
 }
 
 /// The commands that take an app handle cannot be called here, so the source
-/// is read: every one reaches the clone through `chosen_current`.
+/// is read: only listing, running and the reports take either repo, and every
+/// other one reaches the clone through `chosen_current`.
 #[test]
-fn no_repo_command_takes_either_kind_of_folder() {
+fn only_listing_running_and_reports_take_either_kind_of_folder() {
     let source = include_str!("../../src/commands/pw_repo.rs");
-    let either: Vec<&str> = source
-        .lines()
-        .filter(|l| l.contains("chosen(") && !l.trim_start().starts_with("//") && !l.contains("fn chosen("))
-        .collect();
-    assert_eq!(either.len(), 1, "only chosen_current calls chosen: {either:?}");
-    assert!(source.contains("fn chosen_current("));
+    let mut name = "";
+    let mut either = Vec::new();
+    for line in source.lines() {
+        if let Some((_, after)) = line.split_once("fn ") {
+            name = after.split(['(', '<']).next().unwrap_or_default();
+        }
+        if line.contains("chosen(") && !line.trim_start().starts_with("//") && !line.contains("fn chosen(") {
+            either.push(name);
+        }
+    }
+    assert_eq!(either, ["chosen_current", "pw_list", "pw_run", "pw_preview", "pw_reports", "pw_open_report"]);
 }
 
 // ---- Starting a command ----------------------------------------------------
