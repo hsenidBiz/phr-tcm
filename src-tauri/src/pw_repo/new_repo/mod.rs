@@ -3,7 +3,7 @@
 
 pub mod coverage;
 pub mod environments;
-mod flight;
+pub mod flight;
 pub mod listing;
 pub mod overview;
 pub mod reports;

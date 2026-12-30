@@ -141,7 +141,9 @@ fn print_with(clone: &Path, profile: Option<PathBuf>) -> String {
 pub fn list(clone: &Path, env: &str, refresh: bool, ask: Option<&Ask>, show: &Sink, launch: Starter) -> Result<TestTree, String> {
     let at = clone.to_string_lossy();
     if refresh {
-        cache::forget(&keys::pw_new_list_all(&at, env));
+        let every = keys::pw_new_list_all(&at, env);
+        flight::spoil(&every);
+        cache::forget(&every);
     }
     listed(clone, env, &keys::pw_new_list(&at, env), refresh, Keep::Always, vec![], ask, show, launch)
 }
@@ -180,14 +182,12 @@ fn listed(
     let kept = || if refresh { None } else { runner::kept_for(key, &[&print]) };
     let raw = match kept() {
         Some(v) => v,
-        None => flight::one_at_a_time(&format!("{key}\n{print}"), ask, show, kept, |show| {
+        None => flight::one_at_a_time(key, &print, refresh, ask, show, kept, |show, keeper| {
             let start = |args: &[String]| launch(args, extra.clone()).map(|l| l.for_ask(ask));
             let full = runner::parse_list_stdout(&runner::capture(&runner::list_args(&[]), show, &start)?)?;
-            Ok(if keep == Keep::OnlyWhole && !runner::load_errors(clone, &full).is_empty() {
-                Arc::new(full)
-            } else {
-                runner::keep_listing(key, print.clone(), &full)
-            })
+            let whole = keep == Keep::Always || runner::load_errors(clone, &full).is_empty();
+            let stored = whole.then(|| keeper(&|| runner::keep_listing(key, print.clone(), &full))).flatten();
+            Ok(stored.unwrap_or_else(|| Arc::new(full)))
         })?,
     };
     Ok(build(clone, env, &raw))

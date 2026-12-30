@@ -197,20 +197,45 @@ fn stopping_one_ask_leaves_the_other_alone() {
 }
 
 #[test]
-fn a_stop_for_a_finished_or_unknown_ask_does_nothing_and_leaves_nothing() {
+fn a_stop_for_a_finished_ask_leaves_nothing_held() {
     locks!();
     let fake = Fake::new(Does::Lists);
     let a = Ask::begin("done");
     fake.list_as("qa_alpha", false, Some(a)).0.join().unwrap().unwrap();
     until("the ask is forgotten", || ask::known() == 0);
     assert!(!ask::stop("done"));
-    assert!(!ask::stop("never heard of"));
-    // The same id again is a new ask.
+    // A stopped ask's id, stopped while it was held, is not remembered.
     let first = Ask::begin("again");
     assert!(ask::stop("again"));
     drop(first);
     assert!(!Ask::begin("again").stopped());
     assert_eq!(ask::known(), 0);
+}
+
+#[test]
+fn a_stop_before_the_command_arrives_starts_no_process() {
+    locks!();
+    let fake = Fake::new(Does::Lists);
+    assert!(!ask::stop("early"));
+    let a = Ask::begin("early");
+    assert!(a.stopped());
+    let (listed, rx) = fake.list_as("qa_alpha", false, Some(a));
+    assert_eq!(listed.join().unwrap(), Err(LIST_STOPPED.to_string()));
+    assert_eq!(fake.starts(), 0);
+    assert!(rx.try_iter().next().is_none() && !going());
+    // Used once.
+    assert!(!Ask::begin("early").stopped());
+}
+
+#[test]
+fn early_stops_are_bounded_the_oldest_dropped() {
+    locks!();
+    for n in 0..ask::EARLY_CAP + 5 {
+        ask::stop(&format!("crowd-{n}"));
+    }
+    assert_eq!(ask::early(), ask::EARLY_CAP);
+    assert!(!Ask::begin("crowd-0").stopped(), "the oldest went");
+    assert!(Ask::begin(&format!("crowd-{}", ask::EARLY_CAP + 4)).stopped());
 }
 
 fn long_command() -> Launch {
@@ -256,18 +281,71 @@ fn two_who_ask_at_once_start_one_listing() {
 }
 
 #[test]
-fn two_refreshes_at_once_start_one_listing_and_a_later_one_starts_another() {
+fn a_refresh_is_not_answered_by_a_listing_that_began_before_it() {
     locks!();
     let fake = Fake::new(Does::Slowly);
-    fake.list_as("qa_alpha", false, None).0.join().unwrap().unwrap();
     let (first, _r1) = fake.list_as("qa_alpha", true, None);
     until("the listing", going);
+    // A helper file is fixed here, then Refresh is pressed.
     let (second, _r2) = fake.list_as("qa_alpha", true, None);
     first.join().unwrap().unwrap();
     second.join().unwrap().unwrap();
     assert_eq!(fake.starts(), 2);
-    fake.list_as("qa_alpha", true, None).0.join().unwrap().unwrap();
-    assert_eq!(fake.starts(), 3);
+}
+
+#[test]
+fn two_refreshes_both_waiting_share_the_next_listing() {
+    locks!();
+    let fake = Fake::new(Does::Slowly);
+    let (first, _r1) = fake.list_as("qa_alpha", false, None);
+    until("the listing", going);
+    let (second, _r2) = fake.list_as("qa_alpha", true, None);
+    let (third, _r3) = fake.list_as("qa_alpha", true, None);
+    for one in [first, second, third] {
+        one.join().unwrap().unwrap();
+    }
+    assert_eq!(fake.starts(), 2);
+}
+
+#[test]
+fn a_listing_of_every_release_going_at_a_refresh_keeps_and_shares_nothing() {
+    locks!();
+    let fake = Fake::new(Does::Slowly);
+    let older = fake.every_release();
+    until("the listing", going);
+    // Refresh, while it goes: it forgets the list of every release.
+    let (refresh, _r) = fake.list_as("qa_alpha", true, None);
+    settle();
+    let newer = fake.every_release();
+    older.join().unwrap().unwrap();
+    newer.join().unwrap().unwrap();
+    refresh.join().unwrap().unwrap();
+    assert_eq!(fake.starts(), 3, "the one asked after the Refresh listed again");
+    fake.every_release().join().unwrap().unwrap();
+    assert_eq!(fake.starts(), 3, "and its list is the one kept");
+}
+
+#[test]
+fn an_older_list_of_every_release_is_not_stored_after_a_refresh() {
+    locks!();
+    let fake = Fake::new(Does::Slowly);
+    let older = fake.every_release();
+    until("the listing", going);
+    let (refresh, _r) = fake.list_as("qa_alpha", true, None);
+    older.join().unwrap().unwrap();
+    refresh.join().unwrap().unwrap();
+    assert_eq!(fake.starts(), 2);
+    fake.every_release().join().unwrap().unwrap();
+    assert_eq!(fake.starts(), 3, "nothing older was kept");
+}
+
+#[test]
+fn one_waiting_for_a_listing_waits_as_long_as_its_maker_may_take() {
+    use v2_lib::pw_repo::new_repo::flight::waited_too_long;
+    let maker = process::SLOT_WAIT + v2_lib::pw_repo::runner::LIST_TIMEOUT;
+    assert!(!waited_too_long(process::SLOT_WAIT + Duration::from_secs(1)));
+    assert!(!waited_too_long(maker));
+    assert!(waited_too_long(maker + process::OUTPUT_GRACE));
 }
 
 #[test]

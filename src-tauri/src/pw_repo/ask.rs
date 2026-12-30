@@ -4,13 +4,21 @@
 //! and stopping one touches no other.
 //!
 //! An ask is known only while something holds it: its command, or the run it
-//! started. So the list of them cannot grow, and an id seen again is a new
-//! ask that inherits nothing.
+//! started, so the list of them cannot grow.
+//!
+//! A stop can arrive before the command it is for: it is remembered for a
+//! short while (`EARLY_FOR`, at most `EARLY_CAP` of them) and that ask begins
+//! stopped. The webview's ids are random and never used twice.
 
 use super::{process, runner};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+/// How long, and how many, stops of asks not yet begun are remembered.
+pub const EARLY_FOR: Duration = Duration::from_secs(60);
+pub const EARLY_CAP: usize = 64;
 
 #[derive(Debug)]
 struct Inner {
@@ -21,14 +29,18 @@ struct Inner {
 #[derive(Debug, Clone)]
 pub struct Ask(Arc<Inner>);
 
-fn live() -> std::sync::MutexGuard<'static, BTreeMap<String, Weak<Inner>>> {
-    static LIVE: Mutex<BTreeMap<String, Weak<Inner>>> = Mutex::new(BTreeMap::new());
+/// The asks held, and the stops that arrived before theirs, oldest first.
+/// One lock: a stop either finds its ask or is there when it begins.
+type Registry = (BTreeMap<String, Weak<Inner>>, Vec<(String, Instant)>);
+
+fn live() -> std::sync::MutexGuard<'static, Registry> {
+    static LIVE: Mutex<(BTreeMap<String, Weak<Inner>>, Vec<(String, Instant)>)> = Mutex::new((BTreeMap::new(), Vec::new()));
     LIVE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        let mut live = live();
+        let live = &mut live().0;
         // Not an ask of the same id that began since.
         if live.get(&self.id).is_some_and(|w| std::ptr::eq(w.as_ptr(), self)) {
             live.remove(&self.id);
@@ -38,8 +50,14 @@ impl Drop for Inner {
 
 impl Ask {
     pub fn begin(id: &str) -> Ask {
-        let inner = Arc::new(Inner { id: id.to_string(), stopped: AtomicBool::new(false) });
-        live().insert(id.to_string(), Arc::downgrade(&inner));
+        let mut live = live();
+        let (held, early) = &mut *live;
+        early.retain(|(_, at)| at.elapsed() < EARLY_FOR);
+        let before = early.len();
+        early.retain(|(was, _)| was != id);
+        let stopped = before != early.len();
+        let inner = Arc::new(Inner { id: id.to_string(), stopped: AtomicBool::new(stopped) });
+        held.insert(id.to_string(), Arc::downgrade(&inner));
         Ask(inner)
     }
 
@@ -65,10 +83,23 @@ impl Ask {
     }
 }
 
-/// Stops the ask `id`; `false` when there is no such ask going.
+/// Stops the ask `id`. `false` when none is going: the stop is then kept for
+/// one that has not begun.
 pub fn stop(id: &str) -> bool {
-    let found = live().get(id).and_then(Weak::upgrade);
-    let Some(ask) = found.map(Ask) else { return false };
+    let found = {
+        let mut live = live();
+        let (held, early) = &mut *live;
+        let found = held.get(id).and_then(Weak::upgrade);
+        if found.is_none() {
+            early.retain(|(was, at)| was != id && at.elapsed() < EARLY_FOR);
+            early.push((id.to_string(), Instant::now()));
+            let over = early.len().saturating_sub(EARLY_CAP);
+            early.drain(..over);
+        }
+        found.map(Ask)
+    };
+    // Dropped outside the lock: an ask's drop takes it.
+    let Some(ask) = found else { return false };
     // Marked before the slot is looked at: a start reads the mark under the
     // slot's lock, so it either sees it or is seen here.
     ask.0.stopped.store(true, Ordering::SeqCst);
@@ -76,8 +107,13 @@ pub fn stop(id: &str) -> bool {
     true
 }
 
-/// How many asks are known, for the tests.
+/// How many asks are held, and how many early stops are kept, for the tests.
 #[doc(hidden)]
 pub fn known() -> usize {
-    live().len()
+    live().0.len()
+}
+
+#[doc(hidden)]
+pub fn early() -> usize {
+    live().1.len()
 }

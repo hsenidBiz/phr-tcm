@@ -202,9 +202,8 @@ pub fn pw_repo_stop(run: u32) -> Result<(), String> {
 }
 
 /// Stops the ask `ask` of the new repo wherever it is, and nothing else; a
-/// stopped ask starts nothing afterwards. `false` when no such ask is going:
-/// one sent this instant may not have arrived, so the webview asks again
-/// while it still waits for its answer.
+/// stopped ask starts nothing afterwards, one whose command has not arrived
+/// yet included (`ask`). `false` when no such ask is going.
 #[tauri::command]
 #[specta::specta]
 pub fn pw_stop_ask(ask: String) -> Result<bool, String> {
