@@ -1,0 +1,155 @@
+// Which repo command is this Runner's: the run it started, one that was
+// already going when it opened, and their output and end.
+
+import { useEffect, useRef, useState } from "react";
+import { commands, events, type PwReport } from "../../bindings";
+import { unwrapStr } from "../../lib/ipc";
+
+/** The most ends of other runs kept, for a run whose start comes back late. */
+export const ENDED_CAP = 20;
+/** After a listing or dry count ends, how often and how many times to look
+ * for the run it prepared. */
+const ADOPT_RETRY_MS = 250;
+const ADOPT_TRIES = 8;
+
+export function useRunWatch({
+  busy,
+  addLine,
+  fetchReports,
+  onEnd,
+}: {
+  /** A list, preview or start of this Runner is in flight. */
+  busy: boolean;
+  addLine: (line: string) => void;
+  fetchReports: () => Promise<PwReport[]>;
+  /** This Runner's run ended. */
+  onEnd: (code: number | null, reportsBefore: Set<string>) => void;
+}) {
+  /** The run started, until its end. */
+  const [running, setRunning] = useState<number | null>(null);
+  /** A listing or dry count going when this screen opened: not this screen's
+   * to adopt, but it is busy until that ends. */
+  const [waitingOn, setWaitingOn] = useState<number | null>(null);
+  // What the event listeners read: the latest values, not the first render's.
+  // `ended` holds the end of a run whose start has not come back yet: a run
+  // that fails at once can end before `pw_run` answers.
+  const live = useRef({
+    busy,
+    running,
+    waitingOn,
+    reportsBefore: new Set<string>(),
+    ended: new Map<number, number | null>(),
+  });
+  live.current.busy = busy;
+  live.current.running = running;
+  live.current.waitingOn = waitingOn;
+
+  /** Keep only ends newer than `run` (and at most ENDED_CAP of them). */
+  const prune = (run: number) => {
+    const ended = live.current.ended;
+    for (const id of [...ended.keys()]) if (id <= run) ended.delete(id);
+    while (ended.size > ENDED_CAP) ended.delete(ended.keys().next().value as number);
+  };
+
+  /** This run is this screen's now. */
+  const adoptRun = (run: number) => {
+    prune(run);
+    live.current.running = run;
+    setRunning(run);
+  };
+
+  /**
+   * Take on the repo command going now, if it is a test run. A listing or dry
+   * count (brief) is waited out instead, and looked at again when it ends:
+   * the run it was preparing starts right after. `tries` re-asks a moment
+   * later while nothing is going yet.
+   */
+  const adopt = useRef(async (_tries: number) => {});
+  adopt.current = async (tries) => {
+    try {
+      const now = await unwrapStr(commands.pwRepoRunning());
+      const l = live.current;
+      if (l.busy || l.running !== null) return;
+      if (!now) {
+        if (tries > 0) setTimeout(() => void adopt.current(tries - 1), ADOPT_RETRY_MS);
+        return;
+      }
+      if (!now.label.startsWith("npx playwright") || l.ended.has(now.run)) return;
+      if (now.brief) {
+        l.waitingOn = now.run;
+        setWaitingOn(now.run);
+        return;
+      }
+      l.reportsBefore = new Set((await fetchReports()).map((r) => r.run_id));
+      if (l.busy || l.running !== null || l.ended.has(now.run)) return;
+      adoptRun(now.run);
+    } catch {
+      // Nothing to adopt.
+    }
+  };
+
+  /** The run ended. */
+  const finish = useRef((_code: number | null) => {});
+  finish.current = (code) => {
+    setRunning(null);
+    live.current.running = null;
+    onEnd(code, live.current.reportsBefore);
+  };
+
+  const append = useRef(addLine);
+  append.current = addLine;
+
+  useEffect(() => {
+    const lines = events.pwOutput.listen((e) => {
+      // Once the run's id is known, only its lines. Before that (the listing
+      // and the dry count, whose ids are not exposed) only while this
+      // screen is itself starting something.
+      const { busy, running, waitingOn } = live.current;
+      const ours = running !== null ? e.payload.run === running : e.payload.run === waitingOn || busy;
+      if (!ours) return;
+      append.current(e.payload.line);
+    });
+    let gone = false;
+    const done = events.pwDone.listen((e) => {
+      const { run, code } = e.payload;
+      if (run === live.current.running) finish.current(code);
+      else if (run === live.current.waitingOn) {
+        // The listing or dry count ended: the run it prepared, if any, is
+        // about to start. Look again, for a moment.
+        live.current.waitingOn = null;
+        setWaitingOn(null);
+        if (!gone) void adopt.current(ADOPT_TRIES);
+      } else {
+        live.current.ended.set(run, code);
+        prune(live.current.running ?? 0);
+      }
+    });
+    // A run started before this screen was (the tab was left and come back
+    // to) is still this Runner's: Stop works, the actions wait, and its
+    // output and end arrive here.
+    void adopt.current(0);
+    return () => {
+      gone = true;
+      for (const un of [lines, done]) un.then((f) => f()).catch(() => {});
+    };
+    // Mount only: `live` and `finish` carry the current values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** The run `pw_run` answered with: this Runner's, or already over. */
+  const started = (run: number) => {
+    const ended = live.current.ended;
+    if (ended.has(run)) {
+      const code = ended.get(run) ?? null;
+      prune(run);
+      finish.current(code);
+    } else adoptRun(run);
+  };
+
+  /** What was listed before a run, so its end opens only its own report. */
+  const setReportsBefore = (ids: Set<string>) => {
+    live.current.reportsBefore = ids;
+  };
+
+  return { running, waitingOn, started, setReportsBefore };
+}

@@ -10,66 +10,37 @@
 // The ticks are remembered per clone (lib/cache, `cacheKeys.pwTicks`).
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { commands, events, type BrowserMode, type RunAction, type RunPreview } from "../../bindings";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { commands, type BrowserMode, type RunAction, type RunPreview } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
 import {
   IconCancel,
   IconClear,
   IconConfirm,
-  IconOpenInBrowser,
   IconRefresh,
   IconReview,
   IconRun,
   IconSetDefault,
-  IconStop,
 } from "../../lib/actionIcons";
 import { CACHE, cacheKeys, cacheRead, cacheWrite } from "../../lib/cache";
 import { unwrapStr } from "../../lib/ipc";
 import { Card, Hint } from "./parts";
+import OutputPanel, { useRunOutput } from "./OutputPanel";
+import Reports from "./Reports";
 import RunnerTree, { buildBranches } from "./RunnerTree";
+import { useRunWatch } from "./useRunWatch";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The query keys of the clone's tests and reports; the folder is part of each. */
 export const TESTS_KEY = "pw-tests";
 export const REPORTS_KEY = "pw-reports";
-/** The most output lines the panel keeps; older ones fall off the top. */
-export const OUTPUT_CAP = 5000;
-/** The most ends of other runs kept, for a run whose start comes back late. */
-export const ENDED_CAP = 20;
-/** After a listing or dry count ends, how often and how many times to look
- * for the run it prepared. */
-const ADOPT_RETRY_MS = 250;
-const ADOPT_TRIES = 8;
-
-/** Runs `f` at the next frame (a timer where there are no frames); the
- * answer cancels it. */
-function nextFrame(f: () => void): () => void {
-  if (typeof requestAnimationFrame === "function") {
-    const id = requestAnimationFrame(f);
-    return () => cancelAnimationFrame(id);
-  }
-  const id = setTimeout(f, 16);
-  return () => clearTimeout(id);
-}
-
-/** `lines` with only the newest OUTPUT_CAP kept. */
-const capped = (lines: string[]) => (lines.length > OUTPUT_CAP ? lines.slice(lines.length - OUTPUT_CAP) : lines);
-
 /** The debug question: the run it is about, in the mode it was asked in. */
 type Ask = { action: RunAction; count: number; mode: BrowserMode };
 
 function readTicks(clone: string): Set<string> {
   return new Set(cacheRead<string[]>(cacheKeys.pwTicks(clone), CACHE.picks.ttlMs) ?? []);
-}
-
-function stats(s: { passed: number; failed: number; flaky: number; skipped: number } | null) {
-  if (!s) return "";
-  return [`${s.passed} passed`, `${s.failed} failed`, s.flaky ? `${s.flaky} flaky` : "", s.skipped ? `${s.skipped} skipped` : ""]
-    .filter(Boolean)
-    .join(", ");
 }
 
 export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (busy: boolean) => void }) {
@@ -97,111 +68,15 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
   const [mode, setMode] = useState<BrowserMode>("Hidden");
   /** A list, preview or start in flight. */
   const [busy, setBusy] = useState(false);
-  /** The run started, until its end. */
-  const [running, setRunning] = useState<number | null>(null);
-  /** A listing or dry count going when this screen opened: not this screen's
-   * to adopt, but it is busy until that ends. */
-  const [waitingOn, setWaitingOn] = useState<number | null>(null);
-  const [output, setOutput] = useState<string[]>([]);
-  /** Lines come in bursts: they wait here and reach the panel once per
-   * frame, so a busy run is one render a frame, not one a line. */
-  const pending = useRef<string[]>([]);
-  const cancelFlush = useRef<(() => void) | null>(null);
-  const addLine = (line: string) => {
-    pending.current = capped([...pending.current, line]);
-    cancelFlush.current ??= nextFrame(() => {
-      cancelFlush.current = null;
-      const lines = pending.current;
-      pending.current = [];
-      setOutput((o) => capped([...o, ...lines]));
-    });
-  };
-  /** Empties the panel, and drops any line still waiting for its frame. */
-  const clearOutput = () => {
-    cancelFlush.current?.();
-    cancelFlush.current = null;
-    pending.current = [];
-    setOutput([]);
-  };
+  const { output, setOutput, addLine, clearOutput } = useRunOutput();
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [warnings, setWarnings] = useState<string[]>([]);
   const [preview, setPreview] = useState<RunPreview | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  /** The output panel, and whether it follows new lines (it does until the
-   * person scrolls up from the bottom). */
-  const logRef = useRef<HTMLPreElement>(null);
-  const follow = useRef(true);
-  useEffect(() => {
-    const el = logRef.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [output]);
-
-  // What the event listeners read: the latest values, not the first render's.
-  // `ended` holds the end of a run whose start has not come back yet: a run
-  // that fails at once can end before `pw_run` answers.
-  const live = useRef({
-    busy,
-    running,
-    waitingOn,
-    reportsBefore: new Set<string>(),
-    ended: new Map<number, number | null>(),
-  });
-  live.current.busy = busy;
-  live.current.running = running;
-  live.current.waitingOn = waitingOn;
-
-  /** Keep only ends newer than `run` (and at most ENDED_CAP of them). */
-  const prune = (run: number) => {
-    const ended = live.current.ended;
-    for (const id of [...ended.keys()]) if (id <= run) ended.delete(id);
-    while (ended.size > ENDED_CAP) ended.delete(ended.keys().next().value as number);
-  };
-
-  /** This run is this screen's now. */
-  const adoptRun = (run: number) => {
-    prune(run);
-    live.current.running = run;
-    setRunning(run);
-  };
-
-  /**
-   * Take on the repo command going now, if it is a test run. A listing or dry
-   * count (brief) is waited out instead, and looked at again when it ends:
-   * the run it was preparing starts right after. `tries` re-asks a moment
-   * later while nothing is going yet.
-   */
-  const adopt = useRef(async (_tries: number) => {});
-  adopt.current = async (tries) => {
-    try {
-      const now = await unwrapStr(commands.pwRepoRunning());
-      const l = live.current;
-      if (l.busy || l.running !== null) return;
-      if (!now) {
-        if (tries > 0) setTimeout(() => void adopt.current(tries - 1), ADOPT_RETRY_MS);
-        return;
-      }
-      if (!now.label.startsWith("npx playwright") || l.ended.has(now.run)) return;
-      if (now.brief) {
-        l.waitingOn = now.run;
-        setWaitingOn(now.run);
-        return;
-      }
-      l.reportsBefore = new Set((await fetchReports()).map((r) => r.run_id));
-      if (l.busy || l.running !== null || l.ended.has(now.run)) return;
-      adoptRun(now.run);
-    } catch {
-      // Nothing to adopt.
-    }
-  };
-
   /** The run ended: say how, show the results, and open its report. */
-  const finish = useRef((_code: number | null) => {});
-  finish.current = (code) => {
-    setRunning(null);
-    live.current.running = null;
+  const finish = (code: number | null, before: Set<string>) => {
     setNote(code === null ? "The run was stopped." : code === 0 ? "The run passed." : `The run ended with failures (exit ${code}).`);
-    const before = live.current.reportsBefore;
     void (async () => {
       void qc.invalidateQueries({ queryKey: [TESTS_KEY, clone] });
       try {
@@ -214,6 +89,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
       }
     })();
   };
+  const { running, waitingOn, started, setReportsBefore } = useRunWatch({ busy, addLine, fetchReports, onEnd: finish });
 
   // Stable, so the tree (memo) renders again only when the ticks or the
   // tests change, never for a line of output.
@@ -244,45 +120,6 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
   }, [onBusy, active]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
 
-  useEffect(() => {
-    const output = events.pwOutput.listen((e) => {
-      // Once the run's id is known, only its lines. Before that (the listing
-      // and the dry count, whose ids are not exposed) only while this
-      // screen is itself starting something.
-      const { busy, running, waitingOn } = live.current;
-      const ours = running !== null ? e.payload.run === running : e.payload.run === waitingOn || busy;
-      if (!ours) return;
-      addLine(e.payload.line);
-    });
-    let gone = false;
-    const done = events.pwDone.listen((e) => {
-      const { run, code } = e.payload;
-      if (run === live.current.running) finish.current(code);
-      else if (run === live.current.waitingOn) {
-        // The listing or dry count ended: the run it prepared, if any, is
-        // about to start. Look again, for a moment.
-        live.current.waitingOn = null;
-        setWaitingOn(null);
-        if (!gone) void adopt.current(ADOPT_TRIES);
-      } else {
-        live.current.ended.set(run, code);
-        prune(live.current.running ?? 0);
-      }
-    });
-    // A run started before this screen was (the tab was left and come back
-    // to) is still this Runner's: Stop works, the actions wait, and its
-    // output and end arrive here.
-    void adopt.current(0);
-    return () => {
-      gone = true;
-      cancelFlush.current?.();
-      cancelFlush.current = null;
-      for (const un of [output, done]) un.then((f) => f()).catch(() => {});
-    };
-    // Mount only: `live` and `finish` carry the current values.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const begin = () => {
     setBusy(true);
     setError("");
@@ -310,7 +147,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
     try {
       // What was listed before the run, so its end opens only its own report.
       const before = reports.data ?? (await fetchReports());
-      live.current.reportsBefore = new Set(before.map((r) => r.run_id));
+      setReportsBefore(new Set(before.map((r) => r.run_id)));
       const r = await unwrapStr(commands.pwRun(clone, null, picked, action, as, confirm));
       if (r.kind === "ConfirmDebug") {
         setAsk({ action, count: r.count, mode: as });
@@ -320,12 +157,7 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
       if (r.kind === "ConfirmRun") return;
       setWarnings(r.warnings);
       setOutput((o) => [`$ ${r.command}`, r.summary, ...o]);
-      const ended = live.current.ended;
-      if (ended.has(r.run)) {
-        const code = ended.get(r.run) ?? null;
-        prune(r.run);
-        finish.current(code);
-      } else adoptRun(r.run);
+      started(r.run);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -498,58 +330,9 @@ export default function Runner({ clone, onBusy }: { clone: string; onBusy?: (bus
             </Card>
           )}
 
-          <Card
-            title="Output"
-            className="min-[1400px]:flex min-[1400px]:min-h-0 min-[1400px]:flex-1 min-[1400px]:flex-col"
-            bodyClassName="min-[1400px]:flex min-[1400px]:min-h-0 min-[1400px]:flex-1 min-[1400px]:flex-col"
-            actions={
-              <>
-                {status && <span className={`text-xs ${statusTone}`}>{status}</span>}
-                <Button size="sm" variant="outline" disabled={!active} onClick={() => void stop()}>
-                  <IconStop aria-hidden />
-                  Stop
-                </Button>
-              </>
-            }
-          >
-            <pre
-              ref={logRef}
-              role="log"
-              aria-label="Run output"
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-              }}
-              className="h-72 overflow-auto bg-bg p-3 font-mono text-xs leading-relaxed text-text min-[1400px]:h-auto min-[1400px]:min-h-40 min-[1400px]:flex-1"
-            >
-              {output.length > 0 ? (
-                output.join("\n")
-              ) : (
-                <span className="text-faint">{active ? "Starting…" : "No run yet. Output appears here as a run goes."}</span>
-              )}
-            </pre>
-          </Card>
+          <OutputPanel output={output} status={status} statusTone={statusTone} active={active} onStop={() => void stop()} />
 
-          <Card title="Reports" aria-label="Reports" className="shrink-0" bodyClassName="max-h-64 overflow-auto">
-            {reports.isError && <p className="p-3 text-xs text-danger">{reports.error.message}</p>}
-            {reports.data && reports.data.length === 0 && <Hint className="p-3">No report yet. Run something first.</Hint>}
-            <ul className="divide-y divide-border">
-              {(reports.data ?? []).map((r) => (
-                <li key={r.run_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
-                  <span className="font-mono text-xs text-text">{r.run_id.replace("T", " ").replace(/-(\d\d)-(\d\d)$/, ":$1:$2")}</span>
-                  <span
-                    className={`min-w-0 flex-1 text-xs ${r.stats?.failed ? "text-danger" : r.stats ? "text-success" : "text-muted"}`}
-                  >
-                    {stats(r.stats)}
-                  </span>
-                  <Button size="sm" variant="ghost" aria-label={`Open the report of ${r.run_id}`} onClick={() => void open(r.run_id)}>
-                    <IconOpenInBrowser aria-hidden />
-                    Open
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </Card>
+          <Reports error={reports.isError ? reports.error.message : ""} reports={reports.data} onOpen={(id) => void open(id)} />
         </div>
       </div>
     </section>
