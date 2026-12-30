@@ -183,44 +183,52 @@ fn setup_failed(folder: &Path, id: &str) -> bool {
     runner::cached_stats(&json_file(folder, id), stats_of).is_some_and(|s| s.setup_failed)
 }
 
-/// Run `id`'s result for each test `chromium` ran, keyed by test id.
-fn results_in(folder: &Path, id: &str) -> HashMap<String, LastResult> {
-    let json = std::fs::read_to_string(json_file(folder, id)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    json.as_ref()
-        .map(runner::specs_of)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|s| s.file.starts_with(SPECS))
-        .filter_map(|s| {
-            let status = s.tests.iter().find(|(p, _)| p == PROJECT).map(|(_, s)| s.as_str())?;
-            Some((runner::test_id(&s.file, &s.title_path), runner::result_of(status)?))
-        })
-        .collect()
+/// Run `id`'s result for each test `chromium` ran, keyed by test id; `None`
+/// when its JSON is missing or cut off, which says nothing about any test.
+fn results_in(folder: &Path, id: &str) -> Option<HashMap<String, LastResult>> {
+    let text = std::fs::read_to_string(json_file(folder, id)).ok()?;
+    let json = serde_json::from_str::<Value>(&text).ok()?;
+    json.get("suites")?.as_array()?;
+    Some(
+        runner::specs_of(&json)
+            .into_iter()
+            .filter(|s| s.file.starts_with(SPECS))
+            .filter_map(|s| {
+                let status = s.tests.iter().find(|(p, _)| p == PROJECT).map(|(_, s)| s.as_str())?;
+                Some((runner::test_id(&s.file, &s.title_path), runner::result_of(status)?))
+            })
+            .collect(),
+    )
 }
 
-/// The newest report of environment `env` in which tests ran (a failed
-/// sign-in's says nothing about them): its run id and results.
+/// The newest report of environment `env` that reads and in which tests ran
+/// (a failed sign-in's says nothing about them): its run id and results.
 pub(super) fn last_results(clone: &Path, env: &str) -> (Option<String>, HashMap<String, LastResult>) {
     let none = (None, HashMap::new());
     let Ok(folder) = folder(clone) else { return none };
-    let found = runs_of(&folder, env).find(|id| !setup_failed(&folder, id));
-    let Some(id) = found else { return none };
-    let results = results_in(&folder, &id);
-    (Some(id), results)
+    let found = runs_of(&folder, env)
+        .filter(|id| !setup_failed(&folder, id))
+        .find_map(|id| results_in(&folder, &id).map(|results| (id, results)));
+    match found {
+        Some((id, results)) => (Some(id), results),
+        None => none,
+    }
 }
 
 /// What failed in environment `env`'s newest report.
 pub(super) struct Failures {
     pub(super) setup_failed: bool,
-    /// Test ids; a flaky test passed and is not one.
-    pub(super) tests: HashSet<String>,
+    /// Test ids; a flaky test passed and is not one. `None` when the report
+    /// cannot be read.
+    pub(super) tests: Option<HashSet<String>>,
 }
 
 /// `None` when the environment has no kept report.
 pub(super) fn last_failures(clone: &Path, env: &str) -> Option<Failures> {
     let folder = folder(clone).ok()?;
     let id = runs_of(&folder, env).next()?;
-    let tests = results_in(&folder, &id).into_iter().filter(|(_, r)| *r == LastResult::Failed).map(|(t, _)| t).collect();
+    let tests = results_in(&folder, &id)
+        .map(|results| results.into_iter().filter(|(_, r)| *r == LastResult::Failed).map(|(t, _)| t).collect());
     Some(Failures { setup_failed: setup_failed(&folder, &id), tests })
 }
 

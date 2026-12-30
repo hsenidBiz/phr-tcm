@@ -435,6 +435,35 @@ fn re_run_failures_takes_this_environments_newest_report() {
     );
 }
 
+/// A newest report whose JSON is gone or cut off says nothing about what
+/// failed: a re-run says so rather than going back to an older one, and the
+/// tree's marks come from the report before it.
+#[test]
+fn a_newest_report_that_cannot_be_read_is_not_nothing_failed() {
+    locks!();
+    let (d, _home) = (repo(), home());
+    let r = d.path();
+    let folder = reports::folder(r).unwrap();
+    let failing = report_json(&[(ALPHA, "makes a widget", "chromium", "unexpected")]);
+    keep(&folder, &at(1), "qa_alpha", &failing);
+    let marks = || {
+        let l = the_listing(r);
+        (l.last_report.clone(), find(&l.tests, "makes a widget").last_result)
+    };
+    for (n, json) in [(2, None), (3, Some(&failing[..failing.len() / 2]))] {
+        keep(&folder, &at(n), "qa_alpha", json.unwrap_or("{}"));
+        if json.is_none() {
+            fs::remove_file(folder.join(format!("{}.json", at(n)))).unwrap();
+        }
+        assert_eq!(failed_plan(r, "qa_alpha").unwrap_err(), running::REPORT_UNREADABLE, "{n}");
+        assert_eq!(marks(), (Some(at(1)), Some(LastResult::Failed)), "{n}");
+    }
+    assert_eq!(
+        running::REPORT_UNREADABLE,
+        "The last run's report could not be read, so what failed is not known. Use Run picked instead."
+    );
+}
+
 #[test]
 fn failures_that_can_no_longer_run_are_left_out_and_counted() {
     locks!();

@@ -39,6 +39,8 @@ pub const NO_TESTS_HERE: &str = "No tests found. The repo lists no test that can
 pub const NOT_RUNNABLE_PICKED: &str = "A ticked test changes a setting for the whole environment or signs in by itself, so it cannot be run on its own. Clear its tick, then run again.";
 pub const SETUP_FAILED_LAST: &str =
     "What failed last time was sign-in or another setup step, not a test. Use Run picked instead.";
+pub const REPORT_UNREADABLE: &str =
+    "The last run's report could not be read, so what failed is not known. Use Run picked instead.";
 pub const RUN_LIST_NOT_WRITTEN: &str = "The run list could not be written, so nothing was run. Settings → Logs has the details.";
 pub const NOT_A_RUN: &str = "That is not a run of the repo.";
 
@@ -89,7 +91,7 @@ fn args(target: Target, list: bool, mode: BrowserMode) -> Result<Vec<String>, St
     Ok(args)
 }
 
-/// Works out a run of `action` over `listing`, with the run list at
+/// Works out a run of `action` over `tree`, with the run list at
 /// `list_path`.
 pub fn plan(
     clone: &Path,
@@ -114,15 +116,16 @@ pub fn plan(
             if last.setup_failed {
                 return Err(SETUP_FAILED_LAST.to_string());
             }
-            if last.tests.is_empty() {
+            let failed = last.tests.ok_or_else(|| REPORT_UNREADABLE.to_string())?;
+            if failed.is_empty() {
                 return Err(NOTHING_FAILED.to_string());
             }
-            let can: HashSet<String> = runnable.iter().filter(|t| last.tests.contains(&t.id)).map(|t| t.id.clone()).collect();
+            let can: HashSet<String> = runnable.iter().filter(|t| failed.contains(&t.id)).map(|t| t.id.clone()).collect();
             if can.is_empty() {
                 return Err(NONE_CAN_RUN_AGAIN.to_string());
             }
-            if can.len() < last.tests.len() {
-                warnings.push(left_out(last.tests.len() - can.len()));
+            if can.len() < failed.len() {
+                warnings.push(left_out(failed.len() - can.len()));
             }
             can
         }
