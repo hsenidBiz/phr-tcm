@@ -7,7 +7,8 @@
  * run streams canned output, a change answers with canned CLI lines.
  * The new repo is sample data too: four environments (one not set up, one
  * shared, one whose sign-in fails), tests that cannot be run alone, a
- * confirm, and a clean-up command after Stop.
+ * confirm, a clean-up command after Stop, an overview, and coverage in every
+ * state.
  *
  * Every name, address and password is made up.
  */
@@ -16,10 +17,16 @@ import {
   type AccountChange,
   type AccountRefs,
   type AppSettings,
+  type CaseStatus,
+  type CaseTest,
+  type Coverage,
+  type CoverageCase,
   type ExportMap,
   type ExportResult,
   type HandoffCard,
+  type InEnvironment,
   type ListedTest,
+  type NewRepoOverview,
   type Preview,
   type PreviewCase,
   type PwReport,
@@ -426,6 +433,80 @@ function newRunOf(env: string, picked: string[], action: RunAction, confirm: boo
   });
 }
 
+// The new repo's coverage: every state the view has a word for.
+
+const NEW_OVERVIEW: NewRepoOverview = {
+  modules: [
+    { path: ["sl", "admin", "attendance"], specs: 5 },
+    { path: ["sl", "admin", "lockout"], specs: 1 },
+    { path: ["sl", "admin", "shift-patterns"], specs: 3 },
+    { path: ["sl", "self", "holiday-calendar"], specs: 1 },
+  ],
+  specs: 10,
+  environments: ENVIRONMENTS.length,
+  health: [],
+};
+
+/** A recorded test: its title, and where it is in an environment. */
+type DemoTest = [title: string, here: InEnvironment];
+type DemoCase = {
+  id: number;
+  title: string;
+  module: string;
+  status?: CaseStatus;
+  blocked?: string;
+  tests?: DemoTest[];
+  /** Where the case is by its number; its first test's place otherwise. */
+  here?: InEnvironment;
+  outOfDate?: boolean;
+};
+
+const DEMO_CASES: DemoCase[] = [
+  { id: 6101, title: "Add a shift pattern", module: "shift-patterns", tests: [["adds a shift pattern", "Yes"]] },
+  { id: 6102, title: "Add a pattern for two weeks", module: "shift-patterns", tests: [["adds a shift pattern", "Yes"], ["adds a two week pattern", "OtherRelease"]] },
+  { id: 6103, title: "Refuse a pattern with no days", module: "shift-patterns", status: "ChangedSince", tests: [["refuses a pattern with no days", "Yes"]] },
+  { id: 6104, title: "Change the working week for everyone", module: "shift-patterns", tests: [["changes the working week for everyone", "SettingsTest"]] },
+  { id: 6105, title: "Copy a pattern from last year", module: "shift-patterns", tests: [["copies a pattern", "OtherRelease"]] },
+  { id: 6106, title: "Print a pattern", module: "shift-patterns", tests: [["prints a pattern", "Missing"]], outOfDate: true },
+  { id: 6107, title: "Rename a pattern", module: "shift-patterns", tests: [["renames a pattern", "Missing"], ["renames a shift pattern", "Yes"]], here: "Yes", outOfDate: true },
+  { id: 6201, title: "Lock the account after three tries", module: "lockout", tests: [["locks the account after three tries", "SettingsTest"]] },
+  { id: 6301, title: "Show this month's holidays", module: "holiday-calendar", status: "NotAutomated" },
+  { id: 6302, title: "Export holidays to a calendar", module: "holiday-calendar", status: "NotAutomated", blocked: "Needs a mailbox the tests cannot read" },
+  // Enough cases in one module to need Show all.
+  ...Array.from({ length: 64 }, (_, i): DemoCase => ({
+    id: 6400 + i,
+    title: `Mark attendance, day ${i + 1}`,
+    module: "attendance",
+    status: i % 4 === 3 ? "NotAutomated" : "Automated",
+    tests: i % 4 === 3 ? [] : [[`marks attendance on day ${i + 1}`, "Yes"]],
+  })),
+];
+
+function demoCoverage(env: string | null): Coverage {
+  const testsOf = (spec: string, tests: DemoTest[]): CaseTest[] =>
+    tests.map(([title, here]) => ({ file: `specs/sl/admin/${spec}/${spec}.spec.ts`, title, here: env ? here : null }));
+  const caseOf = (c: DemoCase): CoverageCase => ({
+    id: c.id,
+    title: c.title,
+    module: ["sl", c.module === "holiday-calendar" ? "self" : "admin", c.module],
+    status: c.status ?? "Automated",
+    blocked_reason: c.blocked ?? "",
+    tests: testsOf(c.module, c.tests ?? []),
+    here: env ? (c.here ?? c.tests?.[0]?.[1] ?? "Missing") : null,
+    out_of_date: env ? (c.outOfDate ?? false) : false,
+  });
+  const stray = (id: number, title: string): CoverageCase => ({
+    ...caseOf({ id, title, module: "attendance", tests: [[title, "Yes"]] }),
+    module: [],
+  });
+  return {
+    cases: DEMO_CASES.map(caseOf),
+    unrecorded: [stray(6901, "keeps a late mark after a reload"), stray(6902, "shows the weekly total")],
+    listed: env !== null,
+    skipped: 2,
+  };
+}
+
 /** The Playwright tab's commands, answered from the sample clone. `real`
  * is the live getAppSettings, which keeps every other setting as it is. */
 export function playwrightPatches(real: { getAppSettings: () => Promise<AppSettings> }) {
@@ -461,6 +542,10 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
       return ok(await settings());
     },
     pwNewEnvironments: (_clone: string) => ok(ENVIRONMENTS),
+    pwNewOverview: (_clone: string) => ok(demoEnv ? NEW_OVERVIEW : { ...NEW_OVERVIEW, health: ["NoEnvironment" as const] }),
+    // The environment's answer takes a moment, as a listing does.
+    pwNewCoverage: (_clone: string, env: string | null, _refresh: boolean) =>
+      env === null ? ok(demoCoverage(null)) : new Promise<{ status: "ok"; data: Coverage }>((r) => setTimeout(() => r({ status: "ok", data: demoCoverage(env) }), 1500)),
     pwCleanupCommand: (runId: string, env: string) => ok(`node scripts/setup/cleanup.mjs remove --run ${runId} --apply --env ${env}`),
     pwRepoStructure: (_clone: string) => ok(STRUCTURE),
     // The sample clone's specs, counted from the sample tree.
