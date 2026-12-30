@@ -184,7 +184,7 @@ const chooseEnv = async (label: string) => {
   await openEnvs();
   fireEvent.click(screen.getByRole("option", { name: label }));
 };
-const newRun = (env: string): PwRunning => ({ run: 70, label: "npx playwright test", brief: false, kind: "New", repo_run: { run_id: RUN_ID, env } });
+const newRun = (env: string): PwRunning => ({ run: 70, label: "npx playwright test", brief: false, kind: "New", env, repo_run: { run_id: RUN_ID, env } });
 
 /** Ticks the first test of qa_blue and starts it past the confirm. */
 async function startRun() {
@@ -465,7 +465,7 @@ test("another environment's run is not taken on", async () => {
 });
 
 for (const [shown, running, mine] of [
-  ["New", { run: 70, label: "npx playwright test", brief: false, kind: "Current", repo_run: null } as PwRunning, "flies a kite"],
+  ["New", { run: 70, label: "npx playwright test", brief: false, kind: "Current", env: null, repo_run: null } as PwRunning, "flies a kite"],
   ["Current", newRun("qa_blue"), "Tests"],
 ] as const) {
   test(`the ${shown.toLowerCase()} repo's Runner does not take on the other repo's run`, async () => {
@@ -481,8 +481,8 @@ for (const [shown, running, mine] of [
   });
 }
 
-test("a listing going when the Runner opens shows none of its output, and locks no switch", async () => {
-  const t = mount({ env: "qa_blue", running: { run: 60, label: "npx playwright test", brief: true, kind: "New", repo_run: null } });
+test("another environment's listing shows none of its output, and locks no switch", async () => {
+  const t = mount({ env: "qa_blue", running: { run: 60, label: "npx playwright test", brief: true, kind: "New", env: "qa_green", repo_run: null } });
   await screen.findByText("flies a kite");
   await waitFor(() => expect(button("Run all")).toBeDisabled());
   await act(async () => void (await emit("pw-output", { run: 60, line: "other listing" })));
@@ -492,6 +492,49 @@ test("a listing going when the Runner opens shows none of its output, and locks 
   t.setRunning(newRun("qa_green"));
   await done(60, 0);
   expect(await screen.findByText(GREEN_GOING)).toBeInTheDocument();
+});
+
+const listing = (env: string, run = 60): PwRunning => ({ run, label: "npx playwright test", brief: true, kind: "New", env, repo_run: null });
+const line = (run: number, text: string) => act(async () => void (await emit("pw-output", { run, line: text })));
+const outputLog = () => screen.getByRole("log", { name: "Run output" });
+const LIST_FAILED = "Playwright could not list the tests (exit 1). The output panel shows what it said.";
+
+test("the output of this environment's first listing reaches the panel, also when it fails", async () => {
+  let fail: (e: unknown) => void = () => {};
+  const t = mount({ env: "qa_blue", list: () => new Promise((_, r) => (fail = r)) });
+  await screen.findByText("Listing the tests…");
+  await waitFor(() => expect(t.of("pw_list").length).toBeGreaterThan(0));
+  // The listing's process starts after the screen has looked for one.
+  t.setRunning(listing("qa_blue"));
+  await line(60, "Error: the config cannot load");
+  await waitFor(() => expect(outputLog()).toHaveTextContent("Error: the config cannot load"));
+  await line(60, "at the second line");
+  await act(async () => fail(LIST_FAILED));
+  expect(await screen.findByText(LIST_FAILED)).toBeInTheDocument();
+  await waitFor(() => expect(outputLog()).toHaveTextContent("at the second line"));
+});
+
+test("another environment's command is not shown while this one's list is waited for", async () => {
+  const t = mount({ env: "qa_blue", list: () => new Promise(() => {}) });
+  await screen.findByText("Listing the tests…");
+  await waitFor(() => expect(t.of("pw_list").length).toBeGreaterThan(0));
+  t.setRunning(listing("qa_green"));
+  await line(60, "green output");
+  await new Promise((r) => setTimeout(r, 400));
+  expect(outputLog()).not.toHaveTextContent("green output");
+});
+
+test("this environment's listing found on return is this screen's own", async () => {
+  const t = mount({ env: "qa_blue" });
+  await screen.findByText("flies a kite");
+  t.leave();
+  t.setRunning(listing("qa_blue"));
+  t.comeBack();
+  await waitFor(() => expect(button("Stop")).toBeEnabled());
+  await line(60, "listing this environment");
+  await waitFor(() => expect(outputLog()).toHaveTextContent("listing this environment"));
+  expect(screen.queryByText("Tests are being listed elsewhere.")).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Environment" })).toBeDisabled());
 });
 
 // ---- Stopped runs ------------------------------------------------------------
@@ -622,7 +665,7 @@ for (const [shown, kind, said] of [
   ["New", "New", "Tests are being listed elsewhere."],
 ] as const) {
   test(`a listing elsewhere is named (${kind})`, async () => {
-    mount({ env: "qa_blue", shown, running: { run: 60, label: "npx playwright test", brief: true, kind, repo_run: null } });
+    mount({ env: "qa_blue", shown, running: { run: 60, label: "npx playwright test", brief: true, kind, env: kind === "New" ? "qa_green" : null, repo_run: null } });
     expect(await screen.findByText(said)).toHaveAttribute("role", "status");
   });
 }

@@ -31,7 +31,7 @@ pub const MAP_MISSING: &str = "The repo has no coverage-map.json, so coverage is
 pub const MAP_UNREADABLE: &str = "The repo's coverage-map.json could not be read, so coverage is not shown. Check the file, or pull again.";
 pub const MAP_NEWER: &str = "The repo's coverage-map.json is in a format this version of the app does not read. Update TCM.";
 pub const MAP_TOO_LARGE: &str = "The repo's coverage-map.json is too large to read, so coverage is not shown.";
-pub const NOT_LOADED: &str = "Playwright could not load the repo's tests, so which of them run here is not known. The Runner shows why.";
+pub const NOT_LOADED: &str = "Playwright could not load the repo's tests, so which of them run here is not known. Refresh to try again.";
 
 /// What the record says of a case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]

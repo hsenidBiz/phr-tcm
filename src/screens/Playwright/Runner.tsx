@@ -168,6 +168,7 @@ export default function Runner({
     kind,
     env,
     busy,
+    listing: isNew && ready && tests.isFetching,
     addLine,
     fetchReports,
     onEnd: finish,
@@ -204,8 +205,8 @@ export default function Runner({
   const picked = [...ticked].filter((id) => known.has(id));
   const going = busy || running !== null || waiting !== null;
   const active = going || foreign !== null || locked || !ready;
-  /** What Stop may end: this Runner's, or a listing that may be its own. */
-  const stoppable = busy || running !== null || (waiting !== null && waiting.mine !== "no");
+  /** What Stop may end: this Runner's. */
+  const stoppable = busy || running !== null || waiting?.mine === "yes";
   // The screen around says so while a command of this Runner is going. Not
   // for another's: the person has to be able to switch to it.
   const own = busy || running !== null || waiting?.mine === "yes";

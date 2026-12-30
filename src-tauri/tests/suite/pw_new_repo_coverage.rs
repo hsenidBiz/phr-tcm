@@ -355,6 +355,7 @@ fn tests_that_do_not_load_are_a_failure_not_an_empty_answer() {
     let broken = json!({"suites": [], "errors": [{"message": "two tests have one title"}]});
     fs::write(fake.dir.path().join("here.json"), broken.to_string()).unwrap();
     assert_eq!(fake.read().unwrap_err(), coverage::NOT_LOADED);
+    assert!(coverage::NOT_LOADED.ends_with("is not known. Refresh to try again."));
     // Tests beside the errors change nothing: what is missing is not known.
     let mut some = listing_json(&[tagged(HERE, "a", &["tc-12"], CHROMIUM)]);
     some["errors"] = json!([{"message": "a file does not compile"}]);
