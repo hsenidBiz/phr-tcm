@@ -5,6 +5,8 @@
 //! `structure` reads what is in the clone and whether it can be used. It
 //! only reads: nothing there writes in the clone or starts a process.
 //!
+//! `ask` is one press of the webview, so it can be stopped wherever it is.
+//!
 //! `process` runs a repo command (`npx playwright …` or `npm run users …`)
 //! in a Windows job of its own, one at a time, streaming its output.
 //!
@@ -19,6 +21,9 @@
 //!
 //! `sync` keeps the export record and says, for each case, whether the
 //! clone's copy of its script is current.
+//!
+//! `kind` tells the two repos apart; what only the new repo
+//! (PHR-QADEV-AUTOMATION) has is in `new_repo`.
 //!
 //! `handoff` builds the prompt that finishes exported cases in the repo
 //! (`/gen-test` steps 4, 5, 6 and 7); the app only copies it.
@@ -35,9 +40,12 @@
 //! Offered while the Playwright module is on (`modules::on`): with it off
 //! every command of the tab, and Export to Playwright, is refused.
 
+pub mod ask;
 pub mod handoff;
+pub mod kind;
 pub mod layout;
 pub mod new_folder;
+pub mod new_repo;
 pub mod presence;
 pub mod process;
 pub mod projects;

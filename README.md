@@ -245,6 +245,10 @@ the board's test count.
   a count check before a run, live output and past reports), management of
   the repo's test accounts, and Export and Sync, which turn Auto Test scripts
   into the repo's specs and update only the ones that changed.
+- It also opens the team's new Playwright repo beside the current one: pick
+  an environment, then run that repo's tests, read the reports the app keeps,
+  and see under Coverage which test cases have an automated test. Export,
+  Sync and Accounts work with the current repo only.
 - The app runs only the repo's own commands inside the clone. It never
   commits, pulls or pushes.
 

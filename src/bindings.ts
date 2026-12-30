@@ -1907,6 +1907,35 @@ export const commands = {
 	/**  The folder of the Playwright automation clone scripts export into. */
 	setPlaywrightClone: (path: string) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_clone", { path })),
 	/**
+	 *  Saves a picked folder as the repo it is, and shows that repo. Nothing is
+	 *  saved for a folder that is neither.
+	 */
+	choosePlaywrightFolder: (path: string) => typedError<AppSettings, string>(__TAURI_INVOKE("choose_playwright_folder", { path })),
+	/**  Which repo the Playwright tab shows. */
+	setPlaywrightShown: (kind: RepoKind) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_shown", { kind })),
+	/**
+	 *  The environment the new repo's commands run in; empty for none. Refused
+	 *  unless a command could run in it.
+	 */
+	setPlaywrightNewEnv: (env: string) => typedError<AppSettings, string>(__TAURI_INVOKE("set_playwright_new_env", { env })),
+	/**  The environments of the new repo at `clone`, which must be the saved one. */
+	pwNewEnvironments: (clone: string) => typedError<RepoEnvironment[], string>(__TAURI_INVOKE("pw_new_environments", { clone })),
+	/**  The new repo's specs by module, its environments and its health line. */
+	pwNewOverview: (clone: string) => typedError<NewRepoOverview, string>(__TAURI_INVOKE("pw_new_overview", { clone })),
+	/**
+	 *  Which test cases have a test. Without an environment the repo's record
+	 *  alone, with nothing started; with one, what that environment would run
+	 *  too, its listing's output to the panel like any other. `refresh` makes
+	 *  the environment's listings again.
+	 */
+	pwNewCoverage: (clone: string, env: string | null, refresh: boolean, ask: string | null) => typedError<Coverage, string>(__TAURI_INVOKE("pw_new_coverage", { clone, env, refresh, ask })),
+	/**
+	 *  The command that removes what a stopped run left behind, for the person to
+	 *  copy. Refused for anything but a run id and an environment's name: both
+	 *  come back from the webview and go into a command line.
+	 */
+	pwCleanupCommand: (runId: string, env: string) => typedError<string, string>(__TAURI_INVOKE("pw_cleanup_command", { runId, env })),
+	/**
 	 *  Called when the Auto Test screen opens: the generated agent files catch up
 	 *  with the repo's rules, then the status. Never an error. The files are read
 	 *  and written off the main thread.
@@ -1971,28 +2000,53 @@ export const commands = {
 	pwRepoRenameFolder: (clone: string, from: string, to: string, confirmed: boolean) => typedError<RenameDone, string>(__TAURI_INVOKE("pw_repo_rename_folder", { clone, from, to, confirmed })),
 	/**  End run `run` and every process it started. A run already over is fine. */
 	pwRepoStop: (run: number) => typedError<null, string>(__TAURI_INVOKE("pw_repo_stop", { run })),
+	/**
+	 *  Stops the ask `ask` of the new repo wherever it is, and nothing else; a
+	 *  stopped ask starts nothing afterwards, one whose command has not arrived
+	 *  yet included (`ask`). `false` when no such ask is going.
+	 */
+	pwStopAsk: (ask: string) => typedError<boolean, string>(__TAURI_INVOKE("pw_stop_ask", { ask })),
 	/**  The repo command going now, if any. */
 	pwRepoRunning: () => typedError<{
 	run: number,
 	label: string,
 	brief: boolean,
+	/**  Which repo started it. */
+	kind: RepoKind,
+	/**
+	 *  The environment of any new-repo command (a listing, a dry count, a
+	 *  run); `None` for the current repo's.
+	 */
+	env: string | null,
+	/**  The new repo's run this is, for a window that opens while it goes. */
+	repo_run: RepoRun | null,
+	/**
+	 *  The id the webview gave the press or query this is for; `None` for the
+	 *  current repo's.
+	 */
+	ask: string | null,
 } | null, string>(__TAURI_INVOKE("pw_repo_running")),
 	/**
 	 *  The clone's tests as a tree, from `npx playwright test --list`. The
 	 *  session's listing is reused unless `refresh`; ADO ids and last results
-	 *  are read again either way.
+	 *  are read again either way. `env` is the new repo's environment, and `None`
+	 *  for the current repo (so too in `pw_run` and `pw_preview`).
 	 */
-	pwList: (clone: string, refresh: boolean) => typedError<TestTree, string>(__TAURI_INVOKE("pw_list", { clone, refresh })),
+	pwList: (clone: string, env: string | null, refresh: boolean, ask: string | null) => typedError<TestTree, string>(__TAURI_INVOKE("pw_list", { clone, env, refresh, ask })),
 	/**
 	 *  Runs the picked tests, every test, or last time's failures, the way
 	 *  `npm run qa` does: the run list, the dry count, then the run. A count that
 	 *  disagrees refuses with both numbers. A debug run of more than one test
-	 *  answers `ConfirmDebug` until `confirm` is true.
+	 *  answers `ConfirmDebug` until `confirm` is true. The new repo answers
+	 *  `ConfirmRun` instead (`new_repo::running::run`).
 	 */
-	pwRun: (clone: string, picked: string[], action: RunAction, mode: BrowserMode, confirm: boolean) => typedError<RunStart, string>(__TAURI_INVOKE("pw_run", { clone, picked, action, mode, confirm })),
+	pwRun: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode, confirm: boolean, ask: string | null) => typedError<RunStart, string>(__TAURI_INVOKE("pw_run", { clone, env, picked, action, mode, confirm, ask })),
 	/**  The run list and the command a run would use, without running it. */
-	pwPreview: (clone: string, picked: string[], action: RunAction, mode: BrowserMode) => typedError<RunPreview, string>(__TAURI_INVOKE("pw_preview", { clone, picked, action, mode })),
-	/**  The clone's archived reports, newest first. */
+	pwPreview: (clone: string, env: string | null, picked: string[], action: RunAction, mode: BrowserMode, ask: string | null) => typedError<RunPreview, string>(__TAURI_INVOKE("pw_preview", { clone, env, picked, action, mode, ask })),
+	/**
+	 *  The clone's archived reports, newest first: the clone's own for the
+	 *  current repo, the ones the app keeps for the new one.
+	 */
 	pwReports: (clone: string) => typedError<PwReport[], string>(__TAURI_INVOKE("pw_reports", { clone })),
 	/**  Opens one archived report's `index.html` in the default browser. */
 	pwOpenReport: (clone: string, runId: string) => typedError<null, string>(__TAURI_INVOKE("pw_open_report", { clone, runId })),
@@ -3486,6 +3540,15 @@ export type AppSettings = {
 	 */
 	playwright_clone?: string,
 	/**
+	 *  Folder of the PHR-QADEV-AUTOMATION clone, the new repo. Used by the
+	 *  Playwright tab's new-repo screens only.
+	 */
+	playwright_new_clone?: string,
+	/**  The new repo's environment commands run in; empty until one is chosen. */
+	playwright_new_env?: string,
+	/**  Which of the two repos the Playwright tab shows. */
+	playwright_shown?: RepoKind,
+	/**
 	 *  Auto Test pauses briefly on each element before it clicks, fills or
 	 *  drags (the outline is drawn either way), in a watched run and in the supervised
 	 *  browser, which covers the recording sign-in replays and the AI
@@ -4856,6 +4919,19 @@ export type CaseScript_Serialize = {
 	cleanup?: CleanupKind[],
 };
 
+/**  What the record says of a case. */
+export type CaseStatus = "Automated" | "NotAutomated" | 
+/**  Automated, and the case changed after its tests were recorded. */
+"ChangedSince";
+
+export type CaseTest = {
+	/**  As `ListedTest::file` names it. */
+	file: string,
+	title: string,
+	/**  Where this test is; `None` without an environment. */
+	here: InEnvironment | null,
+};
+
 export type CellMatch = "exact" | "contains";
 
 /**
@@ -5154,6 +5230,32 @@ export type CopySource = {
 	removed: boolean,
 	/**  Whole days a removed folder is still kept; `None` for an environment. */
 	days_left: number | null,
+};
+
+export type Coverage = {
+	/**  The record's cases, by number. */
+	cases: CoverageCase[],
+	/**  Cases that have a test and are not among `cases`, by number. */
+	unrecorded: CoverageCase[],
+	/**  Whether an environment's list was asked. */
+	listed: boolean,
+	/**  The record's entries that could not be read. */
+	skipped: number,
+};
+
+export type CoverageCase = {
+	id: number,
+	title: string,
+	/**  The folders of its `moduleFile`; empty for an unrecorded case. */
+	module: string[],
+	status: CaseStatus,
+	/**  Why it has no test, when the record says; else empty. */
+	blocked_reason: string,
+	tests: CaseTest[],
+	/**  Where the case is, by its number: `None` without an environment. */
+	here: InEnvironment | null,
+	/**  The record and the repo's lists disagree. */
+	out_of_date: boolean,
 };
 
 export type CreatedItem = {
@@ -5695,6 +5797,15 @@ export type EnvListView = {
 	environments: EnvView[],
 };
 
+/**  Whether an environment can be used, and if not why. */
+export type EnvState = "Ready" | 
+/**  No settings file: not set up on this machine. */
+"NoFile" | 
+/**  More than one settings file, which the repo refuses. */
+"TwoFiles" | 
+/**  `profile.json` is missing or cannot be read. */
+"BadProfile";
+
 /**
  *  What a switch answers: the list as Rust now has it, and what was done to
  *  each AI tool's own "always allow" to make it match the new environment
@@ -6176,7 +6287,9 @@ export type HealthIssue =
 /**  No `node` on PATH. */
 "NoNode" | 
 /**  No `qa-options.json` at the clone's root: the runner uses its defaults. */
-"NoQaOptions";
+"NoQaOptions" | 
+/**  The new repo, with no environment chosen that a command can run in. */
+"NoEnvironment";
 
 export type Here = { state: "confirmed"; last_failure: HereFailure | null } | { state: "unconfirmed" } | { state: "failed"; failure: HereFailure };
 
@@ -6285,6 +6398,20 @@ export type ImportScriptsPlan = {
 	 */
 	unreadable: number,
 };
+
+/**  Where a case's test is, for the chosen environment. */
+export type InEnvironment = 
+/**  It runs there. */
+"Yes" | 
+/**  Only the list of every release has it. */
+"OtherRelease" | 
+/**  Listed, but only as part of every other test. */
+"SettingsTest" | 
+/**
+ *  In no list asked. For a Not automated case it means "not in this
+ *  environment's list", not "in no release".
+ */
+"Missing";
 
 /**
  *  One downloaded rich-text image: the (entity-unescaped) src URL and the
@@ -6440,7 +6567,10 @@ export type ListedTest = {
 	line: number,
 	/**  The project that runs it. */
 	project: string,
-	ado_id: number | null,
+	/**  The test cases it covers: at most one in the current repo. */
+	ado_ids: number[],
+	/**  Why it cannot be run from here; `None` when it can. */
+	not_runnable: NotRunnable | null,
 	last_result: LastResult | null,
 };
 
@@ -6929,6 +7059,12 @@ export type ModuleRecordResult = {
 	failure: string,
 };
 
+export type ModuleSpecs = {
+	/**  `<app>/<side>/<module>`; fewer for a spec kept higher up. */
+	path: string[],
+	specs: number,
+};
+
 export type ModuleTryResult = {
 	ok: boolean,
 	detail: string,
@@ -7007,6 +7143,15 @@ export type NewFolder = {
 	files: string[],
 };
 
+export type NewRepoOverview = {
+	/**  Sorted by path. */
+	modules: ModuleSpecs[],
+	/**  Every spec file under `tests/specs/`. */
+	specs: number,
+	environments: number,
+	health: HealthIssue[],
+};
+
 /**
  *  Everything the New Work Item screen collects. Empty optional fields
  *  are skipped; `parent_id` nests the item under its PBI/Feature via a
@@ -7029,6 +7174,13 @@ export type NotAdded = {
 	login: string,
 	reason: string,
 };
+
+/**  A test of the new repo that only runs with every other test. */
+export type NotRunnable = 
+/**  It changes a setting for the whole environment. */
+"SettingsTest" | 
+/**  It signs in by itself. */
+"SignInTest";
 
 /**  A tag this app issued that nothing has cleaned up yet. */
 export type OpenTagView = {
@@ -8070,12 +8222,23 @@ export type PwExportEnv = {
 export type PwOutput = {
 	run: number,
 	line: string,
+	/**
+	 *  The ask and environment of the new repo's command; `None` for the
+	 *  current repo's.
+	 */
+	ask: string | null,
+	env: string | null,
 };
 
-/**  One `reports/<runId>/` folder holding an `index.html`. */
+/**
+ *  One archived run: a `<runId>/` folder holding an `index.html`, under the
+ *  clone's `reports/`, or in the app's own folder for the new repo.
+ */
 export type PwReport = {
-	/**  The folder's name: the run's local start time. */
+	/**  The folder's name: the run's start time (the new repo's in UTC). */
 	run_id: string,
+	/**  The environment it ran in (the new repo). */
+	env: string | null,
 	/**  From the sibling `<runId>.json`, when it reads. */
 	stats: ReportStats | null,
 };
@@ -8096,6 +8259,20 @@ export type PwRunning = {
 	run: number,
 	label: string,
 	brief: boolean,
+	/**  Which repo started it. */
+	kind: RepoKind,
+	/**
+	 *  The environment of any new-repo command (a listing, a dry count, a
+	 *  run); `None` for the current repo's.
+	 */
+	env: string | null,
+	/**  The new repo's run this is, for a window that opens while it goes. */
+	repo_run: RepoRun | null,
+	/**
+	 *  The id the webview gave the press or query this is for; `None` for the
+	 *  current repo's.
+	 */
+	ask: string | null,
 };
 
 /**  What reading a feature's questions page found. */
@@ -8777,6 +8954,15 @@ export type RepoAccount = {
 	supervisor: string,
 };
 
+export type RepoEnvironment = {
+	name: string,
+	state: EnvState,
+	/**  The application version of its profile; empty when it names none. */
+	version: string,
+	/**  Its data is shared with other people. */
+	shared: boolean,
+};
+
 /**  One feature folder under `suites/`. */
 export type RepoFeature = {
 	/**  The folders from `suites/` down to it. */
@@ -8791,6 +8977,9 @@ export type RepoFeature = {
 	case_ids: number[],
 };
 
+/**  PHR-PLAYWRIGHT-AUTOMATION (`Current`) or PHR-QADEV-AUTOMATION (`New`). */
+export type RepoKind = "Current" | "New";
+
 export type RepoRef = {
 	id: string,
 	name: string,
@@ -8799,6 +8988,15 @@ export type RepoRef = {
 	 *  project asked when a per-project answer names none.
 	 */
 	project: string,
+};
+
+/**
+ *  The new repo's run: the id its reports and clean-up go by, and the
+ *  environment it is in.
+ */
+export type RepoRun = {
+	run_id: string,
+	env: string,
 };
 
 /**  The clone as the Playwright tab shows it. */
@@ -8856,6 +9054,8 @@ export type ReportStats = {
 	flaky: number,
 	skipped: number,
 	duration_ms: number,
+	/**  Sign-in or another setup step failed, so no test ran (the new repo). */
+	setup_failed: boolean,
 };
 
 /**
@@ -8979,7 +9179,7 @@ export type RunAction =
 "Picked" | 
 /**  Every test in the tree. */
 "All" | 
-/**  What failed last time (`--last-failed`). */
+/**  What failed last time. */
 "Failed";
 
 export type RunAttachment = {
@@ -9090,12 +9290,14 @@ export type RunOutcome = {
 
 /**  What a run would do, without doing it. */
 export type RunPreview = {
-	/**  The run list's text; none for a re-run of failures. */
+	/**  The run list's text; none for the current repo's re-run of failures. */
 	run_list: string | null,
 	command: string,
 	/**  How many tests it runs. */
 	expected: number,
 	warnings: string[],
+	/**  The new repo, when it runs more than was picked. */
+	widened: Widened | null,
 };
 
 /**
@@ -9145,9 +9347,15 @@ export type RunStart =
 /**  The run is going: its output comes as `PwOutput`, its end as `PwDone`. */
 { kind: "Started"; run: number; command: string; 
 /**  `N selected · N matched`, or how many failures re-run. */
-summary: string; warnings: string[] } | 
+summary: string; warnings: string[]; 
+/**  The new repo's run this is. */
+repo_run: RepoRun | null } | 
 /**  Debug pauses at every test: `count` tests need `confirm`. */
-{ kind: "ConfirmDebug"; count: number };
+{ kind: "ConfirmDebug"; count: number } | 
+/**  The new repo, before a run that needs a yes: `confirm` starts it. */
+{ kind: "ConfirmRun"; env: string; count: number; 
+/**  Other people use the environment's data. */
+shared: boolean; debug: boolean; widened: Widened | null };
 
 /**
  *  A live run's identity plus every point's result row, so the runner can
@@ -11213,6 +11421,17 @@ export type WhenVisible_Serialize = {
 	selector: Target_Serialize,
 	within_ms: number,
 	then: Action_Serialize[],
+};
+
+/**
+ *  A run that takes more than was picked: a title with a delimiter in it
+ *  cannot be named in a run list, so its whole file runs.
+ */
+export type Widened = {
+	/**  How many tests were picked, or had failed. */
+	picked: number,
+	/**  Why, to follow "because". */
+	reason: string,
 };
 
 /**

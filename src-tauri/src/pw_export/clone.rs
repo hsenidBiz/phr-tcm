@@ -31,8 +31,13 @@ fn read_object(root: &Path, rel: &str) -> Result<Map<String, Value>, String> {
     }
 }
 
+/// Whether `path` holds the files `open` needs. Opens none of them.
+pub fn is_clone(path: &Path) -> bool {
+    ["playwright.config.ts", INDEX, NAVIGATION, USERS].iter().all(|f| path.join(f).is_file())
+}
+
 pub fn open(path: &Path) -> Result<ClonedRepo, String> {
-    if ["playwright.config.ts", INDEX, NAVIGATION, USERS].iter().any(|f| !path.join(f).is_file()) {
+    if !is_clone(path) {
         return Err(NOT_A_CLONE.to_string());
     }
     // Values are dropped immediately: only the keys leave this block.

@@ -186,7 +186,7 @@ test("a walk that failed is red: Specs could not be read, with the sentence", as
 test("with no clone set there is no pill and no look at the specs", async () => {
   const f = fake(walk(4, "a"), "");
   mount();
-  await screen.findByText("Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION repo.");
+  await screen.findByText("Choose your clone of the team's PHR-PLAYWRIGHT-AUTOMATION or PHR-QADEV-AUTOMATION repo.");
   await tick();
   expect(screen.queryByRole("status", { name: /^Playwright pipeline:/ })).not.toBeInTheDocument();
   expect(f.n("pw_repo_specs_status")).toBe(0);

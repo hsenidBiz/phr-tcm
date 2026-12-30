@@ -45,14 +45,15 @@ function listed(title: string, over: Partial<ListedTest> = {}): ListedTest {
     title_path,
     line: 5,
     project: "SL",
-    ado_id: null,
+    ado_ids: [],
+    not_runnable: null,
     last_result: null,
     ...over,
   };
 }
 
-const CREATE = listed("User can create a new rating method", { ado_id: 135152, last_result: "Passed" });
-const DELETE = listed("User can delete a rating method", { ado_id: 135179, last_result: "Failed", line: 7 });
+const CREATE = listed("User can create a new rating method", { ado_ids: [135152], last_result: "Passed" });
+const DELETE = listed("User can delete a rating method", { ado_ids: [135179], last_result: "Failed", line: 7 });
 const SHELL = listed("the app shell loads", {
   path: ["sl", "self", "smoke", "framework-smoke"],
   spec: "framework-smoke",
@@ -69,9 +70,10 @@ const TREE: TestTree = { tests: [SHARED, CREATE, DELETE, SHELL], projects: ["SL"
 
 const OLD: PwReport = {
   run_id: "2026-10-12T16-00-00",
-  stats: { passed: 3, failed: 1, flaky: 0, skipped: 0, duration_ms: 9000 },
+  env: null,
+  stats: { passed: 3, failed: 1, flaky: 0, skipped: 0, duration_ms: 9000, setup_failed: false },
 };
-const NEW: PwReport = { run_id: "2026-10-13T09-14-00", stats: null };
+const NEW: PwReport = { run_id: "2026-10-13T09-14-00", env: null, stats: null };
 
 type Call = { cmd: string; args: Record<string, unknown> };
 
@@ -109,11 +111,11 @@ function mount(opts: Mount = {}) {
         return reports;
       }
       if (cmd === "pw_run") {
-        const r = opts.start?.(args) ?? { kind: "Started", run: 7, command: "npx playwright test --project=SL", summary: "2 selected · 2 matched", warnings: [] };
+        const r = opts.start?.(args) ?? { kind: "Started", run: 7, command: "npx playwright test --project=SL", summary: "2 selected · 2 matched", warnings: [], repo_run: null, ask: null };
         return r;
       }
       if (cmd === "pw_preview")
-        return { run_list: `# header\n[SL] > ${RM}`, command: "npx playwright test --project=SL", expected: 2, warnings: [] };
+        return { run_list: `# header\n[SL] > ${RM}`, command: "npx playwright test --project=SL", expected: 2, warnings: [], repo_run: null, ask: null };
       if (cmd === "pw_repo_running") return current;
       return null;
     },
@@ -244,7 +246,7 @@ test("a run sends the ticks and the mode, and every action waits while it runs",
   fireEvent.click(button("Run picked (2)"));
   await waitFor(() => expect(calls.some((c) => c.cmd === "pw_run")).toBe(true));
   const run = calls.find((c) => c.cmd === "pw_run")!;
-  expect(run.args).toEqual({ clone: "C:/repo", picked: [CREATE.id, DELETE.id], action: "Picked", mode: "Shown", confirm: false });
+  expect(run.args).toEqual({ clone: "C:/repo", env: null, picked: [CREATE.id, DELETE.id], action: "Picked", mode: "Shown", confirm: false, ask: null });
 
   for (const name of [/^Run picked/, "Run all", "Re-run failures", "Preview", "Refresh the test list"]) {
     await waitFor(() => expect(button(name)).toBeDisabled());
@@ -301,7 +303,7 @@ test("Stop during the listing or the count stops whatever runs", async () => {
   fireEvent.click(button("Run picked (2)"));
   await waitFor(() => expect(button("Stop")).toBeEnabled());
   // The dry count is going: its id is the slot's, not one this screen knows.
-  calls.setRunning({ run: 7, label: "npx playwright test", brief: true });
+  calls.setRunning({ run: 7, label: "npx playwright test", brief: true, kind: "Current", env: null, repo_run: null, ask: null });
   fireEvent.click(button("Stop"));
   await waitFor(() => expect(calls.find((c) => c.cmd === "pw_repo_stop")?.args).toEqual({ run: 7 }));
   expect(calls.some((c) => c.cmd === "pw_repo_running")).toBe(true);
@@ -309,7 +311,7 @@ test("Stop during the listing or the count stops whatever runs", async () => {
 });
 
 test("a run started before the tab was opened is still this Runner's", async () => {
-  const calls = mount({ running: { run: 12, label: "npx playwright test", brief: false } });
+  const calls = mount({ running: { run: 12, label: "npx playwright test", brief: false, kind: "Current", env: null, repo_run: null, ask: null } });
   await screen.findByText("User can create a new rating method");
   await waitFor(() => expect(button("Stop")).toBeEnabled());
   for (const name of [/^Run picked/, "Run all", "Re-run failures", "Preview", "Refresh the test list"]) expect(button(name)).toBeDisabled();
@@ -337,7 +339,7 @@ test("a run started before the tab was opened is still this Runner's", async () 
 });
 
 test("opened during a dry count, the Runner waits it out, then takes on the run it prepared", async () => {
-  const calls = mount({ running: { run: 20, label: "npx playwright test", brief: true } });
+  const calls = mount({ running: { run: 20, label: "npx playwright test", brief: true, kind: "Current", env: null, repo_run: null, ask: null } });
   await screen.findByText("User can create a new rating method");
   // Busy, but the dry count is not this screen's run.
   await waitFor(() => expect(button("Run all")).toBeDisabled());
@@ -345,7 +347,7 @@ test("opened during a dry count, the Runner waits it out, then takes on the run 
   expect(screen.queryByText(/The run/)).not.toBeInTheDocument();
 
   // The dry count ends and the real run starts.
-  calls.setRunning({ run: 21, label: "npx playwright test", brief: false });
+  calls.setRunning({ run: 21, label: "npx playwright test", brief: false, kind: "Current", env: null, repo_run: null, ask: null });
   calls.addReport(NEW);
   await act(async () => {
     await emit("pw-done", { run: 20, code: 0 });
@@ -373,7 +375,7 @@ test("opened during a dry count, the Runner waits it out, then takes on the run 
 });
 
 test("another kind of repo command going is not taken for a test run", async () => {
-  mount({ running: { run: 13, label: "npm run users", brief: true } });
+  mount({ running: { run: 13, label: "npm run users", brief: true, kind: "Current", env: null, repo_run: null, ask: null } });
   await screen.findByText("User can create a new rating method");
   await new Promise((r) => setTimeout(r, 20));
   expect(button("Stop")).toBeDisabled();
@@ -410,7 +412,7 @@ test("the browser mode is locked while asking, and the answer keeps it", async (
   const calls = mount({
     start: (args) =>
       args.confirm
-        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [] }
+        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [], repo_run: null, ask: null }
         : { kind: "ConfirmDebug", count: 2 },
   });
   await screen.findByText("User can create a new rating method");
@@ -441,7 +443,7 @@ test("a debug run of more than one test asks first", async () => {
   const calls = mount({
     start: (args) =>
       args.confirm
-        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [] }
+        ? { kind: "Started", run: 8, command: "npx playwright test --debug", summary: "2 selected · 2 matched", warnings: [], repo_run: null, ask: null }
         : { kind: "ConfirmDebug", count: 2 },
   });
   await screen.findByText("User can create a new rating method");
@@ -483,7 +485,7 @@ test("a run that ends before its start comes back still ends", async () => {
   mount({
     start: async () => {
       await emit("pw-done", { run: 9, code: 1 });
-      return { kind: "Started", run: 9, command: "npx playwright test", summary: "2 selected · 2 matched", warnings: [] };
+      return { kind: "Started", run: 9, command: "npx playwright test", summary: "2 selected · 2 matched", warnings: [], repo_run: null, ask: null };
     },
   });
   await screen.findByText("User can create a new rating method");

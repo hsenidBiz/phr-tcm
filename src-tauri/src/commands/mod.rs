@@ -41,6 +41,7 @@ pub mod skills;
 pub mod misc;
 pub mod modules;
 pub mod pw_export;
+pub mod pw_new_repo;
 pub mod pw_rules;
 pub mod pw_repo;
 pub mod prs;

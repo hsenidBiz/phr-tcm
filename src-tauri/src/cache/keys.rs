@@ -69,7 +69,12 @@ pub fn tags(org: &str, project: &str) -> String {
 /// (`cache::get`), and wiki pages and Playwright listings have their own
 /// eviction (Playwright listings also expire here, at `PW_LIST_MAX_AGE_MS`).
 pub const EXPIRING_KINDS: &[(&str, u64)] =
-    &[("suite:", SUITE_TTL_MS), ("suite-refused:", SUITE_REFUSED_TTL_MS), (PW_LIST_PREFIX, PW_LIST_MAX_AGE_MS)];
+    &[
+        ("suite:", SUITE_TTL_MS),
+        ("suite-refused:", SUITE_REFUSED_TTL_MS),
+        (PW_LIST_PREFIX, PW_LIST_MAX_AGE_MS),
+        (PW_NEW_LIST_PREFIX, PW_LIST_MAX_AGE_MS),
+    ];
 
 /// Session values older than this are removed on each session write. The
 /// longest session shelf life is a day (`RUN_OUTCOMES_TTL` and others).
@@ -323,7 +328,7 @@ pub const LARGE_VALUE_MIN: usize = 256 * 1024;
 /// The kinds of key that may use that file tier. Any other key stays in
 /// `cache.json` whatever its size, so `update` and every other call work on
 /// it as they always did (a value in a file is never updated in place).
-pub const LARGE_VALUE_PREFIXES: &[&str] = &[PW_LIST_PREFIX];
+pub const LARGE_VALUE_PREFIXES: &[&str] = &[PW_LIST_PREFIX, PW_NEW_LIST_PREFIX];
 
 /// A kept Playwright listing older than this is dropped (a month, as for a
 /// remembered suite). It is read through `cache::fresh`, and dropped
@@ -333,6 +338,10 @@ pub const PW_LIST_MAX_AGE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 /// Every listing key starts with this; the durable tier keeps one
 /// (`cache::evict_pw_lists`).
 pub const PW_LIST_PREFIX: &str = "pw-list:";
+
+/// Every key of the new repo's listings starts with this; the durable tier
+/// keeps one clone's, one per environment (`cache::evict_pw_lists`).
+pub const PW_NEW_LIST_PREFIX: &str = "pw-new-list:";
 
 /// How long one Playwright report's stats are kept (session tier only),
 /// checked against the report file's modified time on every read.
@@ -347,6 +356,19 @@ pub fn pw_report_stats(file: &str, size: u64) -> String {
 /// The Playwright tab's last listing of the clone at `clone`.
 pub fn pw_list(clone: &str) -> String {
     format!("{PW_LIST_PREFIX}{clone}")
+}
+
+/// The new repo's last listing of the clone at `clone` in environment `env`.
+/// The separator is in no path or environment name.
+pub fn pw_new_list(clone: &str, env: &str) -> String {
+    format!("{PW_NEW_LIST_PREFIX}{clone}\u{1f}{env}")
+}
+
+/// The same environment's listing of every release (`RELEASE=all`). The
+/// marker is in the environment's part, so eviction still sees one clone, and
+/// `:` is in no environment name.
+pub fn pw_new_list_all(clone: &str, env: &str) -> String {
+    format!("{}:all", pw_new_list(clone, env))
 }
 
 /// How long the cases an export wrote this run are remembered for Finish in

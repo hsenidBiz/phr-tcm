@@ -978,3 +978,17 @@ test("a folder typed and then cleared is not unsaved work", async () => {
   clearFolder("Folder for Definition Wizard");
   expect(unsavedWorkHeld()).toBe(false);
 });
+
+test("the new repo's folder is refused with its sentence, and the clone stays", async () => {
+  pick.mockResolvedValue("D:/work/new-repo");
+  const refusal = "That folder is the new Playwright repo. Choose it on the Playwright tab.";
+  mount({
+    set_playwright_clone: () => {
+      throw refusal;
+    },
+  });
+  await screen.findByRole("checkbox", { name: /Create a cycle/ });
+  fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+  expect(await screen.findByText(refusal)).toBeInTheDocument();
+  expect(screen.getByText("C:/repo")).toBeInTheDocument();
+});

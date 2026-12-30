@@ -143,7 +143,7 @@ fn a_grouped_spec_lists_with_its_whole_path() {
     let t = &tree.tests[0];
     assert_eq!(t.path, path_of(&["sl", "admin", "performance", "definition-wizard", "competencies"]));
     assert_eq!((t.spec.as_str(), t.project.as_str()), ("competencies", "SL"));
-    assert_eq!(t.ado_id, Some(135300));
+    assert_eq!(t.ado_ids, [135300]);
     assert_eq!(count_matches(&json.to_string()).unwrap(), 1);
 }
 
@@ -195,9 +195,9 @@ fn tests_sort_by_the_shown_names_level_by_level() {
 fn ado_ids_come_from_markers_and_from_the_index() {
     let d = clone();
     let tree = tree_of(d.path());
-    assert_eq!(find(&tree, "User can create a new rating method").ado_id, Some(135152));
-    assert_eq!(find(&tree, "User can delete a rating method").ado_id, Some(135179));
-    assert_eq!(find(&tree, "the app shell loads").ado_id, None);
+    assert_eq!(find(&tree, "User can create a new rating method").ado_ids, [135152]);
+    assert_eq!(find(&tree, "User can delete a rating method").ado_ids, [135179]);
+    assert_eq!(find(&tree, "the app shell loads").ado_ids, Vec::<i32>::new());
 
     // No marker: the raw spec index.json maps, whose test has the same title.
     fs::write(d.path().join("suites/_generated/shell.spec.ts"), "test('the app shell loads', async () => {});\n").unwrap();
@@ -211,10 +211,10 @@ fn ado_ids_come_from_markers_and_from_the_index() {
     )
     .unwrap();
     let tree = tree_of(d.path());
-    assert_eq!(find(&tree, "the app shell loads").ado_id, Some(135300));
-    assert_eq!(find(&tree, "the app shell loads again").ado_id, None);
+    assert_eq!(find(&tree, "the app shell loads").ado_ids, [135300]);
+    assert_eq!(find(&tree, "the app shell loads again").ado_ids, Vec::<i32>::new());
     // A marker wins over the index.
-    assert_eq!(find(&tree, "User can create a new rating method").ado_id, Some(135152));
+    assert_eq!(find(&tree, "User can create a new rating method").ado_ids, [135152]);
 }
 
 #[test]
@@ -641,7 +641,7 @@ fn a_matching_count_runs_and_writes_only_the_run_list() {
     let picked = rating_methods(&tree_of(d.path()));
 
     let started = runner::run(d.path(), &picked, RunAction::Picked, BrowserMode::Shown, false, &show, &|a| fake.launch(a)).unwrap();
-    let RunStart::Started { run, command, summary, warnings } = started else { panic!("{started:?}") };
+    let RunStart::Started { run, command, summary, warnings, .. } = started else { panic!("{started:?}") };
     assert_eq!(command, "npx playwright test --project=SL --test-list=.qa-cli/run.list --headed --retries=1");
     assert_eq!(summary, "2 selected · 2 matched");
     assert_eq!(warnings, ["Unknown option \"colour\" in qa-options.json, ignored."]);
@@ -712,7 +712,7 @@ fn a_debug_run_of_more_than_one_test_needs_confirm() {
 fn the_runner_writes_only_through_one_atomic_write() {
     // Source tripwire: the runner writes one file, through atomic_write,
     // and never writes qa-options.json.
-    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pw_repo/runner.rs")).unwrap().replace("\r\n", "\n");
+    let src = crate::mcp_source::folder_text("pw_repo/runner", &["rs"]);
     assert_eq!(src.matches("atomic_write(").count(), 1);
     assert!(!src.contains("fs::write("));
     assert!(!src.contains("File::create"));

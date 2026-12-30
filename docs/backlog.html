@@ -115,10 +115,17 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
-    <div class="head"><span class="title">New Playwright repo: Runner and coverage, step 1</span><span class="status todo">Approved 30 December 2026, being built</span></div>
+    <div class="head"><span class="title">New Playwright repo: Runner and coverage, step 1, for 2.5.4-beta.2</span><span class="status todo">Built, hand checks owed</span></div>
     <ul>
-      <li>The Playwright tab opens the new repo beside the current one: run its tests in a chosen environment, and see which test cases have a test.</li>
-      <li>For the hand checks: run npm install in the PHR-QADEV-AUTOMATION folder and set up at least one environment there.</li>
+      <li>The Playwright tab opens the new repo beside the current one: run its tests in a chosen environment, and see which test cases have a test. Nothing has been run against the new repo&#39;s own tests yet.</li>
+      <li>Before the hand checks: run npm install in the PHR-QADEV-AUTOMATION folder and set up at least one environment there.</li>
+      <li>Hand checks owed in the real app, new repo: list the tests; run one; stop one; a failed sign-in; re-run failures; open a report; Coverage.</li>
+      <li>Also in the new repo: quit the app during a run, open it again and see the run&#39;s clean-up command.</li>
+      <li>Then on the current repo: list the tests; run one; stop one; a failed sign-in.</li>
+      <li>Also: press Stop while a run waits behind Coverage&#39;s listing and see that no run starts; see how fast Coverage is with the full record.</li>
+      <li>Known limits: failures from a run started in a terminal are not offered; after a Stop, Re-run failures uses the run before; stopped-run notes are cleared when a different account signs in; settings tests cannot be run here; a listing still going after the window reloads cannot be stopped from the tab.</li>
+      <li>A failed test listing that was kept is not refreshed by the header&#39;s Refresh after a helper file is fixed: only the Runner&#39;s or Coverage&#39;s own Refresh lists again.</li>
+      <li>The new repo&#39;s specs status (<code>specs_status::read_new</code>) can be asked for, but no screen uses it: use it or remove it in step 2.</li>
     </ul>
   </div>
   <div class="item">
@@ -236,6 +243,25 @@
   </div>
 
   <h2>Open follow-ups from built work, yours to pick</h2>
+  <div class="item">
+    <div class="head"><span class="title">New Playwright repo: steps 2 and 3</span><span class="status todo">Later</span></div>
+    <ul>
+      <li><b>Step 2.</b> Export to Playwright and Sync for the new repo, its own design.</li>
+      <li><b>Step 3.</b> Accounts for the new repo, names only (its <code>users.json</code> holds no passwords).</li>
+      <li><b>Later, if wanted.</b> Settings and sign-in tests as picked tests.</li>
+    </ul>
+  </div>
+  <div class="item">
+    <div class="head"><span class="title">Playwright tab: the current repo and the release (found while building the new repo&#39;s step 1)</span><span class="status todo">Your call</span></div>
+    <ul>
+      <li>In the current repo, Stop acts on whatever command is going, the run list is one shared file, and an inherited <code>PLAYWRIGHT_JSON_OUTPUT_FILE</code> is not removed. All three are already handled for the new repo.</li>
+      <li>The release&#39;s rules snapshot still reads only the current repo.</li>
+      <li>No clean-up note shows if the app closes in the moment between a run starting and the tab hearing about it, or if Playwright is ended from outside (Task Manager) while the Runner is open.</li>
+      <li>In two rare timings a clean-up note can stay for a run that ended normally, until the reports are next read. Running its command then does no harm.</li>
+      <li>The note says a run was stopped even when it was cut off by the app closing; &quot;stopped or cut off&quot; would fit better.</li>
+      <li>Coverage: a failed Stop message can show under another environment after switching while that one is also being checked.</li>
+    </ul>
+  </div>
   <div class="item">
     <div class="head"><span class="title">Kept for the owner to decide (17 November 2026)</span><span class="status todo">Your call</span></div>
     <ul>

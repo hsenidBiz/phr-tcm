@@ -15,7 +15,12 @@
 //! agent files, `gen-test`, the skills and the repo's `CLAUDE.md`, as
 //! `autorun::pw_rules` reads them): which the clone holds, which it lacks,
 //! and a fingerprint of their own. Those are what the pill counts.
+//!
+//! The new repo (`read_new`) counts `tests/specs/`, fingerprints what its
+//! listing depends on, and has no pipeline files.
 
+use super::new_repo::listing;
+use super::{kind, runner};
 use crate::autorun::pw_rules::{plain_skill_name, READ_LIMIT, SKILLS_DIR, SKILL_FILE, SNAPSHOT};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -160,4 +165,24 @@ pub fn read(clone: &Path) -> Result<SpecsStatus, String> {
     lines.sort();
     let fingerprint = Sha256::digest(lines.join("\n").as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     Ok(SpecsStatus { count: lines.len() as u32, fingerprint, pipeline: pipeline_files(clone) })
+}
+
+/// The same look at the new repo: how many specs `tests/specs/` holds and a
+/// fingerprint of them, the config and the releases (no environment's
+/// profile). It has no pipeline files.
+pub fn read_new(clone: &Path) -> Result<SpecsStatus, String> {
+    if !clone.is_dir() {
+        return Err(CLONE_MISSING.to_string());
+    }
+    let specs = clone.join("tests/specs");
+    if !specs.is_dir() {
+        return Err(kind::WRONG_BRANCH.to_string());
+    }
+    let mut files = Vec::new();
+    runner::files_under(&specs, ".spec.ts", &mut files);
+    Ok(SpecsStatus {
+        count: files.len() as u32,
+        fingerprint: runner::fingerprint_hash(&listing::repo_fingerprint(clone)),
+        pipeline: PipelineFiles { found: vec![], missing: vec![], fingerprint: String::new() },
+    })
 }

@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::pw_repo::kind::RepoKind;
 use crate::browser::viewport::{PageSize, DEFAULT_PAGE};
 
 const FILE: &str = "app-settings.json";
@@ -54,6 +55,13 @@ pub struct AppSettings {
     /// Folder of the PHR-PLAYWRIGHT-AUTOMATION clone Auto Test scripts export
     /// into. Empty until the person picks one.
     pub playwright_clone: String,
+    /// Folder of the PHR-QADEV-AUTOMATION clone, the new repo. Used by the
+    /// Playwright tab's new-repo screens only.
+    pub playwright_new_clone: String,
+    /// The new repo's environment commands run in; empty until one is chosen.
+    pub playwright_new_env: String,
+    /// Which of the two repos the Playwright tab shows.
+    pub playwright_shown: RepoKind,
     /// Auto Test pauses briefly on each element before it clicks, fills or
     /// drags (the outline is drawn either way), in a watched run and in the supervised
     /// browser, which covers the recording sign-in replays and the AI
@@ -128,6 +136,9 @@ impl Default for AppSettings {
             db_auto_approve: false,
             stay_signed_in: true,
             playwright_clone: String::new(),
+            playwright_new_clone: String::new(),
+            playwright_new_env: String::new(),
+            playwright_shown: RepoKind::Current,
             autorun_highlight: true,
             autorun_failed_video: false,
             autorun_failed_video_set: false,
@@ -157,6 +168,7 @@ pub fn load(dir: &Path) -> AppSettings {
         .map(without_unusable_page_size)
         .map(without_unusable_browser_limit)
         .map(without_unusable_skill_folders)
+        .map(without_unusable_shown_repo)
         .and_then(|v| serde_json::from_value::<AppSettings>(v).ok())
         .unwrap_or_default()
 }
@@ -183,6 +195,18 @@ fn without_unusable_browser_limit(mut settings: serde_json::Value) -> serde_json
         let usable = map.get("autorun_browsers").is_none_or(|v| v.as_u64().is_some_and(|n| n <= u64::from(u8::MAX)));
         if !usable {
             map.remove("autorun_browsers");
+        }
+    }
+    settings
+}
+
+/// `settings` with `playwright_shown` dropped when it names no repo this
+/// build knows, so it reads as the default.
+fn without_unusable_shown_repo(mut settings: serde_json::Value) -> serde_json::Value {
+    if let Some(map) = settings.as_object_mut() {
+        let usable = map.get("playwright_shown").is_none_or(|v| serde_json::from_value::<RepoKind>(v.clone()).is_ok());
+        if !usable {
+            map.remove("playwright_shown");
         }
     }
     settings
