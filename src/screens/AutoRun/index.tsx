@@ -35,7 +35,10 @@ import {
   IconClearScripts,
   IconCollapseAll,
   IconExpandAll,
+  IconExport,
+  IconImport,
   IconRun,
+  IconSetOrder,
   IconUnattended,
 } from "../../lib/actionIcons";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -1039,12 +1042,14 @@ export default function AutoRun({
                       actions={[
                         {
                           label: "Import scripts",
+                          icon: IconImport,
                           description: "One JSON file can carry every case in this PBI.",
                           disabled: importScripts.isPending,
                           onSelect: () => importScripts.mutate(),
                         },
                         {
                           label: "Execution order",
+                          icon: IconSetOrder,
                           description: "The order Auto Test uses for this PBI, and where the shared state is put back.",
                           disabled: !rows.some((_, i) => hasScript(i)),
                           onSelect: () => setOrderingOpen(true),
@@ -1053,6 +1058,8 @@ export default function AutoRun({
                           ? [
                               {
                                 label: "Export to Playwright",
+                                icon: IconExport,
+                                divider: true,
                                 description: "Copy the passing scripts into your clone of the Playwright repo.",
                                 disabled: !rows.some((_, i) => hasScript(i)),
                                 // A shortcut: the dialog lives in the Playwright tab.
@@ -1067,6 +1074,7 @@ export default function AutoRun({
                           : []),
                         {
                           label: "Clear scripts",
+                          icon: IconClearScripts,
                           danger: true,
                           disabled: !rows.some((_, i) => hasScript(i)),
                           onSelect: () => setClearScriptsOpen(true),

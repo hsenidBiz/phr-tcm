@@ -1,11 +1,16 @@
-import { ChevronDown } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronDown, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../lib/cn";
+import { menuKeyDown } from "../lib/menuKeys";
 
 export type MoreAction = {
   label: string;
   onSelect: () => void;
+  /** From lib/actionIcons; it sits beside the label. */
+  icon?: LucideIcon;
+  /** A line above this item, between it and the ones before. */
+  divider?: boolean;
   /** A line under the label saying what the action does. Read as the
    * item's description, so its name stays just the label. */
   description?: string;
@@ -71,6 +76,8 @@ export default function MoreActionsMenu({
   const exitTimer = useRef<number | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
+  const closingRef = useRef(closing);
+  closingRef.current = closing;
 
   const cancelClose = () => {
     if (closeTimer.current != null) window.clearTimeout(closeTimer.current);
@@ -140,8 +147,11 @@ export default function MoreActionsMenu({
       if (trigger.current?.contains(t) || menu.current?.contains(t)) return;
       close();
     };
+    // Capture on the window, so it is heard before any dialog, drawer or
+    // row behind: Escape closes the menu and nothing else.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || closingRef.current) return;
+      e.stopPropagation();
       close();
       trigger.current?.focus();
     };
@@ -150,11 +160,11 @@ export default function MoreActionsMenu({
       close();
     };
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [open]);
@@ -227,54 +237,50 @@ export default function MoreActionsMenu({
             onMouseDown={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               e.stopPropagation();
-              const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)") ?? [])];
-              const at = items.indexOf(document.activeElement as HTMLButtonElement);
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const step = e.key === "ArrowDown" ? 1 : -1;
-                items[(at + step + items.length) % items.length]?.focus();
-              } else if (e.key === "Escape") {
-                close();
-                trigger.current?.focus();
-              }
+              menuKeyDown(e, menu.current);
             }}
           >
             {actions.map((a, i) => (
-              <button
-                key={a.label}
-                type="button"
-                role="menuitem"
-                disabled={a.disabled}
-                // The name is the label alone; the description rides along
-                // as the item's description.
-                aria-label={a.description ? a.label : undefined}
-                aria-describedby={a.description ? `${descIds}-${i}` : undefined}
-                className={cn(
-                  "block w-full rounded px-3 py-1.5 text-left text-xs font-medium text-text transition-colors focus-visible:outline-none",
-                  a.danger
-                    ? "hover:bg-danger/10 hover:text-danger focus-visible:bg-danger/10 focus-visible:text-danger"
-                    : "hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent",
-                  a.description ? "" : "whitespace-nowrap",
-                  a.disabled && "pointer-events-none opacity-50",
-                )}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (a.disabled) return;
-                  close();
-                  // The menu is about to unmount. A dialog the action opens
-                  // gives focus back to whatever had it when it opened, so
-                  // that must be the button that stays, not this item.
-                  trigger.current?.focus();
-                  a.onSelect();
-                }}
-              >
-                {a.label}
-                {a.description && (
-                  <span id={`${descIds}-${i}`} className="mt-0.5 block max-w-56 text-[11px] font-normal text-faint">
-                    {a.description}
+              <Fragment key={a.label}>
+                {a.divider && <div role="separator" className="my-1 border-t border-border" />}
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={a.disabled}
+                  // The name is the label alone; the description rides along
+                  // as the item's description.
+                  aria-label={a.description ? a.label : undefined}
+                  aria-describedby={a.description ? `${descIds}-${i}` : undefined}
+                  className={cn(
+                    "flex w-full items-start gap-2 rounded px-3 py-1.5 text-left text-xs font-medium text-text transition-colors focus-visible:outline-none",
+                    a.danger
+                      ? "hover:bg-danger/10 hover:text-danger focus-visible:bg-danger/10 focus-visible:text-danger"
+                      : "hover:bg-accent-soft hover:text-accent focus-visible:bg-accent-soft focus-visible:text-accent",
+                    a.description ? "" : "whitespace-nowrap",
+                    a.disabled && "pointer-events-none opacity-50",
+                  )}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (a.disabled) return;
+                    close();
+                    // The menu is about to unmount. A dialog the action opens
+                    // gives focus back to whatever had it when it opened, so
+                    // that must be the button that stays, not this item.
+                    trigger.current?.focus();
+                    a.onSelect();
+                  }}
+                >
+                  {a.icon && <a.icon size={14} className="mt-px shrink-0" aria-hidden />}
+                  <span className="min-w-0">
+                    {a.label}
+                    {a.description && (
+                      <span id={`${descIds}-${i}`} className="mt-0.5 block max-w-56 text-[11px] font-normal text-faint">
+                        {a.description}
+                      </span>
+                    )}
                   </span>
-                )}
-              </button>
+                </button>
+              </Fragment>
             ))}
           </div>,
           document.body,

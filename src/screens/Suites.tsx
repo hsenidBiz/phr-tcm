@@ -9,6 +9,14 @@ import { toast } from "../lib/toast";
 import { commands, events, type SuiteRef, type SuiteScanProgress, type TestCase } from "../bindings";
 import MoreActionsMenu, { type MoreAction } from "../components/MoreActionsMenu";
 import ScanProgress from "../components/ScanProgress";
+import {
+  IconBulkEdit,
+  IconExport,
+  IconReport,
+  IconRun,
+  IconSetDefault,
+  IconUnattended,
+} from "../lib/actionIcons";
 import { Collapse, useSettled } from "../components/ui/collapse";
 import { Badge } from "../components/ui/badge";
 import { ListToolbar } from "../components/ui/list-toolbar";
@@ -455,11 +463,12 @@ export default function Suites({
     const pbiOf = () => ({ id: s.requirement_id!, title: s.name, project: projectOf(planId) });
     const more: MoreAction[] = [
       ...(onSetCurrentPbi && isRequirementSuite
-        ? [{ label: "Use as current PBI", onSelect: () => useAsPbi.mutate({ suite: s, planId }) }]
+        ? [{ label: "Use as current PBI", icon: IconSetDefault, onSelect: () => useAsPbi.mutate({ suite: s, planId }) }]
         : []),
-      ...(onManageSuite ? [{ label: "Manage", onSelect: () => onManageSuite(planId, s.id, projectOf(planId)) }] : []),
+      ...(onManageSuite ? [{ label: "Manage", icon: IconBulkEdit, onSelect: () => onManageSuite(planId, s.id, projectOf(planId)) }] : []),
       {
         label: "Run Tests",
+        icon: IconRun,
         onSelect: pbiSuite
           ? () => pbiSuite(pbiOf(), "run")
           : // The folder opens in Run Tests with its OWN points only, not
@@ -478,6 +487,7 @@ export default function Suites({
         ? [
             {
               label: "Auto Test",
+              icon: IconUnattended,
               onSelect: () =>
                 onAutoTest({
                   planId,
@@ -489,8 +499,8 @@ export default function Suites({
             },
           ]
         : []),
-      { label: "Report", onSelect: () => report.mutate({ planId, suiteIds: allIds, label: s.name }) },
-      { label: "Export JSON", onSelect: () => exportJson.mutate({ planId, suiteIds: allIds, label: s.name }) },
+      { label: "Report", icon: IconReport, divider: true, onSelect: () => report.mutate({ planId, suiteIds: allIds, label: s.name }) },
+      { label: "Export JSON", icon: IconExport, onSelect: () => exportJson.mutate({ planId, suiteIds: allIds, label: s.name }) },
     ];
 
     return (
