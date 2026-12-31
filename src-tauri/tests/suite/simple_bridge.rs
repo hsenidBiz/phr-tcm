@@ -225,7 +225,10 @@ fn the_api_switch_sentence_under_simple_mode_names_what_is_visible() {
     assert_eq!(api_writes_off_text(true, &switching), SIMPLE_API_SWITCHING);
     assert!(SIMPLE_API_SWITCHING.contains("try again"));
     for said in [SIMPLE_API_NO_ENVIRONMENT, SIMPLE_API_SWITCHING] {
-        assert!(!said.contains("API templates switch") && !said.contains("turn it on"), "{said}");
+        assert!(
+            !said.contains("API templates switch") && !said.contains("Change data with API templates") && !said.contains("turn it on"),
+            "{said}"
+        );
     }
     assert!(SIMPLE_API_NO_ENVIRONMENT.contains("Environment card"), "names a card Basic mode still shows");
 }

@@ -1356,7 +1356,7 @@ fn the_template_list_takes_a_kind_and_refuses_an_unknown_one() {
     let list = tools.iter().find(|t| t["name"] == "list_api_templates").unwrap();
     assert_eq!(list["inputSchema"]["properties"]["kind"]["enum"], serde_json::json!(["templates", "fixtures"]));
     assert_eq!(list["inputSchema"]["properties"]["full"]["type"], "boolean");
-    assert!(list["description"].as_str().unwrap().contains("answers with the API templates switch off"), "{list}");
+    assert!(list["description"].as_str().unwrap().contains("answers with the Change data with API templates switch off"), "{list}");
 
     let posted = std::cell::Cell::new(0);
     let call = |_m: &str, path: &str, _b: &str| -> Result<(u16, String), String> {

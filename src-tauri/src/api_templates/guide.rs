@@ -275,8 +275,8 @@ in full, and write selectors to match the END of an id (`[id$=ValidationSummary1
 5. Afterwards, `run_api_template` with `{ id, account, values }` returns the
    outputs.
 
-`prove_api_template` and `run_api_template` are refused while the API
-templates switch on the AI Bridge tab is off - ask the person to turn it on.
+`prove_api_template` and `run_api_template` are refused while the Change data with API templates
+switch on the AI Bridge tab is off - ask the person to turn it on.
 The guide and the list answer either way.
 
 Proving an id that is already saved replaces it only with `replace: true`
@@ -390,7 +390,7 @@ The order of work - flows first, templates second:
    template only if the test needs it.
 
 `save_api_flow` and `get_api_flow_progress` need a database chosen on the AI
-Bridge tab; neither needs the API templates switch. Proving or running a
+Bridge tab; neither needs the Change data with API templates switch. Proving or running a
 template on a flow needs a database chosen on the AI Bridge tab too - only a
 run of the creating stage's template checks nothing. Every flow check reads
 the company database, so while the Database Access module is off in Settings,
@@ -510,7 +510,7 @@ answers with its outputs, what it made and its warnings; it stops at the
 first failed step, with `step <n>: ` and that template's own sentence. A
 successful run's outputs become the fixture's current outputs; a failed one
 keeps the ones before. `list_api_templates { kind: "fixtures" }` shows each fixture in short;
-with `id` it shows that one in full, with its current outputs and last run. Saving and running need the API templates
+with `id` it shows that one in full, with its current outputs and last run. Saving and running need the Change data with API templates
 switch; listing does not. Each template step has its own 3-minute limit.
 
 When a shared draft is damaged, use Rebuild (run the fixture again), never
@@ -555,7 +555,7 @@ for (sent to it, to another page with a password field, or to another site; or t
 `signed_out`, and nothing more is sent on that discovery - end it and start again. A page with a
 password field that answers in place, such as change password, is an ordinary answer.
 
-- A GET only reads. A POST needs an explore session, the person's API templates switch and an
+- A GET only reads. A POST needs an explore session, the person's Change data with API templates switch and an
   `effect`: `read`, `create`, `edit` or `delete`. A save whose address (or `handler`) says delete
   or remove is refused unless it is sent as a delete.
 - A create always names what it made, in `created`: `kind`, `name`, and `id`, which is the NAME of
@@ -598,7 +598,7 @@ password field that answers in place, such as change password, is an ordinary an
   in a `values` string; one that is not kept is refused. A step that uses it is not saved as a
   template: declare a param and pass `"{{var.name}}"` in `values`. `prove_api_template` takes
   `{{var.name}}` in `values` the same way.
-- One switch covers every POST from `send_api_request`, even one that only reads: API templates
+- One switch covers every POST from `send_api_request`, even one that only reads: Change data with API templates
   on the AI Bridge tab. With it off the call is refused, and the refusal says so.
 - `run_api_template` runs a saved template in your explore session when the session holds the
   template's account; otherwise it opens its own browser as before.
