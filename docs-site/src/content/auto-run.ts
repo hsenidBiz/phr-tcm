@@ -433,7 +433,7 @@ export const autoRun: Screen = {
         "If any script fails, nothing is imported and the message lists each element that was never seen. " +
         "**Clear scripts** removes the scripts of the listed cases from this computer, after asking. Nothing in Azure DevOps changes. " +
         "**Execution order** opens the window that sets the order runs follow; it is greyed out until a listed case has a script, and **Choose the run order** below describes it. " +
-        "**Export to Playwright** opens the Playwright tab with the export of this Product Backlog Item's scripts to your clone of the team's Playwright repo.",
+        "**Export to Playwright** opens the Playwright tab, where this Product Backlog Item's scripts can be handed over to your clone of the team's new Playwright repo.",
     },
     {
       id: "select-case",

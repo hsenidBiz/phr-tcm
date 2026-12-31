@@ -1,4 +1,4 @@
-// Finish in the repo: under an export's result (the Export dialog and Sync),
+// Finish in the repo: under an export's result (Sync),
 // one ready-to-paste prompt per test-case file for Claude Code opened in the
 // person's clone. It runs steps 4, 5, 6 and 7 of the repo's /gen-test (run
 // and heal the raw specs, which the export never runs, then refactor, lint

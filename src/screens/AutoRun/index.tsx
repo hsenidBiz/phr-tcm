@@ -1060,15 +1060,11 @@ export default function AutoRun({
                                 label: "Export to Playwright",
                                 icon: IconExport,
                                 divider: true,
-                                description: "Copy the passing scripts into your clone of the Playwright repo.",
+                                description: "Prepare these cases for the new Playwright repo.",
                                 disabled: !rows.some((_, i) => hasScript(i)),
                                 // A shortcut: the dialog lives in the Playwright tab.
                                 onSelect: () =>
-                                  requestPlaywrightExport({
-                                    pbiId: pbi?.id ?? 0,
-                                    caseIds: rows.map((c) => c.id),
-                                    modules: rows.map((c): [number, string] => [c.id, c.module_value]),
-                                  }),
+                                  requestPlaywrightExport({ pbiId: pbi?.id ?? 0, caseIds: rows.map((c) => c.id) }),
                               },
                             ]
                           : []),

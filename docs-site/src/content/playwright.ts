@@ -1,12 +1,12 @@
 // Playwright: the team's two Playwright repos, each read from a clone on this
 // computer, with a switch between them. The current repo has four tabs
-// (Overview, Runner, Accounts, Sync) and the Export to Playwright window,
-// which opens here from Auto Test's More menu. The new repo has three
-// (Overview, Runner, Coverage) and an environment to choose.
+// (Overview, Runner, Accounts, Sync). The new repo has four (Overview, Runner,
+// Coverage, Sync), an environment to choose, and the Export to Playwright
+// window, which opens here from Auto Test's More menu.
 //
 // Words come from screens/Playwright/index.tsx, HealthLine.tsx, Runner.tsx,
-// RunnerTree.tsx, FeatureTree.tsx, Accounts.tsx, Sync.tsx, PlaywrightExportDialog.tsx,
-// FinishInRepo.tsx, RepoSwitch.tsx, NewEnvironment.tsx, NewOverview.tsx,
+// RunnerTree.tsx, FeatureTree.tsx, Accounts.tsx, Sync.tsx, AreasAndAccounts.tsx,
+// NewSync.tsx, NewCaseTable.tsx, PrepareDialog.tsx, PreparedCards.tsx, FinishInRepo.tsx, RepoSwitch.tsx, NewEnvironment.tsx, NewOverview.tsx,
 // RunConfirm.tsx, StoppedNote.tsx, Coverage*.tsx and lib/pwCoverage.ts.
 // The screen has no shots yet: it needs a clone of the repo, which the
 // capture's sample data does not have, so it is described in tips and
@@ -20,7 +20,7 @@ export const playwright: Screen = {
   title: "Playwright",
   group: "Running tests",
   summary:
-    "Work with your clones of the team's Playwright repos without leaving the app. In the current repo you can run its tests, manage its test accounts, and keep its copies of your Auto Test scripts up to date. In the new repo you can run its tests and see which test cases have a test. " +
+    "Work with your clones of the team's Playwright repos without leaving the app. In the current repo you can run its tests, manage its test accounts, and keep its copies of your Auto Test scripts up to date. In the new repo you can run its tests, see which test cases have a test, and hand your Auto Test scripts over for Claude Code to write new ones from. " +
     "The app works through each repo's own tools, in the clone, and never commits, pulls or pushes. " +
     "Playwright is a module: switch it on in Settings, under General, on the **Modules** page (it needs Auto Test), and it appears in the sidebar under Auto Test." +
     " Hidden while Basic mode is on (Settings).",
@@ -28,14 +28,14 @@ export const playwright: Screen = {
   controls: [],
   tips: [
     "With **Treat all projects as one** on, Playwright works in your home project (Settings, under General): the Auto Test scripts it exports and keeps in sync are that project's.",
-    "The app knows two repos: the current one, PHR-PLAYWRIGHT-AUTOMATION, and the new one, PHR-QADEV-AUTOMATION. Once you have chosen a folder for each, a switch at the top reads **Current repo** and **New repo**. The app remembers each repo's folder and which one you were on. **Accounts**, **Sync** and Export to Playwright work with the current repo only. Unless a tip or a how-to says new repo, it is about the current repo.",
-    "The top of the tab shows the clone folder in use. Press **Choose** (or **Change** once one is set) and pick your clone of either repo: the app sees which repo it is and keeps it as that repo's folder. The current repo's folder is the same one Export to Playwright uses, so changing it in one place changes it in both. **Refresh** reads the clone again.",
+    "The app knows two repos: the current one, PHR-PLAYWRIGHT-AUTOMATION, and the new one, PHR-QADEV-AUTOMATION. Once you have chosen a folder for each, a switch at the top reads **Current repo** and **New repo**. The app remembers each repo's folder and which one you were on. **Accounts** works with the current repo only, and Export to Playwright with the new repo only: no new tests go to the current one. Unless a tip or a how-to says new repo, it is about the current repo.",
+    "The top of the tab shows the clone folder in use. Press **Choose** (or **Change** once one is set) and pick your clone of either repo: the app sees which repo it is and keeps it as that repo's folder. The new repo's folder is the same one Export to Playwright uses, so changing it in one place changes it in both. **Refresh** reads the clone again.",
     "For the current repo, under the folder, a badge reads **All good** when nothing is wrong. Otherwise each badge names what stops the tab working, and pointing at it says what to do: the folder is not a clone of the repo; the clone has no node_modules, so run npm install in it; or Node was not found, so install Node.js and restart the app. Until those are fixed the Runner and Accounts tabs say why instead of showing their lists.",
     "In the current repo, a missing qa-options.json is only a warning: runs use the repo's default options. The app reads that file and never writes it.",
-    "For the current repo, the rest of the tab is split into four tabs: **Overview**, **Runner**, **Accounts** and **Sync**. The new repo has **Overview**, **Runner** and **Coverage**. Each repo opens on the tab you chose last.",
+    "For the current repo, the rest of the tab is split into four tabs: **Overview**, **Runner**, **Accounts** and **Sync**. The new repo has **Overview**, **Runner**, **Coverage** and **Sync**. Each repo opens on the tab you chose last.",
     "In the current repo, **Overview** sums up the clone: its features, specs, test cases, raw specs, accounts and navigation entries, then a tree shows what is under the repo's suites folder: each folder beneath its parent, at any depth, and each feature beneath its folder with its specs and test cases. A folder shows the totals of everything under it; fold or unfold it with the arrow beside it, and point at a name to see its full path. Right-click a folder (or press Shift+F10 on it) to make a feature folder inside it (with its specs and test-cases folders) or to rename it; before a rename that would break an import, a path alias, a config path or a navigation entry, the app lists what will break, and it never edits those files for you. common-components cannot be renamed here. To make a folder at the top, directly under suites, right-click the empty space below the tree (or the line that says there are no features yet), or focus it and press Shift+F10.",
-    "**New feature folder** makes a feature folder in the clone: choose it from the right-click menu, type the name and press [[Enter]]. It gets test-cases and specs folders, each with a .gitkeep so git keeps them when you commit, and it is listed and offered as an export destination straight away. A folder that is already there, or that differs from one there only in capitals, is refused. The export window has a **New folder** button under **Areas** that takes a whole path, such as sl/admin/performance/new-feature.",
-    "In the current repo, Export and Sync run in one environment, shown at the top as **Exports from**. Change it there; in any other environment they are refused and say which one to switch to.",
+    "**New feature folder** makes a feature folder in the clone: choose it from the right-click menu, type the name and press [[Enter]]. It gets test-cases and specs folders, each with a .gitkeep so git keeps them when you commit, and it is listed and offered under **Areas and accounts** straight away. A folder that is already there, or that differs from one there only in capitals, is refused. **Areas and accounts**, on the Sync tab, has a **New folder** button under **Areas** that takes a whole path, such as sl/admin/performance/new-feature.",
+    "Export and Sync run in one Auto Test environment, whichever repo they are for, shown as **Exports from** and its name. Change it there; in any other environment they are refused and say which one to switch to. It is separate from the **Environment** list of the new repo, which chooses where its tests run.",
     "Only one repo command runs at a time. While a run, a listing or an account change is going, the buttons that would start another are greyed out. The switch, the environment and **Change** can also be greyed out until it finishes.",
   ],
   howTo: [
@@ -71,39 +71,57 @@ export const playwright: Screen = {
       ],
     },
     {
-      title: "Keep the repo's copies of your scripts current",
+      title: "Current repo: keep its copies of your scripts current",
       steps: [
-        "On the **Sync** tab, every case of the project with an Auto Test script is listed with its state. **Current**: the script has not changed since it was exported. **Out of date**: the script changed after the export, and the line under it says what changed. **Not in the repo**: the clone no longer has its section or raw spec. **Never exported**: it has not been exported yet. **In the repo (not from this app)**: the repo already has it, but this app did not export it, for example because someone wrote it by hand. **Excluded in the repo**: the team left it out of the repo on purpose, so nothing here ever writes it.",
-        "Press **Update out of date** to export every out-of-date case again, or tick cases and press **Update ticked**. **Refresh** reads the states again.",
-        "Press **Add new** to export every case with a script that the repo does not have yet. A case counts as in the repo when a test-case file has its heading, the generated index lists it, or a spec has its ADO marker. A new case that cannot be exported yet is left out, and the summary lists it with why.",
-        "Update out of date and Add new never touch a case that is in the repo but not from this app. To replace one on purpose, tick it and press **Update ticked**.",
+        "New tests go to the new repo, so the current repo's **Sync** only updates cases it already has.",
+        "On the **Sync** tab, every case of the project with an Auto Test script is listed with its state. **Current**: the script has not changed since it was exported. **Out of date**: the script changed after the export, and the line under it says what changed. **Not in this repo**: the clone does not have it, so it cannot be ticked. **In the repo (not from this app)**: the repo has it, but this app did not export it, for example because someone wrote it by hand. **Excluded in the repo**: the team left it out of the repo on purpose, so nothing here ever writes it.",
+        "Press **Update out of date** to update every out-of-date case, or tick cases and press **Update ticked**. **Refresh** reads the states again.",
+        "Update out of date never touches a case that is in the repo but not from this app. To replace one on purpose, tick it and press **Update ticked**.",
         "Update replaces each case's raw spec and rewrites its section in the test-case file from Azure DevOps. The repo's Added by engineer, Also and Assertion floor blocks stay as they are, and so does every other section and file.",
         "Each updated case is listed with its file. An updated raw spec still needs /gen-test steps 4, 5, 6 and 7 in the repo to become a finished spec: **Finish in the repo**, below the list, gives the prompt for that.",
       ],
     },
     {
-      title: "Export scripts to the repo",
+      title: "Current repo: say where cases go and who they run as",
       steps: [
-        "Export to Playwright now lives in this tab. On **Auto Test**, pick the Product Backlog Item, press **More** and choose **Export to Playwright**: the Playwright tab opens with the export window over it.",
-        "Check the clone folder, then, under **Mappings**, where each area's specs go (one **Folder for** field per area: the feature's folder path under suites, which lists the repo's own feature paths as you type, and takes a path that is not listed too) and which repo user each of your accounts signs in as. Press **Save mappings** when you change them.",
+        "On the **Sync** tab, press **Areas and accounts**. It lists the cases the repo already has. Nothing in the repo changes until the next Update.",
+        "Under **Mappings**, give each area its folder (the feature's folder path under suites; the list offers the repo's own paths as you type, and takes a path that is not listed too) and pick which repo user each of your accounts signs in as.",
         "An area can also be spread over several folders. Under the area's name, change the select that reads **One folder** to **Group of folders**. Pick the parent folder in the box that appears, then tick each folder under it that belongs to the area. Type the start of a name and press **Tick matching** to tick every folder under the parent that starts with it. It only ticks, never unticks, and only the ticked folders count. A ticked folder the clone no longer has is listed as \"not in the clone\" until you untick it. The first time you save an area as a group, each of its cases already in the repo keeps the folder it is in.",
-        "Under **Cases**, the cases are grouped by module, and each says **New** or **In the repo**, with where the repo has it. Cases already in the repo are skipped. Tick one to replace it. A case the repo marks as excluded cannot be ticked. A case with no Auto Test script is not listed: the window only says how many there are.",
-        "Each case shows the folder it goes to, which is its area's. To send one case somewhere else, press **Own folder** beside it and type or pick its folder; **Area's folder** sends it back with the rest of its area. Own folders are kept when you press **Save mappings**. When a case's title names one of the clone's folders beside its area's folder (or inside it), its folder line reads **Suggested:** with that folder's name, and **Use** sends the case there. **Use** and the **Use N suggested folders** button above the cases (shown when two or more cases have one) only change what you are editing: press **Save mappings** to keep them. A case that already has its own folder is not offered one. A folder name can be anything the repo can hold, except one starting with _ or . or with a character Windows does not allow in a name.",
-        "In an area placed as a group, a case reads **Needs a folder** until you pick one from its **Folder for** list, which offers only the group's folders. **Suggested:** comes from the section the script opens first, then from the case's title. **Use** and **Use N suggested folders** take the suggestions. Press **Save mappings** to keep your choices. A case in a grouped area with no folder is not exported.",
-        "Untick any new case you do not want. A case that cannot go says why, with a command to copy when the repo is missing its user.",
-        "Read the warnings under each case before you export. A warning is a line with a triangle icon, and it never stops Export: it says what to check first. They are: a step that appears to delete a row it did not name, or every matching row (a repeat that deletes rows with no protected rows listed); a step that appears to publish, which cannot be undone; state the case needs that another listed case changes (the line names the case); the number of TCM quirks that travel with the case; and a case whose newest run in TCM did not pass (or that has no run yet). TCM works out what a step does from the names of the controls it clicks, so these say \"appears to\". A case that cannot be exported still shows its warnings.",
-        "Press **Export**, which shows how many cases it sends. The summary lists the files written and the steps still to do in the repo. Nothing is run, committed or pushed.",
+        "Under **Cases**, each case shows the folder it goes to, which is its area's. To send one case somewhere else, press **Own folder** beside it and type or pick its folder; **Area's folder** sends it back with the rest of its area. When a case's title names one of the clone's folders beside its area's folder (or inside it), its folder line reads **Suggested:** with that folder's name, and **Use** sends the case there.",
+        "In an area placed as a group, a case reads **Needs a folder** until you pick one from its **Folder for** list, which offers only the group's folders. A case with no folder is not updated.",
+        "Press **Save** to keep your choices, or **Close** to leave them as they were.",
       ],
     },
     {
-      title: "Finish exported cases in the repo",
+      title: "Current repo: finish updated cases",
       steps: [
-        "After an export, an Update or Add new, **Finish in the repo** shows a ready-made prompt for each test-case file the cases went to. It asks Claude Code to run steps 4, 5, 6 and 7 of the repo's /gen-test on exactly those cases: run the raw specs (the export never runs them) and fix them in place if they fail, then the refactor, the lint and live check, and the run summary. It tells Claude Code not to fetch the tickets again or regenerate the raw specs.",
-        "The cases go into the spec named like their test-case file, which is how the repo pairs a spec with its test cases: it is created if it does not exist yet, and added to if it does.",
+        "After an Update, **Finish in the repo** shows a ready-made prompt for each test-case file the cases went to. It asks Claude Code to run steps 4, 5, 6 and 7 of the repo's /gen-test on exactly those cases: run the raw specs (the app never runs them) and fix them in place if they fail, then the refactor, the lint and live check, and the run summary. It tells Claude Code not to fetch the tickets again or regenerate the raw specs.",
         "Before the raw specs run, the prompt has Claude Code set the repo's seed to the user each case was exported to run as, and put the seed back afterwards.",
-        "One spec runs as one account, so the card says so instead of giving a prompt when it cannot. When the cases of one file were exported to run as different accounts, map them to the same account, or export them in separate runs. When they run as a different account than the spec already uses, map them to the spec's account, then export them again. A case whose account is not in the repo's users.json is refused the same way.",
+        "One spec runs as one account, so the card says so instead of giving a prompt when it cannot. When the cases of one file run as different accounts, map them to the same account, or update them separately. When they run as a different account than the spec already uses, map them to the spec's account, then update them again. A case whose account is not in the repo's users.json is refused the same way.",
         "A case a spec already has is left out of the prompt and listed: change that test with /edit-spec in the repo.",
         "Press **Copy**, open Claude Code in your clone and paste the prompt. The app only copies the text: it does not start Claude Code or anything else.",
+      ],
+    },
+    {
+      title: "New repo: hand Auto Test scripts over",
+      steps: [
+        "On **Auto Test**, pick the Product Backlog Item, press **More** and choose **Export to Playwright**. The Playwright tab opens with the export window over it. The window always works with the new repo, whichever repo the tab was showing. If you have not chosen its folder yet, press **Choose folder** and pick your clone of PHR-QADEV-AUTOMATION.",
+        "The cases with a script are listed with their state, and the ones the repo has no current test for are ticked. Under a title you see what is worth knowing first, such as a step that publishes, records that must exist, or checks Playwright has no form for. A case that cannot be prepared says why.",
+        "A case marked **Case changed** changed in Azure DevOps after its script was written. Bring its script up to date in Auto Test first: until then it cannot be ticked. **Could not check whether the case changed** does not stop you, but read the case before you use the test.",
+        "Press **Prepare**, which shows how many cases it takes. For each case the app writes one hand-over file into the clone, under .qa-runs, a folder git ignores. If one file cannot be written, none is. Nothing is run, committed or pushed, and no test is written yet.",
+        "A hand-over file holds the case's steps with the script's own steps as Playwright code, the menu path, the name of the account, the data the case needs, and what to clean up. Passwords, user names and connection details are left out, and an address is shortened to its path. A secret typed into an ordinary field, that is no saved account's password, cannot be recognised, so look through the file if a case has one.",
+        "Under **Prepared**, each case has a card with **Copy prompt**. Open Claude Code in the new repo and paste the prompts one case at a time: the repo's /qa-test-gen works on one case and asks you questions as it goes. **Open folder** shows the files.",
+      ],
+    },
+    {
+      title: "New repo: see which tests fell behind their script",
+      steps: [
+        "The new repo's **Sync** tab lists every case of the project that has a script or was handed over, with where its test stands.",
+        "**Not in the repo**: it has a script and no test. **Handed over**: it was prepared, and there is no test yet. **Up to date**: the test was written from the script as it is now. **Script changed**: the script changed since, and the line under it says what. **Not linked to TCM**: the repo has a test that does not say it came from this app. **No script**: it was handed over and its script is gone.",
+        "The app knows this from one comment line above the test, starting with TCM script:, which the prompt asks Claude Code to add. Leave that line in place. A test without it reads **Not linked to TCM**, however good it is.",
+        "Tick cases and press **Prepare** to write their hand-over files afresh. **Tick all** leaves out the tests that are up to date and the ones not linked to TCM: tick those yourself. For a case that already has a test, the prompt asks Claude Code to change that test instead of writing a new one.",
+        "A prepared case keeps **Copy prompt** in its row for as long as its file matches the script, so you can carry on another day.",
+        "**Refresh** reads the repo and the cases again.",
       ],
     },
     {

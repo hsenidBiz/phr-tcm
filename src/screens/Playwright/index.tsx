@@ -8,7 +8,8 @@
 // repo, four tabs:
 // Overview (what the clone holds), the Runner (./Runner), the test accounts
 // (./Accounts) and Sync (./Sync). Export to Playwright opens here, from Auto
-// Run's menu item (lib/playwrightExport).
+// Test's menu item (lib/playwrightExport), and writes for the new repo
+// (./PrepareDialog) whichever repo is shown.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -30,8 +31,9 @@ import LockWhy from "./LockWhy";
 import NewEnvironment, { ENVS_KEY, useNewEnvironments } from "./NewEnvironment";
 import { OVERVIEW_KEY, useNewOverview } from "./NewOverview";
 import NewRepo from "./NewRepo";
+import { NEW_CASES_KEY, NEW_SYNC_KEY } from "./newSyncRules";
 import { Hint, STRUCTURE_KEY, Stat, SubTabs, type TabSpec } from "./parts";
-import PlaywrightExportDialog from "./PlaywrightExportDialog";
+import PrepareDialog from "./PrepareDialog";
 import RepoSwitch from "./RepoSwitch";
 import Runner, { REPORTS_KEY, TESTS_KEY } from "./Runner";
 import Sync, { SYNC_KEY } from "./Sync";
@@ -130,6 +132,8 @@ export default function Playwright({ org, project }: { org: string; project: str
   // What stops the new repo working; a missing environment has its own badge.
   const newHealth = useNewOverview(isNew ? newClone : "", env).data?.health;
   const newIssues = newHealth?.filter((i) => i !== "NoEnvironment");
+  /** The new repo's Sync is preparing: its folder stays. */
+  const [preparing, setPreparing] = useState(false);
   /** A run of the new repo is going: its folder stays. */
   const [newRun, setNewRun] = useState(false);
   const onNewRun = useCallback((going: boolean) => setNewRun(going), []);
@@ -170,15 +174,15 @@ export default function Playwright({ org, project }: { org: string; project: str
     wasNew.current = isNew;
   }, [isNew, loaded, qc]);
   const choiceLocked = (both || isNew) && (runnerBusy || accountsBusy);
-  const folderLocked = newRun || refused !== null;
+  const folderLocked = newRun || refused !== null || preparing;
   /** The new repo says both locks in one line, so both controls name it. */
   const folderWhyId = isNew && choiceLocked ? choiceWhy : folderWhy;
   const structure = useQuery({
     queryKey: [STRUCTURE_KEY, clone],
     queryFn: () => unwrapStr(commands.pwRepoStructure(clone)),
     enabled: settings.isSuccess && clone !== "",
-    // Kept until something says it changed: Refresh, a change made here
-    // (`changed`), or an export (`closeExport`).
+    // Kept until something says it changed: Refresh or a change made here
+    // (`changed`).
     staleTime: Infinity,
   });
 
@@ -219,15 +223,6 @@ export default function Playwright({ org, project }: { org: string; project: str
   const show = (kind: RepoKind) => void save(() => commands.setPlaywrightShown(kind));
   const chooseEnv = (name: string) => void save(() => commands.setPlaywrightNewEnv(name));
 
-  const closeExport = () => {
-    clearPlaywrightExportRequest();
-    // The dialog can change the clone folder, and an export changes the clone.
-    void qc.invalidateQueries({ queryKey: ["app-settings"] });
-    void qc.invalidateQueries({ queryKey: [STRUCTURE_KEY] });
-    void qc.invalidateQueries({ queryKey: [SYNC_KEY] });
-    void qc.invalidateQueries({ queryKey: [TESTS_KEY] });
-  };
-
   // A disabled query still hands out what it holds, so ask for the shown repo.
   const s = clone ? structure.data : undefined;
   const usable = s && !s.health.includes("NotTheRepo");
@@ -245,7 +240,7 @@ export default function Playwright({ org, project }: { org: string; project: str
    * listing, Sync) failed; the specs pill (`useSpecsWatch`) says so. The pill
    * runs this too when the spec files change, and only then. */
   const rereadAll = async () => {
-    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY, ENVS_KEY, OVERVIEW_KEY, COVERAGE_KEY];
+    const keys = [STRUCTURE_KEY, TESTS_KEY, REPORTS_KEY, ACCOUNTS_KEY, SYNC_KEY, ENVS_KEY, OVERVIEW_KEY, COVERAGE_KEY, NEW_SYNC_KEY, NEW_CASES_KEY];
     const done = await Promise.allSettled(keys.map((k) => qc.invalidateQueries({ queryKey: [k] }, { throwOnError: true })));
     const bad = done.find((r, i) => r.status === "rejected" && READS_SPECS.has(keys[i]));
     if (bad && bad.status === "rejected") throw bad.reason;
@@ -315,8 +310,8 @@ export default function Playwright({ org, project }: { org: string; project: str
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || newRun}
-              aria-describedby={newRun ? folderWhyId : undefined}
+              disabled={busy || newRun || preparing}
+              aria-describedby={newRun || preparing ? folderWhyId : undefined}
               onClick={() => void choose()}
             >
               <IconBrowse aria-hidden />
@@ -373,7 +368,7 @@ export default function Playwright({ org, project }: { org: string; project: str
         {clone && structure.isError && <p className="text-xs text-danger">{structure.error.message}</p>}
       </header>
 
-      {isNew && <NewRepo clone={newClone} env={env} org={org} project={project} locked={saving || busy} onBusy={onRunnerBusy} onNewRun={onNewRun} onLasting={onLasting} />}
+      {isNew && <NewRepo clone={newClone} env={env} org={org} project={project} locked={saving || busy} onBusy={onRunnerBusy} onPreparing={setPreparing} onNewRun={onNewRun} onLasting={onLasting} />}
 
       {s && !usable && (
         <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-8 text-center">
@@ -385,13 +380,14 @@ export default function Playwright({ org, project }: { org: string; project: str
       {usable && <SubTabs label="Playwright sections" tabs={tabs} shown={tab} onShow={setTab} panels={panels} onIntent={intent} />}
 
       {exportRequest && (
-        <PlaywrightExportDialog
+        <PrepareDialog
+          // Its ticks and cards are one project's and one request's.
+          key={JSON.stringify([org, project, exportRequest.caseIds])}
           org={org}
           project={project}
           pbiId={exportRequest.pbiId}
           caseIds={exportRequest.caseIds}
-          modules={exportRequest.modules}
-          onClose={closeExport}
+          onClose={clearPlaywrightExportRequest}
         />
       )}
     </div>

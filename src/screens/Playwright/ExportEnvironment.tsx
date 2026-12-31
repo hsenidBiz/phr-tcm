@@ -15,6 +15,7 @@ import { IconCancel, IconConfirm } from "../../lib/actionIcons";
 import { envKeys, useEnvironments } from "../../lib/environments";
 import { unwrapStr } from "../../lib/ipc";
 import { toast } from "../../lib/toast";
+import { NEW_SYNC_KEY } from "./newSyncRules";
 import { Hint } from "./parts";
 import { SYNC_KEY } from "./Sync";
 
@@ -26,7 +27,10 @@ const NO_ENVIRONMENTS = "no environment has been set up yet";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export default function ExportEnvironment() {
+export default function ExportEnvironment({ newRepo = false }: {
+  /** The new repo prepares hand-over files; nothing of it is synced over. */
+  newRepo?: boolean;
+}) {
   const qc = useQueryClient();
   const titleId = useId();
   const envs = useEnvironments();
@@ -53,6 +57,7 @@ export default function ExportEnvironment() {
       // compared for the old one.
       void qc.invalidateQueries({ queryKey: envKeys.list });
       void qc.invalidateQueries({ queryKey: [SYNC_KEY] });
+      void qc.invalidateQueries({ queryKey: [NEW_SYNC_KEY] });
       setAsking(null);
     } catch (e) {
       toast.error(message(e));
@@ -103,7 +108,9 @@ export default function ExportEnvironment() {
             Change the export environment
           </h2>
           <p className="text-sm text-text">
-            {`Make ${asking.name} the Playwright export environment? The next Sync compares ${asking.name}'s scripts with the repo, so cases that differ show as out of date. Nothing is written to the repo until you sync.`}
+            {`Make ${asking.name} the Playwright export environment? The next Sync compares ${asking.name}'s scripts with the repo, so cases that differ show as ${
+              newRepo ? "Script changed. Nothing is written to the repo until you prepare." : "out of date. Nothing is written to the repo until you sync."
+            }`}
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setAsking(null)}>
