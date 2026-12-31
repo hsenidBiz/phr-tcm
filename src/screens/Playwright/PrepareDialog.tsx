@@ -5,7 +5,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { commands } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/modal";
@@ -19,6 +19,7 @@ import { NEW_SYNC_KEY, preparedCount } from "./newSyncRules";
 import { Hint } from "./parts";
 import PreparedCards from "./PreparedCards";
 import { ExportClosed } from "./syncParts";
+import { staleCaseText } from "./newCaseText";
 import { useNewSync } from "./useNewSync";
 import { usePrepare } from "./usePrepare";
 
@@ -47,6 +48,8 @@ export default function PrepareDialog({
   const { prepare, reset, busy, waiting, error, result } = usePrepare(clone, org, project);
   const [choosing, setChoosing] = useState(false);
   const [chooseNote, setChooseNote] = useState("");
+  // A case may have been edited since its text was last read.
+  useEffect(() => staleCaseText(qc, caseIds), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = async () => {
     setChoosing(true);

@@ -6,7 +6,7 @@ import { useState } from "react";
 import { commands, type PrepareResult } from "../../bindings";
 import { useFieldRefs } from "../../hooks/useFieldRefs";
 import { unwrapStr } from "../../lib/ipc";
-import { NEW_SYNC_KEY } from "./newSyncRules";
+import { NEW_CASES_KEY, NEW_SYNC_KEY } from "./newSyncRules";
 
 export function usePrepare(clone: string, org: string, project: string) {
   const qc = useQueryClient();
@@ -29,6 +29,8 @@ export function usePrepare(clone: string, org: string, project: string) {
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      // A refusal may be for a case that changed since it was read here.
+      void qc.invalidateQueries({ queryKey: [NEW_CASES_KEY] });
       return false;
     } finally {
       setBusy(false);

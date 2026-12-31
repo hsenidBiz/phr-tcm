@@ -132,6 +132,8 @@ export default function Playwright({ org, project }: { org: string; project: str
   // What stops the new repo working; a missing environment has its own badge.
   const newHealth = useNewOverview(isNew ? newClone : "", env).data?.health;
   const newIssues = newHealth?.filter((i) => i !== "NoEnvironment");
+  /** The new repo's Sync is preparing: its folder stays. */
+  const [preparing, setPreparing] = useState(false);
   /** A run of the new repo is going: its folder stays. */
   const [newRun, setNewRun] = useState(false);
   const onNewRun = useCallback((going: boolean) => setNewRun(going), []);
@@ -172,7 +174,7 @@ export default function Playwright({ org, project }: { org: string; project: str
     wasNew.current = isNew;
   }, [isNew, loaded, qc]);
   const choiceLocked = (both || isNew) && (runnerBusy || accountsBusy);
-  const folderLocked = newRun || refused !== null;
+  const folderLocked = newRun || refused !== null || preparing;
   /** The new repo says both locks in one line, so both controls name it. */
   const folderWhyId = isNew && choiceLocked ? choiceWhy : folderWhy;
   const structure = useQuery({
@@ -308,8 +310,8 @@ export default function Playwright({ org, project }: { org: string; project: str
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || newRun}
-              aria-describedby={newRun ? folderWhyId : undefined}
+              disabled={busy || newRun || preparing}
+              aria-describedby={newRun || preparing ? folderWhyId : undefined}
               onClick={() => void choose()}
             >
               <IconBrowse aria-hidden />
@@ -366,7 +368,7 @@ export default function Playwright({ org, project }: { org: string; project: str
         {clone && structure.isError && <p className="text-xs text-danger">{structure.error.message}</p>}
       </header>
 
-      {isNew && <NewRepo clone={newClone} env={env} org={org} project={project} locked={saving || busy} onBusy={onRunnerBusy} onNewRun={onNewRun} onLasting={onLasting} />}
+      {isNew && <NewRepo clone={newClone} env={env} org={org} project={project} locked={saving || busy} onBusy={onRunnerBusy} onPreparing={setPreparing} onNewRun={onNewRun} onLasting={onLasting} />}
 
       {s && !usable && (
         <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-8 text-center">

@@ -58,6 +58,8 @@ export function useCaseChanges({
   changes: ReadonlyMap<number, CaseChange>;
   compared: (caseId: number) => boolean;
   unread: readonly number[];
+  /** The answer is one pass of several. */
+  more: boolean;
   failed: boolean;
 } {
   // The environment is not in the key: a switch resets every "autorun-" query
@@ -103,6 +105,7 @@ export function useCaseChanges({
     changes: found,
     compared: (id) => !!answered && !answered.unread.includes(id),
     unread: answered?.unread ?? [],
+    more: answered?.more === true,
     failed: changes.isError,
   };
 }

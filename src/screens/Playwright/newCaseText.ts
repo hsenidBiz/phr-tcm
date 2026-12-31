@@ -75,6 +75,13 @@ export function caseTextQuery(org: string, id: number, moduleRef: string | null,
   };
 }
 
+/** Has these cases' text read again when next shown (all for an empty list). */
+export function staleCaseText(qc: QueryClient, ids: number[]): void {
+  void qc.invalidateQueries({
+    predicate: (q) => q.queryKey[0] === NEW_CASES_KEY && (ids.length === 0 || ids.includes(q.queryKey[4] as number)),
+  });
+}
+
 const watched = new WeakSet<QueryClient>();
 
 /** A saved script may be written for a newer case than the one read: that
@@ -84,11 +91,6 @@ export function watchCaseText(qc: QueryClient): void {
   if (watched.has(qc)) return;
   watched.add(qc);
   events.autorunScriptsChanged
-    .listen((e) => {
-      const ids = e.payload.case_ids;
-      void qc.invalidateQueries({
-        predicate: (q) => q.queryKey[0] === NEW_CASES_KEY && (ids.length === 0 || ids.includes(q.queryKey[4] as number)),
-      });
-    })
+    .listen((e) => staleCaseText(qc, e.payload.case_ids))
     .catch(() => watched.delete(qc));
 }

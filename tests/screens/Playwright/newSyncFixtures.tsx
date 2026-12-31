@@ -51,6 +51,9 @@ export type Opts = {
   settingsFail?: boolean;
   running?: unknown;
   fields?: unknown[];
+  fieldsFail?: boolean;
+  /** The whole answer of the case comparison, in place of `changed`. */
+  compare?: () => unknown;
   prepare?: (ids: number[]) => PrepareResult | Promise<PrepareResult>;
   prepareError?: string;
   openError?: string;
@@ -86,7 +89,10 @@ export function mount(ui: ReactNode, opts: Opts = {}) {
         const ids = args.caseIds as number[] | null;
         return ids ? rows.filter((r) => ids.includes(r.case_id)) : rows;
       }
-      if (cmd === "list_test_case_fields") return opts.fields ?? [];
+      if (cmd === "list_test_case_fields") {
+        if (opts.fieldsFail) throw { kind: "Network", message: "offline" };
+        return opts.fields ?? [];
+      }
       if (cmd === "test_cases_by_ids") {
         if (typeof opts.casesFail === "function" ? opts.casesFail() : opts.casesFail) throw { kind: "Network", message: "offline" };
         if ((args.ids as number[]).some((id) => opts.gone?.includes(id))) throw { kind: "NotFound" };
@@ -94,6 +100,7 @@ export function mount(ui: ReactNode, opts: Opts = {}) {
       }
       if (cmd === "auto_run_case_changes") {
         if (opts.changesFail) throw "no";
+        if (opts.compare) return opts.compare();
         const asked = (args.cases as { id: number }[]).map((c) => c.id);
         return {
           changes: (opts.changed ?? []).filter((id) => asked.includes(id)).map((case_id) => ({ case_id, steps: [], preconditions: null })),

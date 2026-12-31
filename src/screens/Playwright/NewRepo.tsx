@@ -34,6 +34,7 @@ export default function NewRepo({
   project,
   locked,
   onBusy,
+  onPreparing,
   onNewRun,
   onLasting,
 }: {
@@ -45,6 +46,8 @@ export default function NewRepo({
   /** The repo or environment is being changed. */
   locked: boolean;
   onBusy: (busy: boolean) => void;
+  /** Sync is writing into the folder. */
+  onPreparing?: (preparing: boolean) => void;
   onNewRun: (going: boolean) => void;
   onLasting: (going: boolean) => void;
 }) {
@@ -63,7 +66,13 @@ export default function NewRepo({
     [onBusy],
   );
   const onRunner = useCallback((busy: boolean) => report("runner", busy), [report]);
-  const onSync = useCallback((busy: boolean) => report("sync", busy), [report]);
+  const onSync = useCallback(
+    (busy: boolean) => {
+      report("sync", busy);
+      onPreparing?.(busy);
+    },
+    [report, onPreparing],
+  );
   return (
     <SubTabs
       label="Playwright sections"

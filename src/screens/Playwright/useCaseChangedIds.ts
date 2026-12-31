@@ -15,7 +15,7 @@ import { NEW_CASES_KEY } from "./newSyncRules";
 export function useCaseChangedIds(org: string, project: string, rows: NewSyncRow[]) {
   const qc = useQueryClient();
   useEffect(() => watchCaseText(qc), [qc]);
-  const { prefs } = useFieldRefs(org, project);
+  const { prefs, fields } = useFieldRefs(org, project);
   // Until the preferences are known there is no telling whether the project
   // has a prerequisites field.
   const known = loadFieldPrefs(org, project) !== null;
@@ -24,7 +24,7 @@ export function useCaseChangedIds(org: string, project: string, rows: NewSyncRow
     queries: ids.map((id) => ({ ...caseTextQuery(org, id, prefs.moduleRef, prefs.preconditionsRef), enabled: known })),
   });
   const cases = reads.flatMap((q) => q.data ?? []);
-  const { changes, compared, unread, failed } = useCaseChanges({
+  const { changes, compared, unread, more, failed } = useCaseChanges({
     org,
     project,
     scope: NEW_CASES_KEY,
@@ -43,8 +43,14 @@ export function useCaseChangedIds(org: string, project: string, rows: NewSyncRow
     changed = new Set(marked);
     setKept(changed);
   }
+  // Without the fields nothing is read at all.
+  const blind = !known && fields.isError;
+  // While there is more to compare, `unread` is what has not been reached yet.
+  const left = more ? [] : unread;
   const unchecked: ReadonlySet<number> = new Set(
-    ids.filter((id, i) => !changed.has(id) && (failed || reads[i].isError || reads[i].data === null || unread.includes(id))),
+    ids.filter(
+      (id, i) => !changed.has(id) && (blind || failed || reads[i].isError || reads[i].data === null || left.includes(id)),
+    ),
   );
   return { changed, unchecked };
 }
