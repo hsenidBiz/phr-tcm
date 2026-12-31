@@ -19,7 +19,6 @@ pub const BAD_SCRIPT: &str = "Its script could not be read. Open it in Auto Test
 pub const BAD_COMPONENT: &str = "Its script uses a component that cannot be expanded. Open it in Auto Test.";
 pub const GONE_AREA: &str = "Its area is no longer recorded in Auto Test, so the file gets no menu path.";
 pub const GONE_ACCOUNT: &str = "Its account is not saved in Auto Test, so the file only has the account's key.";
-pub const UNREADABLE: &str = "The project's Auto Test files could not be read.";
 pub const NO_LINE: &str = "one of its tests has no TCM script line";
 pub const CHANGED: &str = "the script changed";
 
@@ -79,20 +78,23 @@ pub(super) fn load_project(root: &Path, org: &str, project: &str) -> Result<Load
     fingerprint::load(root, org, project).map_err(unreadable)
 }
 
-fn unreadable(_: String) -> String {
-    crate::applog::warn("pw-repo: Auto Test's project files could not be read for the new repo");
-    UNREADABLE.to_string()
+/// `what` names the file for the person; the reason can name a path, so
+/// neither it nor the log carries it.
+pub(super) fn unreadable(what: &str) -> String {
+    crate::applog::warn(format!("pw-repo: the project's {what} could not be read for the new repo"));
+    format!("The project's {what} could not be read.")
 }
 
 fn project_of(root: &Path, org: &str, project: &str) -> Result<Project, String> {
     let mut keys = BTreeSet::new();
-    for env in crate::environments::load_or_init(root, None).map_err(unreadable)?.environments {
-        let saved = accounts::load_accounts_for(root, &env.id).map_err(unreadable)?;
+    let lost = |_| unreadable("test accounts");
+    for env in crate::environments::load_or_init(root, None).map_err(lost)?.environments {
+        let saved = accounts::load_accounts_for(root, &env.id).map_err(lost)?;
         keys.extend(saved.into_iter().map(|a| a.key.trim().to_lowercase()));
     }
     Ok(Project {
         loaded: load_project(root, org, project)?,
-        recipe: recipe::load_effective_recipe_if_any(root, org, project).map_err(unreadable)?,
+        recipe: recipe::load_effective_recipe_if_any(root, org, project).map_err(|_| unreadable("sign-in"))?,
         accounts: keys,
     })
 }
@@ -221,7 +223,22 @@ fn state_of(
             _ => NewSyncState::NotLinked,
         };
     }
-    if tests.tagged.iter().all(Vec::is_empty) {
+    // A test of several cases with fewer lines than cases, none of them one
+    // this case was ever given, has no line for this case.
+    let mine = [
+        now.map(|(short, _)| short.clone()),
+        handed.map(HandedOver::short),
+        handed.and_then(|h| h.previous.clone()),
+    ];
+    let tagged: Vec<&[String]> = tests
+        .tagged
+        .iter()
+        .map(|(lines, cases)| {
+            let others = *cases > 1 && lines.len() < *cases && !mine.iter().flatten().any(|m| lines.contains(m));
+            if others { &[] } else { lines.as_slice() }
+        })
+        .collect();
+    if tagged.iter().all(|lines| lines.is_empty()) {
         return NewSyncState::NotLinked;
     }
     let Some(script) = script else {
@@ -231,7 +248,7 @@ fn state_of(
         return NewSyncState::ScriptChanged { why: CHANGED.to_string() };
     };
     // A test of several cases is current for this one when any line is its own.
-    let stale: Vec<&Vec<String>> = tests.tagged.iter().filter(|lines| !lines.contains(now)).collect();
+    let stale: Vec<&[String]> = tagged.into_iter().filter(|lines| !lines.contains(now)).collect();
     if stale.is_empty() {
         return NewSyncState::UpToDate;
     }

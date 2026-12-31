@@ -12,8 +12,9 @@ use std::sync::Arc;
 /// The tests the repo has for one case.
 #[derive(Debug, Clone, Default)]
 pub struct CaseTests {
-    /// The `TCM script:` lines of each tagged test.
-    pub tagged: Vec<Vec<String>>,
+    /// The `TCM script:` lines of each tagged test, and how many cases it
+    /// is tagged with.
+    pub tagged: Vec<(Vec<String>, usize)>,
     /// Every such line of the specs the coverage record names, for a case no
     /// test is tagged with (a tag built when the test runs).
     pub named: BTreeSet<String>,
@@ -47,12 +48,20 @@ fn fingerprints_of(path: &Path) -> BTreeSet<String> {
 /// Every case that has a test. A coverage record that cannot be read is
 /// logged and left out; one naming a file that is not there counts for nothing.
 pub fn tests_of(clone: &Path) -> BTreeMap<i32, CaseTests> {
+    tests_of_with(clone, &mut |file| spec_there(clone, file))
+}
+
+/// `tests_of`, with the look for a recorded spec as the seam a test drives.
+pub fn tests_of_with(
+    clone: &Path,
+    there: &mut dyn FnMut(&str) -> Option<PathBuf>,
+) -> BTreeMap<i32, CaseTests> {
     let mut out: BTreeMap<i32, CaseTests> = BTreeMap::new();
     for (file, tests) in lines::read(clone) {
         for test in tests.iter() {
             for id in &test.ids {
                 let case = out.entry(*id).or_default();
-                case.tagged.push(test.lines.clone());
+                case.tagged.push((test.lines.clone(), test.ids.len()));
                 case.files.insert(file.clone());
             }
         }
@@ -64,10 +73,11 @@ pub fn tests_of(clone: &Path) -> BTreeMap<i32, CaseTests> {
         return out;
     };
     // Many cases can name one file.
+    let mut looked: BTreeMap<String, Option<PathBuf>> = BTreeMap::new();
     let mut read: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
     for case in record.cases.into_iter().chain(record.unrecorded) {
         for test in &case.tests {
-            let Some(path) = spec_there(clone, &test.file) else { continue };
+            let Some(path) = looked.entry(test.file.clone()).or_insert_with_key(|f| there(f)).clone() else { continue };
             let entry = out.entry(case.id).or_default();
             entry.files.insert(format!("tests/{}", test.file));
             entry.title = case.title.clone();

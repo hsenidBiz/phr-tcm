@@ -43,13 +43,14 @@ pub fn update(id: i32, fp: &str) -> String {
 pub fn update_from(id: i32, fp: &str, old: Option<&str>) -> String {
     let fp = checked(fp);
     let old = old.map(checked).filter(|o| o.len() == 16 && *o != fp);
+    let single = format!(
+        "If this test covers only case {id}, its comment should end up with exactly one `{LINE_LABEL}` line, the one below. If it covers several cases (several @tc- tags, or a loop or list that builds the tag from an id)"
+    );
     let line = match old {
         Some(old) => format!(
-            "- In the comment above the test, this case's line is `{LINE_LABEL} {old}`: replace it with the one below, or add the one below if it is not there. Leave the {LINE_LABEL} lines of the test's other cases as they are."
+            "- In the comment above the test, this case's line is `{LINE_LABEL} {old}`: replace that line with the one below, or add the one below if it is not there. {single}, leave every other `{LINE_LABEL}` line that is there."
         ),
-        None => format!(
-            "- In the comment above the test, replace the `{LINE_LABEL}` line with the one below, or add it if there is none. If the test has several @tc- tags, leave the {LINE_LABEL} lines of the other cases as they are and add this one."
-        ),
+        None => format!("- In the comment above the test: {single}, leave every `{LINE_LABEL}` line that is there and add this one."),
     };
     format!(
         "Update the Playwright test of case {id} to match .qa-runs/tcm/{id}.md, which Test Case Manager wrote for this case. /qa-test-gen stops when a case already has a test, so do not author it again.

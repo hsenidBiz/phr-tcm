@@ -30,10 +30,11 @@ pub struct Loaded {
     components: Result<ComponentFile, String>,
 }
 
-pub fn load(root: &Path, org: &str, project: &str) -> Result<Loaded, String> {
+/// The error names what could not be read, never where it is.
+pub fn load(root: &Path, org: &str, project: &str) -> Result<Loaded, &'static str> {
     Ok(Loaded {
-        nav: nav::load_nav(root, org, project)?,
-        quirks: quirks::load_quirks(root, org, project)?,
+        nav: nav::load_nav(root, org, project).map_err(|_| "saved areas")?,
+        quirks: quirks::load_quirks(root, org, project).map_err(|_| "notes")?,
         components: components::load_components(root, org, project),
     })
 }
@@ -88,7 +89,7 @@ pub fn of(root: &Path, org: &str, project: &str, id: i32) -> Result<Option<Finge
     let Some(saved) = store::load_script(root, id)? else {
         return Ok(None);
     };
-    let loaded = load(root, org, project)?;
+    let loaded = load(root, org, project).map_err(|what| format!("The project's {what} could not be read."))?;
     Ok(Some(loaded.fingerprint(&saved, &loaded.expand(&saved))))
 }
 

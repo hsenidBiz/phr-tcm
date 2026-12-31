@@ -12,7 +12,9 @@ use v2_lib::pw_repo::new_repo::handover::lines::{self, SpecTest};
 use v2_lib::pw_repo::new_repo::handover::prepare::{self, PrepareResult, Request};
 use v2_lib::pw_repo::new_repo::handover::states::{self, NewSyncRow, NewSyncState};
 use v2_lib::pw_repo::new_repo::handover::{prompts, record, write, OWN_MARKER};
-use v2_lib::commands::pw_new_handover::{case_changes, missing_case};
+use v2_lib::ado::AdoError;
+use v2_lib::commands::pw_new_handover::{case_changes, missing_case, why_unread};
+use v2_lib::pw_repo::new_repo::handover::found;
 use v2_lib::pw_repo::{presence, sync};
 
 use crate::pw_new_repo_handover::{click, fill, plain_doc, script, steps, Fx, ORG, PROJECT};
@@ -635,8 +637,9 @@ fn unreadable_quirks_are_said_of_the_project_not_of_a_script() {
         .expect("a quirks file");
     fs::write(file, "{ broken").unwrap();
     let read = states::states(repo.fx.root.path(), repo.data.path(), repo.clone(), ORG, PROJECT, None);
-    assert_eq!(read.unwrap_err(), states::UNREADABLE);
-    assert_eq!(repo.prepare(&[41]).unwrap_err(), states::UNREADABLE);
+    let said = "The project's notes could not be read.";
+    assert_eq!(read.unwrap_err(), said);
+    assert_eq!(repo.prepare(&[41]).unwrap_err(), said);
 }
 
 fn walk(folder: &Path) -> Vec<PathBuf> {
@@ -756,7 +759,7 @@ fn the_update_prompt_leaves_the_other_cases_lines() {
     for old in [None, Some("not hex at all"), Some("1111111111111111")] {
         let plain = prompts::update_from(41, "1111111111111111", old);
         assert!(
-            plain.contains("If the test has several @tc- tags, leave the TCM script: lines of the other cases as they are and add this one."),
+            plain.contains("If this test covers only case 41, its comment should end up with exactly one `TCM script:` line, the one below. If it covers several cases (several @tc- tags, or a loop or list that builds the tag from an id), leave every `TCM script:` line that is there and add this one."),
             "{plain}"
         );
         assert!(!plain.contains("not hex"), "{plain}");
@@ -784,4 +787,139 @@ async fn one_deleted_case_is_named() {
     let client = v2_lib::ado::AdoClient::with_base_url("t".into(), server.uri());
     assert_eq!(missing_case(&client, ORG, &[1, 2]).await, Some(2));
     assert_eq!(missing_case(&client, ORG, &[1]).await, None);
+}
+
+// ---- Fix round 2 --------------------------------------------------------------
+
+#[test]
+fn the_prompt_that_names_a_line_says_one_line_for_a_test_of_one_case() {
+    let named = prompts::update_from(41, "1111111111111111", Some("2222222222222222"));
+    for want in [
+        "replace that line with the one below",
+        "If this test covers only case 41, its comment should end up with exactly one `TCM script:` line, the one below.",
+        "If it covers several cases (several @tc- tags, or a loop or list that builds the tag from an id), leave every other `TCM script:` line that is there.",
+    ] {
+        assert!(named.contains(want), "{want}\n{named}");
+    }
+}
+
+#[test]
+fn a_shared_test_with_no_line_for_the_case_is_not_linked() {
+    let repo = Repo::new(json!({}));
+    repo.add_script(42, json!({}));
+    let mine = repo.print();
+    let two = |line: &str| format!("// TCM script: {line}\ntest('two', {{ tag: ['@tc-41', '@tc-42'] }}, async () => {{}});\n");
+    put(repo.clone(), SPEC, &two(&mine));
+    let rows = repo.states(Some(&[41, 42]));
+    assert_eq!(rows[0].state, NewSyncState::UpToDate);
+    assert_eq!(rows[1].state, NewSyncState::NotLinked);
+    // The line handed over for it says it is this case's: behind, not unlinked.
+    repo.prepare(&[41]).unwrap();
+    store::save_script(repo.fx.root.path(), &script(json!([{ "step_number": 1, "actions": [click("Other")] }]), json!({}))).unwrap();
+    let rows = repo.states(Some(&[41]));
+    assert!(matches!(rows[0].state, NewSyncState::ScriptChanged { .. }), "{:?}", rows[0].state);
+}
+
+#[test]
+fn describes_past_sixty_four_deep_add_no_more_cases() {
+    let source: String = (1..=100).map(|n| format!("test.describe('@tc-{n}', () => {{\n")).collect::<String>()
+        + "test('a', async () => {});\n"
+        + &"});\n".repeat(100)
+        + "test('b @tc-500', async () => {});\n";
+    let found = lines::scan(&source);
+    assert_eq!(found[0].ids, (1..=64).collect::<BTreeSet<i32>>());
+    assert_eq!(found[1].ids, BTreeSet::from([500]));
+}
+
+#[test]
+fn a_spec_many_records_name_is_looked_for_once() {
+    let repo = Repo::new(json!({}));
+    let case = |title: &str| json!({ "moduleFile": "sl/a/b.json", "title": title,
+        "status": "Automated", "tests": [{ "file": "tests/specs/sl/a/b.spec.ts", "title": "t" }] });
+    let map = json!({ "schemaVersion": 1, "cases": { "41": case("a"), "42": case("b"), "43": case("c") } });
+    put(repo.clone(), "test-cases/coverage-map.json", &map.to_string());
+    put(repo.clone(), "tests/specs/sl/a/b.spec.ts", "x\n");
+    let mut looked = Vec::new();
+    let found = found::tests_of_with(repo.clone(), &mut |file| {
+        looked.push(file.to_string());
+        Some(repo.clone().join("tests").join(file))
+    });
+    assert_eq!((found.len(), looked.len()), (3, 1), "{looked:?}");
+}
+
+#[tokio::test]
+async fn a_case_is_looked_for_only_after_a_not_found_answer() {
+    let server = wiremock::MockServer::start().await;
+    let client = v2_lib::ado::AdoClient::with_base_url("t".into(), server.uri());
+    let said = why_unread(&client, ORG, &[1, 2], AdoError::Unauthorized).await;
+    assert_eq!(said, AdoError::Unauthorized.user_text());
+    assert!(server.received_requests().await.unwrap().is_empty(), "nothing is asked again");
+    // Every read of the mock answers not found.
+    assert_eq!(why_unread(&client, ORG, &[1, 2], AdoError::NotFound).await, v2_lib::commands::pw_new_handover::not_found(1));
+}
+
+#[test]
+fn a_move_that_fails_is_logged_by_its_kind_only() {
+    let _held = crate::serial::log_tail();
+    let repo = Repo::new(json!({}));
+    let files = two_files(&repo);
+    write::write_files(repo.clone(), &files, &mut |from, to| {
+        if to.ends_with("42.md") {
+            return Err(std::io::Error::new(std::io::ErrorKind::StorageFull, "secret-name"));
+        }
+        fs::rename(from, to)
+    })
+    .unwrap_err();
+    let tail: Vec<String> = v2_lib::applog::recent(500).into_iter().map(|l| l.message).collect();
+    assert!(tail.iter().any(|m| m == "pw-repo: a hand-over file could not be moved: StorageFull"), "{tail:?}");
+    assert!(!tail.iter().any(|m| m.contains("secret-name")));
+}
+
+#[test]
+fn the_sentence_says_which_of_the_projects_files_could_not_be_read() {
+    use v2_lib::autorun::{nav, quirks};
+    let areas = |root: &Path| vec![nav::nav_path(root, ORG, PROJECT)];
+    let notes = |root: &Path| vec![quirks::quirks_path(root, ORG, PROJECT)];
+    let sign_in = |root: &Path| {
+        let nav = nav::nav_path(root, ORG, PROJECT);
+        let name = nav.file_name().unwrap().to_string_lossy().replace(".nav.json", ".json");
+        vec![nav.with_file_name(name)]
+    };
+    let accounts = |root: &Path| {
+        v2_lib::environments::load_or_init(root, None)
+            .unwrap()
+            .environments
+            .iter()
+            .map(|e| root.join("accounts").join(format!("{}.json", e.id)))
+            .collect()
+    };
+    let cases: [(&str, &dyn Fn(&Path) -> Vec<PathBuf>); 4] =
+        [("saved areas", &areas), ("notes", &notes), ("sign-in", &sign_in), ("test accounts", &accounts)];
+    for (what, files) in cases {
+        let repo = Repo::new(json!({}));
+        for file in files(repo.fx.root.path()) {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "{ broken").unwrap();
+        }
+        let read = states::states(repo.fx.root.path(), repo.data.path(), repo.clone(), ORG, PROJECT, None);
+        assert_eq!(read.unwrap_err(), format!("The project's {what} could not be read."));
+    }
+}
+
+/// The parts of Prepare no test can run without a window, read from source.
+#[test]
+fn prepare_is_wired_to_name_a_deleted_case_check_changes_and_look_again_under_the_lock() {
+    let command = include_str!("../../src/commands/pw_new_handover.rs").replace("\r\n", "\n");
+    let body = &command[command.find("pub async fn pw_new_prepare").unwrap()..command.find("pub fn pw_new_open_handover").unwrap()];
+    for want in [
+        "why_unread(&client, &org, &case_ids, ",
+        "case_changes(Some(&client), ",
+        "still_chosen: &|| chosen_new(&asked).map(drop),",
+    ] {
+        assert!(body.contains(want), "{want}");
+    }
+    let prepare = include_str!("../../src/pw_repo/new_repo/handover/prepare.rs");
+    let body = &prepare[prepare.find("pub fn prepare(r: &Request)").unwrap()..];
+    let (lock, look) = (body.find("PREPARING.lock()").unwrap(), body.find("(r.still_chosen)()?").unwrap());
+    assert!(lock < look && look < body.find("write::write_files").unwrap());
 }

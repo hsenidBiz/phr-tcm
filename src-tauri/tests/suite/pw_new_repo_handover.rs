@@ -402,7 +402,7 @@ fn the_prompts_hold_fixed_text_and_checked_values() {
         "only it uses",
         "qa-spec-authoring",
         "Leave every other test",
-        "replace the `TCM script:` line",
+        "leave every `TCM script:` line that is there and add this one",
         "TCM script: 0123456789abcdef",
         "/qa-test-gen 41 --mode verify",
     ] {

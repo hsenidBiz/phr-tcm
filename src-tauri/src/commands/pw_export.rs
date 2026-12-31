@@ -139,11 +139,22 @@ pub(crate) async fn read_cases(
 ) -> Result<(BTreeMap<i32, CaseDoc>, BTreeMap<i32, CaseNow>), String> {
     let token = crate::state::get_fresh_token(app).await.map_err(|e| e.user_text())?;
     let client = crate::ado::AdoClient::new(token);
-    let cases = client
-        .get_test_cases_by_ids(organization, case_ids, module_ref, preconditions_ref)
+    read_cases_from(&client, organization, project, case_ids, module_ref, preconditions_ref)
         .await
-        .map_err(|e| e.user_text())?;
-    let metas = client.get_case_meta(organization, case_ids).await.map_err(|e| e.user_text())?;
+        .map_err(|e| e.user_text())
+}
+
+/// `read_cases` with a client already made, keeping which error it was.
+pub(crate) async fn read_cases_from(
+    client: &crate::ado::AdoClient,
+    organization: &str,
+    project: &str,
+    case_ids: &[i32],
+    module_ref: Option<&str>,
+    preconditions_ref: Option<&str>,
+) -> Result<(BTreeMap<i32, CaseDoc>, BTreeMap<i32, CaseNow>), crate::ado::AdoError> {
+    let cases = client.get_test_cases_by_ids(organization, case_ids, module_ref, preconditions_ref).await?;
+    let metas = client.get_case_meta(organization, case_ids).await?;
     let meta: BTreeMap<i32, _> = metas.into_iter().map(|m| (m.id, m)).collect();
 
     let mut docs: BTreeMap<i32, CaseDoc> = BTreeMap::new();

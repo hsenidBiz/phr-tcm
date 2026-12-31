@@ -15,6 +15,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+/// The most tagged `test.describe` blocks counted one inside another.
+const MAX_DESCRIBES: usize = 64;
 /// The specs, under the repo's root.
 const SPECS: [&str; 2] = ["tests", "specs"];
 /// The largest spec file read.
@@ -428,7 +430,9 @@ pub fn scan(source: &str) -> Vec<SpecTest> {
             if src.kind(open) == Some(Kind::Punct(b'(')) {
                 if chain.first() == Some(&"describe") {
                     let ids = src.call_tags(open);
-                    if !ids.is_empty() {
+                    // Past this depth a block's tags are not taken: each new
+                    // one copies every tag around it.
+                    if !ids.is_empty() && around.len() < MAX_DESCRIBES {
                         let ids = match around.last() {
                             Some((_, outer)) if ids.is_subset(outer) => outer.clone(),
                             Some((_, outer)) => Rc::new(ids.union(outer).copied().collect()),

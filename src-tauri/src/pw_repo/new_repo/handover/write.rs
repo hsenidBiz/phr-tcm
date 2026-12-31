@@ -66,7 +66,13 @@ fn writable(clone: &Path, id: i32) -> Result<PathBuf, String> {
 
 /// A rename, tried again while another program holds the file.
 fn renamed(rename: &mut Rename, from: &Path, to: &Path) -> bool {
-    rename_retrying(from, to, &mut |a, b| rename(a, b), &mut std::thread::sleep).is_ok()
+    let mut kind = None;
+    let mut noting = |a: &Path, b: &Path| rename(a, b).inspect_err(|e| kind = Some(e.kind()));
+    let done = rename_retrying(from, to, &mut noting, &mut std::thread::sleep).is_ok();
+    if let Some(kind) = kind.filter(|_| !done) {
+        crate::applog::warn(format!("pw-repo: a hand-over file could not be moved: {kind:?}"));
+    }
+    done
 }
 
 /// Removes `path`, tried again while another program holds it.

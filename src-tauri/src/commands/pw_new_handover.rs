@@ -76,6 +76,16 @@ pub async fn missing_case(client: &AdoClient, org: &str, ids: &[i32]) -> Option<
     None
 }
 
+/// Why a read of `ids` failed, as the person is told it. Only a not-found
+/// answer is followed by asking for the cases one by one.
+pub async fn why_unread(client: &AdoClient, org: &str, ids: &[i32], error: AdoError) -> String {
+    let said = error.user_text();
+    if !matches!(error, AdoError::NotFound) {
+        return said;
+    }
+    missing_case(client, org, ids).await.map_or(said, not_found)
+}
+
 pub fn not_found(id: i32) -> String {
     format!("Case {id} could not be found in Azure DevOps. It may have been deleted. Leave it out and prepare again.")
 }
@@ -108,8 +118,8 @@ pub async fn pw_new_prepare(
     let store = secrets.0.clone();
     let token = crate::state::get_fresh_token(&app).await.map_err(|e| e.user_text())?;
     let client = AdoClient::new(token);
-    let read = super::pw_export::read_cases(
-        &app,
+    let read = super::pw_export::read_cases_from(
+        &client,
         &org,
         &project,
         &case_ids,
@@ -119,7 +129,7 @@ pub async fn pw_new_prepare(
     .await;
     let (docs, now) = match read {
         Ok(read) => read,
-        Err(why) => return Err(missing_case(&client, &org, &case_ids).await.map_or(why, not_found)),
+        Err(why) => return Err(why_unread(&client, &org, &case_ids, why).await),
     };
     let cases: Vec<CaseNow> = now.into_values().collect();
     let changes = case_changes(Some(&client), &root, &org, &project, &cases, preconditions_ref.as_deref()).await;
