@@ -8,9 +8,13 @@
 pub mod facts;
 pub mod file;
 pub mod fingerprint;
+pub mod lines;
 pub mod menu;
+pub mod prepare;
 pub mod prompts;
+pub mod record;
 pub mod redact;
+pub mod states;
 
 pub use facts::Facts;
 pub use file::OWN_MARKER;

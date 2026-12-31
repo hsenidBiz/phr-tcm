@@ -59,7 +59,7 @@ pub fn pw_new_environments(clone: String) -> Result<Vec<RepoEnvironment>, String
 }
 
 /// `pw_repo::chosen`, for what only the new repo has.
-fn chosen_new(clone: &str) -> Result<PathBuf, String> {
+pub(super) fn chosen_new(clone: &str) -> Result<PathBuf, String> {
     match super::pw_repo::chosen(clone)? {
         (root, RepoKind::New) => Ok(root),
         _ => Err(NOT_THE_CHOSEN_CLONE.to_string()),

@@ -1936,6 +1936,18 @@ export const commands = {
 	 */
 	pwCleanupCommand: (runId: string, env: string) => typedError<string, string>(__TAURI_INVOKE("pw_cleanup_command", { runId, env })),
 	/**
+	 *  Where each case stands (`handover::states`): `case_ids` for those cases,
+	 *  none for every case with a script or a hand-over. Reads only.
+	 */
+	pwNewSyncStates: (clone: string, org: string, project: string, caseIds: number[] | null) => typedError<NewSyncRow[], string>(__TAURI_INVOKE("pw_new_sync_states", { clone, org, project, caseIds })),
+	/**
+	 *  Writes the hand-over file of each case into the repo, all or none, after
+	 *  reading the cases from Azure DevOps (read-only).
+	 */
+	pwNewPrepare: (clone: string, org: string, project: string, caseIds: number[], moduleRef: string | null, preconditionsRef: string | null) => typedError<PrepareResult, string>(__TAURI_INVOKE("pw_new_prepare", { clone, org, project, caseIds, moduleRef, preconditionsRef })),
+	/**  Opens the folder of the hand-over files. */
+	pwNewOpenHandover: (clone: string) => typedError<null, string>(__TAURI_INVOKE("pw_new_open_handover", { clone })),
+	/**
 	 *  Called when the Auto Test screen opens: the generated agent files catch up
 	 *  with the repo's rules, then the status. Never an error. The files are read
 	 *  and written off the main thread.
@@ -2096,6 +2108,9 @@ export const commands = {
 	 *  section and file stays as it is. A refusal writes nothing
 	 *  and leaves the record as it was. Each case is placed by its Module as
 	 *  Azure DevOps has it now, else as it was at its last export.
+	 * 
+	 *  A case the repo no longer has anywhere refuses the whole Update before
+	 *  anything is read or written (`sync::refuse_gone`).
 	 * 
 	 *  A case this app exported may be replaced; one the repo has that this
 	 *  app did not export (InRepoNotFromApp) only when it is in `replace`, the
@@ -7161,6 +7176,39 @@ export type NewRepoOverview = {
 	health: HealthIssue[],
 };
 
+export type NewSyncRow = {
+	case_id: number,
+	title: string,
+	state: NewSyncState,
+	/**  When it was last prepared, UTC. */
+	prepared_at: string | null,
+	has_script: boolean,
+	/**  A hand-over file can be made for it. */
+	can_prepare: boolean,
+	/**  Why not, or what the file will lack. */
+	problem: string | null,
+	notes: string[],
+	/**  For Claude Code, when the hand-over file there is current. */
+	prompt: string | null,
+	/**  The spec files that have a test of it, from the repo's root. */
+	files: string[],
+};
+
+/**  Where a case stands. */
+export type NewSyncState = 
+/**  A script, and no test. */
+{ kind: "NotInRepo" } | 
+/**  Prepared, and no test yet. */
+{ kind: "HandedOver" } | 
+/**  Every test of it was written from the script as it is now. */
+{ kind: "UpToDate" } | 
+/**  The script changed since; `why` says what. */
+{ kind: "ScriptChanged"; why: string } | 
+/**  The repo has a test that does not say it came from TCM. */
+{ kind: "NotLinked" } | 
+/**  There is no script to compare or to prepare. */
+{ kind: "NoScript" };
+
 /**
  *  Everything the New Work Item screen collects. Empty optional fields
  *  are skipped; `parent_id` nests the item under its PBI/Feature via a
@@ -7902,6 +7950,19 @@ export type Precondition_Serialize = {
 	 *  sentence when the precondition is not met.
 	 */
 	why?: string | null,
+};
+
+export type PrepareResult = {
+	cases: Prepared[],
+	record_error: string | null,
+};
+
+export type Prepared = {
+	case_id: number,
+	title: string,
+	/**  The repo already has a test of it, so the prompt asks for a change. */
+	update: boolean,
+	prompt: string,
 };
 
 export type Preview = {

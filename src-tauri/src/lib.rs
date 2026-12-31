@@ -98,7 +98,7 @@ pub use state::SubmitCancel;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         ai_bridge, ai_tools, api_templates, app_settings, auth, autorun, autorun_publish, autorun_record,
-        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_new_repo, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_answers, skill_ask, skill_finder, skill_folders, skill_history, skill_previews, skill_workspace, skills,
+        autorun_check_signin, autorun_divergence, autorun_record_signin, autorun_signin_proposal, autorun_waiting, autorun_replay, autorun_setup, autorun_slots, assistant_activity, board, bugs, cases, crystal, discovery, env_copy, environments, guide, misc, modules, prs, pw_export, pw_new_handover, pw_new_repo, pw_repo, pw_rules, queue, run_order, runs, seeder, skill_answers, skill_ask, skill_finder, skill_folders, skill_history, skill_previews, skill_workspace, skills,
         test_files, testplan, upload_journal, workspace, writing_style,
     };
     Builder::<tauri::Wry>::new()
@@ -492,6 +492,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             pw_new_repo::pw_new_overview,
             pw_new_repo::pw_new_coverage,
             pw_new_repo::pw_cleanup_command,
+            pw_new_handover::pw_new_sync_states,
+            pw_new_handover::pw_new_prepare,
+            pw_new_handover::pw_new_open_handover,
             pw_rules::pw_rules_status,
             pw_export::pw_export_preview,
             pw_export::pw_export_save_map,

@@ -11,7 +11,7 @@
 mod steps;
 mod words;
 
-pub use steps::{step_codes, StepCode, StepsCode};
+pub use steps::{checks_not_in_code, step_codes, StepCode, StepsCode};
 
 use super::table_ts::tables_ts;
 use super::ts::{lit, locator};

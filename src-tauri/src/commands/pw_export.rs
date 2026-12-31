@@ -2,6 +2,7 @@
 //! write into the clone. The clone folder comes from the app settings; the
 //! area and account choices are kept beside the Auto Test files.
 
+use crate::autorun::case_change::CaseNow;
 use crate::pw_export::export::{self, ExportResult, Preview};
 use crate::pw_export::mapping::{self, ExportMap};
 use crate::pw_export::test_case::CaseDoc;
@@ -124,6 +125,18 @@ pub(crate) async fn read_docs(
     module_ref: Option<&str>,
     preconditions_ref: Option<&str>,
 ) -> Result<BTreeMap<i32, CaseDoc>, String> {
+    Ok(read_cases(app, organization, project, case_ids, module_ref, preconditions_ref).await?.0)
+}
+
+/// `read_docs`, with each case as the "Case changed" check reads it.
+pub(crate) async fn read_cases(
+    app: &tauri::AppHandle,
+    organization: &str,
+    project: &str,
+    case_ids: &[i32],
+    module_ref: Option<&str>,
+    preconditions_ref: Option<&str>,
+) -> Result<(BTreeMap<i32, CaseDoc>, BTreeMap<i32, CaseNow>), String> {
     let token = crate::state::get_fresh_token(app).await.map_err(|e| e.user_text())?;
     let client = crate::ado::AdoClient::new(token);
     let cases = client
@@ -134,7 +147,9 @@ pub(crate) async fn read_docs(
     let meta: BTreeMap<i32, _> = metas.into_iter().map(|m| (m.id, m)).collect();
 
     let mut docs: BTreeMap<i32, CaseDoc> = BTreeMap::new();
+    let mut now = BTreeMap::new();
     for c in cases {
+        now.insert(c.id, CaseNow::from_case(&c, preconditions_ref.is_some()));
         let m = meta.get(&c.id);
         docs.insert(
             c.id,
@@ -158,7 +173,7 @@ pub(crate) async fn read_docs(
             },
         );
     }
-    Ok(docs)
+    Ok((docs, now))
 }
 
 /// An export of nothing: what an empty selection answers.

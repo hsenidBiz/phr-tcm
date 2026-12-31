@@ -33,10 +33,7 @@ pub struct StepsCode {
 pub fn step_codes(input: &RawSpecInput) -> StepsCode {
     let script = input.script;
     let steps: Vec<&crate::autorun::StepScript> = script.in_run_order().collect();
-    // In run order: what a step may use depends on what was written before it.
-    let mut declared = Declared::default();
-    let words_for: Vec<Vec<Option<Option<String>>>> =
-        steps.iter().map(|s| s.actions.iter().map(|a| not_in_code(input, &mut declared, a)).collect()).collect();
+    let words_for = in_words(input, &steps);
     let left_out: Vec<Vec<bool>> = words_for.iter().map(|s| s.iter().map(Option::is_some).collect()).collect();
 
     let mut written = Vec::new();
@@ -92,6 +89,27 @@ pub fn step_codes(input: &RawSpecInput) -> StepsCode {
         });
     }
     StepsCode { steps: out, helpers }
+}
+
+/// For each step's actions, `not_in_code`'s answer.
+fn in_words(input: &RawSpecInput, steps: &[&crate::autorun::StepScript]) -> Vec<Vec<Option<Option<String>>>> {
+    // In run order: what a step may use depends on what was written before it.
+    let mut declared = Declared::default();
+    steps.iter().map(|s| s.actions.iter().map(|a| not_in_code(input, &mut declared, a)).collect()).collect()
+}
+
+/// How many checks `step_codes` writes in words instead of code.
+pub fn checks_not_in_code(input: &RawSpecInput) -> usize {
+    let steps: Vec<&crate::autorun::StepScript> = input.script.in_run_order().collect();
+    let words = in_words(input, &steps);
+    let actions = steps.iter().zip(&words).flat_map(|(s, w)| s.actions.iter().zip(w));
+    actions
+        .filter(|(a, why)| {
+            let mut held = Vec::new();
+            walk(a, &mut held);
+            why.is_some() && held.iter().any(|a| a.is_check())
+        })
+        .count()
 }
 
 /// Is `a` written in words: a database check, which no spec can ask, an

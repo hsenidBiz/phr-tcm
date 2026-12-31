@@ -219,9 +219,14 @@ fn name_of(p: &Path) -> String {
 /// and read as empty: Sync starts again from scratch, and the next export
 /// records as usual.
 pub fn load(path: &Path) -> Result<ExportRecord, String> {
+    load_json(path)
+}
+
+/// `load`, for any of the records kept in this folder (the new repo's too).
+pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ExportRecord::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
         Err(e) => return Err(format!("the Sync record could not be read: {e}")),
     };
     let e = match serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text)) {
@@ -245,13 +250,13 @@ pub fn load(path: &Path) -> Result<ExportRecord, String> {
             name_of(path)
         )),
     }
-    Ok(ExportRecord::default())
+    Ok(T::default())
 }
 
 /// `save` with the writer passed in: the seam a test drives.
-pub fn save_with(
+pub fn save_with<T: Serialize>(
     path: &Path,
-    record: &ExportRecord,
+    record: &T,
     write: impl FnOnce(&Path, &str) -> Result<(), String>,
 ) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -263,13 +268,13 @@ pub fn save_with(
 
 /// Replaces the record at `path` atomically: the old one stays whole until
 /// the new one is complete.
-pub fn save(path: &Path, record: &ExportRecord) -> Result<(), String> {
+pub fn save<T: Serialize>(path: &Path, record: &T) -> Result<(), String> {
     save_with(path, record, crate::ai_tools::atomic_write)
 }
 
 /// Held across a record's load, extend and save, so two exports at once
 /// cannot each keep only their own cases.
-static RECORDING: Mutex<()> = Mutex::new(());
+pub(crate) static RECORDING: Mutex<()> = Mutex::new(());
 
 /// Records `cases` as just exported, keeping every other case's entry.
 pub fn record(path: &Path, cases: Vec<(i32, Exported)>) -> Result<(), String> {
@@ -437,6 +442,22 @@ pub fn add_new(rows: &[SyncRow]) -> Vec<i32> {
         .filter(|r| r.has_script && !r.in_repo && !matches!(r.state, SyncState::NotExportable { .. }))
         .map(|r| r.case_id)
         .collect()
+}
+
+/// Refuses an Update of a case the old repo no longer has anywhere, naming
+/// each: adding it back would be a new test, and new tests go to the new repo.
+pub fn refuse_gone(found: &presence::Presence, cases: &[i32]) -> Result<(), String> {
+    let gone: Vec<String> = cases.iter().filter(|id| !found.has(**id)).map(i32::to_string).collect();
+    match gone.split_last() {
+        None => Ok(()),
+        Some((one, [])) => Err(format!(
+            "Case {one} is no longer in the old Playwright repo, so it cannot be updated there. New tests go to the new repo."
+        )),
+        Some((last, rest)) => Err(format!(
+            "Cases {} and {last} are no longer in the old Playwright repo, so they cannot be updated there. New tests go to the new repo.",
+            rest.join(", ")
+        )),
+    }
 }
 
 /// The cases of an Update the write may replace although the repo has them

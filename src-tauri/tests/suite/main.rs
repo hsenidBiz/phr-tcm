@@ -309,6 +309,7 @@ mod pw_new_repo_handover;
 mod pw_new_repo_redact;
 mod pw_new_repo_real;
 mod pw_new_repo_run;
+mod pw_new_repo_sync;
 mod pw_repo_handoff;
 mod pw_repo_layout;
 mod pw_repo_new_folder;

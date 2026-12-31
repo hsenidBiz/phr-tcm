@@ -447,6 +447,9 @@ pub async fn pw_handoff(
 /// and leaves the record as it was. Each case is placed by its Module as
 /// Azure DevOps has it now, else as it was at its last export.
 ///
+/// A case the repo no longer has anywhere refuses the whole Update before
+/// anything is read or written (`sync::refuse_gone`).
+///
 /// A case this app exported may be replaced; one the repo has that this
 /// app did not export (InRepoNotFromApp) only when it is in `replace`, the
 /// cases the person ticked. Update out of date sends none.
@@ -589,7 +592,9 @@ async fn update(
         let (root, org, project, configured) = (root.clone(), org.clone(), project.clone(), configured.clone());
         let (all, replace) = (cases.clone(), replace.clone());
         blocking(clone.clone(), false, move |c, _| {
-            export::refuse_present(&crate::pw_repo::presence::scan(c)?, &all, &replace)?;
+            let found = crate::pw_repo::presence::scan(c)?;
+            sync::refuse_gone(&found, &all)?;
+            export::refuse_present(&found, &all, &replace)?;
             export::ensure_exportable(&root, &org, &project, &known, &configured, &recorded, &replace)
         })
         .await?;
