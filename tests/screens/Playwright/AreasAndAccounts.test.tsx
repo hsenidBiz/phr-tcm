@@ -791,7 +791,6 @@ test("Save writes the map, reads the rows again and tells Sync", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_preview")).toHaveLength(2));
-  expect(calls.some((c) => c.cmd === "pw_export_write")).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
 });
 

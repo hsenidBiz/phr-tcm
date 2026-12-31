@@ -235,7 +235,6 @@ function written(ids: number[]): ExportResult {
     missing_navigation: [],
     sections: ids.map((id) => [id, "suites/sl/admin/leave/leave-types/test-cases/leave-types.md"]),
     record_error: null,
-    skipped: [],
   };
 }
 

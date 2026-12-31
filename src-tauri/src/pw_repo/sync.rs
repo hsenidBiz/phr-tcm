@@ -10,8 +10,7 @@
 //!   of it now, and the clone now (`states`).
 //!
 //! Update itself is the export: the same all-or-nothing write, for the
-//! cases asked for only. Add new is the export of every case with a script
-//! the repo has in none of its places (`pw_repo::presence`, `add_new`).
+//! cases asked for only.
 
 use crate::autorun::{recipe, store, CaseScript};
 use crate::browser::viewport::DEFAULT_PAGE;
@@ -302,7 +301,7 @@ pub enum SyncState {
     NeverExported,
     /// The repo has it, but this app has no export of it on record: someone
     /// wrote it by hand, or exported it from another machine. Update out of
-    /// date and Add new never touch it; Update ticked replaces it only when
+    /// date never touches it; Update ticked replaces it only when
     /// it is ticked.
     InRepoNotFromApp,
     /// The repo has it under `## Excluded <id>`: the team left it out on
@@ -429,19 +428,6 @@ pub fn states(dir: &Path, root: &Path, clone_path: &str, org: &str, project: &st
         });
     }
     Ok(rows)
-}
-
-/// The cases Add new exports: every one with a script that the repo has in
-/// none of its places. That is each never-exported case, and each NotInRepo
-/// case whose section, index entry and spec marker are all gone: it is not in
-/// the repo, so adding it back is adding a new case. A NotInRepo case the
-/// repo still has somewhere (its section, say) is left alone, as is every
-/// InRepoNotFromApp, Current and OutOfDate case.
-pub fn add_new(rows: &[SyncRow]) -> Vec<i32> {
-    rows.iter()
-        .filter(|r| r.has_script && !r.in_repo && !matches!(r.state, SyncState::NotExportable { .. }))
-        .map(|r| r.case_id)
-        .collect()
 }
 
 /// Refuses an Update of a case the old repo no longer has anywhere, naming

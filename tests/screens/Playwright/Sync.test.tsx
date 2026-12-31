@@ -70,7 +70,6 @@ function mount(opts: { statesError?: string; update?: (args: Record<string, unkn
           missing_navigation: [],
           sections: [],
           record_error: null,
-          skipped: [],
         };
         rows = rows.map((row) => (cases.includes(row.case_id) ? { ...row, state: { kind: "Current" } } : row));
         return r;
@@ -246,7 +245,7 @@ const off = (name: string) => {
 };
 
 test("nothing new is added to the old repo", async () => {
-  const m = mount();
+  mount();
   await screen.findByText("Ten");
   expect(screen.queryByRole("button", { name: /Add new/ })).toBeNull();
   expect(document.body.textContent).not.toContain("Add new");
@@ -256,7 +255,6 @@ test("nothing new is added to the old repo", async () => {
   expect(off("Tick #12 Twelve")).toBe(true);
   // Gone from one of its places but still in the repo: it can be updated.
   expect(off("Tick #18 Eighteen")).toBe(false);
-  expect(m.calls.some((c) => c.cmd === "pw_sync_add_new")).toBe(false);
 });
 
 test("Areas and accounts opens for the listed cases with a script that the repo has, and Save reads the states again", async () => {

@@ -470,78 +470,6 @@ pub async fn pw_sync_update(
     update(app, clone, org, project, cases, replace, module_ref, preconditions_ref).await
 }
 
-/// Add new: exports every case with a script that the repo has in none of
-/// its places (`sync::add_new`), through the same write as Update, and
-/// nothing else. Which cases is worked out here, not taken from the
-/// webview, and the write refuses any case the repo has. A new case that
-/// cannot be exported on its own is left out and listed with why
-/// (`export::add_new_with`); the rest go as one all-or-nothing write.
-#[tauri::command]
-#[specta::specta]
-pub async fn pw_sync_add_new(
-    app: tauri::AppHandle,
-    clone: String,
-    org: String,
-    project: String,
-    module_ref: Option<String>,
-    preconditions_ref: Option<String>,
-) -> Result<ExportResult, String> {
-    let _t = crate::pw_repo::timed("pw_sync_add_new");
-    let root = super::pw_export::export_root(&app)?;
-    let dir = super::pw_export::sync_dir(&app)?;
-    let configured = crate::app_settings::current().playwright_clone;
-    let (o, p) = (org.clone(), project.clone());
-    let (d, r, c) = (dir.clone(), root.clone(), configured.clone());
-    let rows = blocking(clone.clone(), false, move |_, _| sync::states(&d, &r, &c, &o, &p)).await?;
-    let cases = sync::add_new(&rows);
-    if cases.is_empty() {
-        return Ok(super::pw_export::nothing_written());
-    }
-    let record = sync::load(&sync::record_path(&dir, &configured, &org, &project))?;
-    // Only the cases that could go are read; a read that fails for one is
-    // that case left out, not Add new refused.
-    let to_read = export::worth_reading(&root, &cases);
-    let (docs, unread) = read_docs_each(&app, &org, &project, &to_read, module_ref.as_deref(), preconditions_ref.as_deref()).await;
-    let modules = modules_for(&cases, &docs, &record);
-    let result = blocking(clone, false, move |_, _| {
-        export::add_new_with(&root, &dir, &org, &project, &cases, &configured, &modules, &docs, &unread)
-    })
-    .await?;
-    super::pw_export::remember_written(&crate::app_settings::current().playwright_clone, &result);
-    Ok(result)
-}
-
-/// `read_docs` for `cases` together, and when that fails, for each case on
-/// its own: the docs read, and the cases that could not be. Each failure is
-/// logged.
-async fn read_docs_each(
-    app: &tauri::AppHandle,
-    org: &str,
-    project: &str,
-    cases: &[i32],
-    module_ref: Option<&str>,
-    preconditions_ref: Option<&str>,
-) -> (BTreeMap<i32, crate::pw_export::test_case::CaseDoc>, Vec<i32>) {
-    if cases.is_empty() {
-        return (BTreeMap::new(), vec![]);
-    }
-    match super::pw_export::read_docs(app, org, project, cases, module_ref, preconditions_ref).await {
-        Ok(docs) => return (docs, vec![]),
-        Err(e) => crate::applog::warn(format!("pw-sync: Add new could not read its cases together ({e}), so each is read on its own")),
-    }
-    let (mut docs, mut unread) = (BTreeMap::new(), Vec::new());
-    for &id in cases {
-        match super::pw_export::read_docs(app, org, project, &[id], module_ref, preconditions_ref).await {
-            Ok(one) => docs.extend(one),
-            Err(e) => {
-                crate::applog::warn(format!("pw-sync: Add new could not read case {id}: {e}"));
-                unread.push(id);
-            }
-        }
-    }
-    (docs, unread)
-}
-
 /// Each case's Module as Azure DevOps has it now, else as it was at its
 /// last export.
 fn modules_for(
@@ -559,7 +487,7 @@ fn modules_for(
         .collect()
 }
 
-/// The body of Update and Add new.
+/// The body of Update.
 #[allow(clippy::too_many_arguments)]
 async fn update(
     app: tauri::AppHandle,
@@ -603,7 +531,7 @@ async fn update(
     let modules = modules_for(&cases, &docs, &record);
     let written_to = configured.clone();
     let result = blocking(clone, false, move |_, _| {
-        export::write_recorded(&root, &dir, &org, &project, &cases, &configured, &modules, &docs, &replace, None)
+        export::write_recorded(&root, &dir, &org, &project, &cases, &configured, &modules, &docs, &replace)
     })
     .await?;
     super::pw_export::remember_written(&written_to, &result);

@@ -35,7 +35,7 @@
 //! rename would break in the repo (it never rewrites the repo's files).
 //!
 //! `presence` finds which ADO ids the clone already has, and where: what
-//! Export skips by default and what Sync's Add new leaves alone.
+//! Export skips by default.
 //!
 //! Offered while the Playwright module is on (`modules::on`): with it off
 //! every command of the tab, and Export to Playwright, is refused.

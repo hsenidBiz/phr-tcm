@@ -385,9 +385,9 @@ fn every_script_carrying_command_starts_from_the_export_root() {
     let read = |p: &str| std::fs::read_to_string(format!("{}/src/{p}", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let repo = read("commands/pw_repo.rs");
     assert_eq!(repo.matches("autorun::root(").count(), 0, "pw_repo.rs reads the active root only through export_root");
-    assert_eq!(repo.matches("pw_export::export_root(&app)?").count(), 4, "states, handoff, add_new, update");
+    assert_eq!(repo.matches("pw_export::export_root(&app)?").count(), 3, "states, handoff, update");
     let export = read("commands/pw_export.rs");
-    assert_eq!(export.matches("export_root(&app)?").count(), 3, "preview, save_map, write");
+    assert_eq!(export.matches("export_root(&app)?").count(), 2, "preview, save_map");
     // The only other readers of the active root are the export-environment views.
     assert_eq!(export.matches("autorun::root(").count(), 4, "export_root, export_env_root, pw_export_env, pw_set_export_env");
 }

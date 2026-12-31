@@ -192,44 +192,6 @@ pub(crate) fn nothing_written() -> ExportResult {
     export::nothing_written()
 }
 
-/// Writes the cases into the clone, and records them for Sync. Reads each
-/// case's title, steps, state and paths from Azure DevOps first
-/// (read-only). `modules` is each case's Module as the screen has it - the
-/// same the preview was given, so the write picks the same areas the
-/// preview showed. `replace` is the cases the repo already has that the
-/// person ticked to replace on purpose: any other case the repo has refuses
-/// the whole write. `pbi_id` is the PBI the cases are shown under: its saved
-/// Auto Test order goes into each test-case file's order notes.
-#[tauri::command]
-#[specta::specta]
-pub async fn pw_export_write(
-    app: tauri::AppHandle,
-    organization: String,
-    project: String,
-    case_ids: Vec<i32>,
-    modules: Vec<(i32, String)>,
-    replace: Vec<i32>,
-    module_ref: Option<String>,
-    preconditions_ref: Option<String>,
-    pbi_id: Option<i32>,
-) -> Result<ExportResult, String> {
-    let _t = crate::pw_repo::timed("pw_export_write");
-    ensure_offered()?;
-    let root = export_root(&app)?;
-    if case_ids.is_empty() {
-        return Ok(nothing_written());
-    }
-    let modules: BTreeMap<i32, String> = modules.into_iter().collect();
-    // Refuse an unexportable selection before any request is made.
-    export::ensure_exportable(&root, &organization, &project, &case_ids, &clone_path(), &modules, &replace)?;
-    let docs = read_docs(&app, &organization, &project, &case_ids, module_ref.as_deref(), preconditions_ref.as_deref()).await?;
-    let dir = sync_dir(&app)?;
-    let clone = clone_path();
-    let result = export::write_recorded(&root, &dir, &organization, &project, &case_ids, &clone, &modules, &docs, &replace, pbi_id)?;
-    remember_written(&clone, &result);
-    Ok(result)
-}
-
 /// Remembers, for this run, the cases `result` wrote to the clone at
 /// `clone`, each with the user key its raw spec runs as: Finish in the
 /// repo builds a prompt for them even when their Sync record could not be
