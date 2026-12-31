@@ -923,3 +923,37 @@ fn prepare_is_wired_to_name_a_deleted_case_check_changes_and_look_again_under_th
     let (lock, look) = (body.find("PREPARING.lock()").unwrap(), body.find("(r.still_chosen)()?").unwrap());
     assert!(lock < look && look < body.find("write::write_files").unwrap());
 }
+
+// ---- Final fix wave -----------------------------------------------------------
+
+#[test]
+fn a_coverage_record_never_opens_a_file_that_is_not_a_spec() {
+    let repo = Repo::new(json!({}));
+    let line = repo.print();
+    // Invented files under tests/ that must not be read, one holding the line.
+    for name in ["tests/.env.qa", "tests/users.json", "tests/specs/a.probe.spec.ts"] {
+        put(repo.clone(), name, &format!("// TCM script: {line}\n"));
+    }
+    for file in ["tests/.env.qa", "tests/users.json", "tests/specs/a.probe.spec.ts"] {
+        coverage_naming(&repo, file);
+        let row = repo.row();
+        assert_eq!((row.state, row.files.len()), (NewSyncState::NotInRepo, 0), "{file}");
+    }
+}
+
+#[test]
+fn a_line_prepared_and_never_applied_keeps_the_one_the_test_holds() {
+    let repo = Repo::new(json!({}));
+    repo.add_script(42, json!({}));
+    repo.prepare(&[41]).unwrap();
+    let first = repo.print();
+    put(repo.clone(), SPEC, &format!("// TCM script: {first}\ntest('two', {{ tag: ['@tc-41', '@tc-42'] }}, async () => {{}});\n"));
+    for name in ["Second", "Third"] {
+        store::save_script(repo.fx.root.path(), &script(json!([{ "step_number": 1, "actions": [click(name)] }]), json!({}))).unwrap();
+        let done = repo.prepare(&[41]).unwrap();
+        assert!(done.cases[0].prompt.contains(&format!("this case's line is `TCM script: {first}`")), "{name}");
+    }
+    let row = repo.row();
+    assert!(matches!(row.state, NewSyncState::ScriptChanged { .. }), "{:?}", row.state);
+    assert!(row.prompt.unwrap().contains(&first));
+}

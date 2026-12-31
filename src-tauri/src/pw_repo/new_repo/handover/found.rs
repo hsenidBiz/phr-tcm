@@ -23,7 +23,7 @@ pub struct CaseTests {
     pub title: String,
 }
 
-/// `file` (under `tests/`) of the repo, when it is a plain file there,
+/// `file` (under `tests/`) of the repo, when it is a spec and a plain file there,
 /// reached through no link. The name is data: nothing but plain parts.
 fn spec_there(clone: &Path, file: &str) -> Option<PathBuf> {
     let mut parts = vec!["tests"];
@@ -32,6 +32,9 @@ fn spec_there(clone: &Path, file: &str) -> Option<PathBuf> {
             Component::Normal(p) => parts.push(p.to_str()?),
             _ => return None,
         }
+    }
+    if !parts.last().is_some_and(|name| lines::is_spec_name(name)) {
+        return None;
     }
     let path = join_no_links(clone, &parts).ok()?;
     std::fs::symlink_metadata(&path).ok()?.is_file().then_some(path)

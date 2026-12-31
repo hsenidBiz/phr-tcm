@@ -89,9 +89,24 @@ struct One {
     notes: Vec<String>,
 }
 
+/// The line to remember beside `now` as what a test may still hold: the one
+/// last handed over when the repo holds it, else the one remembered before.
+fn previous(h: &HandedOver, tests: Option<&found::CaseTests>, now: &str) -> Option<String> {
+    let was = h.short();
+    let held = tests.is_some_and(|t| t.tagged.iter().any(|(lines, _)| lines.contains(&was)) || t.named.contains(&was));
+    let kept = if held { Some(was) } else { h.previous.clone().or(Some(was)) };
+    kept.filter(|p| p != now).or_else(|| h.previous.clone().filter(|p| p != now))
+}
+
 /// The file's text for case `id`, and what to record of it. `before` is what
-/// was recorded so far.
-fn one(r: &Request, known: &super::fingerprint::Loaded, before: &Record, id: i32) -> Result<One, String> {
+/// was recorded so far, `tests` what the repo has.
+fn one(
+    r: &Request,
+    known: &super::fingerprint::Loaded,
+    before: &Record,
+    tests: &BTreeMap<i32, found::CaseTests>,
+    id: i32,
+) -> Result<One, String> {
     let no_script = || format!("Case {id} has no script. Record or write one in Auto Test.");
     let script = store::load_script(r.root, id)
         .map_err(|_| format!("The script of case {id} could not be read. Open it in Auto Test."))?
@@ -119,7 +134,7 @@ fn one(r: &Request, known: &super::fingerprint::Loaded, before: &Record, id: i32
         facts.notes.push(UNCHECKED.to_string());
     }
     let now = short(&fingerprint);
-    let previous = before.cases.get(&id).and_then(|h| Some(h.short()).filter(|s| *s != now).or_else(|| h.previous.clone()));
+    let previous = before.cases.get(&id).and_then(|h| previous(h, tests.get(&id), &now));
     let record =
         HandedOver { title: facts.title.clone(), fingerprint, prepared_at: crate::applog::iso_stamp(), previous };
     Ok(One { text: file::render(&facts), record, notes: facts.notes })
@@ -141,14 +156,14 @@ pub fn prepare(r: &Request) -> Result<PrepareResult, String> {
     let path = record::path(r.dir, &r.clone.to_string_lossy(), r.org, r.project);
     // A record that cannot be read costs the old lines only; saving says so.
     let before = record::load(&path).unwrap_or_default();
+    let tests = found::tests_of(r.clone);
     let mut files = Vec::with_capacity(ids.len());
     let mut ready = Vec::with_capacity(ids.len());
     for &id in &ids {
-        let made = one(r, &known, &before, id)?;
+        let made = one(r, &known, &before, &tests, id)?;
         files.push((id, made.text));
         ready.push((id, made.record, made.notes));
     }
-    let tests = found::tests_of(r.clone);
     write::write_files(r.clone, &files, &mut |from, to| std::fs::rename(from, to))?;
     let mut cases = Vec::with_capacity(ready.len());
     let mut records = Vec::with_capacity(ready.len());

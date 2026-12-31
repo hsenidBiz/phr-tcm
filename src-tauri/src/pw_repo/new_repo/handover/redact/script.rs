@@ -76,8 +76,56 @@ impl Secrets {
     pub fn script(&mut self, script: &CaseScript) -> Result<CaseScript, String> {
         const UNREADABLE: &str = "The script could not be read for the hand-over. Open it in Auto Test and save it again.";
         let value = with_run_marks(|| serde_json::to_value(script)).map_err(|_| UNREADABLE.to_string())?;
+        let mut value = value;
+        self.named_values(&mut value);
         let value = self.redact(value);
         serde_json::from_value(value).map_err(|_| UNREADABLE.to_string())
+    }
+
+    /// A setting the case needs, or a precondition's value, under a secret's
+    /// name: left out, and swept from everything else.
+    fn named_values(&mut self, script: &mut Value) {
+        if let Some(state) = script.get_mut("needs_state") {
+            self.under_secret_names(state);
+        }
+        for p in script.get_mut("preconditions").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(value) = p.get_mut("value") {
+                self.under_secret_names(value);
+            }
+        }
+    }
+
+    fn under_secret_names(&mut self, v: &mut Value) {
+        match v {
+            Value::Array(items) => items.iter_mut().for_each(|i| self.under_secret_names(i)),
+            Value::Object(map) => {
+                for (name, held) in map.iter_mut() {
+                    if screen_secret(name) {
+                        self.leave_out(held);
+                    } else {
+                        self.under_secret_names(held);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Every value under `v`, remembered and left out.
+    fn leave_out(&mut self, v: &mut Value) {
+        match v {
+            Value::String(s) => self.typed_value(s, true, true, false, &mut None),
+            Value::Number(n) => {
+                let text = n.to_string();
+                if text.chars().count() >= super::secrets::MIN_SWEPT {
+                    self.left_out.insert(text);
+                }
+                *v = Value::String(LEFT_OUT.to_string());
+            }
+            Value::Array(items) => items.iter_mut().for_each(|i| self.leave_out(i)),
+            Value::Object(map) => map.values_mut().for_each(|i| self.leave_out(i)),
+            _ => {}
+        }
     }
 
     /// `script`'s rules over any other value holding locators or actions.

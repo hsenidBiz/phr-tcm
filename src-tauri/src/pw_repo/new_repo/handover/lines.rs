@@ -477,6 +477,13 @@ fn is_declaration(src: &Source, open: usize) -> bool {
     false
 }
 
+/// Whether a file of this name is a spec: the only files of the repo's tests
+/// that are ever opened.
+pub(super) fn is_spec_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.ends_with(".spec.ts") && !name.ends_with(".probe.spec.ts")
+}
+
 /// Every spec under `tests/specs`, links not followed.
 fn spec_files(clone: &Path) -> Vec<PathBuf> {
     let Ok(top) = join_no_links(clone, &SPECS) else {
@@ -497,7 +504,7 @@ fn spec_files(clone: &Path) -> Vec<PathBuf> {
                 if depth < MAX_DEPTH && name != "node_modules" {
                     folders.push((path, depth + 1));
                 }
-            } else if name.ends_with(".spec.ts") && !name.ends_with(".probe.spec.ts") {
+            } else if is_spec_name(&name) {
                 out.push(path);
             }
         }

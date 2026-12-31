@@ -444,3 +444,23 @@ fn write_an_example() {
     );
     fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../.superpowers/sdd/2026-12-31-new-repo-export-sync/example.md"), out).unwrap();
 }
+
+#[test]
+fn a_setting_or_a_precondition_under_a_secret_name_is_left_out_everywhere() {
+    let fx = Fx::new(&script(
+        steps(),
+        json!({
+            "needs_state": { "Reset token": "tok-need-51423", "Lamp module": "On" },
+            "preconditions": [{ "flow": "Lamp order", "stage": "Approved", "why": "uses tok-need-51423 and pw-deep-77812",
+                "value": { "name": "A1", "rows": [{ "password": "pw-deep-77812" }, [{ "api_key": 99881234 }]] } }],
+            "changes": ["pw-deep-77812 and 99881234 and tok-need-51423"],
+        }),
+    ));
+    let text = fx.render(&plain_doc());
+    for secret in ["tok-need-51423", "pw-deep-77812", "99881234"] {
+        assert!(!text.contains(secret), "{secret}\n{text}");
+    }
+    assert!(text.contains("Setting \"Reset token\" must be \"<left out: a secret>\""), "{text}");
+    assert!(text.contains("Setting \"Lamp module\" must be \"On\""), "{text}");
+    assert!(text.contains("A1"), "{text}");
+}
