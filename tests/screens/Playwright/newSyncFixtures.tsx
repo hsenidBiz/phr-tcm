@@ -51,11 +51,13 @@ export type Opts = {
   settingsFail?: boolean;
   running?: unknown;
   fields?: unknown[];
-  prepare?: (ids: number[]) => PrepareResult;
+  prepare?: (ids: number[]) => PrepareResult | Promise<PrepareResult>;
   prepareError?: string;
   openError?: string;
   copyFails?: boolean;
   newClone?: string;
+  /** Saved settings beside the new folder. */
+  settings?: Record<string, unknown>;
   /** What choosing a folder saves. */
   chosen?: (path: string) => { playwright_new_clone: string };
 };
@@ -63,7 +65,7 @@ export type Opts = {
 export function mount(ui: ReactNode, opts: Opts = {}) {
   const calls: Call[] = [];
   const copied: string[] = [];
-  let settings = { playwright_clone: "", playwright_new_clone: opts.newClone ?? CLONE };
+  let settings = { playwright_clone: "", playwright_new_clone: opts.newClone ?? CLONE, ...opts.settings };
   mockIPC(
     (cmd, raw) => {
       const args = (raw ?? {}) as Record<string, unknown>;

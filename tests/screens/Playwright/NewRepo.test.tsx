@@ -222,7 +222,7 @@ test("with one folder there is no switch, whichever it is", async () => {
   expect(screen.queryByRole("combobox", { name: "Environment" })).not.toBeInTheDocument();
 });
 
-test("only the new folder: its screens, without Accounts, Sync or the export environment", async () => {
+test("only the new folder: its own tabs, no Accounts, and no export environment until Sync is opened", async () => {
   const t = mount({ folders: { new: NEW_CLONE }, shown: "Current" });
   expect(await screen.findByRole("combobox", { name: "Environment" })).toBeInTheDocument();
   expect(screen.getByText(NEW_CLONE)).toBeInTheDocument();

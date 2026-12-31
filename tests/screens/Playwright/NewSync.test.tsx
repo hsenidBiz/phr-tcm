@@ -128,7 +128,7 @@ test("outside the export environment it says why and offers nothing", async () =
   expect(screen.queryByRole("button", { name: /Prepare/ })).toBeNull();
 });
 
-test("a script changed anywhere reads the states again, also while Sync was closed", async () => {
+test("a script changed anywhere reads the states again", async () => {
   const m = show();
   await screen.findByText("Add a shift");
   const count = () => m.of("pw_new_sync_states").length;
@@ -154,9 +154,18 @@ test("no case yet says so", async () => {
   expect(await screen.findByText("No scripts or hand-overs in this project yet.")).toBeTruthy();
 });
 
-test("hundreds of cases keep the buttons in reach", async () => {
-  show({ rows: Array.from({ length: 300 }, (_, i) => row(100 + i)) });
-  await screen.findByText("Case 100");
-  const bar = screen.getByRole("button", { name: "Prepare (0)" }).parentElement as HTMLElement;
-  expect(bar.className).toContain("sticky");
-});
+test("hundreds of cases are all listed, tick and untick together, and are read once", async () => {
+  const m = show({ rows: Array.from({ length: 300 }, (_, i) => row(100 + i)) });
+  await screen.findByText("Case 399");
+  // The header row and one per case.
+  expect(screen.getAllByRole("row")).toHaveLength(301);
+  fireEvent.click(box("Tick all"));
+  expect(screen.getByRole("button", { name: "Prepare (300)" })).toBeTruthy();
+  fireEvent.click(box("Tick #250 Case 250"));
+  expect(screen.getByRole("button", { name: "Prepare (299)" })).toBeTruthy();
+  fireEvent.click(box("Tick #250 Case 250"));
+  fireEvent.click(box("Tick all"));
+  expect(screen.getByRole("button", { name: "Prepare (0)" })).toBeTruthy();
+  expect(m.of("pw_new_sync_states")).toHaveLength(1);
+  // Three hundred rows take a while when the whole suite is running.
+}, 30_000);
