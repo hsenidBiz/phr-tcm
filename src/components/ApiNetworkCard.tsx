@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useSyncExternalStore } from "react";
 import { IconAbout } from "../lib/actionIcons";
 import { apiWritesSnapshot, saveApiWrites, subscribeApiWrites } from "../lib/apiTemplates";
 import { networkToolsSnapshot, saveNetworkTools, subscribeNetworkTools } from "../lib/networkTools";
@@ -11,12 +11,12 @@ import { Switch } from "./ui/switch";
  *  their routes. The tab decides which rows show; with neither, it renders
  *  no card. */
 export default function ApiNetworkCard({
-  envScope,
+  envName,
   showTemplates,
   showNetwork,
 }: {
-  /** Says whose switches these are. */
-  envScope: ReactNode;
+  /** The active environment, whose switches these are; null with none. */
+  envName: string | null;
   showTemplates: boolean;
   showNetwork: boolean;
 }) {
@@ -27,14 +27,18 @@ export default function ApiNetworkCard({
     <section data-tour="ai-api-templates" className="space-y-3 rounded-md border border-border bg-surface p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-text">API and network access</h2>
-        {envScope}
+        {envName !== null && (
+          <span className="text-xs text-muted">
+            on <span className="font-medium text-text">{envName}</span>
+          </span>
+        )}
       </div>
       {showTemplates && (
         <Row
           id="ai-access-templates"
           label="Change data with API templates"
           hint="Creates, edits and deletes as your Auto Test accounts."
-          about="Lets an assistant prove and run templates, which creates, edits and deletes test data. Templates run as your Auto Test accounts, against the environment's site address."
+          about="Lets an assistant prove and run templates, which creates, edits and deletes test data. Templates run as your Auto Test accounts, against the environment's site address. Each environment keeps its own."
           checked={apiWrites}
           onChange={saveApiWrites}
         />
@@ -45,7 +49,7 @@ export default function ApiNetworkCard({
           id="ai-access-network"
           label="Network tools"
           hint="Reads page requests with secrets hidden, uses HAR files, and sets test headers and cookies."
-          about="Lets an assistant read the requests the Auto Test browser's page made, with secrets hidden, save and load them as HAR files, and set test headers and cookies in a browser it opened."
+          about="Lets an assistant read the requests the Auto Test browser's page made, with secrets hidden, save and load them as HAR files, and set test headers and cookies in a browser it opened. Each environment keeps its own."
           checked={networkTools}
           onChange={saveNetworkTools}
         />

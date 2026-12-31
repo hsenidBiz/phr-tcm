@@ -1577,7 +1577,10 @@ test("API templates and Network tools share one card naming the environment once
   envMocks();
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   await screen.findByRole("switch", { name: "Network tools" });
-  await waitFor(() => expect(accessCard().textContent).toContain("Default"));
+  // The header says "on <name>", as the tools list's does - no sentence.
+  const heading = screen.getByRole("heading", { name: "API and network access" });
+  await waitFor(() => expect(heading.parentElement).toHaveTextContent("on Default"));
+  expect(accessCard().textContent).not.toMatch(/For Default|each environment keeps its own\./);
 
   const card = within(accessCard());
   expect(screen.getAllByRole("heading", { name: "API and network access" })).toHaveLength(1);
@@ -1593,11 +1596,11 @@ test("API templates and Network tools share one card naming the environment once
   for (const [label, full] of [
     [
       "Change data with API templates",
-      "Lets an assistant prove and run templates, which creates, edits and deletes test data. Templates run as your Auto Test accounts, against the environment's site address.",
+      "Lets an assistant prove and run templates, which creates, edits and deletes test data. Templates run as your Auto Test accounts, against the environment's site address. Each environment keeps its own.",
     ],
     [
       "Network tools",
-      "Lets an assistant read the requests the Auto Test browser's page made, with secrets hidden, save and load them as HAR files, and set test headers and cookies in a browser it opened.",
+      "Lets an assistant read the requests the Auto Test browser's page made, with secrets hidden, save and load them as HAR files, and set test headers and cookies in a browser it opened. Each environment keeps its own.",
     ],
   ]) {
     expect(card.getByRole("button", { name: `About ${label}` })).toHaveAttribute("title", full);

@@ -1125,7 +1125,7 @@ export default function AiBridge() {
           are Auto Test's: Auto Test off takes their row, and capture mode
           hides it from the help site's shots (toolShown). */}
       {(showTemplatesRow || showNetworkRow) && (
-        <ApiNetworkCard envScope={envScope} showTemplates={showTemplatesRow} showNetwork={showNetworkRow} />
+        <ApiNetworkCard envName={activeEnv?.name ?? null} showTemplates={showTemplatesRow} showNetwork={showNetworkRow} />
       )}
 
       </div>
