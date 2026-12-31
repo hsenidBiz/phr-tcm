@@ -307,6 +307,7 @@ mod pw_new_repo_ask;
 mod pw_new_repo_coverage;
 mod pw_new_repo_handover;
 mod pw_new_repo_redact;
+mod pw_new_repo_redact_table;
 mod pw_new_repo_real;
 mod pw_new_repo_run;
 mod pw_new_repo_sync;

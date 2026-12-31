@@ -117,8 +117,9 @@ pub fn render(f: &Facts) -> String {
 
     if !f.steps.is_empty() {
         o.push_str(
-            "## Steps\n\n`cur` is the page the step is on. Each selector ends in `.filter({ visible: true }).first()`: \
-             that is how Auto Test picks an element, so judge a selector without it.\n\n",
+            "## Steps\n\n`cur` is the page the step is on. Most selectors end in `.filter({ visible: true }).first()`: \
+             that is how Auto Test picks an element, so judge a selector without it. An `.nth()` or `.last()` is \
+             part of the selector.\n\n",
         );
         if f.steps.iter().any(|s| s.code.contains("// Not in code") || !s.not_in_code.is_empty()) {
             o.push_str("Where the code says `// Not in code (N): see below`, entry N under that step belongs there.\n\n");

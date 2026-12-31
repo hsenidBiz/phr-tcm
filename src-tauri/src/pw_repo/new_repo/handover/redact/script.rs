@@ -9,6 +9,7 @@ use crate::autorun::recipe::origin_of;
 use crate::autorun::CaseScript;
 use crate::browser::actions::with_run_marks;
 use crate::browser::locator::Target;
+use crate::pw_export::translate::{OTHER_SITE, SITE_ONLY};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{Map, Value};
 
@@ -19,7 +20,7 @@ const PROSE: [&str; 10] = [
 
 /// Whether a name on screen says its field holds a secret. Narrower than
 /// `secret_name`, which reads "session" and "secretary" as secrets too.
-fn screen_secret(name: &str) -> bool {
+pub(super) fn screen_secret(name: &str) -> bool {
     let plain: String = name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
     if ["password", "passcode", "passphrase", "passwd", "apikey", "pincode"].iter().any(|w| plain.contains(w)) {
         return true;
@@ -32,10 +33,22 @@ fn address_fields(kind: &str) -> &'static [&'static str] {
     match kind {
         "navigate" | "open_tab" => &["url"],
         "check_url" => &["contains", "equals"],
-        "expect_response" => &["url_contains"],
+        "expect_response" | "expect_tab" => &["url_contains"],
         "api_request" => &["path"],
         _ => &[],
     }
+}
+
+/// The fields of an action that hold a text typed or compared, not a selector.
+const COMPARED: [&str; 7] = ["value", "label", "equals", "contains", "matches", "prompt_text", "texts"];
+
+/// What a text is, and so how it is swept.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    Selector,
+    Compared,
+    Prose,
+    Query,
 }
 
 /// A word the script format itself is made of.
@@ -77,7 +90,7 @@ impl Secrets {
     fn redact(&mut self, mut v: Value) -> Value {
         let mut last_user = None;
         self.typed(&mut v, &mut last_user);
-        self.every_text(&mut v, "", false);
+        self.every_text(&mut v, "", Held::Selector);
         v
     }
 
@@ -112,7 +125,7 @@ impl Secrets {
         }
         for field in address_fields(&kind) {
             if let Some(Value::String(s)) = map.get_mut(*field) {
-                *s = self.address(&kind, s);
+                *s = self.address(&kind, field, s);
             }
         }
         let named = |field: &str| {
@@ -132,8 +145,10 @@ impl Secrets {
 
         // Only what was typed into a secret field, or marked, is taken out
         // of everything else: a compared text is a word the page shows.
-        let typed = matches!(kind.as_str(), "fill" | "select_option");
-        let remember = sensitive || (typed && secret);
+        let remember = sensitive || (matches!(kind.as_str(), "fill" | "select_option") && secret);
+        // Filling in a user name is signing in with it, however ordinary it
+        // is; an option chosen from a list is not.
+        let typed = kind == "fill";
         let fields: &[&str] = match kind.as_str() {
             "check_url" => &[],
             // A dialog's own words are not what was typed into it.
@@ -224,38 +239,48 @@ impl Secrets {
         }
     }
 
-    /// An address. One on a site the project knows becomes its path, query
-    /// and fragment; any other keeps its host, so the translator sees it is
-    /// outside and says it in words, which name no host. A part of an
-    /// address never names one.
-    fn address(&self, kind: &str, url: &str) -> String {
-        let url = url.trim();
-        let part = matches!(kind, "check_url" | "expect_response");
+    /// An address. One on the start address's own origin becomes its path,
+    /// query and fragment; one on another of the project's sites keeps a
+    /// stand-in host, and any other keeps its host, so the translator says
+    /// both in words, which name no host. A part of an address never names
+    /// one, and one that names only the site is said in words too.
+    fn address(&self, kind: &str, field: &str, url: &str) -> String {
+        let (url, held) = self.hold(url.trim());
+        let part = !(matches!(kind, "navigate" | "open_tab" | "api_request") || field == "equals");
         let scheme = url.find("://").map(|i| i + 3).or_else(|| url.starts_with("//").then_some(2));
         let (head, rest) = match scheme {
             Some(from) => {
                 let end = url[from..].find(['/', '?', '#']).map_or(url.len(), |j| from + j);
                 let host = url[from..end].rsplit('@').next().unwrap_or("");
-                let known = origin_of(url).is_some_and(|o| self.sites.iter().any(|s| origin_of(s).as_ref() == Some(&o)));
-                let head = if known || part { String::new() } else { format!("{}{host}", &url[..from]) };
+                let origin = origin_of(&url);
+                let same = |s: &String| origin.is_some() && origin_of(s) == origin;
+                let low = host.to_ascii_lowercase();
+                let head = if part || self.sites.first().is_some_and(same) {
+                    String::new()
+                } else if self.sites.iter().any(same) || self.hosts.contains(&low) {
+                    format!("{}{OTHER_SITE}", &url[..from])
+                } else {
+                    format!("{}{host}", &url[..from])
+                };
                 (head, url[end..].to_string())
             }
-            None if part => (String::new(), self.without_host(url)),
-            None => (String::new(), url.to_string()),
+            None if part => (String::new(), self.without_host(&url)),
+            None => (String::new(), url.clone()),
         };
         let mut rest = redact_path_query(&rest);
         if part {
             rest = hide_assignments(&rest, 0);
+            // Nothing left, or only the `/` every address holds.
+            if !url.is_empty() && (rest.is_empty() || (rest == "/" && url != "/")) {
+                return SITE_ONLY.to_string();
+            }
         }
         // An address with nothing after its host is the home page.
         if rest.is_empty() && scheme.is_some() {
             rest = "/".to_string();
         }
-        if head.is_empty() {
-            self.code(&rest)
-        } else {
-            format!("{head}{}", self.outside(&rest))
-        }
+        let out = if head.is_empty() { self.code(&rest) } else { format!("{head}{}", self.outside(&rest)) };
+        super::sweep::release(&out, &held)
     }
 
     /// A part of an address that starts with a host and no scheme, without it.
@@ -286,31 +311,41 @@ impl Secrets {
         }
     }
 
-    /// Second pass: every other text - selectors, upload names, notes.
-    /// `data` is a body, a query or cells, where no word is the format's own.
-    fn every_text(&self, v: &mut Value, key: &str, data: bool) {
+    /// Second pass: every other text - selectors, compared texts, queries,
+    /// upload names, notes. A body, a query or cells are compared texts, where
+    /// no word is the format's own.
+    fn every_text(&self, v: &mut Value, key: &str, what: Held) {
         match v {
             Value::String(s) => {
-                *s = if PROSE.contains(&key) {
-                    self.text(s)
-                } else if key == "css" {
-                    self.code(s)
-                } else {
-                    self.exact(s)
+                *s = match what {
+                    Held::Selector if key == "css" => self.code(s),
+                    Held::Selector => self.selector(s),
+                    Held::Compared => self.compared(s),
+                    Held::Prose => self.text(s),
+                    Held::Query => self.query(s),
                 }
             }
-            Value::Array(items) => items.iter_mut().for_each(|i| self.every_text(i, key, data)),
+            Value::Array(items) => items.iter_mut().for_each(|i| self.every_text(i, key, what)),
             Value::Object(map) => {
-                let done = map.get("kind").and_then(Value::as_str).map_or(&[][..], address_fields);
+                let kind = map.get("kind").and_then(Value::as_str);
+                let action = kind.is_some();
+                let done = kind.map_or(&[][..], address_fields);
                 for (name, held) in map.iter_mut() {
-                    let data = data || matches!(name.as_str(), "json" | "query" | "cells");
+                    let data = what == Held::Compared;
                     let ours = !data && held.as_str().is_some_and(|s| format_word(name, s));
                     if ours || (!data && done.contains(&name.as_str())) {
                         continue;
                     }
-                    // Inside a person's own words, every key is theirs.
-                    let under = if PROSE.contains(&key) { key } else { name.as_str() };
-                    self.every_text(held, under, data);
+                    let under = match name.as_str() {
+                        // Inside a person's own words, every key is theirs.
+                        _ if what != Held::Selector => what,
+                        n if PROSE.contains(&n) => Held::Prose,
+                        "sql" => Held::Query,
+                        "json" | "query" | "cells" => Held::Compared,
+                        n if action && (COMPARED.contains(&n) || n == "text") => Held::Compared,
+                        _ => Held::Selector,
+                    };
+                    self.every_text(held, name, under);
                 }
             }
             _ => {}

@@ -188,7 +188,7 @@ fn the_prompts_say_how_the_file_is_to_be_read() {
     assert!(new.trim_end().ends_with("Then run /qa-test-gen 41 yourself, in this session."), "{new}");
     assert!(!new.starts_with('/'), "{new}");
     for p in [&new, &update] {
-        has(p, &[".filter({ visible: true }).first()", "judge a selector without it"]);
+        has(p, &[".filter({ visible: true }).first()", "judge a selector without it", "Most of its selectors", ".nth() or .last() is part of the selector"]);
     }
     has(&update, &[
         "intended change to an existing test",

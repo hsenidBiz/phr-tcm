@@ -48,6 +48,14 @@ fn no<T>(s: impl Into<String>) -> Res<T> {
     Err(Untranslatable(s.into()))
 }
 
+/// A host the hand-over puts in place of another of the project's sites, so
+/// that such an address is said in words and not written into code.
+pub(crate) const OTHER_SITE: &str = "another-project-site.invalid";
+
+/// What the hand-over puts in place of an address check that names only the
+/// site: with the host gone it would pass on any address.
+pub(crate) const SITE_ONLY: &str = "\u{E002}site-only";
+
 pub struct RawSpecInput<'a> {
     pub script: &'a CaseScript,
     /// `suites/<seg>/test-cases/<stem>.md`
@@ -88,6 +96,10 @@ fn comment_lines(text: &str) -> Vec<&str> {
 
 fn check_action(a: &Action, origins: &[String]) -> Res<()> {
     match a {
+        Action::CheckUrl { contains, equals: None, .. } if contains == SITE_ONLY => no(NAMES_ONLY_THE_SITE),
+        Action::ExpectResponse { url_contains, .. } if url_contains == SITE_ONLY => no(NAMES_ONLY_THE_SITE),
+        Action::ExpectTab { url_contains: Some(u), .. } if u == SITE_ONLY => no(NAMES_ONLY_THE_SITE),
+        Action::ApiRequest { path, .. } if path.contains(OTHER_SITE) => no("another of the project's sites"),
         Action::Navigate { url } => goto_target("navigate", url, origins).map(|_| ()),
         Action::CheckText { .. }
         | Action::RememberUrl { .. }
@@ -217,6 +229,8 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
         }
     }
 }
+
+const NAMES_ONLY_THE_SITE: &str = "the address check names only the site";
 
 fn check_target(t: &Target) -> Res<()> {
     if matches!(t, Target::Chain(v) if v.is_empty()) {

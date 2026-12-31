@@ -140,7 +140,7 @@ pub fn gather(
 
     let menu = area.map(|a| {
         let mut m = menu::of(clone, a);
-        m.links = m.links.iter().map(|l| secrets.exact(l)).collect();
+        m.links = m.links.iter().map(|l| secrets.selector(l)).collect();
         m
     });
     let account = script

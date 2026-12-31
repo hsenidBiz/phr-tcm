@@ -3,7 +3,7 @@
 //! an address cut to its path, and a secret value never printed. The
 //! emitter's own reason is not used: it quotes addresses and values.
 
-use super::{goto_target, RawSpecInput};
+use super::{goto_target, RawSpecInput, OTHER_SITE, SITE_ONLY};
 use crate::autorun::capture_redact::secret_name;
 use crate::autorun::report::action_words;
 use crate::browser::actions::{path_only, Action, CellMatch, HeadersSpec, PdfSpec, Phrases, HIDDEN_VALUE};
@@ -64,7 +64,9 @@ fn list(input: &RawSpecInput, then: &[Action]) -> String {
 /// The path of an address, with a note when it is not one the project knows.
 /// `None` is a local file, whose path is not said.
 fn address(input: &RawSpecInput, url: &str) -> (Option<String>, &'static str) {
-    if goto_target("navigate", url, input.origins).is_ok() {
+    if url.contains(OTHER_SITE) {
+        (without_host(url), " (the address is on another of the project's sites)")
+    } else if goto_target("navigate", url, input.origins).is_ok() {
         (Some(path_only(url)), "")
     } else {
         (without_host(url), " (the address is outside the sites this project knows)")
@@ -131,6 +133,15 @@ fn phrase(input: &RawSpecInput, a: &Action) -> String {
             }
             format!("{}. The query is left out because it reads a secret", action_words(&hidden))
         }
+        Action::CheckUrl { contains, equals: None, .. } if contains == SITE_ONLY => {
+            "expect the address to be on the site (the check names only the site)".to_string()
+        }
+        Action::ExpectResponse { url_contains, .. } if url_contains == SITE_ONLY => {
+            "expect a request to the site to have finished (the check names only the site)".to_string()
+        }
+        Action::ExpectTab { name, url_contains: Some(u), .. } if u == SITE_ONLY => {
+            format!("expect a new tab \"{name}\" on the site (the check names only the site)")
+        }
         Action::Navigate { url } => {
             let (path, note) = address(input, url);
             format!("go to {}{note}", path.unwrap_or_else(|| "a local file".to_string()))
@@ -155,6 +166,7 @@ fn phrase(input: &RawSpecInput, a: &Action) -> String {
             format!("upload {name} into {}", element(selector))
         }
         Action::ApiRequest { path, query, expect, .. } => {
+            let other = if path.contains(OTHER_SITE) { " (on another of the project's sites)" } else { "" };
             let path = without_host(path).unwrap_or_else(|| "a local file".to_string());
             let body = expect.json.as_ref().map(|j| body_words(j, &path)).unwrap_or_default();
             let asked: Vec<String> = query
@@ -165,7 +177,7 @@ fn phrase(input: &RawSpecInput, a: &Action) -> String {
                 })
                 .collect();
             let asked = if asked.is_empty() { String::new() } else { format!(" with the query {}", asked.join(", ")) };
-            format!("ask {path}{asked} and expect {}{body}", expect.status)
+            format!("ask {path}{other}{asked} and expect {}{body}", expect.status)
         }
         Action::ExpectResponse { url_contains, json, .. } => {
             let body = json.as_ref().map(|j| body_words(j, url_contains)).unwrap_or_default();
