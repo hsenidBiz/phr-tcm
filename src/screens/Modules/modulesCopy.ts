@@ -45,7 +45,7 @@ export const MODULE_INFO: readonly ModuleInfo[] = [
     name: "Playwright",
     parent: "auto_run",
     description:
-      "Export passing Auto Test scripts into the team's Playwright repo, run its tests, manage its test accounts and keep exported cases in sync.",
+      "Hand Auto Test scripts over to the team's Playwright repo, run its tests, manage its test accounts and see which tests fell behind.",
   },
   {
     module: "crystal_reports",

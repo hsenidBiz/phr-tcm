@@ -151,7 +151,7 @@ export const settings: Screen = {
         "**Writing Style**: Your own rules for how test cases are worded and split into steps. Your assistant follows them instead of the standard guide when it writes cases. It adds the Writing style card on the AI Bridge tab.",
         "**Auto Test**: Script a test case once, then run it in a browser, watched or unattended, and review the results before they go to Azure DevOps. Includes environments, accounts, areas and test files. It needs Database Access, and adds Auto Test to the sidebar's bottom group and the Environment card on the AI Bridge tab.",
         "**API Templates**: Create the test data a case needs, such as cycles, drafts and settings, through the app's own pages before the case runs, so every run starts from a known state. It needs Auto Test, and adds API Templates to the sidebar's bottom group.",
-        "**Playwright**: Export passing Auto Test scripts into the team's Playwright repo, run its tests, manage its test accounts and keep exported cases in sync. It needs Auto Test, and adds Playwright to the sidebar's bottom group, under Auto Test.",
+        "**Playwright**: Hand Auto Test scripts over to the team's Playwright repo, run its tests, manage its test accounts and see which tests fell behind. It needs Auto Test, and adds Playwright to the sidebar's bottom group, under Auto Test.",
         "With Auto Test on, [[Ctrl+9]] opens it. The screens above it keep [[Ctrl+1]] to [[Ctrl+8]].",
         "With Auto Test on, Settings also shows an **Auto Test** card with one line: the browser page size and how many browsers can be open at once are set in **Settings** at the top of Auto Test.",
       ],
