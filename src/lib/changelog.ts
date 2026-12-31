@@ -27,6 +27,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.4-beta.4",
+    date: "2026-12-31",
+    items: [
+      "Export to Playwright now works with the new PHR-QADEV-AUTOMATION repo: it writes a hand-over file for each ticked case and gives you a prompt to paste into Claude Code, which writes the test",
+      "The hand-over file leaves out saved passwords, site addresses and sign-in tokens. Read it before you share it: a secret typed into an ordinary field cannot always be recognised",
+      "Playwright, new repo: a Sync tab shows which cases have no test yet, and which tests fell behind their script or their test case",
+      "Playwright, current repo: Sync now only updates the tests already there, because new tests go to the new repo. Folder and account choices moved to Areas and accounts on the Sync tab",
+      "Skill Finder: each plugin's icon now shows what the plugin is for",
+    ],
+  },
+  {
     version: "2.5.4-beta.3",
     date: "2026-12-31",
     items: [
