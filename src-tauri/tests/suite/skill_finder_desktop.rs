@@ -161,3 +161,18 @@ fn a_miss_is_logged_with_no_user_path() {
     }
     assert!(!NOT_FOUND_LOG.contains('\\') && !NOT_FOUND_LOG.contains(":/"));
 }
+
+#[test]
+fn the_moved_data_folder_is_searched() {
+    let (_t, a, l) = roots();
+    let moved = exe(&l.join("Claude-Data").join("claude_abc").join("claude-code").join("2.1.0"));
+    assert_eq!(find(&a, &l), Some(moved));
+}
+
+#[test]
+fn a_newer_copy_in_the_moved_folder_beats_the_appdata_one() {
+    let (_t, a, l) = roots();
+    exe(&a.join("Claude").join("claude-code").join("2.0.0"));
+    let newer = exe(&l.join("Claude-Data").join("claude_abc").join("claude-code").join("2.1.0"));
+    assert_eq!(find(&a, &l), Some(newer));
+}

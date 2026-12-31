@@ -309,7 +309,7 @@ fn detect_finds_installed_and_registered_states() {
     let appdata_str = appdata.path().to_string_lossy().to_string();
     let on_path = |_cmd: &str| false;
 
-    let tools = detect(&home_str, &appdata_str, &on_path);
+    let tools = detect(&home_str, &appdata_str, "", &on_path);
     assert_eq!(tools.len(), 5);
 
     let by_id = |id: &str| tools.iter().find(|t| t.id == id).unwrap();
@@ -340,7 +340,7 @@ fn detect_uses_on_path_probe_for_path_based_tools() {
     let appdata_str = appdata.path().to_string_lossy().to_string();
     let on_path = |cmd: &str| cmd == "code";
 
-    let tools = detect(&home_str, &appdata_str, &on_path);
+    let tools = detect(&home_str, &appdata_str, "", &on_path);
     let vscode = tools.iter().find(|t| t.id == "vscode").unwrap();
     assert!(vscode.installed, "vscode: 'code' reported on PATH");
     assert!(vscode.registered_servers.is_empty(), "vscode: no mcp.json in fake appdata");
@@ -429,7 +429,7 @@ fn detect_reports_each_managed_server_separately() {
     )
     .unwrap();
 
-    let tools = detect(&dir.path().to_string_lossy(), "", &|_| false);
+    let tools = detect(&dir.path().to_string_lossy(), "", "", &|_| false);
     let cursor = tools.iter().find(|t| t.id == "cursor").unwrap();
     assert_eq!(cursor.registered_servers, vec![TCM_SERVER]);
     assert!(
@@ -445,7 +445,7 @@ fn detect_reports_each_managed_server_separately() {
 fn project_configs_sit_in_the_repo_for_the_tools_that_have_them() {
     let at = |id: &str| TOOL_SPECS.iter().find(|s| s.id == id).unwrap();
     let path = |id: &str| {
-        let (p, _, _) = config_for(at(id), "C:/Users/Sam", "C:/Users/Sam/AppData/Roaming", Some("D:/repo"));
+        let (p, _, _) = config_for(at(id), "C:/Users/Sam", "C:/Users/Sam/AppData/Roaming", "", Some("D:/repo"));
         p.display().to_string().replace(std::path::MAIN_SEPARATOR, "/")
     };
     assert_eq!(path("claude-code"), "D:/repo/.mcp.json");
@@ -454,10 +454,10 @@ fn project_configs_sit_in_the_repo_for_the_tools_that_have_them() {
     // No project scope exists for these two - a repo changes nothing.
     assert!(path("claude-desktop").contains("claude_desktop_config.json"));
     assert!(path("windsurf").contains("mcp_config.json"));
-    assert_eq!(config_for(at("vscode"), "h", "a", Some("D:/repo")).1, "servers");
-    assert_eq!(config_for(at("claude-code"), "h", "a", Some("D:/repo")).2, "project");
-    assert_eq!(config_for(at("claude-code"), "h", "a", None).2, "global");
-    assert_eq!(config_for(at("windsurf"), "h", "a", Some("D:/repo")).2, "global");
+    assert_eq!(config_for(at("vscode"), "h", "a", "", Some("D:/repo")).1, "servers");
+    assert_eq!(config_for(at("claude-code"), "h", "a", "", Some("D:/repo")).2, "project");
+    assert_eq!(config_for(at("claude-code"), "h", "a", "", None).2, "global");
+    assert_eq!(config_for(at("windsurf"), "h", "a", "", Some("D:/repo")).2, "global");
 }
 
 /// With a repo given, registration state is read from the repo's own
@@ -476,7 +476,7 @@ fn detect_reads_the_repo_config_when_a_working_dir_is_given() {
     let repo_str = repo.path().to_string_lossy().to_string();
     let on_path = |_cmd: &str| false;
 
-    let tools = detect_in(&home_str, &appdata_str, &on_path, Some(repo_str.as_str()));
+    let tools = detect_in(&home_str, &appdata_str, "", &on_path, Some(repo_str.as_str()));
     let cc = tools.iter().find(|t| t.id == "claude-code").unwrap();
     assert_eq!(cc.scope, "project");
     assert_eq!(
@@ -502,7 +502,7 @@ fn a_repo_row_reports_the_leftover_global_entry_separately() {
     let repo_str = repo.path().to_string_lossy().to_string();
     let on_path = |_cmd: &str| false;
 
-    let tools = detect_in(&home_str, &appdata_str, &on_path, Some(repo_str.as_str()));
+    let tools = detect_in(&home_str, &appdata_str, "", &on_path, Some(repo_str.as_str()));
     let cc = tools.iter().find(|t| t.id == "claude-code").unwrap();
     assert!(cc.registered_servers.is_empty(), "the repo carries nothing: {cc:?}");
     assert_eq!(cc.global_registered_servers, vec![TCM_SERVER]);
@@ -519,9 +519,9 @@ fn without_a_working_dir_detection_is_global_and_says_so() {
     let home_str = home.path().to_string_lossy().to_string();
     let appdata_str = appdata.path().to_string_lossy().to_string();
     let on_path = |_cmd: &str| false;
-    let tools = detect_in(&home_str, &appdata_str, &on_path, None);
+    let tools = detect_in(&home_str, &appdata_str, "", &on_path, None);
     assert!(tools.iter().all(|t| t.scope == "global"));
-    assert_eq!(tools, detect(&home_str, &appdata_str, &on_path));
+    assert_eq!(tools, detect(&home_str, &appdata_str, "", &on_path));
 }
 
 /// The skills go where Claude Code looks for a repository's own commands.
@@ -1305,7 +1305,7 @@ fn removing_the_legacy_db_server_takes_only_its_entry() {
     assert_eq!(v["servers"][TCM_SERVER]["command"], "v2.exe");
 
     // Detection then has nothing left to clean, so the tab never asks again.
-    let tools = detect_in("", "", &|_| false, Some(root.as_str()));
+    let tools = detect_in("", "", "", &|_| false, Some(root.as_str()));
     for t in tools.iter().filter(|t| t.id == "cursor" || t.id == "vscode") {
         assert_eq!(t.registered_servers, vec![TCM_SERVER], "{t:?}");
     }
@@ -1484,7 +1484,7 @@ fn a_config_with_only_the_old_name_reads_as_needing_an_update() {
     )
     .unwrap();
     let root = repo.path().to_string_lossy().to_string();
-    let tools = detect_in("", "", &|_| false, Some(root.as_str()));
+    let tools = detect_in("", "", "", &|_| false, Some(root.as_str()));
     let cc = tools.iter().find(|t| t.id == "claude-code").unwrap();
     assert_eq!(cc.registered_servers, vec![LEGACY_TCM_SERVER], "{cc:?}");
     assert!(!cc.registered_servers.iter().any(|s| s == TCM_SERVER), "{cc:?}");
@@ -1780,7 +1780,7 @@ fn a_config_with_both_names_reports_both() {
     )
     .unwrap();
     let root = repo.path().to_string_lossy().to_string();
-    let tools = detect_in("", "", &|_| false, Some(root.as_str()));
+    let tools = detect_in("", "", "", &|_| false, Some(root.as_str()));
     let cc = tools.iter().find(|t| t.id == "claude-code").unwrap();
     assert_eq!(cc.registered_servers, vec![TCM_SERVER, LEGACY_TCM_SERVER], "{cc:?}");
 }
@@ -2804,7 +2804,7 @@ fn a_legacy_only_entry_needs_updating_and_is_moved() {
     )
     .unwrap();
     let row = |_: ()| {
-        detect_in(&home_str, "", &|_| false, Some(&root)).into_iter().find(|t| t.id == "claude-code").unwrap()
+        detect_in(&home_str, "", "", &|_| false, Some(&root)).into_iter().find(|t| t.id == "claude-code").unwrap()
     };
     let before = row(());
     assert_eq!(before.registered_servers, vec!["tcm"]);
@@ -2978,7 +2978,7 @@ fn detection_sees_local_as_registered_and_project_as_needing_a_move() {
     let root = repo.path().to_str().unwrap().replace('\\', "/");
     let on_path = |_: &str| false;
     let claude_row = |root: &str| {
-        detect_in(&home_str, "", &on_path, Some(root)).into_iter().find(|t| t.id == "claude-code").unwrap()
+        detect_in(&home_str, "", "", &on_path, Some(root)).into_iter().find(|t| t.id == "claude-code").unwrap()
     };
 
     // Nothing anywhere.
@@ -3022,7 +3022,7 @@ fn detection_sees_local_as_registered_and_project_as_needing_a_move() {
     let other = TempDir::new();
     let elsewhere = claude_row(&other.path().to_str().unwrap().replace('\\', "/"));
     assert!(elsewhere.registered_servers.is_empty());
-    for t in detect_in(&home_str, "", &on_path, Some(&root)).into_iter().filter(|t| t.id != "claude-code") {
+    for t in detect_in(&home_str, "", "", &on_path, Some(&root)).into_iter().filter(|t| t.id != "claude-code") {
         assert!(t.project_scope_servers.is_empty(), "{}", t.id);
     }
 }
@@ -3064,4 +3064,77 @@ fn the_old_name_is_retired_from_the_local_scope_too() {
 fn merge_local_entry_refuses_a_misshapen_config() {
     assert!(merge_local_entry("[]", "C:/r", &tcm_for_tests()).is_err());
     assert!(merge_local_entry(r#"{"projects": 3}"#, "C:/r", &tcm_for_tests()).is_err());
+}
+
+// ----------------------------------------- Claude Desktop's moved data folder
+
+/// Fresh `Roaming` and `Local` folders, never this computer's AppData.
+fn app_data() -> (TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let tmp = TempDir::new();
+    let roaming = tmp.path().join("Roaming");
+    let local = tmp.path().join("Local");
+    std::fs::create_dir_all(&roaming).unwrap();
+    std::fs::create_dir_all(&local).unwrap();
+    (tmp, roaming, local)
+}
+
+fn desktop_spec() -> &'static v2_lib::ai_tools::ToolSpec {
+    TOOL_SPECS.iter().find(|s| s.id == "claude-desktop").unwrap()
+}
+
+fn desktop_config(roaming: &std::path::Path, local: &std::path::Path) -> std::path::PathBuf {
+    config_for(desktop_spec(), "", &roaming.to_string_lossy(), &local.to_string_lossy(), None).0
+}
+
+fn detected_desktop(roaming: &std::path::Path, local: &std::path::Path) -> v2_lib::ai_tools::DetectedTool {
+    detect("", &roaming.to_string_lossy(), &local.to_string_lossy(), &|_| false)
+        .into_iter()
+        .find(|t| t.id == "claude-desktop")
+        .unwrap()
+}
+
+#[test]
+fn claude_desktop_new_data_folder_is_detected() {
+    let (_t, roaming, local) = app_data();
+    let data = local.join("Claude-Data").join("claude_abc");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        data.join("claude_desktop_config.json"),
+        r#"{"mcpServers": {"tcm": {"command": "v2.exe"}}}"#,
+    )
+    .unwrap();
+
+    let cd = detected_desktop(&roaming, &local);
+    assert!(cd.installed);
+    assert_eq!(cd.registered_servers, vec![TCM_SERVER]);
+}
+
+#[test]
+fn claude_desktop_moved_config_wins_over_the_old_folder() {
+    let (_t, roaming, local) = app_data();
+    std::fs::create_dir_all(roaming.join("Claude")).unwrap();
+    std::fs::write(roaming.join("Claude").join(".user-data-left.claude_abc"), "").unwrap();
+    let data = local.join("Claude-Data").join("claude_abc");
+    std::fs::create_dir_all(&data).unwrap();
+
+    assert_eq!(desktop_config(&roaming, &local), data.join("claude_desktop_config.json"));
+}
+
+#[test]
+fn claude_desktop_old_layout_still_used_without_the_new_folder() {
+    let (_t, roaming, local) = app_data();
+    std::fs::create_dir_all(roaming.join("Claude")).unwrap();
+    let old = roaming.join("Claude").join("claude_desktop_config.json");
+    std::fs::write(&old, "{}").unwrap();
+
+    assert_eq!(desktop_config(&roaming, &local), old);
+}
+
+#[test]
+fn claude_data_folder_that_is_not_claude_is_ignored() {
+    let (_t, roaming, local) = app_data();
+    std::fs::create_dir_all(local.join("Claude-Data").join("other")).unwrap();
+
+    assert!(!detected_desktop(&roaming, &local).installed);
+    assert_eq!(desktop_config(&roaming, &local), roaming.join("Claude").join("claude_desktop_config.json"));
 }

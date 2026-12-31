@@ -109,6 +109,7 @@ fn a_development_build_does_not_change_the_ai_tools_settings() {
     // an empty place, so it finds no tool and writes nothing.
     let dev = ToolHome::for_build(true);
     assert!(!std::path::Path::new(&dev.home).exists(), "never created: {}", dev.home);
+    assert!(!std::path::Path::new(&dev.local).exists(), "never created: {}", dev.local);
     assert!(!(dev.on_path)("claude"));
     let release = ToolHome::for_build(false);
     assert_ne!(release.home, dev.home);
