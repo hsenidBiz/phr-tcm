@@ -1,5 +1,5 @@
-// The journeys canvas: lanes, one connector layer and the step cards, inside a
-// pan and zoom viewport. Owns the hover state; the cards are absolutely
+// The journeys canvas: lanes, one connector layer, the step cards and the
+// route's pulse over them, inside a pan and zoom viewport. Owns the hover state; the cards are absolutely
 // positioned DOM, memoised so a hover redraws only what lit up or went out.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
@@ -8,6 +8,7 @@ import { PanZoomControls, PanZoomViewport, usePanZoom } from "../../../component
 import JourneyCard from "./JourneyCard";
 import JourneyEdges from "./JourneyEdges";
 import JourneyLanes from "./JourneyLanes";
+import JourneyPulses from "./JourneyPulses";
 import { carriesUac, foldBands, hiddenNodes, linkedTo, routeTo, shiftY, type Badge } from "./journeyModel";
 
 type Props = {
@@ -111,7 +112,6 @@ export default function JourneyCanvas({ geometry, label, folded, onToggleLane, u
             dimmed={dimmed}
             litEdges={route?.edges ?? linked?.edges ?? (EMPTY as ReadonlySet<number>)}
             faded={route !== null}
-            pulseEdges={route?.depth ?? NO_PULSE}
             width={width}
             height={height}
           />
@@ -133,6 +133,8 @@ export default function JourneyCanvas({ geometry, label, folded, onToggleLane, u
               />
             );
           })}
+          {/* After the cards, so the run round a shape is not half hidden under its edge. */}
+          <JourneyPulses geometry={geometry} bands={bands} hidden={hidden} pulseEdges={route?.depth ?? NO_PULSE} width={width} height={height} />
         </PanZoomViewport>
       </div>
     </div>

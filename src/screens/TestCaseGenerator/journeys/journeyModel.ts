@@ -3,7 +3,7 @@
 // No React, no I/O. Journeys content is untrusted, so every function here
 // tolerates odd numbers (reversed rows, a row past the end, a negative size).
 
-import type { JourneyGeometry, JourneyNode, QuestionsRead } from "../../../bindings";
+import type { JourneyEdge, JourneyGeometry, JourneyNode, QuestionsRead } from "../../../bindings";
 import { readQuestions } from "../questions";
 
 export type Band = { start: number; end: number };
@@ -60,6 +60,12 @@ export function shiftY(y: number, bands: readonly Band[]): number {
     }
   }
   return shifted;
+}
+
+/** A connector's points where they are drawn (folded rows taken out), or null when it cannot be drawn. */
+export function edgePoints(e: JourneyEdge, bands: readonly Band[]): { x: number; y: number }[] | null {
+  if (e.points.length < 2 || !e.points.every((p) => p.x !== null && p.y !== null && Number.isFinite(p.x) && Number.isFinite(p.y))) return null;
+  return e.points.map((p) => ({ x: p.x as number, y: shiftY(p.y as number, bands) }));
 }
 
 /** Every edge into or out of a step (by index) and the steps at their other ends. */

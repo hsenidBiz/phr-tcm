@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import JourneyCanvas from "../../../../src/screens/TestCaseGenerator/journeys/JourneyCanvas";
 import { badgesOf, type Badge } from "../../../../src/screens/TestCaseGenerator/journeys/journeyModel";
-import type { JourneyGeometry } from "../../../../src/bindings";
+import type { JourneyGeometry, JourneyNode } from "../../../../src/bindings";
 import { GEOMETRY, grid } from "./geometry.fixture";
 
 function draw(over: Partial<React.ComponentProps<typeof JourneyCanvas>> = {}) {
@@ -496,5 +496,106 @@ describe("JourneyCanvas", () => {
     const lane = container.querySelector<HTMLElement>("[data-lane='0']")!;
     expect(lane.querySelector("[data-lane-number]")!.textContent).toBe("1");
     expect(within(lane).getByRole("button", { name: "Fold lane 1: Choose" })).toBeInTheDocument();
+  });
+});
+
+describe("JourneyCanvas pulse round the shapes", () => {
+  const step = (id: string, kind: JourneyNode["kind"], x: number, y: number, row: number, lane: number | null = null): JourneyNode => ({
+    id,
+    kind,
+    label: id,
+    x,
+    y,
+    w: 160,
+    h: 56,
+    row,
+    col: 0,
+    lane,
+    uac: [],
+    q: [],
+    existing: null,
+    note: [],
+  });
+  // A step in a lane above, then A -> decision -> C: in from the decision's top, out from its right.
+  const ROUTE: JourneyGeometry = {
+    title: "Route",
+    subtitle: null,
+    width: 800,
+    height: 500,
+    rows: [{ y: 0, h: 80 }, { y: 100, h: 56 }, { y: 220, h: 56 }, { y: 340, h: 56 }],
+    lanes: [{ number: 1, title: "Above", x: 0, y: 0, w: 800, h: 80, head: 20, first_row: 0, last_row: 0 }],
+    nodes: [step("x", "system", 0, 10, 0, 0), step("a", "human", 40, 100, 1), step("d", "decision", 40, 220, 2), step("c", "outcome", 300, 340, 3)],
+    edges: [
+      { from: "a", to: "d", points: [{ x: 120, y: 156 }, { x: 120, y: 220 }], label: null },
+      { from: "d", to: "c", points: [{ x: 200, y: 248 }, { x: 380, y: 248 }, { x: 380, y: 340 }], label: null },
+    ],
+  };
+  const legs = (c: HTMLElement) => [...c.querySelectorAll<SVGPolylineElement>("polyline.journey-pulse[data-pulse-leg]")];
+  const lines = (c: HTMLElement) => [...c.querySelectorAll<SVGPolylineElement>("polyline.journey-pulse:not([data-pulse-leg])")];
+  const ends = (p: SVGPolylineElement) => {
+    const all = p.getAttribute("points")!.split(" ");
+    return [all[0], all[all.length - 1]];
+  };
+  const seconds = (p: SVGPolylineElement, name: string) => Number(p.style.getPropertyValue(name));
+
+  test("the pulse runs round the decision from the line that arrives to the line that leaves", () => {
+    const { container } = drawHeld({ geometry: ROUTE });
+    fireEvent.click(card(container, "c"));
+    const [into, out] = lines(container);
+    expect(legs(container)).toHaveLength(1);
+    const leg = legs(container)[0];
+    expect(leg).toHaveAttribute("data-pulse");
+    expect(container.querySelectorAll("polyline.journey-pulse-head[data-pulse-leg]")).toHaveLength(1);
+    expect(ends(leg)).toEqual([ends(into)[1], ends(out)[0]]);
+    // Top vertex to right vertex: one side of the diamond.
+    const round = Math.hypot(80, 28) / 240;
+    expect(seconds(leg, "--start")).toBeCloseTo(seconds(into, "--start") + seconds(into, "--dur"), 9);
+    expect(seconds(leg, "--dur")).toBeCloseTo(round, 9);
+    expect(seconds(out, "--start")).toBeCloseTo(seconds(into, "--dur") + round, 9);
+    for (const p of [leg, into, out]) expect(Number.parseFloat(p.style.animationDuration)).toBeCloseTo(seconds(out, "--start") + seconds(out, "--dur") + 0.4, 9);
+  });
+
+  test("the pulses are drawn over the cards, hidden from readers and the pointer", () => {
+    const { container } = drawHeld({ geometry: ROUTE });
+    fireEvent.click(card(container, "c"));
+    const layer = legs(container)[0].closest("svg")!;
+    expect(layer).toHaveAttribute("aria-hidden");
+    expect(layer.getAttribute("class")).toContain("pointer-events-none");
+    for (const el of cards(container)) expect(el.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("the selected step at the end of the route has no run round it, and clearing removes them all", () => {
+    const { container } = drawHeld({ geometry: ROUTE });
+    fireEvent.click(card(container, "d"));
+    expect(lines(container)).toHaveLength(1);
+    expect(legs(container)).toHaveLength(0);
+    fireEvent.click(card(container, "c"));
+    expect(legs(container)).toHaveLength(1);
+    fireEvent.click(card(container, "c"));
+    expect(legs(container)).toHaveLength(0);
+    expect(lines(container)).toHaveLength(0);
+  });
+
+  test("a folded lane moves the run round the shape with its card, as a new layer", () => {
+    const { container, rerenderHeld } = drawHeld({ geometry: ROUTE });
+    fireEvent.click(card(container, "c"));
+    const before = legs(container)[0];
+    const top = Number.parseFloat(card(container, "d").style.top);
+    expect(ends(before)[0]).toBe(`120,${top}`);
+    rerenderHeld({ folded: new Set([0]) });
+    const after = legs(container)[0];
+    const shifted = Number.parseFloat(card(container, "d").style.top);
+    expect(shifted).toBe(top - 80);
+    expect(ends(after)).toEqual([`120,${shifted}`, `200,${shifted + 28}`]);
+    expect(after).not.toBe(before);
+  });
+
+  test("a step with no size gets no run round it", () => {
+    const geometry = { ...ROUTE, nodes: ROUTE.nodes.map((n) => (n.id === "d" ? { ...n, w: null } : n)) };
+    const { container } = drawHeld({ geometry });
+    fireEvent.click(card(container, "c"));
+    expect(legs(container)).toHaveLength(0);
+    const [into, out] = lines(container);
+    expect(seconds(out, "--start")).toBeCloseTo(seconds(into, "--dur"), 9);
   });
 });

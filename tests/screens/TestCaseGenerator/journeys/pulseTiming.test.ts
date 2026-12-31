@@ -52,4 +52,41 @@ describe("pulseTiming", () => {
     const { timing } = pulseTiming([e(0, "A", "A", 240, 0)]);
     expect(timing.get(0)).toEqual({ start: 0, duration: 1 });
   });
+
+  test("an outgoing run waits for the arrival to travel round the shape", () => {
+    const { timing, legs, period } = pulseTiming([e(0, "A", "B", 240, 0), e(1, "B", "C", 240, 1)], () => 120);
+    expect(legs).toEqual([{ into: 0, out: 1, start: 1, duration: 0.5 }]);
+    expect(timing.get(1)).toEqual({ start: 1.5, duration: 1 });
+    expect(period).toBeCloseTo(2.5 + 0.4, 10);
+  });
+
+  test("with no leg lengths a leg takes no time", () => {
+    const { legs } = pulseTiming([e(0, "A", "B", 240, 0), e(1, "B", "C", 240, 1)]);
+    expect(legs).toEqual([{ into: 0, out: 1, start: 1, duration: 0 }]);
+  });
+
+  test("merging arrivals each get a leg, and the latest to get round sets the start", () => {
+    // 0 arrives later (2 s) on a short way round; 1 arrives sooner (0.5 s) on a long one.
+    const round = (into: number) => (into === 0 ? 60 : 720);
+    const { timing, legs } = pulseTiming([e(0, "A", "C", 480, 0), e(1, "B", "C", 120, 0), e(2, "C", "D", 240, 1)], round);
+    expect(legs).toEqual([
+      { into: 0, out: 2, start: 2, duration: 0.25 },
+      { into: 1, out: 2, start: 0.5, duration: 3 },
+    ]);
+    expect(timing.get(2)).toEqual({ start: 3.5, duration: 1 });
+  });
+
+  test("a cycle and a self-link: a self-link is left round the shape but never arrives", () => {
+    const { legs, timing, period } = pulseTiming(
+      [e(0, "A", "B", 240, 0), e(1, "B", "B", 240, 1), e(2, "B", "A", 240, 1)],
+      () => 240,
+    );
+    expect(legs).toEqual([
+      { into: 0, out: 1, start: 1, duration: 1 },
+      { into: 0, out: 2, start: 1, duration: 1 },
+    ]);
+    expect(timing.get(0)).toEqual({ start: 0, duration: 1 });
+    expect(timing.get(2)).toEqual({ start: 2, duration: 1 });
+    expect(period).toBeCloseTo(3.4, 10);
+  });
 });
