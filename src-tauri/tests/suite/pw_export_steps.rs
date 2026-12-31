@@ -272,7 +272,8 @@ fn a_database_check_is_the_question_and_the_answer_in_words() {
     assert_eq!(got.code, format!("{SAVE}\n// Not in code (1): see below"));
     let w = &got.not_in_code[0];
     assert!(w.contains("1 row") && w.contains("SELECT Name FROM Lamp WHERE Code = {{noted.code}}"), "{w}");
-    assert!(w.ends_with("Raise this with the person."), "{w}");
+    // The query comes last, on its own lines, so it runs into no sentence.
+    assert!(w.ends_with("Raise this with the person.\nQuery:\nSELECT Name FROM Lamp WHERE Code = {{noted.code}}"), "{w}");
     assert_eq!(fx.steps().helpers, "");
 
     // Inside a guard, the whole guard is in words, and still says to raise it.
@@ -284,7 +285,7 @@ fn a_database_check_is_the_question_and_the_answer_in_words() {
     let got = only(&fx);
     assert_eq!(got.code, "// Not in code (1): see below");
     assert!(got.not_in_code[0].contains("no row") && got.not_in_code[0].contains("SELECT 1"), "{:?}", got.not_in_code);
-    assert!(got.not_in_code[0].ends_with("Raise this with the person."), "{:?}", got.not_in_code);
+    assert!(got.not_in_code[0].ends_with("Raise this with the person.\nQuery:\nSELECT 1"), "{:?}", got.not_in_code);
 }
 
 #[test]
@@ -343,4 +344,131 @@ fn odd_scripts_never_fail() {
     let fx = one_step(json!([{ "kind": "click", "selector": [] }, { "kind": "navigate", "url": "nowhere" }]));
     let got = step_codes(&fx.input(&[]));
     assert_eq!(got.steps[0].not_in_code.len(), 2, "{:?}", got.steps[0].not_in_code);
+}
+
+#[test]
+fn a_tab_the_code_never_opens_is_not_used_by_it() {
+    let fx = Fx::new(json!([
+        { "step_number": 1, "actions": [
+            { "kind": "open_tab", "name": "list", "url": "reports/list" },
+            { "kind": "click", "selector": "#save" }
+        ] },
+        { "step_number": 2, "actions": [
+            { "kind": "switch_tab", "name": "list" },
+            { "kind": "when_visible", "selector": "#banner", "then": [{ "kind": "switch_tab", "name": "list" }] },
+            { "kind": "expect_tab_closed", "name": "list" },
+            { "kind": "close_tab", "name": "list" },
+            { "kind": "switch_tab", "name": "main" }
+        ] }
+    ]));
+    let got = fx.steps();
+    assert!(got.steps.iter().all(|s| !s.code.contains("tab_list")), "{:?}", got.steps);
+    assert_eq!(got.steps[0].code, format!("// Not in code (1): see below\n{SAVE}"));
+    assert_eq!(got.steps[1].not_in_code.len(), 4, "{:?}", got.steps[1].not_in_code);
+    for w in &got.steps[1].not_in_code {
+        assert!(w.contains("the code never opens the \"list\" tab"), "{w}");
+    }
+    assert!(got.steps[1].code.ends_with("cur = page;"), "{}", got.steps[1].code);
+
+    // A tab the code does open is used as before, across steps.
+    let fx = Fx::new(json!([
+        { "step_number": 1, "actions": [{ "kind": "open_tab", "name": "list", "url": "/reports/list" }] },
+        { "step_number": 2, "actions": [{ "kind": "close_tab", "name": "list" }] }
+    ]));
+    assert!(fx.steps().steps.iter().all(|s| s.not_in_code.is_empty()), "{:?}", fx.steps());
+}
+
+#[test]
+fn a_noted_value_the_code_never_notes_is_not_compared_by_it() {
+    // Noted only inside a guard that goes to words whole.
+    let fx = Fx::new(json!([
+        { "step_number": 1, "actions": [
+            { "kind": "when_visible", "selector": "#banner", "then": [
+                { "kind": "upload", "selector": "#file", "file": "a.csv" },
+                { "kind": "remember_text", "selector": "#total", "as": "total" },
+                { "kind": "remember_url", "as": "start" }
+            ] }
+        ] },
+        { "step_number": 2, "actions": [
+            { "kind": "expect_text", "selector": "#total", "same_as": "total" },
+            { "kind": "expect_text_moved", "selector": "#total", "same_as": "total", "by": 1 },
+            { "kind": "check_url", "same_as": "start" }
+        ] }
+    ]));
+    let got = fx.steps();
+    let code = &got.steps[1].code;
+    assert!(!code.contains("notedTexts") && !code.contains("notedUrls"), "{code}");
+    assert_eq!(got.helpers, "");
+    let words = &got.steps[1].not_in_code;
+    assert_eq!(words.len(), 3, "{words:?}");
+    assert!(words[0].contains("the code never notes \"total\""), "{words:?}");
+    assert!(words[2].contains("the code never notes \"start\""), "{words:?}");
+}
+
+#[test]
+fn a_database_check_never_prints_the_secret_it_expects() {
+    const MARK: &str = "zq-marker-83";
+    for (sql, column) in [
+        ("SELECT Value FROM Setting WHERE Name = 'SmtpPassword'", "Value"),
+        ("SELECT Password AS P FROM Keeper", "P"),
+    ] {
+        let fx = one_step(json!([{ "kind": "expect_database", "sql": sql, "column": column, "equals": MARK }]));
+        let w = only(&fx).not_in_code.remove(0);
+        assert!(!w.contains(MARK) && !w.contains("SELECT"), "{w}");
+        assert!(w.contains(&format!("{column} is the hidden value")) && w.contains("left out"), "{w}");
+    }
+}
+
+#[test]
+fn a_refused_address_never_says_its_host_or_a_local_path() {
+    for url in [
+        "//portal.other.example/lamps",
+        "portal.other.example/lamps",
+        "portal.other.example:8443/lamps",
+        "portal:8443/lamps",
+        "keeper@portal.other.example/lamps",
+        "\\\\portal.other.example\\lamps",
+        "file:///C:/Users/somebody/lamps.html",
+        "file://portal.other.example/share/lamps",
+        "portal.other.example",
+    ] {
+        for action in [
+            json!({ "kind": "navigate", "url": url }),
+            json!({ "kind": "check_url", "equals": url }),
+            json!({ "kind": "open_tab", "name": "shop", "url": url }),
+        ] {
+            let w = only(&one_step(json!([action]))).not_in_code.remove(0);
+            for bad in ["portal", "other.example", "Users", "somebody", "C:", "keeper"] {
+                assert!(!w.contains(bad), "{action}: {w}");
+            }
+            if url.starts_with("file:") {
+                assert!(w.contains("a local file"), "{w}");
+            } else if url.contains("lamps") {
+                assert!(w.contains("/lamps"), "{action}: {w}");
+            }
+        }
+    }
+    // A plain relative path keeps its words.
+    for url in ["reports/list", "../reports/list", "./list"] {
+        let w = only(&one_step(json!([{ "kind": "navigate", "url": url }]))).not_in_code.remove(0);
+        assert!(w.contains(&format!("go to {url}")) || w.contains(&format!("Go to {url}")), "{w}");
+    }
+}
+
+#[test]
+fn a_left_out_response_check_says_it_takes_the_first_match() {
+    let fx = one_step(json!([{ "kind": "expect_response", "url_contains": "api/Lamp", "status": 200, "json": 5 }]));
+    let w = only(&fx).not_in_code.remove(0);
+    assert!(w.contains("takes the first matching request") && w.contains("must skip it"), "{w}");
+}
+
+#[test]
+fn a_left_out_api_request_says_its_query() {
+    let fx = one_step(json!([
+        { "kind": "api_request", "path": "/api/Lamp", "query": { "watts": "60", "api_key": "zq-marker-84" },
+          "expect": { "status": 200, "json": [{ "name": "Lamp" }] } }
+    ]));
+    let w = only(&fx).not_in_code.remove(0);
+    assert!(w.contains("watts=\"60\"") && w.contains("api_key=the hidden value"), "{w}");
+    assert!(!w.contains("zq-marker-84"), "{w}");
 }

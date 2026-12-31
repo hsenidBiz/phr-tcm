@@ -14,29 +14,38 @@ use serde_json::Value;
 
 const RAISE: &str = "Raise this with the person.";
 
-/// One entry of `StepCode::not_in_code`.
-pub(super) fn sentence(input: &RawSpecInput, a: &Action) -> String {
-    let phrase = phrase(input, a);
+/// One entry of `StepCode::not_in_code`. `missing` is why the code cannot
+/// use it, when that is the reason. A database query comes last, on lines of
+/// its own.
+pub(super) fn sentence(input: &RawSpecInput, a: &Action, missing: Option<&str>) -> String {
+    let mut phrase = phrase(input, a);
+    if let Some(missing) = missing {
+        phrase = format!("{phrase} ({missing})");
+    }
     let mut chars = phrase.chars();
     let mut out: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
     if !out.ends_with(['.', ';']) {
         out.push('.');
     }
-    if asks_database(a) {
+    let mut held = Vec::new();
+    super::walk(a, &mut held);
+    if held.iter().any(|a| matches!(a, Action::ExpectDatabase { .. })) {
         out.push(' ');
         out.push_str(RAISE);
+    }
+    for a in &held {
+        if let Action::ExpectDatabase { sql, sensitive, .. } = a {
+            if !reads_secret(sql, *sensitive) {
+                out.push_str(&format!("\nQuery:\n{}", sql.trim()));
+            }
+        }
     }
     out
 }
 
-fn asks_database(a: &Action) -> bool {
-    match a {
-        Action::ExpectDatabase { .. } => true,
-        Action::WhenVisible { then, .. } | Action::WhenHidden { then, .. } | Action::RepeatWhileVisible { then, .. } => {
-            then.iter().any(asks_database)
-        }
-        _ => false,
-    }
+/// A query can compare with a secret written into it, or read one out.
+fn reads_secret(sql: &str, sensitive: bool) -> bool {
+    sensitive || sql.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| !w.is_empty() && secret_name(w))
 }
 
 fn element(t: &Target) -> String {
@@ -53,9 +62,36 @@ fn list(input: &RawSpecInput, then: &[Action]) -> String {
 }
 
 /// The path of an address, with a note when it is not one the project knows.
-fn address(input: &RawSpecInput, url: &str) -> (String, &'static str) {
-    let known = goto_target("navigate", url, input.origins).is_ok();
-    (path_only(url), if known { "" } else { " (the address is outside the sites this project knows)" })
+/// `None` is a local file, whose path is not said.
+fn address(input: &RawSpecInput, url: &str) -> (Option<String>, &'static str) {
+    if goto_target("navigate", url, input.origins).is_ok() {
+        (Some(path_only(url)), "")
+    } else {
+        (without_host(url), " (the address is outside the sites this project knows)")
+    }
+}
+
+/// An address with no host, however it was written: no query or fragment, no
+/// authority after `//`, and no first segment that looks like a host (a dot
+/// or a port). `None` for `file:`.
+fn without_host(url: &str) -> Option<String> {
+    let url = url.trim().replace('\\', "/");
+    let cut = url.split(['?', '#']).next().unwrap_or("");
+    if cut.to_ascii_lowercase().starts_with("file:") {
+        return None;
+    }
+    let authority = cut.find("://").map(|i| &cut[i + 3..]).or_else(|| cut.strip_prefix("//"));
+    let rest = authority.unwrap_or(cut);
+    let first = rest.split('/').next().unwrap_or("");
+    let is_host = authority.is_some() || (!matches!(first, "." | "..") && first.contains(['.', ':']));
+    if !is_host {
+        return Some(cut.to_string());
+    }
+    Some(rest.find('/').map_or_else(|| "/".to_string(), |j| rest[j..].to_string()))
+}
+
+fn quoted_address(path: Option<String>) -> String {
+    path.map_or_else(|| "a local file".to_string(), |p| format!("\"{p}\""))
 }
 
 fn is_secret(t: &Target) -> bool {
@@ -85,27 +121,27 @@ fn phrase(input: &RawSpecInput, a: &Action) -> String {
             format!("while {} shows{keep}, {most}: {}", element(selector), list(input, then))
         }
         Action::ExpectDatabase { sql, sensitive, .. } => {
-            let want = action_words(a);
-            // A query can compare with a secret written into it.
-            let secret = *sensitive
-                || sql.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| !w.is_empty() && secret_name(w));
-            if secret {
-                format!("{want}. The query is left out because it reads a secret")
-            } else {
-                format!("{want}. Query: {}", sql.trim())
+            if !reads_secret(sql, *sensitive) {
+                return action_words(a);
             }
+            // The wanted value is the secret itself: described as sensitive.
+            let mut hidden = a.clone();
+            if let Action::ExpectDatabase { sensitive, .. } = &mut hidden {
+                *sensitive = true;
+            }
+            format!("{}. The query is left out because it reads a secret", action_words(&hidden))
         }
         Action::Navigate { url } => {
             let (path, note) = address(input, url);
-            format!("go to {path}{note}")
+            format!("go to {}{note}", path.unwrap_or_else(|| "a local file".to_string()))
         }
         Action::CheckUrl { equals: Some(want), .. } => {
             let (path, note) = address(input, want);
-            format!("expect the address to be \"{path}\"{note}")
+            format!("expect the address to be {}{note}", quoted_address(path))
         }
         Action::OpenTab { name, url } => {
             let (path, note) = address(input, url);
-            format!("open a new tab \"{name}\" at {path}{note}")
+            format!("open a new tab \"{name}\" at {}{note}", path.unwrap_or_else(|| "a local file".to_string()))
         }
         Action::Fill { selector, value, sensitive } => {
             format!("fill in {} with {}", element(selector), value_words(value, selector, *sensitive))
@@ -118,14 +154,26 @@ fn phrase(input: &RawSpecInput, a: &Action) -> String {
             let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
             format!("upload {name} into {}", element(selector))
         }
-        Action::ApiRequest { path, expect, .. } => {
-            let path = path_only(path);
+        Action::ApiRequest { path, query, expect, .. } => {
+            let path = without_host(path).unwrap_or_else(|| "a local file".to_string());
             let body = expect.json.as_ref().map(|j| body_words(j, &path)).unwrap_or_default();
-            format!("ask {path} and expect {}{body}", expect.status)
+            let asked: Vec<String> = query
+                .iter()
+                .map(|(k, v)| {
+                    let v = if marks_secret(v, k) { HIDDEN_VALUE.to_string() } else { format!("\"{v}\"") };
+                    format!("{k}={v}")
+                })
+                .collect();
+            let asked = if asked.is_empty() { String::new() } else { format!(" with the query {}", asked.join(", ")) };
+            format!("ask {path}{asked} and expect {}{body}", expect.status)
         }
         Action::ExpectResponse { url_contains, json, .. } => {
             let body = json.as_ref().map(|j| body_words(j, url_contains)).unwrap_or_default();
-            format!("{}{body}", action_words(&masked(a)))
+            format!(
+                "{}{body} (it takes the first matching request, so a later check of the same request in this step \
+                 must skip it)",
+                action_words(&masked(a))
+            )
         }
         Action::ExpectDownload { sheet, sheet_count, headers, cells, contains_text, pdf, .. } => {
             let mut parts = Vec::new();

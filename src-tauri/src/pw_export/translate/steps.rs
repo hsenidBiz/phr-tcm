@@ -4,6 +4,7 @@
 //! it was.
 
 use super::*;
+use std::collections::BTreeSet;
 
 /// One script step as Playwright.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,8 +33,11 @@ pub struct StepsCode {
 pub fn step_codes(input: &RawSpecInput) -> StepsCode {
     let script = input.script;
     let steps: Vec<&crate::autorun::StepScript> = script.in_run_order().collect();
-    let left_out: Vec<Vec<bool>> =
-        steps.iter().map(|s| s.actions.iter().map(|a| not_in_code(input, a)).collect()).collect();
+    // In run order: what a step may use depends on what was written before it.
+    let mut declared = Declared::default();
+    let words_for: Vec<Vec<Option<Option<String>>>> =
+        steps.iter().map(|s| s.actions.iter().map(|a| not_in_code(input, &mut declared, a)).collect()).collect();
+    let left_out: Vec<Vec<bool>> = words_for.iter().map(|s| s.iter().map(Option::is_some).collect()).collect();
 
     let mut written = Vec::new();
     for (step, out) in steps.iter().zip(&left_out) {
@@ -59,7 +63,7 @@ pub fn step_codes(input: &RawSpecInput) -> StepsCode {
     let notes = crate::autorun::unchecked::labelled_notes(script);
     let mut prev_mark = None;
     let mut out = Vec::new();
-    for (step, left) in steps.iter().zip(&left_out) {
+    for ((step, left), why) in steps.iter().zip(&left_out).zip(&words_for) {
         let n = step.step_number;
         if step.cleanup {
             if let Some(note) = notes.iter().find(|x| x.kind == crate::autorun::unchecked::NoteKind::CleanUp) {
@@ -82,22 +86,80 @@ pub fn step_codes(input: &RawSpecInput) -> StepsCode {
             not_in_code: step
                 .actions
                 .iter()
-                .zip(left)
-                .filter(|(_, out)| **out)
-                .map(|(a, _)| words::sentence(input, a))
+                .zip(why)
+                .filter_map(|(a, why)| why.as_ref().map(|missing| words::sentence(input, a, missing.as_deref())))
                 .collect(),
         });
     }
     StepsCode { steps: out, helpers }
 }
 
-/// Is `a` written in words: a database check, which no spec can ask, or an
-/// action the emitter refuses (tried on an emitter of its own). A guard or a
-/// loop goes whole when anything it holds does.
-fn not_in_code(input: &RawSpecInput, a: &Action) -> bool {
+/// Is `a` written in words: a database check, which no spec can ask, an
+/// action the emitter refuses (tried on an emitter of its own), or one that
+/// uses a tab or a noted value no written code declares. A guard or a loop
+/// goes whole when anything it holds does. `None` is written as code, and
+/// then adds what it declares to `declared`; `Some` carries what is missing,
+/// when that is the reason.
+fn not_in_code(input: &RawSpecInput, declared: &mut Declared, a: &Action) -> Option<Option<String>> {
     let mut held = Vec::new();
     walk(a, &mut held);
-    held.iter().any(|a| matches!(a, Action::ExpectDatabase { .. })) || Em::new(input).action(a, 4).is_err()
+    if held.iter().any(|a| matches!(a, Action::ExpectDatabase { .. })) || Em::new(input).action(a, 4).is_err() {
+        return Some(None);
+    }
+    let mut after = declared.clone();
+    match after.play(input, a) {
+        Ok(()) => {
+            *declared = after;
+            None
+        }
+        Err(missing) => Some(Some(missing)),
+    }
+}
+
+/// What the code written so far declares: the tabs it opens (by their
+/// variable's name) and the addresses and texts it notes.
+#[derive(Default, Clone)]
+struct Declared {
+    tabs: BTreeSet<String>,
+    urls: BTreeSet<String>,
+    texts: BTreeSet<String>,
+}
+
+impl Declared {
+    /// Takes in what `a` declares. `Err` says what it uses and nothing declared.
+    fn play(&mut self, input: &RawSpecInput, a: &Action) -> Result<(), String> {
+        let noted = |set: &BTreeSet<String>, name: &str| {
+            set.contains(name).then_some(()).ok_or_else(|| format!("the code never notes \"{name}\""))
+        };
+        match a {
+            Action::OpenTab { name, .. } | Action::ExpectTab { name, .. } => {
+                self.tabs.insert(sanitize(name));
+            }
+            Action::SwitchTab { name } | Action::CloseTab { name } | Action::ExpectTabClosed { name, .. } => {
+                if name != "main" && !self.tabs.contains(&sanitize(name)) {
+                    return Err(format!("the code never opens the \"{name}\" tab"));
+                }
+            }
+            Action::RememberUrl { name } => {
+                self.urls.insert(name.clone());
+            }
+            Action::RememberText { name, .. } => {
+                self.texts.insert(name.clone());
+            }
+            Action::CheckUrl { equals: None, same_as: Some(name), .. } => noted(&self.urls, name)?,
+            Action::ExpectText { same_as: Some(name), .. } | Action::ExpectTextMoved { same_as: name, .. } => {
+                noted(&self.texts, name)?
+            }
+            Action::WhenVisible { then, .. }
+            | Action::WhenHidden { then, .. }
+            | Action::RepeatWhileVisible { then, .. } => then.iter().try_for_each(|a| self.play(input, a))?,
+            Action::ReturnToArea { .. } => {
+                input.after_sign_in.iter().try_for_each(|s| self.play(input, &recipe_action(s)))?
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 /// Lines written at the body's indent of 4, without it.
