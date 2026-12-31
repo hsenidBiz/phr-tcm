@@ -1,6 +1,7 @@
-// The AI Bridge tab's Network tools card: whether an assistant gets the
-// tools that look under the Auto Test browser's page - its captured
-// requests, HAR files, test headers and cookies.
+// The AI Bridge tab's Network tools switch (the API and network access
+// card): whether an assistant gets the tools that look under the Auto Test
+// browser's page - its captured requests, HAR files, test headers and
+// cookies.
 //
 // Rust lists them only on this switch's yes and refuses their routes
 // without it (`ai_tools::NETWORK_TOOLS`, `ai_bridge::network_guard`); they
