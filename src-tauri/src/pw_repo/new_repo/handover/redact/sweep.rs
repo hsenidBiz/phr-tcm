@@ -1,5 +1,5 @@
-//! Taking the secrets out of a text. Addresses and connection strings go
-//! first, then passwords and left-out values, then host names, then user
+//! Taking the secrets out of a text. Saved passwords and left-out values go
+//! first, then addresses and host names, then connection details, then user
 //! names, so that a user name never leaves half a host behind.
 
 use super::secrets::{ordinary, stands_alone, Secrets, MIN_SWEPT};
@@ -27,14 +27,34 @@ static JOINED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"(?i){KEY}\s*{ended}(?:{next}{ended})*(?:{next}{last})?")).unwrap()
 });
 static PASSWORD_PAIR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)\b((?:password|pwd)\s*=\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^;\s"'&<\x{E100}-\x{F8FF}]+)"#).unwrap()
+    Regex::new(r#"(?i)\b((?:password|pwd)[ \t]*=[ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^;\s"'&<\x{E100}-\x{F8FF}]+)"#).unwrap()
 });
 /// `name: value` or `name=value` in a sentence.
 static NAMED_VALUE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)\b((?:(?:pin|api)[ _\-]?)?[a-z0-9_.\-]+)(["']?\s*[:=]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s;,&"'<>\x{E100}-\x{F8FF}]+)"#,
+        r#"(?i)\b((?:(?:pin|api)[ _\-]?)?[a-z0-9_.\-]+)(["']?[ \t]*[:=][ \t]*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s;,&"'<>\x{E100}-\x{F8FF}]+)"#,
     )
     .unwrap()
+});
+/// What follows a name whose value signs somebody in.
+const AFTER: &str = r#"["']?[ \t]*[:=][ \t]*["']?"#;
+const RUN: &str = r#"[^\s;,"'<>\x{E100}-\x{F8FF}]+"#;
+/// The value after `authorization`: whatever follows a scheme word, else the
+/// next run (group 2).
+static AUTHORIZATION: LazyLock<Regex> = LazyLock::new(|| {
+    let scheme = r"(?:basic|digest|negotiate|ntlm|token|apikey|bearer)[ \t]+";
+    Regex::new(&format!(r"(?i)\bauthorization{AFTER}(?:{scheme}({RUN})|({RUN}))")).unwrap()
+});
+/// The parts of a cookie line, each judged on its own.
+static COOKIE: LazyLock<Regex> = LazyLock::new(|| {
+    let part = r#"[^\s;<>\x{E100}-\x{F8FF}]+"#;
+    Regex::new(&format!(r"(?i)\b(?:set-cookie|cookie){AFTER}({part}(?:;[ \t]*{part})*)")).unwrap()
+});
+static COOKIE_PART: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:[^;=\s]+=)?["']?([^;"'\s]+)["']?"#).unwrap());
+/// A session id by its names, or `session=` written without spaces.
+static SESSION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"(?i)(?:\b(?:asp\.net_sessionid|session[ _]?id){AFTER}|\bsession=)({RUN})")).unwrap()
 });
 /// A quoted SQL literal.
 static LITERAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"'([^'\r\n]*)'").unwrap());
@@ -65,6 +85,43 @@ fn hide_named(s: &str) -> String {
             }
         })
         .into_owned()
+}
+
+/// Whether `value` looks like a credential: a letter and a digit, and at
+/// least `least` characters.
+fn credential(value: &str, least: usize) -> bool {
+    value.chars().count() >= least
+        && value.chars().any(char::is_alphabetic)
+        && value.chars().any(|c| c.is_ascii_digit())
+}
+
+/// What signs somebody in, after `authorization`, a cookie or a session id.
+/// For prose and compared text only: in a selector these are its own words.
+fn hide_credentials(s: &str) -> String {
+    let span = |m: regex::Match| (m.start(), m.end(), LEFT_OUT.to_string());
+    let mut found = Vec::new();
+    for c in AUTHORIZATION.captures_iter(s) {
+        found.extend(c.get(1).map(span));
+        found.extend(c.get(2).filter(|m| credential(m.as_str(), 8)).map(span));
+    }
+    for c in COOKIE.captures_iter(s) {
+        let Some(line) = c.get(1) else { continue };
+        for part in COOKIE_PART.captures_iter(line.as_str()) {
+            if let Some(v) = part.get(1).filter(|v| credential(v.as_str(), 8)) {
+                found.push((line.start() + v.start(), line.start() + v.end(), LEFT_OUT.to_string()));
+            }
+        }
+    }
+    for c in SESSION.captures_iter(s) {
+        found.extend(c.get(1).filter(|m| credential(m.as_str(), 16)).map(span));
+    }
+    replace(s, found)
+}
+
+/// Every rule for a name and its value in a sentence. The bearer token goes
+/// first: the name rules would take the word `Bearer` as the value.
+fn hide_pairs_in_words(s: &str) -> String {
+    hide_named(&hide_credentials(&hide_bearer(s)))
 }
 
 /// Where `word` stands in `text` with no letter, digit or `_` beside it.
@@ -110,7 +167,7 @@ impl Secrets {
     /// Prose: a case's own words, a note, a description.
     pub fn text(&self, s: &str) -> String {
         let (out, held) = self.base(s);
-        let out = self.no_users(&hide_bearer(&hide_named(&out)));
+        let out = self.no_users(&hide_pairs_in_words(&out));
         release(&hide_jwts(&out), &held)
     }
 
@@ -121,7 +178,7 @@ impl Secrets {
             return l;
         }
         let (out, held) = self.base(s);
-        let out = self.distinct(&hide_bearer(&hide_named(&out)));
+        let out = self.distinct(&hide_pairs_in_words(&out));
         release(&hide_jwts(&out), &held)
     }
 
@@ -134,9 +191,10 @@ impl Secrets {
         }
     }
 
-    /// CSS and written code.
+    /// CSS and written code, where `password=` is a selector's own words.
     pub(crate) fn code(&self, s: &str) -> String {
-        let (out, held) = self.base(s);
+        let (out, held) = self.hold(s);
+        let out = self.no_joined(&self.no_hosts(&self.no_addresses(&out)));
         release(&hide_jwts(&self.distinct(&out)), &held)
     }
 
@@ -158,13 +216,15 @@ impl Secrets {
         release(&hide_jwts(&out), &held)
     }
 
-    /// Saved passwords first, then addresses and hosts, then connection
-    /// details and left-out values.
+    /// Saved passwords and left-out values first, then addresses and hosts,
+    /// then connection details.
     fn base(&self, s: &str) -> (String, Vec<String>) {
         let (out, held) = self.hold(s);
         (self.no_pairs(&self.no_hosts(&self.no_addresses(&out))), held)
     }
 
+    /// Takes out, in one pass and the longest first, every saved password and
+    /// left-out value, so that one inside another leaves no tail.
     pub(super) fn hold(&self, s: &str) -> (String, Vec<String>) {
         let mut held: Vec<String> = Vec::new();
         let mut found = Vec::new();
@@ -179,6 +239,13 @@ impl Secrets {
                 found.push((i, i + a.password.len(), mark.to_string()));
             }
         }
+        for v in self.left_out.iter().filter(|v| s.contains(v.as_str())) {
+            let Some(mark) = char::from_u32(HELD + held.len() as u32) else { break };
+            held.push(LEFT_OUT.to_string());
+            for (i, _) in s.match_indices(v.as_str()) {
+                found.push((i, i + v.len(), mark.to_string()));
+            }
+        }
         (replace(s, found), held)
     }
 
@@ -187,32 +254,24 @@ impl Secrets {
     }
 
     fn no_addresses(&self, s: &str) -> String {
-        // A left-out value that looks like an address is taken before it is cut.
-        let s = self.left_out_of(s, |v| v.contains("://"));
-        ADDRESS.replace_all(&s, |c: &Captures| path_only(&c[0])).into_owned()
+        ADDRESS.replace_all(s, |c: &Captures| path_only(&c[0])).into_owned()
     }
 
-    fn left_out_of(&self, s: &str, which: impl Fn(&str) -> bool) -> String {
-        let mut found = Vec::new();
-        for v in self.left_out.iter().filter(|v| which(v)) {
-            for (i, _) in s.match_indices(v.as_str()) {
-                found.push((i, i + v.len(), LEFT_OUT.to_string()));
-            }
-        }
-        replace(s, found)
+    fn no_joined(&self, s: &str) -> String {
+        JOINED
+            .replace_all(s, |c: &Captures| {
+                if KEYS.find_iter(&c[0]).count() > 1 {
+                    LEFT_OUT.to_string()
+                } else {
+                    c[0].to_string()
+                }
+            })
+            .into_owned()
     }
 
-    /// Connection strings, left-out values and `password=` pairs.
+    /// Connection strings and `password=` pairs.
     fn no_pairs(&self, s: &str) -> String {
-        let out = JOINED.replace_all(s, |c: &Captures| {
-            if KEYS.find_iter(&c[0]).count() > 1 {
-                LEFT_OUT.to_string()
-            } else {
-                c[0].to_string()
-            }
-        });
-        let out = self.left_out_of(&out, |_| true);
-        PASSWORD_PAIR.replace_all(&out, format!("${{1}}{LEFT_OUT}")).into_owned()
+        PASSWORD_PAIR.replace_all(&self.no_joined(s), format!("${{1}}{LEFT_OUT}")).into_owned()
     }
 
     fn no_hosts(&self, s: &str) -> String {

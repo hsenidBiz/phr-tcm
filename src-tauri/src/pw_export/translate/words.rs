@@ -136,8 +136,10 @@ fn phrase(input: &RawSpecInput, a: &Action) -> String {
         Action::CheckUrl { contains, equals: None, .. } if contains == SITE_ONLY => {
             "expect the address to be on the site (the check names only the site)".to_string()
         }
-        Action::ExpectResponse { url_contains, .. } if url_contains == SITE_ONLY => {
-            "expect a request to the site to have finished (the check names only the site)".to_string()
+        Action::ExpectResponse { method, url_contains, status, json, .. } if url_contains == SITE_ONLY => {
+            let which = method.as_deref().map(|m| format!("{} ", m.trim().to_ascii_uppercase())).unwrap_or_default();
+            let body = json.as_ref().map(|j| body_words(j, "")).unwrap_or_default();
+            format!("expect a {which}request to the site to answer {status}{body} (the check names only the site)")
         }
         Action::ExpectTab { name, url_contains: Some(u), .. } if u == SITE_ONLY => {
             format!("expect a new tab \"{name}\" on the site (the check names only the site)")
