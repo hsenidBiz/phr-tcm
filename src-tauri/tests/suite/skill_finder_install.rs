@@ -7,6 +7,7 @@ use v2_lib::skill_finder::{
     add_failed, marketplace_failed, needs_terminal, Profile, BUSY, CLAUDE_MISSING, TOO_OLD,
     UNKNOWN_TARGET,
 };
+use v2_lib::skill_finder::{needs_terminal_desktop, TOO_OLD_DESKTOP};
 
 #[cfg(windows)]
 use crate::fake_claude::FakeClaude;
@@ -263,4 +264,46 @@ async fn a_command_source_plugin_comes_back_with_its_terminal_command() {
         Some("claude plugin install dev-kit@phr-foundry --scope user")
     );
     assert_eq!(out.message, needs_terminal("dev-kit"));
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_too_old_desktop_copy_says_to_update_claude_desktop() {
+    let _g = serial::skill_finder();
+    let fake = FakeClaude::new();
+    ready(&fake, "[]", "[]");
+    fake.answer("--version", "2.1.220 (Claude Code)", 0);
+    let cli = fake.cli().from_desktop();
+    assert_eq!(
+        install_in(Some(&cli), "phr-foundry", "dev-kit", false, true).await,
+        Err(TOO_OLD_DESKTOP.to_string())
+    );
+    assert_eq!(TOO_OLD_DESKTOP, "Update Claude Desktop to add skills from here.");
+    assert!(writes(&fake).is_empty(), "{:?}", fake.calls());
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn desktops_copy_gives_no_command_to_copy() {
+    let _g = serial::skill_finder();
+    let fake = FakeClaude::new();
+    ready(&fake, "[]", FOUNDRY_KNOWN);
+    fake.answer("install-dev-kit@phr-foundry", "Run this command now? [y/N]", 1);
+    let cli = fake.cli().from_desktop();
+    let out = install_in(Some(&cli), "phr-foundry", "dev-kit", false, true).await.unwrap();
+    assert!(!out.ok);
+    assert_eq!(out.terminal_command, None);
+    assert_eq!(out.message, needs_terminal_desktop("dev-kit"));
+    assert_eq!(
+        out.message,
+        "dev-kit runs its own install command, so it can only be added from Claude Code in a terminal."
+    );
+}
+
+#[test]
+fn the_missing_sentence_names_both_apps() {
+    assert_eq!(
+        CLAUDE_MISSING,
+        "Neither Claude Code nor Claude Desktop was found on this computer. Install either one, then choose Refresh."
+    );
 }

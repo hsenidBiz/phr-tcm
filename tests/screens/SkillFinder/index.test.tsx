@@ -53,7 +53,7 @@ function listing(over: Partial<FinderListing> = {}, installedKits: string[] = []
       ...p,
       installed: installedPicks.includes(p.plugin),
     })),
-    claude: { kind: "Ready", version: "2.1.290" },
+    claude: { kind: "Ready", version: "2.1.290", desktop: false },
     writes_refused: null,
     text_note: null,
     ...over,
@@ -185,7 +185,7 @@ test("missing_claude_disables_every_add", async () => {
 });
 
 test("too_old_shows_the_version_and_disables_add", async () => {
-  mock(listing({ claude: { kind: "TooOld", version: "2.1.220" } }));
+  mock(listing({ claude: { kind: "TooOld", version: "2.1.220", desktop: false } }));
   mount();
   expect(await screen.findByText("Update Claude Code to add skills from here.")).toBeInTheDocument();
   expect(screen.getByText("You have 2.1.220; 2.1.287 or later is needed.")).toBeInTheDocument();

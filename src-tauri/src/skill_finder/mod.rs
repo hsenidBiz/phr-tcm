@@ -23,14 +23,15 @@ pub enum Profile {
 pub const ALL_PROFILES: [Profile; 4] =
     [Profile::Developer, Profile::BusinessAnalyst, Profile::Dba, Profile::Qa];
 
-/// What the Skill Finder knows about the `claude` CLI.
+/// What the Skill Finder knows about the `claude` CLI. `desktop` says the copy
+/// in use is the one Claude Desktop carries.
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
 #[serde(tag = "kind")]
 pub enum ClaudeState {
     Missing,
-    TooOld { version: String },
+    TooOld { version: String, desktop: bool },
     Unreadable,
-    Ready { version: String },
+    Ready { version: String, desktop: bool },
 }
 
 /// How one plugin's add or remove ended. `message` is the sentence the
@@ -44,8 +45,10 @@ pub struct InstallOutcome {
     pub terminal_command: Option<String>,
 }
 
-pub const CLAUDE_MISSING: &str = "Claude Code isn't installed on this computer.";
+pub const CLAUDE_MISSING: &str =
+    "Neither Claude Code nor Claude Desktop was found on this computer. Install either one, then choose Refresh.";
 pub const TOO_OLD: &str = "Update Claude Code to add skills from here.";
+pub const TOO_OLD_DESKTOP: &str = "Update Claude Desktop to add skills from here.";
 pub const UNREADABLE: &str =
     "Claude Code didn't answer, so TCM can't tell which skills are added. Settings → Logs has the details.";
 pub const BUSY: &str = "Another skill is being added or removed. Try again when it finishes.";
@@ -65,6 +68,10 @@ pub fn timed_out(plugin: &str) -> String {
 }
 pub fn needs_terminal(plugin: &str) -> String {
     format!("{plugin} runs its own install command, so add it from a terminal:")
+}
+/// With only Claude Desktop there may be no `claude` to type, so no command.
+pub fn needs_terminal_desktop(plugin: &str) -> String {
+    format!("{plugin} runs its own install command, so it can only be added from Claude Code in a terminal.")
 }
 pub fn added(plugin: &str) -> String {
     format!("Added {plugin}.")

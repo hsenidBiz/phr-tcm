@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::catalogue::{kit_target, recommended, target, terminal_command, Marketplace, Target};
 use super::claude_plugins::{probe, Action, ClaudeCli, Installed, Probe};
 use super::{
-    add_failed, added, marketplace_failed, needs_terminal, remove_failed, removed, timed_out,
-    ClaudeState, InstallOutcome, Profile, BUSY, CLAUDE_MISSING, TOO_OLD, UNKNOWN_TARGET, UNREADABLE,
+    add_failed, added, marketplace_failed, needs_terminal, needs_terminal_desktop, remove_failed,
+    removed, timed_out, ClaudeState, InstallOutcome, Profile, BUSY, CLAUDE_MISSING, TOO_OLD,
+    TOO_OLD_DESKTOP, UNKNOWN_TARGET, UNREADABLE,
 };
 
 /// What a change needs: the marketplaces to add first, then the plugins.
@@ -95,6 +96,9 @@ pub async fn run_plan(cli: &ClaudeCli, plan: &Plan) -> Vec<InstallOutcome> {
             Action::Done => outcome(t, true, added(t.plugin), None),
             Action::Failed => outcome(t, false, add_failed(t.plugin), None),
             Action::TimedOut => outcome(t, false, timed_out(t.plugin), None),
+            Action::NeedsTerminal if cli.is_desktop() => {
+                outcome(t, false, needs_terminal_desktop(t.plugin), None)
+            }
             Action::NeedsTerminal => {
                 outcome(t, false, needs_terminal(t.plugin), Some(terminal_command(t)))
             }
@@ -117,7 +121,9 @@ async fn ready<'a>(cli: Option<&'a ClaudeCli>) -> Result<(&'a ClaudeCli, Probe),
     let Some(cli) = cli else { return Err(CLAUDE_MISSING.to_string()) };
     let p = probe(Some(cli)).await;
     match p.state {
-        ClaudeState::TooOld { .. } => Err(TOO_OLD.to_string()),
+        ClaudeState::TooOld { desktop, .. } => {
+            Err(if desktop { TOO_OLD_DESKTOP } else { TOO_OLD }.to_string())
+        }
         ClaudeState::Unreadable => Err(UNREADABLE.to_string()),
         ClaudeState::Missing => Err(CLAUDE_MISSING.to_string()),
         ClaudeState::Ready { .. } => Ok((cli, p)),

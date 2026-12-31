@@ -410,6 +410,7 @@ mod skill_answers_commands;
 mod skill_finder_catalogue;
 mod skill_finder_describe;
 mod fake_claude;
+mod skill_finder_desktop;
 mod skill_finder_claude;
 mod skill_finder_install;
 mod skill_finder_listing;

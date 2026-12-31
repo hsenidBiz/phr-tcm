@@ -4987,8 +4987,11 @@ export type ClaimedFiles = {
 	attached: AttachedFile[],
 };
 
-/**  What the Skill Finder knows about the `claude` CLI. */
-export type ClaudeState = { kind: "Missing" } | { kind: "TooOld"; version: string } | { kind: "Unreadable" } | { kind: "Ready"; version: string };
+/**
+ *  What the Skill Finder knows about the `claude` CLI. `desktop` says the copy
+ *  in use is the one Claude Desktop carries.
+ */
+export type ClaudeState = { kind: "Missing" } | { kind: "TooOld"; version: string; desktop: boolean } | { kind: "Unreadable" } | { kind: "Ready"; version: string; desktop: boolean };
 
 /**
  *  One kind of clean-up a script can opt in to (`CaseScript::cleanup`). Not to

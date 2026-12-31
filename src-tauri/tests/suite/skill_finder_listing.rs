@@ -19,7 +19,7 @@ fn text() -> Vec<KitText> {
 
 fn ready() -> Probe {
     Probe {
-        state: ClaudeState::Ready { version: "2.1.290".to_string() },
+        state: ClaudeState::Ready { version: "2.1.290".to_string(), desktop: false },
         installed: vec![
             Installed { id: "dev-kit@phr-foundry".to_string(), enabled: true },
             Installed { id: "superpowers@claude-plugins-official".to_string(), enabled: false },

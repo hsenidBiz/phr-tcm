@@ -50,6 +50,7 @@ pub struct ClaudeCli {
     cwd: Option<PathBuf>,
     quick: Duration,
     slow: Duration,
+    desktop: bool,
 }
 
 /// What a finished run printed.
@@ -69,14 +70,24 @@ impl ClaudeCli {
     /// The installed `claude`, run from the home folder when there is one.
     /// Looks at files and spawns `where`, so call it off an async worker.
     pub fn find() -> Option<Self> {
-        let program = crate::claude_cli::find()?;
+        let found = crate::claude_cli::find()?;
         let home = crate::claude_cli::home_dir();
         let cwd = (!home.is_empty()).then(|| PathBuf::from(home));
-        Some(Self { cwd, ..Self::at(program) })
+        Some(Self { cwd, desktop: found.desktop, ..Self::at(found.program) })
     }
 
     pub fn at(program: PathBuf) -> Self {
-        Self { program, cwd: None, quick: Duration::from_secs(60), slow: Duration::from_secs(300) }
+        Self { program, cwd: None, quick: Duration::from_secs(60), slow: Duration::from_secs(300), desktop: false }
+    }
+
+    /// Marks this as Claude Desktop's copy.
+    pub fn from_desktop(mut self) -> Self {
+        self.desktop = true;
+        self
+    }
+
+    pub fn is_desktop(&self) -> bool {
+        self.desktop
     }
 
     pub fn with_timeouts(mut self, quick: Duration, slow: Duration) -> Self {
@@ -221,14 +232,14 @@ pub async fn probe(cli: Option<&ClaudeCli>) -> Probe {
     let marketplaces = cli.marketplaces().await;
     if !meets_floor(&version) {
         return Probe {
-            state: ClaudeState::TooOld { version: version.to_string() },
+            state: ClaudeState::TooOld { version: version.to_string(), desktop: cli.is_desktop() },
             installed: installed.unwrap_or_default(),
             marketplaces: marketplaces.unwrap_or_default(),
         };
     }
     match (installed, marketplaces) {
         (Ok(installed), Ok(marketplaces)) => Probe {
-            state: ClaudeState::Ready { version: version.to_string() },
+            state: ClaudeState::Ready { version: version.to_string(), desktop: cli.is_desktop() },
             installed,
             marketplaces,
         },
