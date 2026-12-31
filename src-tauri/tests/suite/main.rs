@@ -305,6 +305,7 @@ mod pw_export_ts;
 mod pw_new_repo;
 mod pw_new_repo_ask;
 mod pw_new_repo_coverage;
+mod pw_new_repo_handover;
 mod pw_new_repo_real;
 mod pw_new_repo_run;
 mod pw_repo_handoff;

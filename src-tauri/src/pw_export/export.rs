@@ -380,7 +380,7 @@ fn load_expanded(root: &Path, org: &str, project: &str, id: i32, runs: &[LocalRu
 
 /// `load_expanded`, with the names of the TCM components the script used,
 /// each once, in the order it met them (a use inside a `when_visible` too).
-fn load_expanded_named(
+pub(crate) fn load_expanded_named(
     root: &Path,
     org: &str,
     project: &str,

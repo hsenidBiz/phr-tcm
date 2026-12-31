@@ -191,7 +191,7 @@ const JWT_MIN_LEN: usize = 40;
 /// joined by dots, over 40 characters, that mix upper case, lower case and
 /// digits, with two parts of 16 or more characters - so a long dotted host or
 /// class name stays and a token under any key does not.
-fn hide_jwts(text: &str) -> String {
+pub(crate) fn hide_jwts(text: &str) -> String {
     let text = JOSE_SPLIT.replace_all(text, |c: &Captures| {
         let run = &c[0];
         if run.chars().filter(|c| !c.is_whitespace()).count() > JWT_MIN_LEN {
