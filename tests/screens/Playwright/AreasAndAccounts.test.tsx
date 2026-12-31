@@ -100,6 +100,7 @@ function mount(
   handlers: Record<string, (args: Record<string, unknown>) => unknown> = {},
   preview: unknown = PREVIEW,
   moduleRef: string | null = "Custom.Module",
+  ids: number[] = IDS,
 ) {
   const calls: Call[] = [];
   mockIPC((cmd, args) => {
@@ -118,7 +119,7 @@ function mount(
         org="acme"
         project="Web"
         clone="C:/repo"
-        caseIds={IDS}
+        caseIds={ids}
         moduleRef={moduleRef}
         onSaved={onSaved}
         onClose={onClose}
@@ -772,7 +773,7 @@ test("Modules that cannot be read are said, and the window still opens", async (
     },
   });
   await loaded();
-  expect(screen.getByText(/Modules could not be read/)).toBeInTheDocument();
+  expect(screen.getByText(/Module of \d+ cases? could not be read/)).toBeInTheDocument();
 });
 
 test("a case that cannot be updated says why, and how to add its user", async () => {
@@ -826,4 +827,127 @@ test("Close and Escape close it, but not while it is saving", async () => {
 test("a clone that will not do says why", async () => {
   mount({}, { ...PREVIEW, clone_ok: false, clone_problem: "that folder is not the repo" });
   expect(await screen.findByText("that folder is not the repo")).toBeInTheDocument();
+});
+
+test("every placement control is closed while a Save is going", async () => {
+  let finish = () => {};
+  mount(
+    { pw_export_save_map: () => new Promise<null>((resolve) => (finish = () => resolve(null))) },
+    { ...WITH_COMPONENTS, map: { areas: {}, accounts: {}, cases: { 10: { path: "sl/x/own" } }, components: {} } },
+  );
+  await loaded();
+  const names = ["Folder for Definition Wizard", "User for hr.admin", "Common component for Employee search", "Folder for #10"];
+  for (const name of names) expect(screen.getByRole("combobox", { name })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  for (const name of names) expect(screen.getByRole("combobox", { name })).toBeDisabled();
+  finish();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
+  for (const name of names) expect(screen.getByRole("combobox", { name })).toBeEnabled();
+});
+
+/** Every read of the Modules: the ids each asked for. */
+const reads = (calls: Call[]) => calls.filter((c) => c.cmd === "test_cases_by_ids").map((c) => c.args.ids as number[]);
+
+test("one case that cannot be read costs only its own Module", async () => {
+  const { calls } = mount({
+    test_cases_by_ids: (args) => {
+      const ids = args.ids as number[];
+      if (ids.includes(12)) throw { kind: "NotFound" };
+      return ids.map((id) => ({ id, module_value: MODULES[id] }));
+    },
+  });
+  await loaded();
+  expect(screen.getByText(/The Module of 1 case could not be read/)).toBeInTheDocument();
+  expect(reads(calls)).toEqual([IDS, [10], [11], [12], [15]]);
+  expect(calls.find((c) => c.cmd === "pw_export_preview")?.args.modules).toEqual(
+    [10, 11, 15].map((id) => [id, MODULES[id]]),
+  );
+});
+
+test("when nothing can be read it stops after the first few, and says how many", async () => {
+  const many = Array.from({ length: 40 }, (_, i) => 100 + i);
+  const { calls } = mount(
+    {
+      test_cases_by_ids: () => {
+        throw { kind: "Network", detail: "Azure DevOps could not be reached." };
+      },
+    },
+    PREVIEW,
+    "Custom.Module",
+    many,
+  );
+  await loaded();
+  expect(screen.getByText(/The Module of 40 cases could not be read.*could not be reached/)).toBeInTheDocument();
+  // The batch, then four at once and no more.
+  expect(reads(calls)).toHaveLength(5);
+});
+
+test("cases that are gone do not stop the reading of the rest", async () => {
+  const many = Array.from({ length: 12 }, (_, i) => 100 + i);
+  const { calls } = mount(
+    {
+      test_cases_by_ids: (args) => {
+        const ids = args.ids as number[];
+        if (ids.length > 1 || ids[0] < 108) throw { kind: "NotFound" };
+        return ids.map((id) => ({ id, module_value: "Late" }));
+      },
+    },
+    PREVIEW,
+    "Custom.Module",
+    many,
+  );
+  await loaded();
+  expect(reads(calls)).toHaveLength(13);
+  expect(screen.getByText(/The Module of 8 cases could not be read/)).toBeInTheDocument();
+});
+
+test("it can be closed while it is still reading", async () => {
+  const { onClose } = mount({ pw_export_preview: () => new Promise(() => {}) });
+  await screen.findByText("Reading the cases…");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test("a first read that fails is said, and it closes", async () => {
+  const { onClose } = mount({
+    pw_export_preview: () => {
+      throw "The clone could not be read.";
+    },
+  });
+  expect(await screen.findByText("The clone could not be read.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("a Save whose re-read fails says it was saved", async () => {
+  let previews = 0;
+  const { onSaved } = mount({
+    pw_export_preview: () => {
+      if (++previews > 1) throw "preview broke";
+      return PREVIEW;
+    },
+  });
+  await loaded();
+  typeFolder("Folder for Definition Wizard", "sl/self/pm/wizard");
+  expect(screen.getByText("Not saved yet")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(/Your settings were saved, but the list could not be read again.*preview broke/)).toBeInTheDocument();
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+  expect(unsavedWorkHeld()).toBe(false);
+  expect(onSaved).toHaveBeenCalled();
+  // The rows are from before the save: saving over it from them is not offered.
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
+test("a saved placement of a case that is not listed survives a save", async () => {
+  const { calls } = mount({}, { ...PREVIEW, map: { ...PREVIEW.map, cases: { 999: { path: "sl/x/other" } } } });
+  await loaded();
+  typeFolder("Folder for Definition Wizard", "sl/self/pm/wizard");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect((calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { cases: unknown }).cases).toEqual({
+    999: { path: "sl/x/other" },
+  });
 });

@@ -152,6 +152,7 @@ export default function CaseFolder({
             seedQuery
             options={featurePaths}
             triggerClassName="py-1.5 font-mono text-xs"
+            disabled={busy}
             value={own[id]}
             onChange={(v) => setOwn((cur) => ({ ...cur, [id]: v }))}
           />

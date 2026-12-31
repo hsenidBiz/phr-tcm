@@ -136,9 +136,10 @@ export function usePlacements({
     JSON.stringify(Object.entries(draftUsers).sort()) !== JSON.stringify(Object.entries(savedUsers).sort()) ||
     JSON.stringify(Object.entries(draftComps).sort()) !== JSON.stringify(Object.entries(savedComps).sort());
 
-  /** Writes the rows as they are; nothing while one of them is invalid. */
-  const writeMap = async (): Promise<boolean> => {
-    if (!preview || invalid.size > 0 || invalidOwn.size > 0) return false;
+  /** Writes the rows as they are, and answers what it wrote; nothing while one
+   * of them is invalid. */
+  const writeMap = async (): Promise<ExportMap | null> => {
+    if (!preview || invalid.size > 0 || invalidOwn.size > 0) return null;
     const map: ExportMap = {
       areas: draftAreas,
       cases: draftCases,
@@ -146,7 +147,14 @@ export function usePlacements({
       components: draftComps,
     };
     await unwrapStr(commands.pwExportSaveMap(org, project, map));
-    return true;
+    return map;
+  };
+
+  /** Takes `map`, just written, as what is saved: for when the preview cannot
+   * be read again to say so. */
+  const markSaved = (map: ExportMap) => {
+    setPreview((p) => p && { ...p, map });
+    setSeeded(JSON.stringify([areas, users, comps, own]));
   };
 
   return {
@@ -163,6 +171,7 @@ export function usePlacements({
     featurePaths,
     refresh,
     writeMap,
+    markSaved,
     invalid,
     invalidOwn,
     draftComps,

@@ -11,7 +11,10 @@ import { afterEach, expect, test } from "vitest";
 import type { ExportResult, SyncRow } from "../../../src/bindings";
 import Sync, { NEEDS_REPO } from "../../../src/screens/Playwright/Sync";
 
-afterEach(() => clearMocks());
+afterEach(() => {
+  clearMocks();
+  localStorage.clear();
+});
 
 const CLONE = "C:\\clone";
 const IN = { in_repo: true, repo_note: "in fixture.md and index.json" };
@@ -41,7 +44,7 @@ const PREVIEW = {
 
 type Call = { cmd: string; args: Record<string, unknown> };
 
-function mount(opts: { statesError?: string; update?: (args: Record<string, unknown>) => ExportResult | Promise<never>; rows?: SyncRow[] } = {}) {
+function mount(opts: { statesError?: string; update?: (args: Record<string, unknown>) => ExportResult | Promise<never>; rows?: SyncRow[]; fields?: () => unknown } = {}) {
   const calls: Call[] = [];
   let rows = opts.rows ?? ROWS;
   mockIPC(
@@ -52,7 +55,7 @@ function mount(opts: { statesError?: string; update?: (args: Record<string, unkn
         if (opts.statesError) throw opts.statesError;
         return rows;
       }
-      if (cmd === "list_test_case_fields") return [];
+      if (cmd === "list_test_case_fields") return opts.fields ? opts.fields() : [];
       if (cmd === "pw_export_preview") return PREVIEW;
       if (cmd === "pw_handoff") {
         const ids = args.cases as number[];
@@ -259,6 +262,7 @@ test("nothing new is added to the old repo", async () => {
 test("Areas and accounts opens for the listed cases with a script that the repo has, and Save reads the states again", async () => {
   const m = mount();
   await screen.findByText("Ten");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Areas and accounts" })).not.toBeDisabled());
   fireEvent.click(screen.getByRole("button", { name: "Areas and accounts" }));
   expect(await screen.findByRole("dialog", { name: "Areas and accounts" })).toBeTruthy();
   await waitFor(() => expect(m.calls.find((c) => c.cmd === "pw_export_preview")).toBeTruthy());
@@ -275,4 +279,25 @@ test("with no case in the repo there is nothing to place", async () => {
   mount({ rows: [ROWS[3]] });
   await screen.findByText("Thirteen");
   expect((screen.getByRole("button", { name: "Areas and accounts" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+const placing = () => screen.getByRole("button", { name: "Areas and accounts" }) as HTMLButtonElement;
+
+test("Areas and accounts waits for the project's fields, which name the Module field", async () => {
+  let answer = () => {};
+  mount({ fields: () => new Promise((resolve) => (answer = () => resolve([]))) });
+  await screen.findByText("Ten");
+  expect(placing().disabled).toBe(true);
+  answer();
+  await waitFor(() => expect(placing().disabled).toBe(false));
+});
+
+test("fields that cannot be read do not keep Areas and accounts shut", async () => {
+  mount({
+    fields: () => {
+      throw { kind: "Network", detail: "Azure DevOps could not be reached." };
+    },
+  });
+  await screen.findByText("Ten");
+  await waitFor(() => expect(placing().disabled).toBe(false));
 });

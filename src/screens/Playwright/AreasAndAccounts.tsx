@@ -9,15 +9,15 @@
 // picked by its case's Module.
 
 import { useEffect, useId, useState } from "react";
-import { commands, type PreviewCase } from "../../bindings";
+import type { PreviewCase } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Modal } from "../../components/ui/modal";
 import { useCloseOnEnvironmentChange } from "../../hooks/useCloseOnEnvironmentChange";
 import { IconBrowse, IconCancel, IconConfirm } from "../../lib/actionIcons";
-import { unwrap } from "../../lib/ipc";
 import { MODAL_LARGE } from "../AutoRun/modalWidths";
 import CaseFolder from "./CaseFolder";
 import { caseFolders } from "./caseFolders";
+import { readCaseModules } from "./caseModules";
 import { AddUserCommand, byModule, CaseText, FolderHints } from "./caseRowParts";
 import MappingsCard from "./MappingsCard";
 import { Card, Hint, StatusBadge } from "./parts";
@@ -58,6 +58,9 @@ export default function AreasAndAccounts({
   /** Each case's Module; null while they are being read. */
   const [modules, setModules] = useState<[number, string][] | null>(null);
   const [modulesError, setModulesError] = useState("");
+  /** The map was written but the rows could not be read again: they are from
+   * before it, so nothing is saved over it from them. */
+  const [outdated, setOutdated] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const placements = usePlacements({ org, project, caseIds: ids, modules: modules ?? NONE, clone });
@@ -82,11 +85,13 @@ export default function AreasAndAccounts({
     void (async () => {
       let read: [number, string][] = [];
       if (moduleRef) {
-        try {
-          const found = await unwrap(commands.testCasesByIds(org, ids, moduleRef, null));
-          read = found.map((c) => [c.id, c.module_value]);
-        } catch (e) {
-          if (live) setModulesError(message(e));
+        const found = await readCaseModules(org, ids, moduleRef, () => live);
+        read = found.modules;
+        if (live && found.unread > 0) {
+          const cases = found.unread === 1 ? "1 case" : `${found.unread} cases`;
+          setModulesError(
+            `The Module of ${cases} could not be read, so a case placed by its Module has no area here. ${found.why}`,
+          );
         }
       }
       if (live) setModules(read);
@@ -98,17 +103,27 @@ export default function AreasAndAccounts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Not through `attempt`: nothing is being changed, so it can be closed.
   useEffect(() => {
-    if (modules) void attempt(() => refresh());
+    if (modules) void refresh().catch((e) => setError(message(e)));
     // `refresh` changes only with the Modules.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modules]);
 
   const save = () =>
     attempt(async () => {
-      if (!(await placements.writeMap())) return;
+      const written = await placements.writeMap();
+      if (!written) return;
       onSaved();
-      await refresh();
+      try {
+        await refresh();
+      } catch (e) {
+        placements.markSaved(written);
+        setOutdated(true);
+        setError(
+          `Your settings were saved, but the list could not be read again: ${message(e)} Close this window and open it again to change them.`,
+        );
+      }
     });
 
   const listed = (preview?.cases ?? []).filter((c) => c.has_script);
@@ -158,9 +173,7 @@ export default function AreasAndAccounts({
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {error && <p className="whitespace-pre-wrap rounded-md border border-danger/40 bg-danger/10 p-2 text-xs text-danger">{error}</p>}
-        {modulesError && (
-          <p className="text-xs text-warning">{`The cases' Modules could not be read, so a case placed by its Module has no area here. ${modulesError}`}</p>
-        )}
+        {modulesError && <p className="text-xs text-warning">{modulesError}</p>}
         {!preview && !error && <Hint>Reading the cases…</Hint>}
 
         {preview && areas && users && (
@@ -199,7 +212,7 @@ export default function AreasAndAccounts({
           <IconCancel aria-hidden />
           Close
         </Button>
-        <Button size="sm" disabled={busy || !preview || invalid.size > 0 || invalidOwn.size > 0} onClick={() => void save()}>
+        <Button size="sm" disabled={busy || !preview || outdated || invalid.size > 0 || invalidOwn.size > 0} onClick={() => void save()}>
           <IconConfirm aria-hidden />
           Save
         </Button>

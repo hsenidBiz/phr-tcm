@@ -92,6 +92,7 @@ export default function MappingsCard({
                       seedQuery
                       options={featurePaths}
                       triggerClassName="py-1.5 font-mono text-xs"
+                      disabled={busy}
                       value={p.path}
                       onChange={(v) => setPlace(name, { path: v })}
                     />
@@ -119,6 +120,7 @@ export default function MappingsCard({
                   <Select
                     aria-label={`User for ${key}`}
                     triggerClassName="py-1.5 text-xs"
+                    disabled={busy}
                     value={users[key] ?? ""}
                     onChange={(e) => setUsers((cur) => ({ ...(cur ?? {}), [key]: e.target.value }))}
                   >
@@ -159,6 +161,7 @@ export default function MappingsCard({
                       <Combobox
                         ariaLabel={`Common component for ${name}`}
                         triggerClassName="py-1.5 text-xs"
+                        disabled={busy}
                         value={picked}
                         items={[
                           { value: "", label: "Not mapped" },

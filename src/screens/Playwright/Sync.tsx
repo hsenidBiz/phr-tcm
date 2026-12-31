@@ -124,7 +124,7 @@ export default function Sync({
   onUpdated: () => void;
 }) {
   const qc = useQueryClient();
-  const { prefs } = useFieldRefs(org, project);
+  const { prefs, fields } = useFieldRefs(org, project);
   const key = [SYNC_KEY, clone, org, project];
   const states = useQuery({
     queryKey: key,
@@ -242,7 +242,7 @@ export default function Sync({
           <IconExport aria-hidden />
           {`Update ticked (${picked.length})`}
         </Button>
-        <Button size="sm" variant="outline" disabled={busy || placeable.length === 0} onClick={() => setPlacing(placeable)}>
+        <Button size="sm" variant="outline" disabled={busy || fields.isLoading || placeable.length === 0} onClick={() => setPlacing(placeable)}>
           <IconSettings aria-hidden />
           Areas and accounts
         </Button>
