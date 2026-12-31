@@ -56,7 +56,7 @@ fn a_script_with_every_table_check_now_exports() {
     ]}]));
     assert_eq!(check(&s, &origins()), Ok(()));
     let got = spec_with(&s, &[]).unwrap();
-    assert!(!got.contains("has no table-row check") && !got.contains("cannot be exported"), "{got}");
+    assert!(!got.contains("has no table-row check") && !got.contains("cannot be written in Playwright"), "{got}");
     let checks = got
         .lines()
         .map(str::trim_start)

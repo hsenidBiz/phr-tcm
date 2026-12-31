@@ -486,7 +486,7 @@ pub const COMMANDS: &[CommandSpec] = &[
             "   file a case uploads is gathered from the project's test files (`get_accounts` lists them);",
             "   when one is missing, make it and save it with `save_test_file`. A case is held back only",
             "   when its data cannot be made, with that reason, and is never scripted around it.",
-            "7. If the project has a Playwright export folder, look there for an existing suite for the",
+            "7. If the project has a Playwright repository folder, look there for an existing suite for the",
             "   same screen, and align names, records and clean-up with it.",
             "8. Script each case as /tcm:discover does, following gen-test.md's per-case rules as its note",
             "   maps them, with `start_autorun_discovery`, `discover_autorun_actions`,",

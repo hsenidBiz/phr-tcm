@@ -965,7 +965,7 @@ fn an_export_writes_the_baseline_doc_and_each_case_points_at_it() {
     assert_eq!(
         fx.read_clone(BASELINE_REL),
         "# Protected baseline (from TCM)\n\nTests must never edit or delete these records. \
-         TCM rewrites this file on every export.\n\n\
+         TCM rewrites this file on every Update.\n\n\
          ## Goal group\n\n- Customer Focus\n- Operational Excellence\n\n\
          ## Cycle\n\n- FY2026 (published)\n"
     );
@@ -1580,7 +1580,7 @@ fn a_case_in_a_grouped_area_needs_a_folder_and_is_never_written() {
     assert_eq!(pc.seg, None);
     assert_eq!(pc.area.as_deref(), Some("Definition Wizard"));
     let e = export(&fx, &[90], &docs(&[(90, "Goal groups - add")])).unwrap_err();
-    assert!(e.starts_with("case 90 cannot be exported: area \"Definition Wizard\" is a group of folders"), "{e}");
+    assert!(e.starts_with("case 90 cannot be updated: area \"Definition Wizard\" is a group of folders"), "{e}");
     assert!(e.ends_with("Nothing was written."), "{e}");
     assert!(!fx.exists("suites/sl/admin/performance/DW-goal-groups"));
 }
@@ -1653,7 +1653,7 @@ fn saving_a_group_without_a_readable_clone_is_refused_and_writes_nothing() {
     let err = save_map_checked(fx.root.path(), ORG, PROJECT, "", &map).unwrap_err();
     assert_eq!(
         err,
-        "The Playwright clone could not be read, so the cases already exported for \"Definition Wizard\" could not be kept in their folders. Choose the clone folder and save again."
+        "The Playwright clone could not be read, so the cases the repo already has for \"Definition Wizard\" could not be kept in their folders. Choose the clone folder and save again."
     );
     assert_eq!(fs::read(&file).ok(), before);
     // A save that keeps the area a folder does not read the clone.

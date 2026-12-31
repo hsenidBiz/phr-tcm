@@ -293,7 +293,7 @@ pub fn save_map_checked(root: &Path, org: &str, project: &str, clone_path: &str,
         let repo = open(Path::new(clone_path)).map_err(|e| {
             crate::applog::warn(format!("pw-export: the clone could not be read to keep exported cases in their folders: {e}"));
             format!(
-                "The Playwright clone could not be read, so the cases already exported for \"{area}\" could not be kept in their folders. Choose the clone folder and save again."
+                "The Playwright clone could not be read, so the cases the repo already has for \"{area}\" could not be kept in their folders. Choose the clone folder and save again."
             )
         })?;
         mapping::pin_on_grouping(&old, &mut new, &presence::scan_repo(&repo));
@@ -686,7 +686,7 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
     };
     if let Some((_, f)) = repo.index.iter().find(|(k, _)| *k == id.to_string()) {
         if f.eq_ignore_ascii_case(SEED_SPEC) {
-            return fail(pc, format!("index.json maps case {id} to \"{f}\", the repo's seed spec, which the export never writes"));
+            return fail(pc, format!("index.json maps case {id} to \"{f}\", the repo's seed spec, which Test Case Manager never writes"));
         }
         if !bare_spec_name(f) {
             return fail(pc, format!("index.json maps case {id} to \"{f}\", which is not a plain .spec.ts file name"));
@@ -899,7 +899,7 @@ pub fn preview_recorded(
 pub fn refuse_present(found: &Presence, case_ids: &[i32], replace: &[i32]) -> Result<(), String> {
     for &id in case_ids {
         if let Some(note) = found.excluded_note(id) {
-            return Err(format!("case {id} cannot be exported: {note}. Nothing was written."));
+            return Err(format!("case {id} cannot be updated: {note}. Nothing was written."));
         }
         if found.has(id) && !replace.contains(&id) {
             let note = found.note(id).unwrap_or_default();
@@ -940,7 +940,7 @@ fn eligible(ctx: &Ctx, root: &Path, org: &str, project: &str, case_ids: &[i32]) 
             (_, Some(r)) => ready.push((id, Ready { components: used, ..r })),
             (pc, None) => {
                 return Err(format!(
-                    "case {id} cannot be exported: {}. Nothing was written.",
+                    "case {id} cannot be updated: {}. Nothing was written.",
                     pc.reason.unwrap_or_default()
                 ))
             }
@@ -1157,7 +1157,7 @@ fn write_inner(
             origins: &r.origins,
             fixme: needs_ruling,
         })
-        .map_err(|e| format!("case {id} cannot be exported: {}. Nothing was written.", e.0))?;
+        .map_err(|e| format!("case {id} cannot be updated: {}. Nothing was written.", e.0))?;
         raw_files.push(Out { rel: format!("suites/_generated/{file}"), content: spec });
 
         match index.iter_mut().find(|(k, _)| *k == key) {

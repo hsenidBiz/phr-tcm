@@ -258,10 +258,10 @@ it (a click, usually) and then check it, in the same step:
   other page. A timed or `same_document` check cannot be tried on its own
   with `try_autorun_action`: it needs the step's earlier action. Try it as
   part of its step with replay_autorun_to_step.
-- Export to Playwright judges the three as the app does, with the same
-  25 ms to spare. Playwright knows a request's start time only once a
-  response arrives, so an unanswered request reports "had not finished" in
-  the export, where the app reports its start. The start is judged before
+- The Playwright code Export to Playwright writes judges the three as the app does,
+  with the same 25 ms to spare. Playwright knows a request's start time only once a
+  response arrives, so an unanswered request reports "had not finished"
+  there, where the app reports its start. The start is judged before
   "had not finished", and no full reload by comparing the page's document.
 - A request the server redirected is judged on the redirect it answered:
   give that status (302, say) to check a form that saves and then moves

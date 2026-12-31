@@ -157,7 +157,7 @@ test("Update ticked sends the ticked cases", async () => {
 test("a refused update shows why and changes nothing", async () => {
   const m = mount({
     update: () => {
-      throw "case 11 cannot be exported: latest run: Failed. Nothing was written.";
+      throw "case 11 cannot be updated: latest run: Failed. Nothing was written.";
     },
   });
   fireEvent.click(await screen.findByRole("button", { name: "Update out of date (1)" }));

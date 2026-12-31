@@ -30,7 +30,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-/// Why a case cannot be exported, as a sentence for the person.
+/// Why a case cannot be written in Playwright, as a sentence for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Untranslatable(pub String);
 
@@ -123,9 +123,9 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
         Action::Scroll { selector, within, .. } => {
             selector.iter().chain(within.iter()).try_for_each(check_target)
         }
-        Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be exported"),
-        Action::ExpectTextSeen { .. } => no("expect_text_seen cannot be exported"),
-        Action::ExpectNoMessage { .. } => no("expect_no_message cannot be exported"),
+        Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be written in Playwright"),
+        Action::ExpectTextSeen { .. } => no("expect_text_seen cannot be written in Playwright"),
+        Action::ExpectNoMessage { .. } => no("expect_no_message cannot be written in Playwright"),
         Action::ExpectPosition { selector, relative_to, .. } => {
             check_target(selector)?;
             check_target(relative_to)
@@ -179,13 +179,13 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
         },
         Action::OpenTab { name, url } => {
             if name == "main" {
-                return no("open_tab of the main tab cannot be exported");
+                return no("open_tab of the main tab cannot be written in Playwright");
             }
             goto_target("open_tab", url, origins).map(|_| ())
         }
         Action::CloseTab { name } => {
             if name == "main" {
-                return no("close_tab of the main tab cannot be exported");
+                return no("close_tab of the main tab cannot be written in Playwright");
             }
             Ok(())
         }
@@ -207,17 +207,17 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             };
             match field {
                 Some(f) => no(format!(
-                    "expect_download with {f} cannot be exported: Playwright here checks only the downloaded file's name"
+                    "expect_download with {f} cannot be written in Playwright: Playwright here checks only the downloaded file's name"
                 )),
                 None => Ok(()),
             }
         }
-        Action::Upload { .. } => no("upload cannot be exported: the generated spec has no access to the project's Test files"),
-        Action::SignIn { .. } => no("sign_in cannot be exported: the generated spec signs in through the repo's own auth setup"),
+        Action::Upload { .. } => no("upload cannot be written in Playwright: the generated spec has no access to the project's Test files"),
+        Action::SignIn { .. } => no("sign_in cannot be written in Playwright: the generated spec signs in through the repo's own auth setup"),
         // The export expands every use before translating, as the runner does.
-        Action::UseComponent { component, .. } => no(format!("use_component \"{component}\" cannot be exported unexpanded")),
+        Action::UseComponent { component, .. } => no(format!("use_component \"{component}\" cannot be written in Playwright unexpanded")),
         Action::ExpectDialog { .. } => {
-            no("expect_dialog cannot be exported: Playwright answers dialogs with a handler, not a check at a place in the steps")
+            no("expect_dialog cannot be written in Playwright: Playwright answers dialogs with a handler, not a check at a place in the steps")
         }
         Action::ExpectRow { table, .. } | Action::ExpectNoRow { table, .. } | Action::ExpectSorted { table, .. } => {
             check_target(table)
@@ -234,7 +234,7 @@ const NAMES_ONLY_THE_SITE: &str = "the address check names only the site";
 
 fn check_target(t: &Target) -> Res<()> {
     if matches!(t, Target::Chain(v) if v.is_empty()) {
-        return no("an empty selector chain cannot be exported");
+        return no("an empty selector chain cannot be written in Playwright");
     }
     Ok(())
 }
@@ -759,10 +759,10 @@ fn goto_target(kind: &str, url: &str, origins: &[String]) -> Res<String> {
     }
     if u.contains("://") && !u.starts_with("//") {
         let Some(o) = origin_of(u) else {
-            return no(format!("{kind} to \"{u}\" cannot be exported: it is not an http(s) address"));
+            return no(format!("{kind} to \"{u}\" cannot be written in Playwright: it is not an http(s) address"));
         };
         if !origins.contains(&o) {
-            return no(format!("{kind} to \"{u}\" cannot be exported: {o} is not one of the project's origins"));
+            return no(format!("{kind} to \"{u}\" cannot be written in Playwright: {o} is not one of the project's origins"));
         }
         if origins.first() != Some(&o) {
             return Ok(u.to_string());
@@ -776,10 +776,10 @@ fn goto_target(kind: &str, url: &str, origins: &[String]) -> Res<String> {
     }
     if u.starts_with("//") || u.to_ascii_lowercase().starts_with("file:") {
         return no(format!(
-            "{kind} to \"{u}\" cannot be exported: only an http(s) address on the project's origins or a path starting with / can"
+            "{kind} to \"{u}\" cannot be written in Playwright: only an http(s) address on the project's origins or a path starting with / can"
         ));
     }
-    no(format!("{kind} to \"{u}\" cannot be exported: only a path starting with / or a full address on the project's origins can"))
+    no(format!("{kind} to \"{u}\" cannot be written in Playwright: only a path starting with / or a full address on the project's origins can"))
 }
 
 /// The expected body of a `toMatchObject`, which compares objects and lists
@@ -787,7 +787,7 @@ fn goto_target(kind: &str, url: &str, origins: &[String]) -> Res<String> {
 fn match_json(v: &Value, kind: &str) -> Res<String> {
     if !(v.is_object() || v.is_array()) {
         return no(format!(
-            "{kind} json that is a single value ({v}) cannot be exported: Playwright's toMatchObject compares only objects and lists"
+            "{kind} json that is a single value ({v}) cannot be written in Playwright: Playwright's toMatchObject compares only objects and lists"
         ));
     }
     ts_json(v, kind)
@@ -1375,7 +1375,7 @@ impl Em<'_> {
     fn repeat(&mut self, selector: &Target, max: Option<u32>, except: &[String], then: &[Action], settle_ms: Option<u32>, indent: usize) -> Res<()> {
         use crate::browser::repeat::{EXCEPT_GUARD_MARK, EXCEPT_ON_PAGE_JS, KEPT_OF_JS, ROW_OF_JS, ROW_SCOPE};
         let Some(max) = max else {
-            return no("repeat_while_visible without max cannot be exported");
+            return no("repeat_while_visible without max cannot be written in Playwright");
         };
         let except_js = serde_json::to_string(except).map_err(|e| Untranslatable(e.to_string()))?;
         let all = locator("cur", &visible_only(selector));
@@ -1686,8 +1686,8 @@ impl Em<'_> {
                 }
             }
             Action::Scroll { .. } => return no("scroll names neither a selector nor to"),
-            Action::ExpectTextSeen { .. } => return no("expect_text_seen cannot be exported"),
-            Action::ExpectNoMessage { .. } => return no("expect_no_message cannot be exported"),
+            Action::ExpectTextSeen { .. } => return no("expect_text_seen cannot be written in Playwright"),
+            Action::ExpectNoMessage { .. } => return no("expect_no_message cannot be written in Playwright"),
             Action::Fill { selector, value, .. } => {
                 self.line(indent, &format!("await {}.fill({});", one(selector), lit(value)))
             }

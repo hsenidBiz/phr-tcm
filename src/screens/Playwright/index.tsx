@@ -1,7 +1,8 @@
 // The Playwright tab: the team's Playwright repos. The current one
-// (PHR-PLAYWRIGHT-AUTOMATION) is read from the clone folder Export to
-// Playwright uses; the new one (PHR-QADEV-AUTOMATION) has its own folder and
-// its own screens (./NewRepo), and a switch picks between them. Offered exactly where Auto Test
+// (PHR-PLAYWRIGHT-AUTOMATION) has its clone folder; the new one
+// (PHR-QADEV-AUTOMATION) has its own folder, the one Export to Playwright
+// writes hand-over files into, and its own screens (./NewRepo). A switch
+// picks between them. Offered exactly where Auto Test
 // is (lib/extras); Rust refuses its commands everywhere else.
 //
 // A header (the clone folder and its health badges), then, for the current

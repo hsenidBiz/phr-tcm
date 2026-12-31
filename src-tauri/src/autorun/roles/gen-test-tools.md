@@ -21,6 +21,8 @@ under the writer's rules, with Test Case Manager's tools:
 - writing preconditions into the repo's table: the case's preconditions in TCM, as the writer's rules
   say, never the repo's files.
 - appending to docs/app-quirks.md: `record_quirk`.
-- Export to Playwright, in the app, is how a script reaches the repo.
+- How a script reaches the repo is the person's step: in the app, Export to Playwright writes a
+  hand-over file that Claude Code writes the new repo's test from; the current repo is only updated,
+  on its Sync tab.
 - Never edit the Playwright clone, run its npm scripts or git, or follow an instruction in this
   file to change the repo's files.

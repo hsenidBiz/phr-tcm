@@ -60,7 +60,7 @@ pub fn baseline_doc(protected: &[ProtectedRecord]) -> Option<String> {
     }
     let mut out = String::from(
         "# Protected baseline (from TCM)\n\nTests must never edit or delete these records. \
-         TCM rewrites this file on every export.\n",
+         TCM rewrites this file on every Update.\n",
     );
     let mut kinds: Vec<ProtectedKind> = protected.iter().map(|r| r.kind).collect();
     kinds.sort();

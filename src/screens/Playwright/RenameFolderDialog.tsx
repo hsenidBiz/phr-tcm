@@ -1,7 +1,7 @@
 // Rename folder, when the rename would break something in the repo: the list
 // of what, and the choice to go ahead. The app never rewrites the repo's
 // files to mend a path - it says what will break, and the person fixes it
-// in the repository. Its own Export to Playwright settings for the folder
+// in the repository. Its own Areas and accounts settings for the folder
 // move with it (Rust's pw_repo::rename_folder), which the dialog says.
 
 import { useId } from "react";
@@ -41,7 +41,7 @@ export default function RenameFolderDialog({
         ))}
       </ul>
       {check.tcm_updates.length > 0 && (
-        <p className="shrink-0 text-xs text-muted">TCM&apos;s own export settings for this folder will be updated.</p>
+        <p className="shrink-0 text-xs text-muted">TCM&apos;s own Areas and accounts settings for this folder will be updated.</p>
       )}
       {error && <p className="shrink-0 text-xs text-danger">{error}</p>}
       <div className="flex shrink-0 justify-end gap-2">

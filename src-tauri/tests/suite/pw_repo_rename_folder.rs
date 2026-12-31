@@ -258,9 +258,9 @@ fn the_apps_own_export_placements_are_found() {
     assert_eq!(
         c.tcm_updates,
         vec![
-            "Export to Playwright places case 7 in this folder.".to_string(),
-            "Export to Playwright places the area \"Performance\" in this folder.".to_string(),
-            "Export to Playwright places the area \"Sub\" in this folder.".to_string(),
+            "Sync's Areas and accounts places case 7 in this folder.".to_string(),
+            "Sync's Areas and accounts places the area \"Performance\" in this folder.".to_string(),
+            "Sync's Areas and accounts places the area \"Sub\" in this folder.".to_string(),
         ]
     );
 }
@@ -479,7 +479,7 @@ fn a_common_component_in_the_export_settings_is_reported_and_follows_the_rename(
     assert!(c.breaks.is_empty(), "{:?}", c.breaks);
     assert_eq!(
         c.tcm_updates,
-        vec!["Export to Playwright maps the common component \"Employee Search\" to this folder.".to_string()]
+        vec!["Sync's Areas and accounts maps the common component \"Employee Search\" to this folder.".to_string()]
     );
     let done = rename_ok(&f, "common-components/employee-search", "common-components/employee-lookup", false).unwrap();
     assert_eq!((done.placements_updated, done.warning), (1, None));
@@ -510,7 +510,7 @@ fn an_export_settings_file_that_cannot_be_read_is_listed_and_named_after_the_mov
     let c = run_check(&f, "sl/admin/performance", "sl/admin/perf");
     assert_eq!(
         files_of(&c),
-        vec![(name.clone(), format!("Could not update TCM's export settings in {name}; fix them by hand."))]
+        vec![(name.clone(), format!("Could not update TCM's Areas and accounts settings in {name}; fix them by hand."))]
     );
     // Unconfirmed: nothing moves.
     assert!(rename_ok(&f, "sl/admin/performance", "sl/admin/perf", false).is_err());
@@ -682,7 +682,7 @@ fn renaming_a_groups_parent_moves_the_group() {
     save_group_map(&f);
     let c = run_check(&f, "sl/admin", "sl/staff");
     assert!(
-        c.tcm_updates.contains(&"Export to Playwright places the area \"Wizard\" in a group of folders under this folder.".to_string()),
+        c.tcm_updates.contains(&"Sync's Areas and accounts places the area \"Wizard\" in a group of folders under this folder.".to_string()),
         "{:?}",
         c.tcm_updates
     );
@@ -700,7 +700,7 @@ fn renaming_a_member_in_place_renames_it_in_the_group() {
     save_group_map(&f);
     let c = run_check(&f, "sl/admin/other", "sl/admin/others");
     assert!(
-        c.tcm_updates.contains(&"Export to Playwright's group of folders for the area \"Wizard\" includes this folder.".to_string()),
+        c.tcm_updates.contains(&"The group of folders for the area \"Wizard\" in Sync's Areas and accounts includes this folder.".to_string()),
         "{:?}",
         c.tcm_updates
     );

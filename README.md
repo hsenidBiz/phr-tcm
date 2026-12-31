@@ -243,12 +243,16 @@ the board's test count.
 - Points the app at your clone of the team's Playwright repo: an overview of
   what the repo holds, a runner for its tests (hidden, shown or debug, with
   a count check before a run, live output and past reports), management of
-  the repo's test accounts, and Export and Sync, which turn Auto Test scripts
-  into the repo's specs and update only the ones that changed.
+  the repo's test accounts, and Sync, which updates the specs the repo
+  already has from the Auto Test scripts that changed. It adds no new tests
+  there.
 - It also opens the team's new Playwright repo beside the current one: pick
   an environment, then run that repo's tests, read the reports the app keeps,
-  and see under Coverage which test cases have an automated test. Export,
-  Sync and Accounts work with the current repo only.
+  and see under Coverage which test cases have an automated test. New tests
+  go there: Export to Playwright writes a hand-over file for each case and
+  gives a prompt for Claude Code, which writes the test, and its Sync says
+  which tests fell behind their script. Accounts works with the current repo
+  only.
 - The app runs only the repo's own commands inside the clone. It never
   commits, pulls or pushes.
 

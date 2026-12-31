@@ -259,19 +259,19 @@ fn check(repo: &ClonedRepo, found: &presence::Presence, record: &ExportRecord, w
         .iter()
         .find(|(k, _)| *k == key)
         .map(|(_, f)| f.clone())
-        .ok_or_else(|| format!("Case {id} has no entry in {INDEX_REL}. Export it again first."))?;
+        .ok_or_else(|| format!("Case {id} has no entry in {INDEX_REL}. Update it on Sync first."))?;
     if !plain_spec_name(&file) {
         return Err(format!("Case {id}'s entry in {INDEX_REL} is not a plain .spec.ts file name."));
     }
     if !repo.generated_files.contains(&file) {
-        return Err(format!("Case {id}'s raw spec suites/_generated/{file} is not in the clone. Export it again first."));
+        return Err(format!("Case {id}'s raw spec suites/_generated/{file} is not in the clone. Update it on Sync first."));
     }
     if found.excluded(id) {
         return Err(format!("Case {id} is excluded in the repo, so it is not finished there."));
     }
     let mds: Vec<&String> = found.places(id).iter().filter(|p| p.contains("/test-cases/")).collect();
     let section = match mds.as_slice() {
-        [] => return Err(format!("Case {id} has no section in a test-case file. Export it again first.")),
+        [] => return Err(format!("Case {id} has no section in a test-case file. Update it on Sync first.")),
         [one] => (*one).clone(),
         several => {
             // The file this app wrote it to, when the record says which.
@@ -312,7 +312,7 @@ pub fn user_key(record: &ExportRecord, written: &BTreeMap<i32, String>, mapped: 
 /// The sentence for a case with no user key.
 pub fn no_user_key(id: i32) -> String {
     format!(
-        "Case {id} needs a user key mapped in the export first: map its account to a repo user under Accounts in Export to Playwright, then export it again."
+        "Case {id} needs a user key mapped first: map its account to a repo user on Sync, under Areas and accounts, then Update it."
     )
 }
 
@@ -340,7 +340,7 @@ fn one_key(repo: &ClonedRepo, ids: &[i32], keys: &[Option<String>], spec_rel: &s
     if distinct.len() > 1 {
         let each: Vec<String> = ids.iter().zip(&keys).map(|(id, k)| format!("#{id} as {k}")).collect();
         return Err(format!(
-            "One spec runs as one account, but these cases run as different ones ({}): map the cases to the same account, or export them in separate runs.",
+            "One spec runs as one account, but these cases run as different ones ({}): map the cases to the same account, or update them separately.",
             each.join(", ")
         ));
     }
@@ -350,7 +350,7 @@ fn one_key(repo: &ClonedRepo, ids: &[i32], keys: &[Option<String>], spec_rel: &s
             if declared != key {
                 let short = spec_rel.rsplit('/').next().unwrap_or(spec_rel);
                 return Err(format!(
-                    "These cases run as {key}. Map these cases to {declared}, the account specs/{short} already runs as, then export them again."
+                    "These cases run as {key}. Map these cases to {declared}, the account specs/{short} already runs as, then update them again."
                 ));
             }
         }
