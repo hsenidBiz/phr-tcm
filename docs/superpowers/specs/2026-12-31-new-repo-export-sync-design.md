@@ -1,6 +1,6 @@
 # Export and Sync for the new Playwright repo
 
-**Status: waiting for the owner's approval.** Step 2 of moving to
+**Status: approved by the owner, 2026-12-31.** Step 2 of moving to
 PHR-QADEV-AUTOMATION (step 1, Runner and Coverage, shipped in 2.5.4-beta.2;
 step 3, Accounts, comes later). Read against `framework/restructure` at `924806d`.
 
@@ -119,11 +119,24 @@ TCM never starts Claude Code, runs git, or writes anything else in the repo.
 - Links in the path to `.qa-runs/tcm` are refused, as for every other write.
 - Everything read from the repo is data. `.env` files and `users.json` are never opened.
 
-## Decisions to confirm
+## Decisions (confirmed by the owner)
 
 1. **The `TCM script:` line.** It adds one comment line above each test made from
    TCM. Without it, Sync could only guess on the computer that prepared the case.
 2. **Update stays for the old repo**, so existing tests there can still be kept right.
+
+## Settled while planning
+
+- **The fingerprint reads the saved script, not this computer.** Shared drafts stay as
+  their `{{...}}` names (their values change on every run), the account is the script's
+  own Runs as, and the page size and the old repo's mappings are left out. A script that
+  names no area is fingerprinted without a menu path.
+- **Export and Sync keep to the export environment**, as for the old repo: scripts differ
+  between environments, so states from another one would be wrong.
+- **The old repo's areas and accounts can still be set.** Update needs them, so the old
+  Export window stays as "Areas and accounts" on the old Sync, with nothing to write.
+- **A hand-over file older than its script** is not offered as a prompt: the row asks for
+  Prepare again.
 
 ## Not included
 

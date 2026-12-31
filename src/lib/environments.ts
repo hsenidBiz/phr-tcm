@@ -49,6 +49,7 @@ const SCOPED_HEADS: ReadonlySet<string> = new Set([
   "api-fixtures",
   "env-proposals",
   "pw-sync",
+  "pw-new-sync",
   "pw-export",
   "pw-export-env",
 ]);

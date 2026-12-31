@@ -2,6 +2,7 @@
 //! write into the clone. The clone folder comes from the app settings; the
 //! area and account choices are kept beside the Auto Test files.
 
+use crate::autorun::case_change::CaseNow;
 use crate::pw_export::export::{self, ExportResult, Preview};
 use crate::pw_export::mapping::{self, ExportMap};
 use crate::pw_export::test_case::CaseDoc;
@@ -124,17 +125,42 @@ pub(crate) async fn read_docs(
     module_ref: Option<&str>,
     preconditions_ref: Option<&str>,
 ) -> Result<BTreeMap<i32, CaseDoc>, String> {
+    Ok(read_cases(app, organization, project, case_ids, module_ref, preconditions_ref).await?.0)
+}
+
+/// `read_docs`, with each case as the "Case changed" check reads it.
+pub(crate) async fn read_cases(
+    app: &tauri::AppHandle,
+    organization: &str,
+    project: &str,
+    case_ids: &[i32],
+    module_ref: Option<&str>,
+    preconditions_ref: Option<&str>,
+) -> Result<(BTreeMap<i32, CaseDoc>, BTreeMap<i32, CaseNow>), String> {
     let token = crate::state::get_fresh_token(app).await.map_err(|e| e.user_text())?;
     let client = crate::ado::AdoClient::new(token);
-    let cases = client
-        .get_test_cases_by_ids(organization, case_ids, module_ref, preconditions_ref)
+    read_cases_from(&client, organization, project, case_ids, module_ref, preconditions_ref)
         .await
-        .map_err(|e| e.user_text())?;
-    let metas = client.get_case_meta(organization, case_ids).await.map_err(|e| e.user_text())?;
+        .map_err(|e| e.user_text())
+}
+
+/// `read_cases` with a client already made, keeping which error it was.
+pub(crate) async fn read_cases_from(
+    client: &crate::ado::AdoClient,
+    organization: &str,
+    project: &str,
+    case_ids: &[i32],
+    module_ref: Option<&str>,
+    preconditions_ref: Option<&str>,
+) -> Result<(BTreeMap<i32, CaseDoc>, BTreeMap<i32, CaseNow>), crate::ado::AdoError> {
+    let cases = client.get_test_cases_by_ids(organization, case_ids, module_ref, preconditions_ref).await?;
+    let metas = client.get_case_meta(organization, case_ids).await?;
     let meta: BTreeMap<i32, _> = metas.into_iter().map(|m| (m.id, m)).collect();
 
     let mut docs: BTreeMap<i32, CaseDoc> = BTreeMap::new();
+    let mut now = BTreeMap::new();
     for c in cases {
+        now.insert(c.id, CaseNow::from_case(&c, preconditions_ref.is_some()));
         let m = meta.get(&c.id);
         docs.insert(
             c.id,
@@ -158,50 +184,12 @@ pub(crate) async fn read_docs(
             },
         );
     }
-    Ok(docs)
+    Ok((docs, now))
 }
 
 /// An export of nothing: what an empty selection answers.
 pub(crate) fn nothing_written() -> ExportResult {
     export::nothing_written()
-}
-
-/// Writes the cases into the clone, and records them for Sync. Reads each
-/// case's title, steps, state and paths from Azure DevOps first
-/// (read-only). `modules` is each case's Module as the screen has it - the
-/// same the preview was given, so the write picks the same areas the
-/// preview showed. `replace` is the cases the repo already has that the
-/// person ticked to replace on purpose: any other case the repo has refuses
-/// the whole write. `pbi_id` is the PBI the cases are shown under: its saved
-/// Auto Test order goes into each test-case file's order notes.
-#[tauri::command]
-#[specta::specta]
-pub async fn pw_export_write(
-    app: tauri::AppHandle,
-    organization: String,
-    project: String,
-    case_ids: Vec<i32>,
-    modules: Vec<(i32, String)>,
-    replace: Vec<i32>,
-    module_ref: Option<String>,
-    preconditions_ref: Option<String>,
-    pbi_id: Option<i32>,
-) -> Result<ExportResult, String> {
-    let _t = crate::pw_repo::timed("pw_export_write");
-    ensure_offered()?;
-    let root = export_root(&app)?;
-    if case_ids.is_empty() {
-        return Ok(nothing_written());
-    }
-    let modules: BTreeMap<i32, String> = modules.into_iter().collect();
-    // Refuse an unexportable selection before any request is made.
-    export::ensure_exportable(&root, &organization, &project, &case_ids, &clone_path(), &modules, &replace)?;
-    let docs = read_docs(&app, &organization, &project, &case_ids, module_ref.as_deref(), preconditions_ref.as_deref()).await?;
-    let dir = sync_dir(&app)?;
-    let clone = clone_path();
-    let result = export::write_recorded(&root, &dir, &organization, &project, &case_ids, &clone, &modules, &docs, &replace, pbi_id)?;
-    remember_written(&clone, &result);
-    Ok(result)
 }
 
 /// Remembers, for this run, the cases `result` wrote to the clone at

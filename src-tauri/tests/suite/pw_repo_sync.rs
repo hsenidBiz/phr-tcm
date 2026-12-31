@@ -35,7 +35,7 @@ impl Sx {
     }
 
     fn export_replacing(&self, ids: &[i32], d: &BTreeMap<i32, CaseDoc>, replace: &[i32]) -> Result<ExportResult, String> {
-        write_recorded(self.root(), self.dir.path(), ORG, PROJECT, ids, &self.fx.clone_path(), &self.fx.modules.borrow(), d, replace, None)
+        write_recorded(self.root(), self.dir.path(), ORG, PROJECT, ids, &self.fx.clone_path(), &self.fx.modules.borrow(), d, replace)
     }
 
     fn rows(&self) -> BTreeMap<i32, SyncRow> {
@@ -940,7 +940,7 @@ fn a_hash_line_in_an_engineers_note_does_not_end_the_block() {
     assert!(out.contains(&format!("{expected_section}## 135283 ")), "{out}");
 }
 
-/// A clone with one case in each state Add new and Update tell apart: 20
+/// A clone with one case in each state Sync tells apart: 20
 /// current, 21 out of date, 22 in the repo by hand (InRepoNotFromApp), 23
 /// never exported, 24 exported but since gone from all three places.
 fn every_state() -> Sx {
@@ -983,12 +983,10 @@ fn a_case_the_repo_has_that_this_app_never_exported_says_so() {
 }
 
 #[test]
-fn add_new_exports_only_the_new_cases_and_leaves_every_other_file_alone() {
+fn writing_new_cases_leaves_every_other_file_alone() {
     let sx = every_state();
-    let rows: Vec<SyncRow> = sx.rows().into_values().collect();
-    // Never exported, and exported but gone from every place: both are new.
-    let new = sync::add_new(&rows);
-    assert_eq!(new, vec![23, 24]);
+    // Never exported, and exported but gone from every place.
+    let new = vec![23, 24];
 
     let c = sx.fx.clone.path();
     let before = snapshot(c);
@@ -1022,16 +1020,13 @@ fn add_new_exports_only_the_new_cases_and_leaves_every_other_file_alone() {
     assert_eq!(record_after.cases[&20], record_before.cases[&20]);
     assert_eq!(record_after.cases[&21], record_before.cases[&21]);
     assert!(!record_after.cases.contains_key(&22));
-    // Nothing is left to add.
-    assert!(sync::add_new(&after_rows.into_values().collect::<Vec<_>>()).is_empty());
 }
 
 #[test]
-fn update_out_of_date_and_add_new_never_touch_a_case_this_app_did_not_export() {
+fn update_never_touches_a_case_this_app_did_not_export() {
     let sx = every_state();
     let record = sync::load(&sx.record_path()).unwrap();
     let rows: Vec<SyncRow> = sx.rows().into_values().collect();
-    assert!(!sync::add_new(&rows).contains(&22));
     let out_of_date: Vec<i32> =
         rows.iter().filter(|r| matches!(r.state, SyncState::OutOfDate { .. }) && r.has_script).map(|r| r.case_id).collect();
     assert_eq!(out_of_date, vec![21]);
@@ -1059,111 +1054,10 @@ fn update_out_of_date_and_add_new_never_touch_a_case_this_app_did_not_export() {
     assert_eq!(sx.state(22), SyncState::Current);
 }
 
-#[test]
-fn add_new_leaves_out_a_case_that_cannot_go_and_writes_the_rest() {
-    let sx = every_state();
-    // 25 is new too, but its newest run failed: it cannot be exported.
-    sx.fx.click_script(25, "Twenty five", "admin", "Definition Wizard");
-    sx.fx.run("r25", "9", 25, "Failed");
-    sx.stamp(25);
-    let rows: Vec<SyncRow> = sx.rows().into_values().collect();
-    let new = sync::add_new(&rows);
-    assert_eq!(new, vec![23, 24, 25]);
-    // Only 23 is asked for here, with 25: one goes, one is listed.
-    let c = sx.fx.clone.path();
-    let before = snapshot(c);
-    let md_before = sx.fx.read_clone(MD_REL);
-    let r = v2_lib::pw_export::export::add_new_with(
-        sx.root(),
-        sx.dir.path(),
-        ORG,
-        PROJECT,
-        &[23, 25],
-        &sx.fx.clone_path(),
-        &sx.fx.modules.borrow(),
-        &docs(&[(23, "Twenty three"), (25, "Twenty five")]),
-        &[],
-    )
-    .unwrap();
-    assert_eq!(r.cases.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![23]);
-    assert_eq!(r.skipped, vec![(25, "latest run: Failed".to_string())]);
-
-    // The repo otherwise unchanged: 23's raw spec added, its section appended,
-    // its index entry added, and nothing else.
-    let after = snapshot(c);
-    let added: std::collections::BTreeSet<String> = after.keys().filter(|k| !before.contains_key(*k)).cloned().collect();
-    assert_eq!(added, [sx.raw(23)].into_iter().collect());
-    for (rel, bytes) in &before {
-        if rel == MD_REL || rel == "suites/_generated/index.json" {
-            continue;
-        }
-        assert_eq!(&after[rel], bytes, "{rel} changed");
-    }
-    let md_after = sx.fx.read_clone(MD_REL);
-    assert!(md_after.starts_with(md_before.trim_end()));
-    assert!(md_after.contains("## 23 ") && !md_after.contains("## 25 "));
-    assert_eq!(sx.state(25), SyncState::NeverExported);
-    assert_eq!(sx.state(23), SyncState::Current);
-
-    // Nothing that can go: nothing is written, and each is listed.
-    let before = snapshot(c);
-    let r = v2_lib::pw_export::export::add_new_with(
-        sx.root(),
-        sx.dir.path(),
-        ORG,
-        PROJECT,
-        &[25, 22],
-        &sx.fx.clone_path(),
-        &sx.fx.modules.borrow(),
-        &docs(&[(25, "Twenty five"), (22, "Twenty two")]),
-        &[],
-    )
-    .unwrap();
-    assert!(r.cases.is_empty() && r.files.is_empty());
-    assert_eq!(r.skipped[0], (25, "latest run: Failed".to_string()));
-    assert_eq!(r.skipped[1], (22, "already in the repo (in specs/proficiency-levels.spec.ts)".to_string()));
-    assert_eq!(snapshot(c), before);
-}
-
-#[test]
-fn add_new_skips_a_case_in_a_grouped_area_that_has_no_folder() {
-    let sx = every_state();
-    // 27 is new, passed, and in an area that is a group of folders with no
-    // folder of its own for 27: it cannot go. 23 can.
-    sx.fx.click_script(27, "Twenty seven", "admin", "Unplaced");
-    sx.fx.run("r27", "9", 27, "Passed");
-    sx.stamp(27);
-    let mut map = v2_lib::pw_export::mapping::load(sx.root(), ORG, PROJECT).unwrap();
-    map.areas.insert(
-        "Unplaced".into(),
-        v2_lib::pw_export::mapping::AreaPlacement::Group(v2_lib::pw_export::mapping::FolderGroup {
-            parent: "sl/admin/performance".into(),
-            members: vec!["proficiency-levels".into(), "DW-goal-groups".into()],
-        }),
-    );
-    v2_lib::pw_export::mapping::save(sx.root(), ORG, PROJECT, &map).unwrap();
-    let r = v2_lib::pw_export::export::add_new_with(
-        sx.root(),
-        sx.dir.path(),
-        ORG,
-        PROJECT,
-        &[23, 27],
-        &sx.fx.clone_path(),
-        &sx.fx.modules.borrow(),
-        &docs(&[(23, "Twenty three"), (27, "Twenty seven")]),
-        &[],
-    )
-    .unwrap();
-    assert_eq!(r.cases.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![23]);
-    assert_eq!(r.skipped.len(), 1, "{:?}", r.skipped);
-    assert_eq!(r.skipped[0].0, 27);
-    assert!(r.skipped[0].1.contains("group of folders"), "{}", r.skipped[0].1);
-}
-
 const EXCLUDED_26: &str = "## Excluded 26 \u{2014} Twenty six\n\nLeft out on purpose.\n";
 
 #[test]
-fn a_case_the_repo_excludes_has_its_own_state_and_add_new_skips_it() {
+fn a_case_the_repo_excludes_has_its_own_state_and_update_refuses_it() {
     let sx = every_state();
     // 26 is new to this app, 20 was exported by it: the team excludes both.
     sx.fx.good(26, "Twenty six");
@@ -1176,28 +1070,8 @@ fn a_case_the_repo_excludes_has_its_own_state_and_add_new_skips_it() {
     assert_eq!(rows[&26].state, SyncState::ExcludedInRepo);
     assert_eq!(rows[&26].repo_note.as_deref(), Some("Excluded in the repo (in proficiency-levels.md)"));
     assert_eq!(rows[&20].state, SyncState::ExcludedInRepo, "even one this app exported");
-    let all: Vec<SyncRow> = rows.into_values().collect();
-    assert!(!sync::add_new(&all).contains(&26));
-
-    // Asked for anyway, Add new lists it with the reason and writes nothing.
+    // Update, ticked or not, refuses it.
     let before = snapshot(sx.fx.clone.path());
-    let r = v2_lib::pw_export::export::add_new_with(
-        sx.root(),
-        sx.dir.path(),
-        ORG,
-        PROJECT,
-        &[26],
-        &sx.fx.clone_path(),
-        &sx.fx.modules.borrow(),
-        &docs(&[(26, "Twenty six")]),
-        &[],
-    )
-    .unwrap();
-    assert!(r.cases.is_empty());
-    assert_eq!(r.skipped, vec![(26, "Excluded in the repo (in proficiency-levels.md)".to_string())]);
-    assert_eq!(snapshot(sx.fx.clone.path()), before);
-
-    // Update, ticked or not, refuses it too.
     let record = sync::load(&sx.record_path()).unwrap();
     for (cases, ticked) in [(vec![20], vec![]), (vec![20], vec![20]), (vec![26], vec![26])] {
         let err = sx
@@ -1206,38 +1080,6 @@ fn a_case_the_repo_excludes_has_its_own_state_and_add_new_skips_it() {
         assert!(err.contains("Excluded in the repo (in proficiency-levels.md)"), "{err}");
     }
     assert_eq!(snapshot(sx.fx.clone.path()), before);
-}
-
-#[test]
-fn add_new_reads_only_what_could_go_and_lists_a_case_it_could_not_read() {
-    let sx = every_state();
-    sx.fx.click_script(25, "Twenty five", "admin", "Definition Wizard");
-    sx.fx.run("r25", "9", 25, "Failed");
-    sx.stamp(25);
-    // 25's newest run failed and 99 has no script: neither is read.
-    assert_eq!(v2_lib::pw_export::export::worth_reading(sx.root(), &[23, 24, 25, 99]), vec![23, 24]);
-
-    // 23 could not be read: it is listed, and 24 still goes.
-    let r = v2_lib::pw_export::export::add_new_with(
-        sx.root(),
-        sx.dir.path(),
-        ORG,
-        PROJECT,
-        &[23, 24, 25],
-        &sx.fx.clone_path(),
-        &sx.fx.modules.borrow(),
-        &docs(&[(24, "Twenty four")]),
-        &[23],
-    )
-    .unwrap();
-    assert_eq!(r.cases.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![24]);
-    assert_eq!(
-        r.skipped,
-        vec![(23, v2_lib::pw_export::export::NOT_READ.to_string()), (25, "latest run: Failed".to_string())]
-    );
-    assert!(!v2_lib::pw_export::export::NOT_READ.contains("http"));
-    assert_eq!(sx.state(23), SyncState::NeverExported);
-    assert_eq!(sx.state(24), SyncState::Current);
 }
 
 #[test]
@@ -1274,7 +1116,4 @@ fn a_setup_case_is_listed_as_not_exportable() {
     for id in [95, 96] {
         assert_eq!(sx.state(id), SyncState::NotExportable { reason: reason.to_string() }, "case {id}");
     }
-    // Add new never offers it.
-    let rows: Vec<SyncRow> = sx.rows().into_values().collect();
-    assert!(!sync::add_new(&rows).contains(&96));
 }

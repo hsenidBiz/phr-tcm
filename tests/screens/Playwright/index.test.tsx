@@ -1,5 +1,5 @@
 // The Playwright tab: the clone folder, the health line, what the clone
-// holds, and the Export dialog Auto Test's menu item opens here.
+// holds, and the Export dialog Auto Test's menu item opens here (./PrepareDialog).
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -96,7 +96,6 @@ function mount(clone: string, structure: RepoStructure | (() => RepoStructure) =
       return { playwright_clone: saved };
     }
     if (cmd === "pw_repo_structure") return typeof structure === "function" ? structure() : structure;
-    if (cmd === "pw_export_preview") throw "no preview in this test";
     if (cmd === "pw_list") {
       if (opts.listFails) throw "Playwright did not finish listing the tests.";
       return { tests: [], projects: [], last_report: null, load_errors: [] };
@@ -370,9 +369,9 @@ test("Auto Test's Export request opens the Export dialog here, and closing it cl
   await screen.findByText("All good");
   expect(screen.queryByRole("heading", { name: "Export to Playwright" })).not.toBeInTheDocument();
 
-  act(() => requestPlaywrightExport({ pbiId: 7, caseIds: [10], modules: [[10, "Wizard"]] }));
+  act(() => requestPlaywrightExport({ pbiId: 7, caseIds: [10] }));
   expect(await screen.findByRole("heading", { name: "Export to Playwright" })).toBeInTheDocument();
-  expect(screen.getByText(/passing scripts of PBI 7/)).toBeInTheDocument();
+  expect(screen.getByText(/ticked case of PBI 7/)).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Export to Playwright" })).not.toBeInTheDocument());
@@ -380,7 +379,7 @@ test("Auto Test's Export request opens the Export dialog here, and closing it cl
 });
 
 test("a request left pending is cleared when the tab unmounts, so it cannot reopen the dialog later", async () => {
-  act(() => requestPlaywrightExport({ pbiId: 7, caseIds: [10], modules: [[10, "Wizard"]] }));
+  act(() => requestPlaywrightExport({ pbiId: 7, caseIds: [10] }));
   const view = mount("C:/repo");
   // StrictMode mounts, unmounts and mounts again: the request survives that.
   expect(await screen.findByRole("heading", { name: "Export to Playwright" })).toBeInTheDocument();

@@ -312,8 +312,8 @@ export {
   // open eye shows them again (a chevron there read as a dropdown).
   EyeOff as IconHideBranch,
   Eye as IconShowBranch,
-  // The Skill Finder: one picture per kit and pick, one for every plugin of
-  // Anthropic's list, and the mark saying which Claude Code is in use.
+  // The Skill Finder: one picture per kit and pick, one per kind of plugin in
+  // Anthropic's list, a plain one for the rest, and the mark saying which Claude Code is in use.
   Building2 as IconKitOrgStandards,
   CodeXml as IconKitDev,
   ClipboardList as IconKitBa,
@@ -321,6 +321,31 @@ export {
   Workflow as IconPickSuperpowers,
   Palette as IconPickUiUx,
   Paintbrush as IconPickUnslop,
+  // What a plugin of Anthropic's list is for (SkillFinder/pluginKind).
+  Database as IconKindDatabase,
+  Activity as IconKindMonitoring,
+  ShieldCheck as IconKindSecurity,
+  Palette as IconKindDesign,
+  Rocket as IconKindDeployment,
+  FlaskConical as IconKindTesting,
+  Bot as IconKindAutomation,
+  GraduationCap as IconKindLearning,
+  MapPin as IconKindLocation,
+  Sigma as IconKindMath,
+  ArrowRightLeft as IconKindMigration,
+  ListChecks as IconKindProductivity,
+  Braces as IconKindCodeIntel,
+  GitPullRequest as IconKindSourceControl,
+  CreditCard as IconKindPayments,
+  Megaphone as IconKindSales,
+  MessagesSquare as IconKindMessages,
+  KanbanSquare as IconKindTracking,
+  ChartColumn as IconKindData,
+  Cloud as IconKindCloud,
+  Smartphone as IconKindMobile,
+  Globe as IconKindWeb,
+  FileText as IconKindDocuments,
+  BrainCircuit as IconKindAi,
   Package as IconPlugin,
   CircleCheck as IconSkillsReady,
 } from "lucide-react";

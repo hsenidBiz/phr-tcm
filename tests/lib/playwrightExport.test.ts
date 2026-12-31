@@ -17,7 +17,7 @@ test("each Export request opens the tab once; clearing it opens nothing", () => 
   const { rerender } = renderHook(() => useOpenOnExportRequest(open));
   expect(open).not.toHaveBeenCalled();
 
-  act(() => requestPlaywrightExport({ pbiId: 1, caseIds: [2], modules: [[2, ""]] }));
+  act(() => requestPlaywrightExport({ pbiId: 1, caseIds: [2] }));
   expect(open).toHaveBeenCalledTimes(1);
   rerender();
   expect(open).toHaveBeenCalledTimes(1);
@@ -26,6 +26,6 @@ test("each Export request opens the tab once; clearing it opens nothing", () => 
   expect(playwrightExportSnapshot()).toBeNull();
   expect(open).toHaveBeenCalledTimes(1);
 
-  act(() => requestPlaywrightExport({ pbiId: 1, caseIds: [2], modules: [[2, ""]] }));
+  act(() => requestPlaywrightExport({ pbiId: 1, caseIds: [2] }));
   expect(open).toHaveBeenCalledTimes(2);
 });

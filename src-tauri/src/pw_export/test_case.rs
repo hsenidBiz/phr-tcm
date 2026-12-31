@@ -51,7 +51,7 @@ fn tcm_cell(s: &str) -> String {
 }
 
 /// A code fence longer than any backtick run in `body`.
-fn fence_for(body: &str) -> String {
+pub(crate) fn fence_for(body: &str) -> String {
     let (mut longest, mut run) = (0usize, 0usize);
     for c in body.chars() {
         if c == '`' {

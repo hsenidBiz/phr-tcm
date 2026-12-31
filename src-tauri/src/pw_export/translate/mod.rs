@@ -8,6 +8,11 @@
 //! already picks one (`nth`, or a Legacy `text=` which ends in `.last()`).
 //! Counting (`expect_count`) never gets one.
 
+mod steps;
+mod words;
+
+pub use steps::{checks_not_in_code, step_codes, StepCode, StepsCode};
+
 use super::table_ts::tables_ts;
 use super::ts::{lit, locator};
 use crate::autorun::recipe::{origin_of, RecipeStep};
@@ -25,7 +30,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-/// Why a case cannot be exported, as a sentence for the person.
+/// Why a case cannot be written in Playwright, as a sentence for the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Untranslatable(pub String);
 
@@ -42,6 +47,14 @@ type Res<T> = Result<T, Untranslatable>;
 fn no<T>(s: impl Into<String>) -> Res<T> {
     Err(Untranslatable(s.into()))
 }
+
+/// A host the hand-over puts in place of another of the project's sites, so
+/// that such an address is said in words and not written into code.
+pub(crate) const OTHER_SITE: &str = "another-project-site.invalid";
+
+/// What the hand-over puts in place of an address check that names only the
+/// site: with the host gone it would pass on any address.
+pub(crate) const SITE_ONLY: &str = "\u{E002}site-only";
 
 pub struct RawSpecInput<'a> {
     pub script: &'a CaseScript,
@@ -83,6 +96,10 @@ fn comment_lines(text: &str) -> Vec<&str> {
 
 fn check_action(a: &Action, origins: &[String]) -> Res<()> {
     match a {
+        Action::CheckUrl { contains, equals: None, .. } if contains == SITE_ONLY => no(NAMES_ONLY_THE_SITE),
+        Action::ExpectResponse { url_contains, .. } if url_contains == SITE_ONLY => no(NAMES_ONLY_THE_SITE),
+        Action::ExpectTab { url_contains: Some(u), .. } if u == SITE_ONLY => no(NAMES_ONLY_THE_SITE),
+        Action::ApiRequest { path, .. } if path.contains(OTHER_SITE) => no("another of the project's sites"),
         Action::Navigate { url } => goto_target("navigate", url, origins).map(|_| ()),
         Action::CheckText { .. }
         | Action::RememberUrl { .. }
@@ -106,9 +123,9 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
         Action::Scroll { selector, within, .. } => {
             selector.iter().chain(within.iter()).try_for_each(check_target)
         }
-        Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be exported"),
-        Action::ExpectTextSeen { .. } => no("expect_text_seen cannot be exported"),
-        Action::ExpectNoMessage { .. } => no("expect_no_message cannot be exported"),
+        Action::ExpectStyle { colour: Some(_), .. } => no("expect_style colour cannot be written in Playwright"),
+        Action::ExpectTextSeen { .. } => no("expect_text_seen cannot be written in Playwright"),
+        Action::ExpectNoMessage { .. } => no("expect_no_message cannot be written in Playwright"),
         Action::ExpectPosition { selector, relative_to, .. } => {
             check_target(selector)?;
             check_target(relative_to)
@@ -162,13 +179,13 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
         },
         Action::OpenTab { name, url } => {
             if name == "main" {
-                return no("open_tab of the main tab cannot be exported");
+                return no("open_tab of the main tab cannot be written in Playwright");
             }
             goto_target("open_tab", url, origins).map(|_| ())
         }
         Action::CloseTab { name } => {
             if name == "main" {
-                return no("close_tab of the main tab cannot be exported");
+                return no("close_tab of the main tab cannot be written in Playwright");
             }
             Ok(())
         }
@@ -190,17 +207,17 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
             };
             match field {
                 Some(f) => no(format!(
-                    "expect_download with {f} cannot be exported: Playwright here checks only the downloaded file's name"
+                    "expect_download with {f} cannot be written in Playwright: Playwright here checks only the downloaded file's name"
                 )),
                 None => Ok(()),
             }
         }
-        Action::Upload { .. } => no("upload cannot be exported: the generated spec has no access to the project's Test files"),
-        Action::SignIn { .. } => no("sign_in cannot be exported: the generated spec signs in through the repo's own auth setup"),
+        Action::Upload { .. } => no("upload cannot be written in Playwright: the generated spec has no access to the project's Test files"),
+        Action::SignIn { .. } => no("sign_in cannot be written in Playwright: the generated spec signs in through the repo's own auth setup"),
         // The export expands every use before translating, as the runner does.
-        Action::UseComponent { component, .. } => no(format!("use_component \"{component}\" cannot be exported unexpanded")),
+        Action::UseComponent { component, .. } => no(format!("use_component \"{component}\" cannot be written in Playwright unexpanded")),
         Action::ExpectDialog { .. } => {
-            no("expect_dialog cannot be exported: Playwright answers dialogs with a handler, not a check at a place in the steps")
+            no("expect_dialog cannot be written in Playwright: Playwright answers dialogs with a handler, not a check at a place in the steps")
         }
         Action::ExpectRow { table, .. } | Action::ExpectNoRow { table, .. } | Action::ExpectSorted { table, .. } => {
             check_target(table)
@@ -213,9 +230,11 @@ fn check_action(a: &Action, origins: &[String]) -> Res<()> {
     }
 }
 
+const NAMES_ONLY_THE_SITE: &str = "the address check names only the site";
+
 fn check_target(t: &Target) -> Res<()> {
     if matches!(t, Target::Chain(v) if v.is_empty()) {
-        return no("an empty selector chain cannot be exported");
+        return no("an empty selector chain cannot be written in Playwright");
     }
     Ok(())
 }
@@ -223,9 +242,9 @@ fn check_target(t: &Target) -> Res<()> {
 /// The whole raw spec for one case.
 pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
     check(input.script, input.origins)?;
-    let mut em = Em { out: String::new(), input, scope: String::new(), cnt: Counters::default(), blocks: 0, tab_from: "0".into() };
-    // `open_tab` marks its page claimed, so it needs the collector too.
-    let tabs = uses(input, &|a| matches!(a, Action::ExpectTab { .. } | Action::OpenTab { .. }));
+    let mut em = Em::new(input);
+    let used = every_action(input);
+    let tabs = used.iter().any(opens_tabs);
 
     let _ = write!(em.out, "// spec: {}\n", one_line(&input.md_path));
     em.out.push_str("// seed: suites/_generated/seed.spec.ts\n\n");
@@ -250,78 +269,7 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
     }
 
     em.line(4, "let cur = page;");
-    // The addresses a `remember_url` notes, for a later `same_as`.
-    if uses(input, &|a| matches!(a, Action::RememberUrl { .. })) {
-        em.line(4, "const notedUrls: Record<string, string> = {};");
-    }
-    // The texts a `remember_text` notes, for a later `same_as`.
-    if uses(input, &|a| matches!(a, Action::RememberText { .. })) {
-        em.line(4, "const notedTexts: Record<string, string> = {};");
-    }
-    // The app's text reader: `expect_text`, `expect_contains_text`, an
-    // `expect_each` that reads text and an `expect_order`.
-    if uses(input, &|a| {
-        matches!(
-            a,
-            Action::ExpectText { .. }
-                | Action::ExpectTextMoved { .. }
-                | Action::RememberText { .. }
-                | Action::ExpectContainsText { .. }
-                | Action::ExpectOrder { .. }
-                | Action::ExpectEach { attribute: None, visible: false, .. }
-        )
-    }) {
-        em.read_text();
-    }
-    // The text as written in the page, for the two checks that accept it
-    // when CSS draws the words in other capitals.
-    if uses(input, &|a| matches!(a, Action::ExpectText { equals: Some(_), .. } | Action::ExpectContainsText { .. })) {
-        em.read_written();
-    }
-    if uses(input, &|a| {
-        matches!(a, Action::ExpectRow { .. } | Action::ExpectNoRow { .. } | Action::ExpectSorted { .. } | Action::ExpectRowCount { .. })
-    }) {
-        for l in tables_ts(4) {
-            em.out.push_str(&l);
-            em.out.push('\n');
-        }
-    }
-    if uses(input, &|a| matches!(a, Action::ExpectCount { at_most: Some(_), .. })) {
-        em.still_count();
-    }
-    // The three checks that pass only once they have held still.
-    if uses(input, &|a| matches!(a, Action::ExpectEach { .. } | Action::ExpectOrder { .. } | Action::ExpectPosition { .. })) {
-        em.settle_helper();
-    }
-    if uses(input, &|a| matches!(a, Action::ExpectEach { attribute: None, visible: false, .. })) {
-        em.saw();
-    }
-    if uses(input, &|a| matches!(a, Action::ExpectPosition { .. })) {
-        em.placed();
-    }
-    // What `expect_no_change` compares, once.
-    if uses(input, &|a| matches!(a, Action::ExpectNoChange { .. })) {
-        for l in no_change_ts(4) {
-            em.out.push_str(&l);
-            em.out.push('\n');
-        }
-    }
-    if tabs {
-        em.collector();
-    }
-    if uses(input, &|a| matches!(a, Action::ExpectResponse { .. })) {
-        em.request_log(uses(input, &|a| is_timed(a)));
-    }
-    // When a request started, and which document a page is: only for the checks that ask.
-    if uses(input, &|a| is_timed(a)) {
-        em.started_ok();
-    }
-    if uses(input, &|a| is_same_document(a)) {
-        em.doc_of();
-    }
-    for name in tab_names(input) {
-        em.line(4, &format!("let tab_{name}: typeof page;"));
-    }
+    em.preamble(&used);
     em.line(4, "await page.goto('/');");
     em.landing(4, input.area_clicks, "page")?;
 
@@ -346,19 +294,11 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
             Some(t) => em.line(at, &format!("// {n}. {}", one_line(t))),
             None => em.line(at, &format!("// {n}.")),
         }
-        for e in unchecked.iter().filter(|e| e.step == n) {
-            em.line(at, &one_line(&crate::autorun::unchecked::todo_line(e)));
-        }
-        for note in notes.iter().filter(|x| x.step == n && x.kind != crate::autorun::unchecked::NoteKind::CleanUp) {
-            em.line(at, &one_line(&crate::autorun::unchecked::note_comment(note)));
-        }
+        em.step_notes(n, at, &unchecked, &notes);
         if tabs {
-            let mark = format!("mark{n}");
-            em.line(at, &format!("const {mark} = opened.length;"));
-            em.tab_from = prev_mark.clone().unwrap_or_else(|| mark.clone());
-            prev_mark = Some(mark);
+            em.step_mark(n, at, &mut prev_mark);
         }
-        em.block(n.to_string(), &step.actions, at)?;
+        em.block(n.to_string(), &step.actions, &[], at)?;
     }
     if let Some(step) = cleanup {
         let n = step.step_number;
@@ -371,14 +311,12 @@ pub fn raw_spec(input: &RawSpecInput) -> Res<String> {
         if tabs {
             // The marks of the steps above are the `try`'s own: the
             // clean-up counts the tabs it claims from its own start.
-            let mark = format!("mark{n}");
-            em.line(6, &format!("const {mark} = opened.length;"));
-            em.tab_from = mark;
+            em.step_mark(n, 6, &mut None);
         }
         // Its own error never replaces the steps' and never fails a spec
         // whose steps passed: the app never fails a case on its clean-up.
         em.line(6, "try {");
-        em.block(n.to_string(), &step.actions, 8)?;
+        em.block(n.to_string(), &step.actions, &[], 8)?;
         em.line(6, "} catch (e) {");
         em.line(8, "test.info().annotations.push({ type: 'cleanup-failed', description: String(e) });");
         em.line(6, "}");
@@ -395,15 +333,17 @@ fn one_line(s: &str) -> String {
     s.chars().map(|c| if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect()
 }
 
+/// `a`, and what a guard or a loop holds, in order.
+fn walk(a: &Action, out: &mut Vec<Action>) {
+    out.push(a.clone());
+    if let Action::WhenVisible { then, .. } | Action::WhenHidden { then, .. } | Action::RepeatWhileVisible { then, .. } = a {
+        then.iter().for_each(|t| walk(t, out));
+    }
+}
+
 /// Every action the spec can play: the recipe's `after_sign_in`, then the
 /// script's steps, with what a `when_visible` guards included.
 fn every_action(input: &RawSpecInput) -> Vec<Action> {
-    fn walk(a: &Action, out: &mut Vec<Action>) {
-        out.push(a.clone());
-        if let Action::WhenVisible { then, .. } | Action::WhenHidden { then, .. } | Action::RepeatWhileVisible { then, .. } = a {
-            then.iter().for_each(|t| walk(t, out));
-        }
-    }
     let mut out = Vec::new();
     for a in input.after_sign_in.iter().map(recipe_action) {
         walk(&a, &mut out);
@@ -414,8 +354,9 @@ fn every_action(input: &RawSpecInput) -> Vec<Action> {
     out
 }
 
-fn uses(input: &RawSpecInput, pred: &dyn Fn(&Action) -> bool) -> bool {
-    every_action(input).iter().any(pred)
+/// `open_tab` marks its page claimed, so it needs the collector too.
+fn opens_tabs(a: &Action) -> bool {
+    matches!(a, Action::ExpectTab { .. } | Action::OpenTab { .. })
 }
 
 /// The app's own text reader (`READ_TEXT_JS`) as a TypeScript function of
@@ -632,11 +573,11 @@ fn tab_ref(name: &str) -> String {
 
 /// Tabs the script or the recipe's `after_sign_in` gives a name to
 /// (`expect_tab`, `open_tab`), once each, in the order they first appear.
-fn tab_names(input: &RawSpecInput) -> Vec<String> {
+fn tab_names(used: &[Action]) -> Vec<String> {
     let mut out = Vec::new();
-    for a in every_action(input) {
+    for a in used {
         if let Action::ExpectTab { name, .. } | Action::OpenTab { name, .. } = a {
-            let s = sanitize(&name);
+            let s = sanitize(name);
             if !out.contains(&s) {
                 out.push(s);
             }
@@ -818,10 +759,10 @@ fn goto_target(kind: &str, url: &str, origins: &[String]) -> Res<String> {
     }
     if u.contains("://") && !u.starts_with("//") {
         let Some(o) = origin_of(u) else {
-            return no(format!("{kind} to \"{u}\" cannot be exported: it is not an http(s) address"));
+            return no(format!("{kind} to \"{u}\" cannot be written in Playwright: it is not an http(s) address"));
         };
         if !origins.contains(&o) {
-            return no(format!("{kind} to \"{u}\" cannot be exported: {o} is not one of the project's origins"));
+            return no(format!("{kind} to \"{u}\" cannot be written in Playwright: {o} is not one of the project's origins"));
         }
         if origins.first() != Some(&o) {
             return Ok(u.to_string());
@@ -835,10 +776,10 @@ fn goto_target(kind: &str, url: &str, origins: &[String]) -> Res<String> {
     }
     if u.starts_with("//") || u.to_ascii_lowercase().starts_with("file:") {
         return no(format!(
-            "{kind} to \"{u}\" cannot be exported: only an http(s) address on the project's origins or a path starting with / can"
+            "{kind} to \"{u}\" cannot be written in Playwright: only an http(s) address on the project's origins or a path starting with / can"
         ));
     }
-    no(format!("{kind} to \"{u}\" cannot be exported: only a path starting with / or a full address on the project's origins can"))
+    no(format!("{kind} to \"{u}\" cannot be written in Playwright: only a path starting with / or a full address on the project's origins can"))
 }
 
 /// The expected body of a `toMatchObject`, which compares objects and lists
@@ -846,7 +787,7 @@ fn goto_target(kind: &str, url: &str, origins: &[String]) -> Res<String> {
 fn match_json(v: &Value, kind: &str) -> Res<String> {
     if !(v.is_object() || v.is_array()) {
         return no(format!(
-            "{kind} json that is a single value ({v}) cannot be exported: Playwright's toMatchObject compares only objects and lists"
+            "{kind} json that is a single value ({v}) cannot be written in Playwright: Playwright's toMatchObject compares only objects and lists"
         ));
     }
     ts_json(v, kind)
@@ -945,7 +886,117 @@ struct Em<'a> {
     tab_from: String,
 }
 
+impl<'a> Em<'a> {
+    fn new(input: &'a RawSpecInput<'a>) -> Em<'a> {
+        Em { out: String::new(), input, scope: String::new(), cnt: Counters::default(), blocks: 0, tab_from: "0".into() }
+    }
+}
+
 impl Em<'_> {
+    /// What the actions in `used` need declared before the first of them:
+    /// the noted addresses and texts, the helpers and the tabs.
+    fn preamble(&mut self, used: &[Action]) {
+        let uses = |pred: &dyn Fn(&Action) -> bool| used.iter().any(pred);
+        // The addresses a `remember_url` notes, for a later `same_as`.
+        if uses(&|a| matches!(a, Action::RememberUrl { .. })) {
+            self.line(4, "const notedUrls: Record<string, string> = {};");
+        }
+        // The texts a `remember_text` notes, for a later `same_as`.
+        if uses(&|a| matches!(a, Action::RememberText { .. })) {
+            self.line(4, "const notedTexts: Record<string, string> = {};");
+        }
+        // The app's text reader: `expect_text`, `expect_contains_text`, an
+        // `expect_each` that reads text and an `expect_order`.
+        if uses(&|a| {
+            matches!(
+                a,
+                Action::ExpectText { .. }
+                    | Action::ExpectTextMoved { .. }
+                    | Action::RememberText { .. }
+                    | Action::ExpectContainsText { .. }
+                    | Action::ExpectOrder { .. }
+                    | Action::ExpectEach { attribute: None, visible: false, .. }
+            )
+        }) {
+            self.read_text();
+        }
+        // The text as written in the page, for the two checks that accept it
+        // when CSS draws the words in other capitals.
+        if uses(&|a| matches!(a, Action::ExpectText { equals: Some(_), .. } | Action::ExpectContainsText { .. })) {
+            self.read_written();
+        }
+        if uses(&|a| {
+            matches!(a, Action::ExpectRow { .. } | Action::ExpectNoRow { .. } | Action::ExpectSorted { .. } | Action::ExpectRowCount { .. })
+        }) {
+            for l in tables_ts(4) {
+                self.out.push_str(&l);
+                self.out.push('\n');
+            }
+        }
+        if uses(&|a| matches!(a, Action::ExpectCount { at_most: Some(_), .. })) {
+            self.still_count();
+        }
+        // The three checks that pass only once they have held still.
+        if uses(&|a| matches!(a, Action::ExpectEach { .. } | Action::ExpectOrder { .. } | Action::ExpectPosition { .. })) {
+            self.settle_helper();
+        }
+        if uses(&|a| matches!(a, Action::ExpectEach { attribute: None, visible: false, .. })) {
+            self.saw();
+        }
+        if uses(&|a| matches!(a, Action::ExpectPosition { .. })) {
+            self.placed();
+        }
+        // What `expect_no_change` compares, once.
+        if uses(&|a| matches!(a, Action::ExpectNoChange { .. })) {
+            for l in no_change_ts(4) {
+                self.out.push_str(&l);
+                self.out.push('\n');
+            }
+        }
+        if used.iter().any(opens_tabs) {
+            self.collector();
+        }
+        if uses(&|a| matches!(a, Action::ExpectResponse { .. })) {
+            self.request_log(uses(&is_timed));
+        }
+        // When a request started, and which document a page is: only for the checks that ask.
+        if uses(&is_timed) {
+            self.started_ok();
+        }
+        if uses(&is_same_document) {
+            self.doc_of();
+        }
+        for name in tab_names(used) {
+            self.line(4, &format!("let tab_{name}: typeof page;"));
+        }
+    }
+
+    /// What a step says above its actions: each expectation the script
+    /// leaves unchecked, and its area-walk note.
+    fn step_notes(
+        &mut self,
+        step: i32,
+        indent: usize,
+        unchecked: &[crate::autorun::unchecked::UncheckedExpectation],
+        notes: &[crate::autorun::unchecked::LabelledNote],
+    ) {
+        for e in unchecked.iter().filter(|e| e.step == step) {
+            self.line(indent, &one_line(&crate::autorun::unchecked::todo_line(e)));
+        }
+        for note in notes.iter().filter(|x| x.step == step && x.kind != crate::autorun::unchecked::NoteKind::CleanUp) {
+            self.line(indent, &one_line(&crate::autorun::unchecked::note_comment(note)));
+        }
+    }
+
+    /// Where the step's own tabs start, and the mark its `expect_tab` counts
+    /// from: the previous step's, or this one when `prev` is none.
+    fn step_mark(&mut self, step: i32, indent: usize, prev: &mut Option<String>) {
+        let mark = format!("mark{step}");
+        self.line(indent, &format!("const {mark} = opened.length;"));
+        self.tab_from = prev.clone().unwrap_or_else(|| mark.clone());
+        *prev = Some(mark);
+    }
+
     fn line(&mut self, indent: usize, s: &str) {
         for _ in 0..indent {
             self.out.push(' ');
@@ -961,7 +1012,7 @@ impl Em<'_> {
         let actions: Vec<Action> = self.input.after_sign_in.iter().map(recipe_action).collect();
         self.blocks += 1;
         let scope = format!("x{}", self.blocks);
-        self.block(scope, &actions, indent)?;
+        self.block(scope, &actions, &[], indent)?;
         for t in area {
             self.line(indent, &format!("await {}.click();", one(t)));
         }
@@ -1227,23 +1278,34 @@ impl Em<'_> {
         );
     }
 
-    /// A list of actions, with what they expect armed first.
-    fn block(&mut self, scope: String, actions: &[Action], indent: usize) -> Res<()> {
+    /// A list of actions, with what they expect armed first. An action
+    /// marked in `left_out` is not written and arms nothing: a numbered
+    /// comment stands where it was (`step_codes`).
+    fn block(&mut self, scope: String, actions: &[Action], left_out: &[bool], indent: usize) -> Res<()> {
+        let out_of = |i: usize| left_out.get(i) == Some(&true);
+        let written: Vec<Action> =
+            actions.iter().enumerate().filter(|(i, _)| !out_of(*i)).map(|(_, a)| a.clone()).collect();
         let saved_scope = std::mem::replace(&mut self.scope, scope);
         let saved_cnt = std::mem::take(&mut self.cnt);
         let mut armed = Counters::default();
-        self.arm(actions, indent, &mut armed);
+        self.arm(&written, indent, &mut armed);
         // A timed `expect_response` measures from the action before it: when that action began and when it
         // ended (`api_checks::times_from` says which actions count; the latest one counts).
-        let timed = any_in(actions, &is_timed);
+        let timed = any_in(&written, &is_timed);
         let mut r = Ok(());
-        for a in actions {
+        let mut not_written = 0;
+        for (i, a) in actions.iter().enumerate() {
             let sc = self.scope.clone();
             let marks = timed && crate::autorun::api_checks::times_from(a);
             if marks {
                 self.line(indent, &format!("began{sc} = Date.now();"));
             }
-            r = self.action(a, indent);
+            if out_of(i) {
+                not_written += 1;
+                self.line(indent, &format!("// Not in code ({not_written}): see below"));
+            } else {
+                r = self.action(a, indent);
+            }
             if r.is_err() {
                 break;
             }
@@ -1313,7 +1375,7 @@ impl Em<'_> {
     fn repeat(&mut self, selector: &Target, max: Option<u32>, except: &[String], then: &[Action], settle_ms: Option<u32>, indent: usize) -> Res<()> {
         use crate::browser::repeat::{EXCEPT_GUARD_MARK, EXCEPT_ON_PAGE_JS, KEPT_OF_JS, ROW_OF_JS, ROW_SCOPE};
         let Some(max) = max else {
-            return no("repeat_while_visible without max cannot be exported");
+            return no("repeat_while_visible without max cannot be written in Playwright");
         };
         let except_js = serde_json::to_string(except).map_err(|e| Untranslatable(e.to_string()))?;
         let all = locator("cur", &visible_only(selector));
@@ -1624,8 +1686,8 @@ impl Em<'_> {
                 }
             }
             Action::Scroll { .. } => return no("scroll names neither a selector nor to"),
-            Action::ExpectTextSeen { .. } => return no("expect_text_seen cannot be exported"),
-            Action::ExpectNoMessage { .. } => return no("expect_no_message cannot be exported"),
+            Action::ExpectTextSeen { .. } => return no("expect_text_seen cannot be written in Playwright"),
+            Action::ExpectNoMessage { .. } => return no("expect_no_message cannot be written in Playwright"),
             Action::Fill { selector, value, .. } => {
                 self.line(indent, &format!("await {}.fill({});", one(selector), lit(value)))
             }

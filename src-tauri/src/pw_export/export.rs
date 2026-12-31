@@ -116,9 +116,6 @@ pub struct ExportResult {
     pub sections: Vec<(i32, String)>,
     /// Set when the files were written but the Sync record could not be.
     pub record_error: Option<String>,
-    /// Cases asked for but left out, each with why: only Sync's Add new
-    /// leaves any out (`add_new_with`); every other write is all or nothing.
-    pub skipped: Vec<(i32, String)>,
 }
 
 /// An export of nothing.
@@ -130,7 +127,6 @@ pub fn nothing_written() -> ExportResult {
         missing_navigation: vec![],
         sections: vec![],
         record_error: None,
-        skipped: vec![],
     }
 }
 
@@ -297,7 +293,7 @@ pub fn save_map_checked(root: &Path, org: &str, project: &str, clone_path: &str,
         let repo = open(Path::new(clone_path)).map_err(|e| {
             crate::applog::warn(format!("pw-export: the clone could not be read to keep exported cases in their folders: {e}"));
             format!(
-                "The Playwright clone could not be read, so the cases already exported for \"{area}\" could not be kept in their folders. Choose the clone folder and save again."
+                "The Playwright clone could not be read, so the cases the repo already has for \"{area}\" could not be kept in their folders. Choose the clone folder and save again."
             )
         })?;
         mapping::pin_on_grouping(&old, &mut new, &presence::scan_repo(&repo));
@@ -380,7 +376,7 @@ fn load_expanded(root: &Path, org: &str, project: &str, id: i32, runs: &[LocalRu
 
 /// `load_expanded`, with the names of the TCM components the script used,
 /// each once, in the order it met them (a use inside a `when_visible` too).
-fn load_expanded_named(
+pub(crate) fn load_expanded_named(
     root: &Path,
     org: &str,
     project: &str,
@@ -690,7 +686,7 @@ fn evaluate(ctx: &Ctx, id: i32, script: Result<Option<CaseScript>, String>) -> (
     };
     if let Some((_, f)) = repo.index.iter().find(|(k, _)| *k == id.to_string()) {
         if f.eq_ignore_ascii_case(SEED_SPEC) {
-            return fail(pc, format!("index.json maps case {id} to \"{f}\", the repo's seed spec, which the export never writes"));
+            return fail(pc, format!("index.json maps case {id} to \"{f}\", the repo's seed spec, which Test Case Manager never writes"));
         }
         if !bare_spec_name(f) {
             return fail(pc, format!("index.json maps case {id} to \"{f}\", which is not a plain .spec.ts file name"));
@@ -903,7 +899,7 @@ pub fn preview_recorded(
 pub fn refuse_present(found: &Presence, case_ids: &[i32], replace: &[i32]) -> Result<(), String> {
     for &id in case_ids {
         if let Some(note) = found.excluded_note(id) {
-            return Err(format!("case {id} cannot be exported: {note}. Nothing was written."));
+            return Err(format!("case {id} cannot be updated: {note}. Nothing was written."));
         }
         if found.has(id) && !replace.contains(&id) {
             let note = found.note(id).unwrap_or_default();
@@ -913,89 +909,6 @@ pub fn refuse_present(found: &Presence, case_ids: &[i32], replace: &[i32]) -> Re
         }
     }
     Ok(())
-}
-
-/// `case_ids` split into the ones that could be exported on their own and
-/// the rest, each with why not: the repo already has it, or the reason the
-/// preview gives. Reads only local files.
-pub fn split_exportable(
-    root: &Path,
-    org: &str,
-    project: &str,
-    case_ids: &[i32],
-    clone_path: &str,
-    modules: &BTreeMap<i32, String>,
-) -> Result<(Vec<i32>, Vec<(i32, String)>), String> {
-    let ctx = Ctx::load(root, org, project, clone_path, modules, None)?;
-    let repo = ctx.clone.as_ref().map_err(|e| e.clone())?;
-    let found = presence::scan_repo(repo);
-    let (mut ok, mut skipped): (Vec<i32>, Vec<(i32, String)>) = (Vec::new(), Vec::new());
-    for &id in case_ids {
-        if ok.contains(&id) || skipped.iter().any(|(s, _)| *s == id) {
-            continue;
-        }
-        if let Some(note) = found.excluded_note(id) {
-            skipped.push((id, note));
-            continue;
-        }
-        if let Some(note) = found.note(id) {
-            skipped.push((id, format!("already in the repo ({note})")));
-            continue;
-        }
-        match evaluate(&ctx, id, load_expanded(root, org, project, id, &ctx.runs)) {
-            (_, Some(_)) => ok.push(id),
-            (pc, None) => skipped.push((id, pc.reason.unwrap_or_default())),
-        }
-    }
-    Ok((ok, skipped))
-}
-
-/// Sync's Add new: of `case_ids` (the new cases, `sync::add_new`), the ones
-/// that can be exported on their own are written together, all or nothing
-/// as one write with nothing to replace (`write_recorded`); every other one
-/// is left out and listed in `skipped` with why, so one case that cannot go
-/// does not hold back the rest. `unread` is the cases Azure DevOps could
-/// not give: each is left out the same way, as is one missing from `docs`.
-#[allow(clippy::too_many_arguments)]
-pub fn add_new_with(
-    root: &Path,
-    sync_dir: &Path,
-    org: &str,
-    project: &str,
-    case_ids: &[i32],
-    clone_path: &str,
-    modules: &BTreeMap<i32, String>,
-    docs: &BTreeMap<i32, CaseDoc>,
-    unread: &[i32],
-) -> Result<ExportResult, String> {
-    let checked: Vec<i32> = case_ids.iter().copied().filter(|id| !unread.contains(id)).collect();
-    let (ok, mut skipped) = split_exportable(root, org, project, &checked, clone_path, modules)?;
-    let (ok, missing): (Vec<i32>, Vec<i32>) = ok.into_iter().partition(|id| docs.contains_key(id));
-    skipped.extend(unread.iter().copied().chain(missing).map(|id| (id, NOT_READ.to_string())));
-    skipped.sort_by_key(|(id, _)| case_ids.iter().position(|c| c == id));
-    let mut result = if ok.is_empty() {
-        nothing_written()
-    } else {
-        write_recorded(root, sync_dir, org, project, &ok, clone_path, modules, docs, &[], None)?
-    };
-    result.skipped = skipped;
-    Ok(result)
-}
-
-/// Why Add new left out a case Azure DevOps could not give.
-pub const NOT_READ: &str = "it could not be read from Azure DevOps. Settings, Logs has the details";
-
-/// Of the new cases, the ones worth reading from Azure DevOps for Add new:
-/// those with a script whose newest run Passed. The rest cannot be exported
-/// whatever Azure DevOps says (`evaluate` checks the same first), so they
-/// are not read and `add_new_with` gives their reason.
-pub fn worth_reading(root: &Path, case_ids: &[i32]) -> Vec<i32> {
-    let runs = store::list_runs(root);
-    case_ids
-        .iter()
-        .copied()
-        .filter(|&id| matches!(store::load_script(root, id), Ok(Some(_))) && verdict_fails(&runs, id).is_none())
-        .collect()
 }
 
 /// Why the newest run that holds case `id` keeps it from being exported:
@@ -1027,7 +940,7 @@ fn eligible(ctx: &Ctx, root: &Path, org: &str, project: &str, case_ids: &[i32]) 
             (_, Some(r)) => ready.push((id, Ready { components: used, ..r })),
             (pc, None) => {
                 return Err(format!(
-                    "case {id} cannot be exported: {}. Nothing was written.",
+                    "case {id} cannot be updated: {}. Nothing was written.",
                     pc.reason.unwrap_or_default()
                 ))
             }
@@ -1244,7 +1157,7 @@ fn write_inner(
             origins: &r.origins,
             fixme: needs_ruling,
         })
-        .map_err(|e| format!("case {id} cannot be exported: {}. Nothing was written.", e.0))?;
+        .map_err(|e| format!("case {id} cannot be updated: {}. Nothing was written.", e.0))?;
         raw_files.push(Out { rel: format!("suites/_generated/{file}"), content: spec });
 
         match index.iter_mut().find(|(k, _)| *k == key) {
@@ -1316,7 +1229,6 @@ fn write_inner(
         missing_navigation,
         sections,
         record_error: None,
-        skipped: vec![],
     };
     Ok((result, ado_written))
 }
@@ -1338,7 +1250,6 @@ pub fn write_recorded(
     modules: &BTreeMap<i32, String>,
     docs: &BTreeMap<i32, CaseDoc>,
     replace: &[i32],
-    pbi_id: Option<i32>,
 ) -> Result<ExportResult, String> {
     // Taken before the write: a script changed while it runs shows as out of date.
     let fingerprints = Fingerprinter::load(root, org, project)?;
@@ -1360,7 +1271,7 @@ pub fn write_recorded(
         .map(|(id, e)| (id, e.ado_rows))
         .collect();
     let (mut result, ado_rows) =
-        write_inner(root, org, project, case_ids, clone_path, modules, docs, replace, pbi_id, &recorded)?;
+        write_inner(root, org, project, case_ids, clone_path, modules, docs, replace, None, &recorded)?;
     let at = crate::applog::iso_stamp();
     let entries: Vec<(i32, sync::Exported)> = result
         .cases

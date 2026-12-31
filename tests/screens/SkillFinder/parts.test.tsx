@@ -159,3 +159,13 @@ test("the_remove_dialog_names_the_plugin", () => {
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   expect(onConfirm).toHaveBeenCalled();
 });
+
+test("the_picture_says_what_the_plugin_is_for_on_the_card_and_in_details", () => {
+  const described = row({ plugin: "a", name: "a", category: "Database" });
+  for (const show of [() => card(described), () => details({ row: described })]) {
+    const view = show();
+    const tile = view.getByTitle("Database");
+    expect(tile.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    view.unmount();
+  }
+});

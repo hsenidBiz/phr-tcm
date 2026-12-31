@@ -834,13 +834,13 @@ pub fn check(
             match a {
                 AreaPlacement::Folder(p) => {
                     if within(&split(&p.path), &from_p) {
-                        tcm_updates.push(format!("Export to Playwright places the area \"{area}\" in this folder."));
+                        tcm_updates.push(format!("Sync's Areas and accounts places the area \"{area}\" in this folder."));
                     }
                 }
                 AreaPlacement::Group(g) => {
                     if within(&split(&g.parent), &from_p) {
                         tcm_updates.push(format!(
-                            "Export to Playwright places the area \"{area}\" in a group of folders under this folder."
+                            "Sync's Areas and accounts places the area \"{area}\" in a group of folders under this folder."
                         ));
                         continue;
                     }
@@ -850,7 +850,7 @@ pub fn check(
                         }
                         if stays_under_parent(g, &to_p) {
                             tcm_updates.push(format!(
-                                "Export to Playwright's group of folders for the area \"{area}\" includes this folder."
+                                "The group of folders for the area \"{area}\" in Sync's Areas and accounts includes this folder."
                             ));
                         } else {
                             push_unique(
@@ -867,7 +867,7 @@ pub fn check(
         }
         for (id, p) in &map.cases {
             if within(&split(&p.path), &from_p) {
-                tcm_updates.push(format!("Export to Playwright places case {id} in this folder."));
+                tcm_updates.push(format!("Sync's Areas and accounts places case {id} in this folder."));
             }
         }
         if let Some((old, new)) = &comp {
@@ -877,7 +877,7 @@ pub fn check(
                 }
                 if new.is_some() {
                     tcm_updates
-                        .push(format!("Export to Playwright maps the common component \"{name}\" to this folder."));
+                        .push(format!("Sync's Areas and accounts maps the common component \"{name}\" to this folder."));
                 } else {
                     push_unique(
                         &mut breaks,
@@ -891,7 +891,7 @@ pub fn check(
         }
     }
     for name in &own.unreadable {
-        push_unique(&mut breaks, name, &format!("Could not update TCM's export settings in {name}; fix them by hand."));
+        push_unique(&mut breaks, name, &format!("Could not update TCM's Areas and accounts settings in {name}; fix them by hand."));
     }
     tcm_updates.sort();
     tcm_updates.dedup();
@@ -1003,7 +1003,7 @@ pub fn rename(
     failed.dedup();
     let warning = (!failed.is_empty()).then(|| {
         format!(
-            "The folder was renamed, but TCM could not update its export settings in {}; fix them by hand.",
+            "The folder was renamed, but TCM could not update its Areas and accounts settings in {}; fix them by hand.",
             failed.join(", ")
         )
     });

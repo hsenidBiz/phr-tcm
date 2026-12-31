@@ -224,7 +224,7 @@ const BREAKING: RenameCheck = {
     { file: "suites/sl/admin/other/specs/q.spec.ts", what: "Imports something inside the folder by a relative path." },
     { file: "playwright.config.ts", what: "Mentions the folder's path." },
   ],
-  tcm_updates: ["Export to Playwright places the area \"Performance\" in this folder."],
+  tcm_updates: ["Sync's Areas and accounts places the area \"Performance\" in this folder."],
 };
 
 test("Rename that would break something lists it, and Rename anyway goes ahead", async () => {
@@ -245,7 +245,7 @@ test("Rename that would break something lists it, and Rename anyway goes ahead",
     "suites/sl/admin/other/specs/q.spec.tsImports something inside the folder by a relative path.",
     "playwright.config.tsMentions the folder's path.",
   ]);
-  expect(within(dialog).getByText("TCM's own export settings for this folder will be updated.")).toBeInTheDocument();
+  expect(within(dialog).getByText("TCM's own Areas and accounts settings for this folder will be updated.")).toBeInTheDocument();
   // Nothing has been renamed yet.
   expect(ipc(calls, "pw_repo_rename_folder")).toEqual([]);
   expect(onChanged).not.toHaveBeenCalled();
@@ -367,7 +367,7 @@ test("the buttons of the breakage dialog are disabled while the rename runs", as
 });
 
 test("a rename that moved the folder but not all of the settings closes the box, refreshes and says so", async () => {
-  const warning = "The folder was renamed, but TCM could not update its export settings in a.pwexport.json; fix them by hand.";
+  const warning = "The folder was renamed, but TCM could not update its Areas and accounts settings in a.pwexport.json; fix them by hand.";
   const { calls, onChanged } = mount({ check: () => BREAKING, warning });
   pick("sl/admin/performance", "Rename");
   const box = screen.getByRole("textbox", { name: "New name for sl/admin/performance" });

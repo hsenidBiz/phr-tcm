@@ -1233,7 +1233,7 @@ fn a_style_check_translates_to_to_have_css() {
 #[test]
 fn a_style_colour_check_cannot_be_exported() {
     let err = one_step(json!([{ "kind": "expect_style", "selector": "#s", "property": "color", "colour": "green" }])).run().unwrap_err();
-    assert!(err.contains("expect_style colour cannot be exported"), "{err}");
+    assert!(err.contains("expect_style colour cannot be written in Playwright"), "{err}");
 }
 
 /// The centred and aligned relations export: the placed switch carries
@@ -2123,9 +2123,9 @@ fn export_refuses_a_sheet_count() {
 #[test]
 fn export_refuses_the_step_observer_checks() {
     let why = one_step(json!([{ "kind": "expect_text_seen", "value": "Saved" }])).run().unwrap_err();
-    assert!(why.contains("expect_text_seen cannot be exported"), "{why}");
+    assert!(why.contains("expect_text_seen cannot be written in Playwright"), "{why}");
     let why = one_step(json!([{ "kind": "expect_no_message" }])).run().unwrap_err();
-    assert!(why.contains("expect_no_message cannot be exported"), "{why}");
+    assert!(why.contains("expect_no_message cannot be written in Playwright"), "{why}");
 }
 
 #[test]

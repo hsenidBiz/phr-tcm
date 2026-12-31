@@ -7,8 +7,6 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 export type PlaywrightExportRequest = {
   pbiId: number;
   caseIds: number[];
-  /** Each case's Module, as Auto Test has it. */
-  modules: [number, string][];
 };
 
 let pending: PlaywrightExportRequest | null = null;

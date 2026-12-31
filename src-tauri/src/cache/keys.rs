@@ -432,3 +432,11 @@ pub const SKILL_FINDER_OFFICIAL_TTL: Duration = Duration::from_secs(60 * 60);
 pub fn skill_finder_official() -> String {
     "skill-finder-listing:claude-plugins-official".to_string()
 }
+
+/// What the new Playwright repo's specs say of each case's test
+/// (`pw_repo::new_repo::handover::lines`), each file kept while its size and
+/// time are unchanged.
+pub const PW_SPEC_TESTS_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+pub fn pw_spec_tests(clone_key: &str) -> String {
+    format!("pw-spec-tests:{clone_key}")
+}

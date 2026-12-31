@@ -115,11 +115,15 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
-    <div class="head"><span class="title">New Playwright repo: Export and Sync, step 2</span><span class="status todo">Design waiting for your approval</span></div>
+    <div class="head"><span class="title">New Playwright repo: Export and Sync, step 2 (2.5.4-beta.4)</span><span class="status todo">Built, hand checks owed</span></div>
     <ul>
-      <li>Design: docs/superpowers/specs/2026-12-31-new-repo-export-sync-design.md. TCM writes a hand-over file per case and a prompt; Claude Code writes the test in the new repo.</li>
-      <li>To decide: may each test made from TCM carry a <code>TCM script:</code> comment line, and does Update stay for the old repo?</li>
-      <li>Step 3, Accounts for the new repo, is not designed yet.</li>
+      <li>TCM writes a hand-over file per case under .qa-runs in the new repo, and a prompt; Claude Code writes the test. Nothing has been prepared in the real folder yet.</li>
+      <li>Hand checks owed: prepare one real case from Auto Test&#39;s Export to Playwright and read the file; Open folder; paste the prompt into Claude Code in the new repo; then see Sync say Up to date, and Script changed after a step is edited.</li>
+      <li>Read the first few files before sharing one: saved passwords, addresses and the usual kinds of token are taken out, but a secret typed into an ordinary-looking field that is no saved password cannot be recognised.</li>
+      <li>On the current repo: Sync only updates, and Areas and accounts opens the window that was in the export.</li>
+      <li>Known limits: a password under six characters repeated in the case&#39;s own text stays; a user name joined by an underscore inside a selector, part of a host name in an address check, or an odd key in a connection string can stay.</li>
+      <li>Known limits: preparing from a development build and the installed app in one folder at the same moment is not guarded; an organisation that answers &quot;not found&quot; to every case costs many requests.</li>
+      <li>Step 3, Accounts for the new repo (names only), is not designed yet.</li>
     </ul>
   </div>
   <div class="item">
@@ -450,6 +454,7 @@
     <li>Hand checks still owed: afterwards Import Test Cases for that PBI shows none of its rows; a question waiting for the feature still blocks Clear with discard; an unreadable queue file shows its own sentence.</li>
     <li>Deferred minors: the count shown can be out of date if more cases are queued between opening the confirm and pressing it (they move to History too); an upload already running when Clear is pressed is not stopped; no test pins the queue path spelled by the upload to the one Clear sends (they share one builder today).</li>
   </ul>
+  <p class="done">Built 31 December 2026 for 2.5.4-beta.4: Export and Sync for the new Playwright repo (a hand-over file per case and a prompt for Claude Code), Sync on the current repo only updates, Areas and accounts in its own window, and Skill Finder icons that follow a plugin&#39;s purpose.</p>
   <p class="done">Released 30 December 2026 as stable 2.5.3: everything from 2.5.3-beta.1 to beta.35, with no code change after beta.35. The hand checks listed above are still owed. Next betas are 2.5.4-beta.N.</p>
   <p class="done">Built 30 December 2026 for 2.5.3-beta.35: data is built for a Must not save case too, before it starts; a watched one is guarded from its sign-in; work items above reviewers in Pull Requests; hover previews for linked work items and pull request labels; icons and type-ahead in the More menus.</p>
   <p class="done">Built 29 December 2026 for 2.5.3-beta.34: Auto Test knows which side (Admin, Self Service) and which Group Menu Items setting an area needs and learns it for older areas, closes PeoplesHR's page loading error and says so on the case, waits for the home page and busy screens, and counts a case stopped while signing in as stopped.</p>

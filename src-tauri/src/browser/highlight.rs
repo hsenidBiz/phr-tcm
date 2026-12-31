@@ -196,7 +196,7 @@ pub fn shown(value: &str) -> String {
 /// a password field (`NOTED_SECRET`), the sign-in recipe's placeholders, or
 /// a field named like a secret (the one rule every capture redaction uses,
 /// `capture_redact::secret_name`) - never decided by looking at the value.
-fn marks_secret(value: &str, field_words: &str) -> bool {
+pub(crate) fn marks_secret(value: &str, field_words: &str) -> bool {
     value.starts_with(NOTED_SECRET)
         || value.to_ascii_lowercase().contains("{{password}}")
         || crate::autorun::capture_redact::secret_name(field_words)

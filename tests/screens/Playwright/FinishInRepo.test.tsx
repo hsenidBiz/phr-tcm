@@ -30,7 +30,6 @@ function result(ids: number[]): ExportResult {
     missing_navigation: [],
     sections: [],
     record_error: null,
-    skipped: [],
   };
 }
 

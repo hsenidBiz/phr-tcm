@@ -192,7 +192,7 @@ fn one_spec_runs_as_one_account() {
         cards[0].problem.as_deref(),
         Some(
             "One spec runs as one account, but these cases run as different ones (#9001 as REPO_HR, #9002 as REPO_EMP): \
-             map the cases to the same account, or export them in separate runs."
+             map the cases to the same account, or update them separately."
         )
     );
     assert_eq!(cards[0].prompt, "");
@@ -202,7 +202,7 @@ fn one_spec_runs_as_one_account() {
     assert_eq!(
         cards[0].problem.as_deref(),
         Some(
-            "These cases run as REPO_EMP. Map these cases to REPO_HR, the account specs/pc-cycle-setup.spec.ts already runs as, then export them again."
+            "These cases run as REPO_EMP. Map these cases to REPO_HR, the account specs/pc-cycle-setup.spec.ts already runs as, then update them again."
         )
     );
     // rating-methods has no spec yet, so any key the repo has will do.
@@ -233,7 +233,7 @@ fn a_case_with_no_user_key_refuses_its_file_only() {
     let r = keyed(&[(9001, "REPO_HR"), (9002, ""), (9003, "REPO_HR")]);
     let cards = cards_at(&c.root, &r, &none(), &none(), &[9001, 9002, 9003]).unwrap();
     assert_eq!(cards[0].problem.as_deref(), Some(no_user_key(9002).as_str()));
-    assert!(no_user_key(9002).starts_with("Case 9002 needs a user key mapped in the export first"));
+    assert!(no_user_key(9002).starts_with("Case 9002 needs a user key mapped first: map its account to a repo user on Sync, under Areas and accounts, then Update it."));
     assert_eq!(cards[0].prompt, "");
     assert_eq!(cards[1].problem, None);
 
@@ -356,9 +356,9 @@ fn refusals_name_the_case_and_the_reason() {
     let e = cards_at(&c.root, &record(&[9001]), &none(), &none(), &[9001, 9002]).unwrap_err();
     assert!(e.starts_with("Case 9002 was not exported by this app"), "{e}");
     let e = cards_at(&c.root, &record(&[9004]), &none(), &none(), &[9004]).unwrap_err();
-    assert_eq!(e, "Case 9004 has no section in a test-case file. Export it again first.");
+    assert_eq!(e, "Case 9004 has no section in a test-case file. Update it on Sync first.");
     let e = cards_at(&c.root, &record(&[9020]), &none(), &none(), &[9020]).unwrap_err();
-    assert_eq!(e, "Case 9020 has no entry in suites/_generated/index.json. Export it again first.");
+    assert_eq!(e, "Case 9020 has no entry in suites/_generated/index.json. Update it on Sync first.");
     let e = cards_at(&c.root, &record(&[9005]), &none(), &none(), &[9005]).unwrap_err();
     assert!(e.contains("excluded in the repo"), "{e}");
     std::fs::remove_file(c.root.join("suites/_generated/pc-two.spec.ts")).unwrap();

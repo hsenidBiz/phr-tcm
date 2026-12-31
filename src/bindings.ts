@@ -1936,6 +1936,18 @@ export const commands = {
 	 */
 	pwCleanupCommand: (runId: string, env: string) => typedError<string, string>(__TAURI_INVOKE("pw_cleanup_command", { runId, env })),
 	/**
+	 *  Where each case stands (`handover::states`): `case_ids` for those cases,
+	 *  none for every case with a script or a hand-over. Reads only.
+	 */
+	pwNewSyncStates: (clone: string, org: string, project: string, caseIds: number[] | null) => typedError<NewSyncRow[], string>(__TAURI_INVOKE("pw_new_sync_states", { clone, org, project, caseIds })),
+	/**
+	 *  Writes the hand-over file of each case into the repo, all or none, after
+	 *  reading the cases from Azure DevOps (read-only).
+	 */
+	pwNewPrepare: (clone: string, org: string, project: string, caseIds: number[], moduleRef: string | null, preconditionsRef: string | null) => typedError<PrepareResult, string>(__TAURI_INVOKE("pw_new_prepare", { clone, org, project, caseIds, moduleRef, preconditionsRef })),
+	/**  Opens the folder of the hand-over files. */
+	pwNewOpenHandover: (clone: string) => typedError<null, string>(__TAURI_INVOKE("pw_new_open_handover", { clone })),
+	/**
 	 *  Called when the Auto Test screen opens: the generated agent files catch up
 	 *  with the repo's rules, then the status. Never an error. The files are read
 	 *  and written off the main thread.
@@ -1951,17 +1963,6 @@ export const commands = {
 	 *  the whole map and nothing is saved.
 	 */
 	pwExportSaveMap: (organization: string, project: string, map: ExportMap) => typedError<null, string>(__TAURI_INVOKE("pw_export_save_map", { organization, project, map })),
-	/**
-	 *  Writes the cases into the clone, and records them for Sync. Reads each
-	 *  case's title, steps, state and paths from Azure DevOps first
-	 *  (read-only). `modules` is each case's Module as the screen has it - the
-	 *  same the preview was given, so the write picks the same areas the
-	 *  preview showed. `replace` is the cases the repo already has that the
-	 *  person ticked to replace on purpose: any other case the repo has refuses
-	 *  the whole write. `pbi_id` is the PBI the cases are shown under: its saved
-	 *  Auto Test order goes into each test-case file's order notes.
-	 */
-	pwExportWrite: (organization: string, project: string, caseIds: number[], modules: ([number, string])[], replace: number[], moduleRef: string | null, preconditionsRef: string | null, pbiId: number | null) => typedError<ExportResult, string>(__TAURI_INVOKE("pw_export_write", { organization, project, caseIds, modules, replace, moduleRef, preconditionsRef, pbiId })),
 	/**  Which environment Export and Sync run in. */
 	pwExportEnv: () => typedError<PwExportEnv, string>(__TAURI_INVOKE("pw_export_env")),
 	/**
@@ -2097,20 +2098,14 @@ export const commands = {
 	 *  and leaves the record as it was. Each case is placed by its Module as
 	 *  Azure DevOps has it now, else as it was at its last export.
 	 * 
+	 *  A case the repo no longer has anywhere refuses the whole Update before
+	 *  anything is read or written (`sync::refuse_gone`).
+	 * 
 	 *  A case this app exported may be replaced; one the repo has that this
 	 *  app did not export (InRepoNotFromApp) only when it is in `replace`, the
 	 *  cases the person ticked. Update out of date sends none.
 	 */
 	pwSyncUpdate: (clone: string, org: string, project: string, cases: number[], replace: number[], moduleRef: string | null, preconditionsRef: string | null) => typedError<ExportResult, string>(__TAURI_INVOKE("pw_sync_update", { clone, org, project, cases, replace, moduleRef, preconditionsRef })),
-	/**
-	 *  Add new: exports every case with a script that the repo has in none of
-	 *  its places (`sync::add_new`), through the same write as Update, and
-	 *  nothing else. Which cases is worked out here, not taken from the
-	 *  webview, and the write refuses any case the repo has. A new case that
-	 *  cannot be exported on its own is left out and listed with why
-	 *  (`export::add_new_with`); the rest go as one all-or-nothing write.
-	 */
-	pwSyncAddNew: (clone: string, org: string, project: string, moduleRef: string | null, preconditionsRef: string | null) => typedError<ExportResult, string>(__TAURI_INVOKE("pw_sync_add_new", { clone, org, project, moduleRef, preconditionsRef })),
 	/**
 	 *  Whether a start at sign-in stays hidden in the tray (on) or opens the
 	 *  window (off). Read at start-up, so the Windows startup entry itself never
@@ -5910,11 +5905,6 @@ export type ExportResult = {
 	sections: ([number, string])[],
 	/**  Set when the files were written but the Sync record could not be. */
 	record_error: string | null,
-	/**
-	 *  Cases asked for but left out, each with why: only Sync's Add new
-	 *  leaves any out (`add_new_with`); every other write is all or nothing.
-	 */
-	skipped: ([number, string])[],
 };
 
 export type ExportSummary = {
@@ -7161,6 +7151,39 @@ export type NewRepoOverview = {
 	health: HealthIssue[],
 };
 
+export type NewSyncRow = {
+	case_id: number,
+	title: string,
+	state: NewSyncState,
+	/**  When it was last prepared, UTC. */
+	prepared_at: string | null,
+	has_script: boolean,
+	/**  A hand-over file can be made for it. */
+	can_prepare: boolean,
+	/**  Why not, or what the file will lack. */
+	problem: string | null,
+	notes: string[],
+	/**  For Claude Code, when the hand-over file there is current. */
+	prompt: string | null,
+	/**  The spec files that have a test of it, from the repo's root. */
+	files: string[],
+};
+
+/**  Where a case stands. */
+export type NewSyncState = 
+/**  A script, and no test. */
+{ kind: "NotInRepo" } | 
+/**  Prepared, and no test yet. */
+{ kind: "HandedOver" } | 
+/**  Every test of it was written from the script as it is now. */
+{ kind: "UpToDate" } | 
+/**  The script changed since; `why` says what. */
+{ kind: "ScriptChanged"; why: string } | 
+/**  The repo has a test that does not say it came from TCM. */
+{ kind: "NotLinked" } | 
+/**  There is no script to compare or to prepare. */
+{ kind: "NoScript" };
+
 /**
  *  Everything the New Work Item screen collects. Empty optional fields
  *  are skipped; `parent_id` nests the item under its PBI/Feature via a
@@ -7902,6 +7925,21 @@ export type Precondition_Serialize = {
 	 *  sentence when the precondition is not met.
 	 */
 	why?: string | null,
+};
+
+export type PrepareResult = {
+	cases: Prepared[],
+	record_error: string | null,
+};
+
+export type Prepared = {
+	case_id: number,
+	title: string,
+	/**  The repo already has a test of it, so the prompt asks for a change. */
+	update: boolean,
+	prompt: string,
+	/**  What to know of this case, as its file says it too. */
+	notes: string[],
 };
 
 export type Preview = {
@@ -10587,7 +10625,7 @@ export type SyncState =
 /**
  *  The repo has it, but this app has no export of it on record: someone
  *  wrote it by hand, or exported it from another machine. Update out of
- *  date and Add new never touch it; Update ticked replaces it only when
+ *  date never touches it; Update ticked replaces it only when
  *  it is ticked.
  */
 { kind: "InRepoNotFromApp" } | 

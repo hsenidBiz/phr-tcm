@@ -1,19 +1,15 @@
-// Export to Playwright: the clone folder, the area and account mappings, the
-// cases that can and cannot go, and what the summary says after a write.
+// Areas and accounts, opened from the old repo's Sync: where each area, case,
+// account and component goes, saved as one map. Nothing is ticked, previewed
+// or written to the clone.
 
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import PlaywrightExportDialog, { SKIP_NOTE } from "../../../src/screens/Playwright/PlaywrightExportDialog";
+import AreasAndAccounts from "../../../src/screens/Playwright/AreasAndAccounts";
 import { unsavedWorkHeld } from "../../../src/lib/unsavedWork";
 
-const pick = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: pick, save: vi.fn() }));
-afterEach(() => {
-  clearMocks();
-  vi.clearAllMocks();
-});
+afterEach(() => clearMocks());
 
 const PREVIEW = {
   environment: "env1",
@@ -95,398 +91,46 @@ function typeFolder(name: string, text: string) {
 /** Empties a folder field with its own clear button. */
 const clearFolder = (name: string) => fireEvent.click(within(folderField(name)).getByRole("button", { name: "Clear" }));
 
-/** The Export button, which says how many cases it sends. */
-const EXPORT = /^Export \(\d+\)$/;
-
 type Call = { cmd: string; args: Record<string, unknown> };
 
-function mount(handlers: Record<string, (args: Record<string, unknown>) => unknown> = {}, preview: unknown = PREVIEW) {
+const IDS = [10, 11, 12, 15];
+const MODULES: Record<number, string> = { 10: "Definition Wizard", 11: "", 12: "Performance", 15: "Performance" };
+
+function mount(
+  handlers: Record<string, (args: Record<string, unknown>) => unknown> = {},
+  preview: unknown = PREVIEW,
+  moduleRef: string | null = "Custom.Module",
+  ids: number[] = IDS,
+) {
   const calls: Call[] = [];
   mockIPC((cmd, args) => {
     calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
     if (handlers[cmd]) return handlers[cmd]((args ?? {}) as Record<string, unknown>);
     if (cmd === "pw_export_preview") return preview;
-    if (cmd === "get_app_settings") return { playwright_clone: "C:/repo" };
+    if (cmd === "test_cases_by_ids") return (args as { ids: number[] }).ids.map((id) => ({ id, module_value: MODULES[id] ?? "" }));
     if (cmd === "pw_repo_structure") return STRUCTURE;
-    if (cmd === "pw_handoff") {
-      const ids = (args as { cases: number[] }).cases;
-      return [{ seg: "sl/admin/pm", stem: "wizard", case_ids: ids, prompt: `finish ${ids.join(" ")}`, problem: null, already: [] }];
-    }
     return null;
   });
   const onClose = vi.fn();
+  const onSaved = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <PlaywrightExportDialog
+      <AreasAndAccounts
         org="acme"
         project="Web"
-        pbiId={7}
-        caseIds={[10, 11, 12, 15]}
-        modules={[[10, "Definition Wizard"], [11, ""], [12, "Performance"], [15, "Performance"]]}
+        clone="C:/repo"
+        caseIds={ids}
+        moduleRef={moduleRef}
+        onSaved={onSaved}
         onClose={onClose}
       />
     </QueryClientProvider>,
   );
-  return { calls, onClose };
+  return { calls, onClose, onSaved };
 }
 
-test("lists_reasons_and_only_ticks_exportable", async () => {
-  mount();
-  const ok = await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(ok).toHaveAttribute("aria-checked", "true");
-  expect(screen.queryByRole("checkbox", { name: /Open the report/ })).not.toBeInTheDocument();
-  expect(screen.getByText("its newest run did not pass")).toBeInTheDocument();
-  expect(screen.getByText("npm run add-user -- kim <password>")).toBeInTheDocument();
-  expect(screen.getByText("C:/repo")).toBeInTheDocument();
-});
-
-test("a case without a script is not listed at all, only counted", async () => {
-  mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.queryByText("#15")).not.toBeInTheDocument();
-  expect(screen.queryByText(/no script - record or write one/)).not.toBeInTheDocument();
-  expect(screen.getByText("1 case without a script is not shown.")).toBeInTheDocument();
-  // The cases are grouped by Module, and the summary counts what goes.
-  const cases = screen.getByRole("region", { name: "Cases" });
-  expect(within(within(cases).getByRole("group", { name: "Definition Wizard" })).getByText("Create a cycle")).toBeInTheDocument();
-  expect(within(within(cases).getByRole("group", { name: "No module" })).getByText("Open the report")).toBeInTheDocument();
-  expect(within(within(cases).getByRole("group", { name: "Performance" })).getByText("Approve the plan")).toBeInTheDocument();
-  const summary = screen.getByLabelText("Summary");
-  expect(within(summary).getByText("to export").previousElementSibling?.textContent).toBe("1");
-  expect(within(summary).getByText("cannot export yet").previousElementSibling?.textContent).toBe("2");
-  expect(screen.getByRole("button", { name: "Export (1)" })).toBeEnabled();
-});
-
-test("choosing_a_clone_saves_it", async () => {
-  pick.mockResolvedValue("D:/work/clone");
-  const { calls } = mount({ set_playwright_clone: () => ({ playwright_clone: "D:/work/clone" }) });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  fireEvent.click(screen.getByRole("button", { name: "Choose" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "set_playwright_clone")?.args).toEqual({ path: "D:/work/clone" }));
-  expect(pick).toHaveBeenCalledWith({ directory: true });
-  expect(await screen.findByText("D:/work/clone")).toBeInTheDocument();
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_preview").length).toBeGreaterThan(1));
-});
-
-test("saving_a_mapping_sends_the_map", async () => {
-  const { calls } = mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  // The clone's own features are offered in the app's own list, never the browser's.
-  expect(await offered("Folder for Definition Wizard")).toEqual([
-    "sl/admin/performance/definition-wizard/competencies",
-    "sl/admin/performance/rating-methods",
-  ]);
-  expect(document.querySelector("datalist")).toBeNull();
-  // Typed text is trimmed, and so are trailing slashes and spaces together; the case is the person's.
-  typeFolder("Folder for Definition Wizard", "  sl/self/pm/wizard/ /  ");
-  fireEvent.click(screen.getByRole("combobox", { name: "User for hr.admin" }));
-  fireEvent.click(await screen.findByRole("option", { name: "REPO_EMP" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
-  expect(calls.find((c) => c.cmd === "pw_export_save_map")?.args).toEqual({
-    organization: "acme",
-    project: "Web",
-    map: {
-      areas: { "Definition Wizard": { path: "sl/self/pm/wizard" } },
-      cases: {},
-      components: {},
-      accounts: { other: { x: "Y" }, env1: { "hr.admin": "REPO_EMP" } },
-    },
-  });
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_preview").length).toBeGreaterThan(1));
-});
-
-test("export_sends_the_ticked_ids_and_shows_the_summary", async () => {
-  const { calls } = mount({
-    pw_export_write: () => ({
-      files: ["suites/sl/admin/pm/wizard/raw/a.spec.ts", "suites/sl/admin/pm/wizard/test-cases/wizard.md"],
-      cases: [[10, "suites/sl/admin/pm/wizard/raw/a.spec.ts"]],
-      user_keys: [[10, "REPO_ADMIN"]],
-      missing_navigation: ["pm/wizard"],
-    }),
-  });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  fireEvent.click(screen.getByRole("button", { name: EXPORT }));
-  expect(await screen.findByText("suites/sl/admin/pm/wizard/test-cases/wizard.md")).toBeInTheDocument();
-  const write = calls.find((c) => c.cmd === "pw_export_write")!;
-  // The PBI the dialog was opened for, so the written notes can repeat its saved order.
-  expect(write.args).toMatchObject({ organization: "acme", project: "Web", caseIds: [10], replace: [], pbiId: 7 });
-  // The same Modules the preview was given, so the write picks the same areas.
-  const modules = [[10, "Definition Wizard"], [11, ""], [12, "Performance"], [15, "Performance"]];
-  expect(write.args.modules).toEqual(modules);
-  expect(calls.find((c) => c.cmd === "pw_export_preview")?.args.modules).toEqual(modules);
-  expect(screen.getByText("#10 → suites/sl/admin/pm/wizard/raw/a.spec.ts - run as REPO_ADMIN")).toBeInTheDocument();
-  expect(screen.getByText("pm/wizard")).toBeInTheDocument();
-  expect(screen.getByText(/test-refactorer/)).toBeInTheDocument();
-  expect(screen.getByText(/lint:tests -- --require-specs/)).toBeInTheDocument();
-  // Finish in the repo: the prompt for the cases just written, in the clone chosen.
-  expect(((await screen.findByLabelText("Prompt for sl/admin/pm/wizard")) as HTMLTextAreaElement).value).toBe("finish 10");
-  expect(calls.find((c) => c.cmd === "pw_handoff")?.args).toMatchObject({ clone: "C:/repo", org: "acme", project: "Web", cases: [10] });
-  expect(screen.getByText(/rewrites its section from Azure DevOps; the repo's Added by engineer, Also and Assertion floor blocks and every other section and file stay as they are/)).toBeInTheDocument();
-});
-
-test("a_refused_export_shows_the_reason_and_writes_nothing_else", async () => {
-  mount({
-    pw_export_write: () => {
-      throw new Error("case 10 cannot be exported: its area is not mapped");
-    },
-  });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  fireEvent.click(screen.getByRole("button", { name: EXPORT }));
-  expect(await screen.findByText("case 10 cannot be exported: its area is not mapped")).toBeInTheDocument();
-  expect(screen.queryByText(/test-refactorer/)).not.toBeInTheDocument();
-});
-
-test("Export is disabled when the clone is not ok or nothing is ticked", async () => {
-  mount({}, { ...PREVIEW, clone_ok: false, clone_problem: "that folder is not the repo" });
-  expect(await screen.findByText("that folder is not the repo")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: EXPORT })).toBeDisabled();
-});
-
-test("unsaved mapping edits disable Export and say to save first", async () => {
-  mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.getByRole("button", { name: EXPORT })).toBeEnabled();
-  fireEvent.click(screen.getByRole("combobox", { name: "User for hr.admin" }));
-  fireEvent.click(await screen.findByRole("option", { name: "REPO_EMP" }));
-  expect(screen.getByText("Save the mappings first")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: EXPORT })).toBeDisabled();
-});
-
-test("a half-filled or blanked saved area row blocks the save", async () => {
-  const saved = { ...PREVIEW, map: { areas: { "Definition Wizard": { path: "sl/admin/pm/wizard" } }, accounts: {} } };
-  const { calls } = mount({}, saved);
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  // Slashes and spaces alone are no path: the typed text is kept, and it blocks the save.
-  typeFolder("Folder for Definition Wizard", " / ");
-  expect(folderField("Folder for Definition Wizard")).toHaveTextContent("/");
-  expect(screen.getByText("needs a folder path")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save mappings" })).toBeDisabled();
-  expect(calls.some((c) => c.cmd === "pw_export_save_map")).toBe(false);
-  // Emptied with the field's own clear button, it is the same.
-  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
-  expect(screen.queryByText("needs a folder path")).not.toBeInTheDocument();
-  clearFolder("Folder for Definition Wizard");
-  expect(screen.getByText("needs a folder path")).toBeInTheDocument();
-});
-
-test("a failed refresh after a write keeps the summary and is shown separately", async () => {
-  let previews = 0;
-  mount({
-    pw_export_preview: () => {
-      if (++previews > 1) throw new Error("preview broke");
-      return PREVIEW;
-    },
-    pw_export_write: () => ({ files: ["a/b.md"], cases: [[10, "a/raw.spec.ts"]], user_keys: [], missing_navigation: [] }),
-  });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  fireEvent.click(screen.getByRole("button", { name: EXPORT }));
-  expect(await screen.findByText("a/b.md")).toBeInTheDocument();
-  expect(await screen.findByText(/could not be refreshed: preview broke/)).toBeInTheDocument();
-});
-
-test("an_unplaced_area_is_filled_with_the_suggestion_and_must_be_saved_first", async () => {
-  const suggested = {
-    ...PREVIEW,
-    areas: ["Definition Wizard", "Goal Setting"],
-    map: { areas: { "Definition Wizard": { path: "sl/admin/pm/wizard" } }, accounts: {} },
-    suggested: { "Goal Setting": { path: "sl/admin/performance/goal-setting" } },
-  };
-  const { calls } = mount({}, suggested);
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  // The saved row keeps what is saved; the unplaced one shows the guess.
-  expect(folderField("Folder for Definition Wizard")).toHaveTextContent("sl/admin/pm/wizard");
-  expect(folderField("Folder for Goal Setting")).toHaveTextContent("sl/admin/performance/goal-setting");
-  // A guess is not a mapping until the person saves it.
-  expect(screen.getByText("Save the mappings first")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: EXPORT })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
-  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { areas: unknown }).areas).toEqual({
-    "Definition Wizard": { path: "sl/admin/pm/wizard" },
-    "Goal Setting": { path: "sl/admin/performance/goal-setting" },
-  });
-});
-
-test("a_saved_user_the_clone_no_longer_has_is_shown_with_a_hint", async () => {
-  mount({}, { ...PREVIEW, map: { areas: {}, accounts: { env1: { "hr.admin": "GONE_KEY" } } } });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.getByText("GONE_KEY is not in this clone's users.json")).toBeInTheDocument();
-  expect(screen.getByRole("combobox", { name: "User for hr.admin" })).toHaveTextContent("GONE_KEY");
-});
-
-const IN_REPO = {
-  ...PREVIEW,
-  cases: [
-    { ...PREVIEW.cases[0], in_repo: false, repo_note: null, repo_folders: [], from_app: false },
-    {
-      case_id: 13,
-      title: "Close the cycle",
-      exportable: true,
-      reason: null,
-      seg: "sl/admin/pm/wizard",
-      user_key: "REPO_ADMIN",
-      add_user_command: null,
-      in_repo: true,
-      repo_note: "in wizard.md and specs/wizard.spec.ts",
-      repo_folders: [],
-      from_app: false,
-      has_script: true,
-      warnings: [],
-      area: null,
-      needs_folder: false,
-      section_clicks: [],
-    },
-    {
-      case_id: 14,
-      title: "Reopen the cycle",
-      exportable: true,
-      reason: null,
-      seg: "sl/admin/pm/wizard",
-      user_key: "REPO_ADMIN",
-      add_user_command: null,
-      in_repo: true,
-      repo_note: "in wizard.md and index.json",
-      repo_folders: [],
-      from_app: true,
-      has_script: true,
-      warnings: [],
-      area: null,
-      needs_folder: false,
-      section_clicks: [],
-    },
-  ],
-};
-
-test("new cases are ticked and cases the repo has are not, each saying where", async () => {
-  mount({}, IN_REPO);
-  expect(await screen.findByRole("checkbox", { name: /Create a cycle/ })).toHaveAttribute("aria-checked", "true");
-  expect(screen.getByRole("checkbox", { name: /Close the cycle/ })).toHaveAttribute("aria-checked", "false");
-  expect(screen.getByRole("checkbox", { name: /Reopen the cycle/ })).toHaveAttribute("aria-checked", "false");
-  expect(screen.getByText(SKIP_NOTE)).toBeInTheDocument();
-  expect(SKIP_NOTE).toBe("Cases already in the repo are skipped. Tick one to replace it.");
-  expect(screen.getByText("New")).toBeInTheDocument();
-  expect(screen.getAllByText("In the repo")).toHaveLength(2);
-  expect(screen.getByText("in wizard.md and specs/wizard.spec.ts")).toBeInTheDocument();
-  expect(screen.getByText("in wizard.md and index.json (exported by this app)")).toBeInTheDocument();
-  expect(document.body.textContent).not.toMatch(/[–—]/);
-});
-
-test("ticking a case the repo has sends it as a replace", async () => {
-  const { calls } = mount(
-    { pw_export_write: () => ({ files: ["a/b.md"], cases: [], user_keys: [], missing_navigation: [] }) },
-    IN_REPO,
-  );
-  // Left as it is, only the new case goes and nothing is replaced.
-  fireEvent.click(await screen.findByRole("button", { name: EXPORT }));
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_write")).toHaveLength(1));
-  expect(calls.filter((c) => c.cmd === "pw_export_write")[0].args).toMatchObject({ caseIds: [10], replace: [] });
-
-  fireEvent.click(screen.getByRole("checkbox", { name: /Close the cycle/ }));
-  expect(screen.getByRole("checkbox", { name: /Close the cycle/ })).toHaveAttribute("aria-checked", "true");
-  fireEvent.click(screen.getByRole("button", { name: EXPORT }));
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_write")).toHaveLength(2));
-  expect(calls.filter((c) => c.cmd === "pw_export_write")[1].args).toMatchObject({ caseIds: [10, 13], replace: [13] });
-});
-
-test("a case the repo excludes is unticked, cannot be ticked and is never sent", async () => {
-  const excluded = {
-    ...IN_REPO,
-    cases: [
-      IN_REPO.cases[0],
-      {
-        case_id: 16,
-        title: "Copy from Previous",
-        exportable: false,
-        reason: null,
-        seg: "sl/admin/pm/wizard",
-        user_key: "REPO_ADMIN",
-        add_user_command: null,
-        in_repo: true,
-        repo_note: "Excluded in the repo (in pc-cycle-setup.md)",
-        repo_folders: [],
-        from_app: false,
-        excluded: true,
-        has_script: true,
-        warnings: [],
-        area: null,
-        needs_folder: false,
-        section_clicks: [],
-      },
-    ],
-  };
-  const { calls } = mount(
-    { pw_export_write: () => ({ files: ["a/b.md"], cases: [], user_keys: [], missing_navigation: [] }) },
-    excluded,
-  );
-  const box = await screen.findByRole("checkbox", { name: /Copy from Previous/ });
-  expect(box).toHaveAttribute("aria-checked", "false");
-  expect(box.hasAttribute("disabled") || box.getAttribute("aria-disabled") === "true" || box.hasAttribute("data-disabled")).toBe(true);
-  expect(screen.getByText("Excluded in the repo (in pc-cycle-setup.md)")).toBeInTheDocument();
-  fireEvent.click(box);
-  fireEvent.click(screen.getByRole("button", { name: EXPORT }));
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_write")).toHaveLength(1));
-  expect(calls.find((c) => c.cmd === "pw_export_write")!.args).toMatchObject({ caseIds: [10], replace: [] });
-});
-
-test("a refused path shows its sentence and nothing is lost", async () => {
-  const sentence = `Area "Definition Wizard": The path "sl/_x" cannot be used: "_x" starts with _ or . (or is node_modules), so the repo's tree never reads it.`;
-  mount({
-    pw_export_save_map: () => {
-      throw sentence;
-    },
-  });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  typeFolder("Folder for Definition Wizard", "sl/_x");
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  expect(await screen.findByText(/the repo's tree never reads it/)).toBeInTheDocument();
-  expect(folderField("Folder for Definition Wizard")).toHaveTextContent("sl/_x");
-});
-
-test("an area placed outside the clone's features says a new folder will be created", async () => {
-  mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  await offered("Folder for Definition Wizard");
-  typeFolder("Folder for Definition Wizard", "sl/self/pm/wizard");
-  expect(screen.getByText("A new folder will be created.")).toBeInTheDocument();
-  // An existing feature's path, even with a trailing slash, needs no note.
-  typeFolder("Folder for Definition Wizard", "sl/admin/performance/rating-methods/");
-  expect(screen.queryByText("A new folder will be created.")).not.toBeInTheDocument();
-});
-
-test("one case can be given its own folder, saved with the mappings, and handed back to its area", async () => {
-  const saved = { cases: { 10: { path: "sl/admin/performance/definition-wizard/DW-competencies" } } };
-  const { calls } = mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  // Where it goes now: its area's folder, from the preview.
-  expect(screen.getByText("sl/admin/pm/wizard")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Give #10 its own folder" }));
-  expect(folderField("Folder for #10")).toHaveTextContent("sl/admin/pm/wizard");
-  // Not saved yet: Export waits for the mappings.
-  typeFolder("Folder for #10", saved.cases[10].path);
-  expect(screen.getByRole("button", { name: EXPORT })).toBeDisabled();
-  expect(screen.getByText("A new folder will be created.")).toBeInTheDocument();
-  // A blanked own folder blocks the save until it has a path.
-  clearFolder("Folder for #10");
-  expect(screen.getByText("needs a folder path")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save mappings" })).toBeDisabled();
-  // Handed back: the input goes and the case follows its area again.
-  fireEvent.click(screen.getByRole("button", { name: "Use the area's folder for #10" }));
-  expect(screen.queryByRole("combobox", { name: "Folder for #10" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: EXPORT })).toBeEnabled();
-  // Given again and saved: the trailing slash is trimmed.
-  fireEvent.click(screen.getByRole("button", { name: "Give #10 its own folder" }));
-  typeFolder("Folder for #10", `${saved.cases[10].path}/`);
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_save_map")).toHaveLength(1));
-  expect(calls.find((c) => c.cmd === "pw_export_save_map")!.args.map).toMatchObject(saved);
-});
-
-test("a saved own folder is shown for editing when the dialog opens", async () => {
-  mount({}, { ...PREVIEW, map: { ...PREVIEW.map, cases: { 10: { path: "sl/x/Own Folder" } } } });
-  expect(await screen.findByRole("combobox", { name: "Folder for #10" })).toHaveTextContent("sl/x/Own Folder");
-  expect(screen.queryByText("Save the mappings to export.")).not.toBeInTheDocument();
-});
+/** The window's rows are read once a case is on screen. */
+const loaded = () => screen.findByText("Create a cycle");
 
 // Folders suggested from case titles: the clone has a folder per feature of
 // the wizard, and the area's folder is one of them.
@@ -524,71 +168,6 @@ const SUGGEST_PREVIEW = {
 };
 const SUGGEST_HANDLERS = { pw_repo_structure: () => SUGGEST_STRUCTURE };
 
-test("a case whose title names one of the clone's folders is offered it, and taking it is a draft", async () => {
-  mount(SUGGEST_HANDLERS, SUGGEST_PREVIEW);
-  const use = await screen.findByRole("button", { name: "Use the suggested folder for #20" });
-  const line = use.parentElement as HTMLElement;
-  expect(within(line).getByText("Suggested: DW-rating-methods")).toHaveAttribute("title", "sl/admin/performance/DW-rating-methods");
-  expect(screen.getByRole("button", { name: "Use the suggested folder for #21" })).toBeInTheDocument();
-  // The area's own folder is no suggestion, and a case with no folder yet has nothing to sit beside.
-  expect(screen.queryByRole("button", { name: "Use the suggested folder for #22" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Use the suggested folder for #23" })).not.toBeInTheDocument();
-  expect(screen.getAllByText(/^Suggested:/)).toHaveLength(2);
-  expect(screen.getByRole("button", { name: EXPORT })).toBeEnabled();
-
-  fireEvent.click(use);
-  // It is the case's own folder now, but only a draft: the mappings still have to be saved.
-  expect(folderField("Folder for #20")).toHaveTextContent("sl/admin/performance/DW-rating-methods");
-  expect(screen.queryByRole("button", { name: "Use the suggested folder for #20" })).not.toBeInTheDocument();
-  expect(screen.getByText("Save the mappings first")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: EXPORT })).toBeDisabled();
-  // One suggestion is left: no all-at-once button for a single one.
-  expect(screen.queryByRole("button", { name: /suggested folders$/ })).not.toBeInTheDocument();
-});
-
-test("all the suggestions can be taken at once, then saved with the mappings", async () => {
-  const { calls } = mount(SUGGEST_HANDLERS, SUGGEST_PREVIEW);
-  fireEvent.click(await screen.findByRole("button", { name: "Use 2 suggested folders" }));
-  expect(folderField("Folder for #20")).toHaveTextContent("sl/admin/performance/DW-rating-methods");
-  expect(folderField("Folder for #21")).toHaveTextContent("sl/admin/performance/DW-proficiency-levels");
-  expect(screen.queryByText(/^Suggested:/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /suggested folders?$/ })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
-  expect(calls.find((c) => c.cmd === "pw_export_save_map")!.args.map).toMatchObject({
-    cases: {
-      20: { path: "sl/admin/performance/DW-rating-methods" },
-      21: { path: "sl/admin/performance/DW-proficiency-levels" },
-    },
-  });
-});
-
-test("a case with its own folder, or one handed back to its area, is offered only what fits", async () => {
-  const saved = { ...SUGGEST_PREVIEW, map: { ...SUGGEST_PREVIEW.map, cases: { 20: { path: "sl/admin/performance/DW-preview" } } } };
-  mount(SUGGEST_HANDLERS, saved);
-  expect(await screen.findByRole("button", { name: "Use the suggested folder for #21" })).toBeInTheDocument();
-  // #20 has a folder of its own: nothing is suggested over it.
-  expect(screen.queryByRole("button", { name: "Use the suggested folder for #20" })).not.toBeInTheDocument();
-  // Handed back to its area, it is offered the suggestion again.
-  fireEvent.click(screen.getByRole("button", { name: "Use the area's folder for #20" }));
-  expect(await screen.findByRole("button", { name: "Use the suggested folder for #20" })).toBeInTheDocument();
-});
-
-test("suggestions follow the area's folder as it is being edited, not only as it was saved", async () => {
-  mount(SUGGEST_HANDLERS, SUGGEST_PREVIEW);
-  expect(await screen.findByRole("button", { name: "Use the suggested folder for #20" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Use the suggested folder for #22" })).not.toBeInTheDocument();
-  // The area is moved (unsaved) to the folder #20 was being offered, and away from #22's.
-  typeFolder("Folder for Wizard", "sl/admin/performance/DW-rating-methods");
-  expect(folderField("Folder for Wizard")).toHaveTextContent("sl/admin/performance/DW-rating-methods");
-  expect(screen.queryByRole("button", { name: "Use the suggested folder for #20" })).not.toBeInTheDocument();
-  const use = screen.getByRole("button", { name: "Use the suggested folder for #22" });
-  expect(within(use.parentElement as HTMLElement).getByText("Suggested: DW-wizard-landing")).toBeInTheDocument();
-  // A blanked area folder has nothing to sit beside.
-  clearFolder("Folder for Wizard");
-  expect(screen.queryByText(/^Suggested:/)).not.toBeInTheDocument();
-});
-
 /** A preview whose cases use two of TCM's components, in a clone with two common components. */
 const WITH_COMPONENTS = {
   ...PREVIEW,
@@ -599,114 +178,6 @@ const WITH_COMPONENTS = {
 
 /** The component fields' picks, as they read now. */
 const componentField = (name: string) => screen.getByRole("combobox", { name: `Common component for ${name}` });
-
-test("a_component_the_cases_use_can_be_mapped_to_a_common_component_and_saved", async () => {
-  const { calls } = mount({}, WITH_COMPONENTS);
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.getByRole("heading", { name: "Components" })).toBeInTheDocument();
-  expect(componentField("Employee search")).toHaveTextContent("Not mapped");
-  expect(componentField("Pick a date")).toHaveTextContent("date-picker");
-  // The app's own list: Not mapped first, then the clone's common components.
-  fireEvent.click(componentField("Employee search"));
-  expect(within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent)).toEqual([
-    "Not mapped",
-    "date-picker",
-    "employee-search",
-  ]);
-  expect(document.querySelector("datalist")).toBeNull();
-  fireEvent.click(screen.getByRole("option", { name: "employee-search" }));
-  // A pick is a draft until it is saved.
-  expect(screen.getByText("Save the mappings first")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: EXPORT })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
-  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { components: unknown }).components).toEqual({
-    "Employee search": "employee-search",
-    "Pick a date": "date-picker",
-  });
-});
-
-test("choosing_not_mapped_takes_a_saved_component_mapping_back", async () => {
-  const { calls } = mount({}, WITH_COMPONENTS);
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  fireEvent.click(componentField("Pick a date"));
-  fireEvent.click(screen.getByRole("option", { name: "Not mapped" }));
-  expect(componentField("Pick a date")).toHaveTextContent("Not mapped");
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
-  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { components: unknown }).components).toEqual({});
-});
-
-test("a_mapping_for_a_component_these_cases_do_not_use_is_kept_when_saving", async () => {
-  const kept = { ...WITH_COMPONENTS, map: { areas: {}, accounts: {}, components: { "Other component": "date-picker" } } };
-  const { calls } = mount({}, kept);
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.queryByRole("combobox", { name: "Common component for Other component" })).not.toBeInTheDocument();
-  fireEvent.click(componentField("Employee search"));
-  fireEvent.click(screen.getByRole("option", { name: "employee-search" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
-  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { components: unknown }).components).toEqual({
-    "Other component": "date-picker",
-    "Employee search": "employee-search",
-  });
-});
-
-test("a_saved_common_component_the_clone_no_longer_has_is_shown_with_a_hint", async () => {
-  mount({}, { ...WITH_COMPONENTS, common_components: ["employee-search"] });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.getByText("date-picker is not under suites/common-components in this clone")).toBeInTheDocument();
-  expect(componentField("Pick a date")).toHaveTextContent("date-picker");
-});
-
-test("a_clone_without_common_components_says_so", async () => {
-  mount({}, { ...WITH_COMPONENTS, common_components: [], map: { areas: {}, accounts: {}, components: {} } });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.getByText("This clone has no common components yet.")).toBeInTheDocument();
-  expect(screen.queryByRole("combobox", { name: /Common component for/ })).not.toBeInTheDocument();
-});
-
-test("cases_that_use_no_component_show_no_components_section", async () => {
-  mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(screen.queryByRole("heading", { name: "Components" })).not.toBeInTheDocument();
-});
-
-test("a_saved_blank_component_entry_does_not_make_the_mappings_look_unsaved", async () => {
-  mount({}, { ...WITH_COMPONENTS, map: { areas: {}, accounts: {}, components: { "Pick a date": "date-picker", "Employee search": "" } } });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  expect(componentField("Employee search")).toHaveTextContent("Not mapped");
-  expect(screen.queryByText("Save the mappings first")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: EXPORT })).toBeEnabled();
-});
-
-test("a case's warnings show under its row, for exportable and refused cases, and never stop Export", async () => {
-  const warned = {
-    ...PREVIEW,
-    cases: [
-      { ...PREVIEW.cases[0], warnings: ["step 2 appears to publish - irreversible", "not yet passed in TCM"] },
-      { ...PREVIEW.cases[1], warnings: ["1 TCM quirk travels with this case"] },
-      PREVIEW.cases[2],
-    ],
-  };
-  const { calls } = mount({ pw_export_write: () => ({ files: [], cases: [], user_keys: [], missing_navigation: [], sections: [], record_error: null, skipped: [] }) }, warned);
-  const ok = await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  const row = ok.closest("label") as HTMLElement;
-  for (const w of ["step 2 appears to publish - irreversible", "not yet passed in TCM"]) {
-    const line = within(row).getByText(w);
-    expect(line).toHaveClass("text-warning");
-    // The warning icon is decoration: the sentence is what is read out.
-    expect(line.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  }
-  // A case that cannot go still shows what it carries; one with none shows nothing.
-  expect(screen.getByText("1 TCM quirk travels with this case")).toHaveClass("text-warning");
-  expect(screen.queryAllByText(/appears to|TCM quirk|not yet passed/)).toHaveLength(3);
-  // Export is untouched by them.
-  const exportBtn = screen.getByRole("button", { name: "Export (1)" });
-  expect(exportBtn).toBeEnabled();
-  fireEvent.click(exportBtn);
-  await waitFor(() => expect(calls.some((c) => c.cmd === "pw_export_write")).toBe(true));
-});
 
 // ---- Areas placed as a group of folders ----
 const GROUP_STRUCTURE = {
@@ -721,47 +192,6 @@ const GROUP_STRUCTURE = {
 function mountGroups(preview: unknown = PREVIEW, handlers: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
   return mount({ pw_repo_structure: () => GROUP_STRUCTURE, ...handlers }, preview);
 }
-
-test("an area can be made a group of folders by ticking folders under a parent", async () => {
-  const { calls } = mountGroups();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm/wizard"));
-  fireEvent.click(screen.getByRole("combobox", { name: "Placement for Definition Wizard" }));
-  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Group of folders" }));
-  // Seeded: the folder's parent, with the area's own folder ticked.
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Parent folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm"));
-  expect(screen.getByRole("checkbox", { name: "wizard in Definition Wizard" })).toHaveAttribute("aria-checked", "true");
-  fireEvent.click(screen.getByRole("checkbox", { name: "cycles in Definition Wizard" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_save_map")).toHaveLength(1));
-  const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { areas: Record<string, unknown> };
-  expect(map.areas["Definition Wizard"]).toEqual({ parent: "sl/admin/pm", members: ["cycles", "wizard"] });
-});
-
-test("a group with no folders ticked blocks the save", async () => {
-  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["wizard"] } } } });
-  const box = await screen.findByRole("checkbox", { name: "wizard in Definition Wizard" });
-  fireEvent.click(box);
-  expect(screen.getByText("needs a parent folder and at least one ticked folder")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save mappings" })).toBeDisabled();
-});
-
-test("a saved group loads into the editor", async () => {
-  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["goals", "wizard"] } } } });
-  expect(await screen.findByRole("combobox", { name: "Placement for Definition Wizard" })).toHaveTextContent("Group of folders");
-  expect(screen.getByRole("combobox", { name: "Parent folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm");
-  expect(await screen.findByRole("checkbox", { name: "goals in Definition Wizard" })).toHaveAttribute("aria-checked", "true");
-  expect(screen.getByRole("checkbox", { name: "cycles in Definition Wizard" })).toHaveAttribute("aria-checked", "false");
-  // Loaded as saved: nothing to save yet.
-  expect(screen.queryByText("Save the mappings first")).not.toBeInTheDocument();
-});
-
-test("a saved group's member order is not an unsaved change", async () => {
-  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["wizard", "goals"] } } } });
-  await screen.findByRole("checkbox", { name: "goals in Definition Wizard" });
-  expect(screen.queryByText("Save the mappings first")).not.toBeInTheDocument();
-});
 
 // ---- Cases of an area that is a group of folders ----
 const WIZARD_PARENT = "sl/admin/performance";
@@ -802,12 +232,331 @@ const GROUP_CASE_HANDLERS = { pw_repo_structure: () => GROUP_CASE_STRUCTURE };
 /** The row a case's number opens, found from its folder select. */
 const caseRowOf = (id: number) => folderField(`Folder for #${id}`).closest('[class~="space-y-1.5"]') as HTMLElement;
 
+const exportableRowOf = (id: number) => folderField(`Folder for #${id}`).closest('[class~="space-y-1"]') as HTMLElement;
+
+test("saving_a_mapping_sends_the_map", async () => {
+  const { calls } = mount();
+  await loaded();
+  // The clone's own features are offered in the app's own list, never the browser's.
+  expect(await offered("Folder for Definition Wizard")).toEqual([
+    "sl/admin/performance/definition-wizard/competencies",
+    "sl/admin/performance/rating-methods",
+  ]);
+  expect(document.querySelector("datalist")).toBeNull();
+  // Typed text is trimmed, and so are trailing slashes and spaces together; the case is the person's.
+  typeFolder("Folder for Definition Wizard", "  sl/self/pm/wizard/ /  ");
+  fireEvent.click(screen.getByRole("combobox", { name: "User for hr.admin" }));
+  fireEvent.click(await screen.findByRole("option", { name: "REPO_EMP" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect(calls.find((c) => c.cmd === "pw_export_save_map")?.args).toEqual({
+    organization: "acme",
+    project: "Web",
+    map: {
+      areas: { "Definition Wizard": { path: "sl/self/pm/wizard" } },
+      cases: {},
+      components: {},
+      accounts: { other: { x: "Y" }, env1: { "hr.admin": "REPO_EMP" } },
+    },
+  });
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_preview").length).toBeGreaterThan(1));
+});
+
+test("a half-filled or blanked saved area row blocks the save", async () => {
+  const saved = { ...PREVIEW, map: { areas: { "Definition Wizard": { path: "sl/admin/pm/wizard" } }, accounts: {} } };
+  const { calls } = mount({}, saved);
+  await loaded();
+  // Slashes and spaces alone are no path: the typed text is kept, and it blocks the save.
+  typeFolder("Folder for Definition Wizard", " / ");
+  expect(folderField("Folder for Definition Wizard")).toHaveTextContent("/");
+  expect(screen.getByText("needs a folder path")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(calls.some((c) => c.cmd === "pw_export_save_map")).toBe(false);
+  // Emptied with the field's own clear button, it is the same.
+  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
+  expect(screen.queryByText("needs a folder path")).not.toBeInTheDocument();
+  clearFolder("Folder for Definition Wizard");
+  expect(screen.getByText("needs a folder path")).toBeInTheDocument();
+});
+
+test("an_unplaced_area_is_filled_with_the_suggestion_and_must_be_saved_first", async () => {
+  const suggested = {
+    ...PREVIEW,
+    areas: ["Definition Wizard", "Goal Setting"],
+    map: { areas: { "Definition Wizard": { path: "sl/admin/pm/wizard" } }, accounts: {} },
+    suggested: { "Goal Setting": { path: "sl/admin/performance/goal-setting" } },
+  };
+  const { calls } = mount({}, suggested);
+  await loaded();
+  // The saved row keeps what is saved; the unplaced one shows the guess.
+  expect(folderField("Folder for Definition Wizard")).toHaveTextContent("sl/admin/pm/wizard");
+  expect(folderField("Folder for Goal Setting")).toHaveTextContent("sl/admin/performance/goal-setting");
+  // A guess is not a mapping until the person saves it.
+  expect(screen.getByText("Not saved yet")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { areas: unknown }).areas).toEqual({
+    "Definition Wizard": { path: "sl/admin/pm/wizard" },
+    "Goal Setting": { path: "sl/admin/performance/goal-setting" },
+  });
+});
+
+test("a_saved_user_the_clone_no_longer_has_is_shown_with_a_hint", async () => {
+  mount({}, { ...PREVIEW, map: { areas: {}, accounts: { env1: { "hr.admin": "GONE_KEY" } } } });
+  await loaded();
+  expect(screen.getByText("GONE_KEY is not in this clone's users.json")).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "User for hr.admin" })).toHaveTextContent("GONE_KEY");
+});
+
+test("a refused path shows its sentence and nothing is lost", async () => {
+  const sentence = `Area "Definition Wizard": The path "sl/_x" cannot be used: "_x" starts with _ or . (or is node_modules), so the repo's tree never reads it.`;
+  mount({
+    pw_export_save_map: () => {
+      throw sentence;
+    },
+  });
+  await loaded();
+  typeFolder("Folder for Definition Wizard", "sl/_x");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(/the repo's tree never reads it/)).toBeInTheDocument();
+  expect(folderField("Folder for Definition Wizard")).toHaveTextContent("sl/_x");
+});
+
+test("an area placed outside the clone's features says a new folder will be created", async () => {
+  mount();
+  await loaded();
+  await offered("Folder for Definition Wizard");
+  typeFolder("Folder for Definition Wizard", "sl/self/pm/wizard");
+  expect(screen.getByText("A new folder will be created.")).toBeInTheDocument();
+  // An existing feature's path, even with a trailing slash, needs no note.
+  typeFolder("Folder for Definition Wizard", "sl/admin/performance/rating-methods/");
+  expect(screen.queryByText("A new folder will be created.")).not.toBeInTheDocument();
+});
+
+test("one case can be given its own folder, saved with the mappings, and handed back to its area", async () => {
+  const saved = { cases: { 10: { path: "sl/admin/performance/definition-wizard/DW-competencies" } } };
+  const { calls } = mount();
+  await loaded();
+  // Where it goes now: its area's folder, from the preview.
+  expect(screen.getByText("sl/admin/pm/wizard")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Give #10 its own folder" }));
+  expect(folderField("Folder for #10")).toHaveTextContent("sl/admin/pm/wizard");
+  // Not saved yet, and said so.
+  typeFolder("Folder for #10", saved.cases[10].path);
+  expect(screen.getByText("Not saved yet")).toBeInTheDocument();
+  expect(screen.getByText("A new folder will be created.")).toBeInTheDocument();
+  // A blanked own folder blocks the save until it has a path.
+  clearFolder("Folder for #10");
+  expect(screen.getByText("needs a folder path")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  // Handed back: the input goes and the case follows its area again.
+  fireEvent.click(screen.getByRole("button", { name: "Use the area's folder for #10" }));
+  expect(screen.queryByRole("combobox", { name: "Folder for #10" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+  // Given again and saved: the trailing slash is trimmed.
+  fireEvent.click(screen.getByRole("button", { name: "Give #10 its own folder" }));
+  typeFolder("Folder for #10", `${saved.cases[10].path}/`);
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_save_map")).toHaveLength(1));
+  expect(calls.find((c) => c.cmd === "pw_export_save_map")!.args.map).toMatchObject(saved);
+});
+
+test("a saved own folder is shown for editing when the dialog opens", async () => {
+  mount({}, { ...PREVIEW, map: { ...PREVIEW.map, cases: { 10: { path: "sl/x/Own Folder" } } } });
+  expect(await screen.findByRole("combobox", { name: "Folder for #10" })).toHaveTextContent("sl/x/Own Folder");
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+});
+
+test("a case whose title names one of the clone's folders is offered it, and taking it is a draft", async () => {
+  mount(SUGGEST_HANDLERS, SUGGEST_PREVIEW);
+  const use = await screen.findByRole("button", { name: "Use the suggested folder for #20" });
+  const line = use.parentElement as HTMLElement;
+  expect(within(line).getByText("Suggested: DW-rating-methods")).toHaveAttribute("title", "sl/admin/performance/DW-rating-methods");
+  expect(screen.getByRole("button", { name: "Use the suggested folder for #21" })).toBeInTheDocument();
+  // The area's own folder is no suggestion, and a case with no folder yet has nothing to sit beside.
+  expect(screen.queryByRole("button", { name: "Use the suggested folder for #22" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use the suggested folder for #23" })).not.toBeInTheDocument();
+  expect(screen.getAllByText(/^Suggested:/)).toHaveLength(2);
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+
+  fireEvent.click(use);
+  // It is the case's own folder now, but only a draft: the mappings still have to be saved.
+  expect(folderField("Folder for #20")).toHaveTextContent("sl/admin/performance/DW-rating-methods");
+  expect(screen.queryByRole("button", { name: "Use the suggested folder for #20" })).not.toBeInTheDocument();
+  expect(screen.getByText("Not saved yet")).toBeInTheDocument();
+  // One suggestion is left: no all-at-once button for a single one.
+  expect(screen.queryByRole("button", { name: /suggested folders$/ })).not.toBeInTheDocument();
+});
+
+test("all the suggestions can be taken at once, then saved with the mappings", async () => {
+  const { calls } = mount(SUGGEST_HANDLERS, SUGGEST_PREVIEW);
+  fireEvent.click(await screen.findByRole("button", { name: "Use 2 suggested folders" }));
+  expect(folderField("Folder for #20")).toHaveTextContent("sl/admin/performance/DW-rating-methods");
+  expect(folderField("Folder for #21")).toHaveTextContent("sl/admin/performance/DW-proficiency-levels");
+  expect(screen.queryByText(/^Suggested:/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /suggested folders?$/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect(calls.find((c) => c.cmd === "pw_export_save_map")!.args.map).toMatchObject({
+    cases: {
+      20: { path: "sl/admin/performance/DW-rating-methods" },
+      21: { path: "sl/admin/performance/DW-proficiency-levels" },
+    },
+  });
+});
+
+test("a case with its own folder, or one handed back to its area, is offered only what fits", async () => {
+  const saved = { ...SUGGEST_PREVIEW, map: { ...SUGGEST_PREVIEW.map, cases: { 20: { path: "sl/admin/performance/DW-preview" } } } };
+  mount(SUGGEST_HANDLERS, saved);
+  expect(await screen.findByRole("button", { name: "Use the suggested folder for #21" })).toBeInTheDocument();
+  // #20 has a folder of its own: nothing is suggested over it.
+  expect(screen.queryByRole("button", { name: "Use the suggested folder for #20" })).not.toBeInTheDocument();
+  // Handed back to its area, it is offered the suggestion again.
+  fireEvent.click(screen.getByRole("button", { name: "Use the area's folder for #20" }));
+  expect(await screen.findByRole("button", { name: "Use the suggested folder for #20" })).toBeInTheDocument();
+});
+
+test("suggestions follow the area's folder as it is being edited, not only as it was saved", async () => {
+  mount(SUGGEST_HANDLERS, SUGGEST_PREVIEW);
+  expect(await screen.findByRole("button", { name: "Use the suggested folder for #20" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Use the suggested folder for #22" })).not.toBeInTheDocument();
+  // The area is moved (unsaved) to the folder #20 was being offered, and away from #22's.
+  typeFolder("Folder for Wizard", "sl/admin/performance/DW-rating-methods");
+  expect(folderField("Folder for Wizard")).toHaveTextContent("sl/admin/performance/DW-rating-methods");
+  expect(screen.queryByRole("button", { name: "Use the suggested folder for #20" })).not.toBeInTheDocument();
+  const use = screen.getByRole("button", { name: "Use the suggested folder for #22" });
+  expect(within(use.parentElement as HTMLElement).getByText("Suggested: DW-wizard-landing")).toBeInTheDocument();
+  // A blanked area folder has nothing to sit beside.
+  clearFolder("Folder for Wizard");
+  expect(screen.queryByText(/^Suggested:/)).not.toBeInTheDocument();
+});
+
+test("a_component_the_cases_use_can_be_mapped_to_a_common_component_and_saved", async () => {
+  const { calls } = mount({}, WITH_COMPONENTS);
+  await loaded();
+  expect(screen.getByRole("heading", { name: "Components" })).toBeInTheDocument();
+  expect(componentField("Employee search")).toHaveTextContent("Not mapped");
+  expect(componentField("Pick a date")).toHaveTextContent("date-picker");
+  // The app's own list: Not mapped first, then the clone's common components.
+  fireEvent.click(componentField("Employee search"));
+  expect(within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent)).toEqual([
+    "Not mapped",
+    "date-picker",
+    "employee-search",
+  ]);
+  expect(document.querySelector("datalist")).toBeNull();
+  fireEvent.click(screen.getByRole("option", { name: "employee-search" }));
+  // A pick is a draft until it is saved.
+  expect(screen.getByText("Not saved yet")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { components: unknown }).components).toEqual({
+    "Employee search": "employee-search",
+    "Pick a date": "date-picker",
+  });
+});
+
+test("choosing_not_mapped_takes_a_saved_component_mapping_back", async () => {
+  const { calls } = mount({}, WITH_COMPONENTS);
+  await loaded();
+  fireEvent.click(componentField("Pick a date"));
+  fireEvent.click(screen.getByRole("option", { name: "Not mapped" }));
+  expect(componentField("Pick a date")).toHaveTextContent("Not mapped");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { components: unknown }).components).toEqual({});
+});
+
+test("a_mapping_for_a_component_these_cases_do_not_use_is_kept_when_saving", async () => {
+  const kept = { ...WITH_COMPONENTS, map: { areas: {}, accounts: {}, components: { "Other component": "date-picker" } } };
+  const { calls } = mount({}, kept);
+  await loaded();
+  expect(screen.queryByRole("combobox", { name: "Common component for Other component" })).not.toBeInTheDocument();
+  fireEvent.click(componentField("Employee search"));
+  fireEvent.click(screen.getByRole("option", { name: "employee-search" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect((calls.find((c) => c.cmd === "pw_export_save_map")?.args.map as { components: unknown }).components).toEqual({
+    "Other component": "date-picker",
+    "Employee search": "employee-search",
+  });
+});
+
+test("a_saved_common_component_the_clone_no_longer_has_is_shown_with_a_hint", async () => {
+  mount({}, { ...WITH_COMPONENTS, common_components: ["employee-search"] });
+  await loaded();
+  expect(screen.getByText("date-picker is not under suites/common-components in this clone")).toBeInTheDocument();
+  expect(componentField("Pick a date")).toHaveTextContent("date-picker");
+});
+
+test("a_clone_without_common_components_says_so", async () => {
+  mount({}, { ...WITH_COMPONENTS, common_components: [], map: { areas: {}, accounts: {}, components: {} } });
+  await loaded();
+  expect(screen.getByText("This clone has no common components yet.")).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: /Common component for/ })).not.toBeInTheDocument();
+});
+
+test("cases_that_use_no_component_show_no_components_section", async () => {
+  mount();
+  await loaded();
+  expect(screen.queryByRole("heading", { name: "Components" })).not.toBeInTheDocument();
+});
+
+test("a_saved_blank_component_entry_does_not_make_the_mappings_look_unsaved", async () => {
+  mount({}, { ...WITH_COMPONENTS, map: { areas: {}, accounts: {}, components: { "Pick a date": "date-picker", "Employee search": "" } } });
+  await loaded();
+  expect(componentField("Employee search")).toHaveTextContent("Not mapped");
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+});
+
+test("an area can be made a group of folders by ticking folders under a parent", async () => {
+  const { calls } = mountGroups();
+  await loaded();
+  typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm/wizard"));
+  fireEvent.click(screen.getByRole("combobox", { name: "Placement for Definition Wizard" }));
+  fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "Group of folders" }));
+  // Seeded: the folder's parent, with the area's own folder ticked.
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Parent folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm"));
+  expect(screen.getByRole("checkbox", { name: "wizard in Definition Wizard" })).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(screen.getByRole("checkbox", { name: "cycles in Definition Wizard" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_save_map")).toHaveLength(1));
+  const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { areas: Record<string, unknown> };
+  expect(map.areas["Definition Wizard"]).toEqual({ parent: "sl/admin/pm", members: ["cycles", "wizard"] });
+});
+
+test("a group with no folders ticked blocks the save", async () => {
+  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["wizard"] } } } });
+  const box = await screen.findByRole("checkbox", { name: "wizard in Definition Wizard" });
+  fireEvent.click(box);
+  expect(screen.getByText("needs a parent folder and at least one ticked folder")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
+test("a saved group loads into the editor", async () => {
+  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["goals", "wizard"] } } } });
+  expect(await screen.findByRole("combobox", { name: "Placement for Definition Wizard" })).toHaveTextContent("Group of folders");
+  expect(screen.getByRole("combobox", { name: "Parent folder for Definition Wizard" })).toHaveTextContent("sl/admin/pm");
+  expect(await screen.findByRole("checkbox", { name: "goals in Definition Wizard" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("checkbox", { name: "cycles in Definition Wizard" })).toHaveAttribute("aria-checked", "false");
+  // Loaded as saved: nothing to save yet.
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+});
+
+test("a saved group's member order is not an unsaved change", async () => {
+  mountGroups({ ...PREVIEW, map: { ...PREVIEW.map, areas: { "Definition Wizard": { parent: "sl/admin/pm", members: ["wizard", "goals"] } } } });
+  await screen.findByRole("checkbox", { name: "goals in Definition Wizard" });
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+});
+
 test("a grouped area's case needs a folder and offers only the group's folders", async () => {
   mount(GROUP_CASE_HANDLERS, GROUP_PREVIEW);
   const select = await screen.findByRole("combobox", { name: "Folder for #32" });
   const row32 = caseRowOf(32);
   expect(within(row32).getAllByText("Needs a folder").length).toBeGreaterThanOrEqual(2);
-  expect(within(row32).queryByText("Cannot export")).not.toBeInTheDocument();
+  expect(within(row32).queryByText("Cannot update")).not.toBeInTheDocument();
   expect(within(row32).queryByText(GROUP_PREVIEW.cases[2].reason)).not.toBeInTheDocument();
   fireEvent.click(select);
   // The clone's folders arrive after the rows do.
@@ -834,7 +583,7 @@ test("a grouped case's suggestion comes from its section click, then its title",
 test("use suggested folders saves each grouped pick per case", async () => {
   const { calls } = mount(GROUP_CASE_HANDLERS, GROUP_PREVIEW);
   fireEvent.click(await screen.findByRole("button", { name: "Use 2 suggested folders" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
   const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { areas: unknown; cases: unknown };
   expect(map.cases).toMatchObject({
@@ -893,10 +642,8 @@ test("an own folder that differs from a member only in letter case is not Outsid
 
 test("an area named like an object member does not break the dialog", async () => {
   mount({}, { ...PREVIEW, cases: [{ ...PREVIEW.cases[0], area: "constructor" }] });
-  expect(await screen.findByRole("checkbox", { name: /Create a cycle/ })).toBeInTheDocument();
+  expect(await loaded()).toBeInTheDocument();
 });
-
-const exportableRowOf = (id: number) => folderField(`Folder for #${id}`).closest('[class~="space-y-1"]') as HTMLElement;
 
 test("cases already in the repo keep their folder when their area becomes a group, and are never suggested", async () => {
   const kept = `${WIZARD_PARENT}/DW-competencies`;
@@ -933,7 +680,7 @@ test("cases already in the repo keep their folder when their area becomes a grou
   expect(within(exportableRowOf(40)).queryByText(/^Suggested:/)).not.toBeInTheDocument();
   expect(within(exportableRowOf(41)).getByText("Needs a folder", { selector: "p" })).toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: "Use 2 suggested folders" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save mappings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
   const map = calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { cases: Record<string, unknown> };
   expect(Object.keys(map.cases).sort()).toEqual(["41", "42"]);
@@ -964,7 +711,7 @@ test("a case in the repo that is filed in another folder is not kept: it gets a 
 
 test("suggestions it opens with are not unsaved work, a typed folder is", async () => {
   mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
+  await loaded();
   expect(unsavedWorkHeld()).toBe(false);
   typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
   expect(unsavedWorkHeld()).toBe(true);
@@ -972,23 +719,234 @@ test("suggestions it opens with are not unsaved work, a typed folder is", async 
 
 test("a folder typed and then cleared is not unsaved work", async () => {
   mount();
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
+  await loaded();
   typeFolder("Folder for Definition Wizard", "sl/admin/pm/wizard");
   expect(unsavedWorkHeld()).toBe(true);
   clearFolder("Folder for Definition Wizard");
   expect(unsavedWorkHeld()).toBe(false);
 });
 
-test("the new repo's folder is refused with its sentence, and the clone stays", async () => {
-  pick.mockResolvedValue("D:/work/new-repo");
-  const refusal = "That folder is the new Playwright repo. Choose it on the Playwright tab.";
+// ---- The window itself ----
+
+test("it is a named modal with Save and Close, and nothing that exports", async () => {
+  mount();
+  await loaded();
+  const dialog = screen.getByRole("dialog", { name: "Areas and accounts" });
+  expect(dialog).toHaveAttribute("aria-modal", "true");
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: /export|choose|cancel/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /Create a cycle/ })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Summary")).not.toBeInTheDocument();
+  expect(screen.queryByText("New")).not.toBeInTheDocument();
+});
+
+test("the cases are grouped by the Module Azure DevOps gives, which the preview is read with", async () => {
+  const { calls } = mount();
+  await loaded();
+  const cases = screen.getByRole("region", { name: "Cases" });
+  expect(within(within(cases).getByRole("group", { name: "Definition Wizard" })).getByText("Create a cycle")).toBeInTheDocument();
+  expect(within(within(cases).getByRole("group", { name: "No module" })).getByText("Open the report")).toBeInTheDocument();
+  expect(calls.find((c) => c.cmd === "test_cases_by_ids")?.args).toEqual({
+    organization: "acme",
+    ids: IDS,
+    moduleRef: "Custom.Module",
+    preconditionsRef: null,
+  });
+  expect(calls.find((c) => c.cmd === "pw_export_preview")?.args).toMatchObject({
+    caseIds: IDS,
+    modules: IDS.map((id) => [id, MODULES[id]]),
+  });
+});
+
+test("with no Module field there is nothing to read", async () => {
+  const { calls } = mount({}, PREVIEW, null);
+  await loaded();
+  expect(calls.some((c) => c.cmd === "test_cases_by_ids")).toBe(false);
+  expect(calls.find((c) => c.cmd === "pw_export_preview")?.args.modules).toEqual([]);
+});
+
+test("Modules that cannot be read are said, and the window still opens", async () => {
   mount({
-    set_playwright_clone: () => {
-      throw refusal;
+    test_cases_by_ids: () => {
+      throw { kind: "Network", detail: "Azure DevOps could not be reached." };
     },
   });
-  await screen.findByRole("checkbox", { name: /Create a cycle/ });
-  fireEvent.click(screen.getByRole("button", { name: "Choose" }));
-  expect(await screen.findByText(refusal)).toBeInTheDocument();
-  expect(screen.getByText("C:/repo")).toBeInTheDocument();
+  await loaded();
+  expect(screen.getByText(/Module of \d+ cases? could not be read/)).toBeInTheDocument();
+});
+
+test("a case that cannot be updated says why, and how to add its user", async () => {
+  mount();
+  await loaded();
+  expect(screen.getByText("its newest run did not pass")).toBeInTheDocument();
+  expect(screen.getByText("npm run add-user -- kim <password>")).toBeInTheDocument();
+  expect(screen.getAllByText("Cannot update").length).toBe(2);
+});
+
+test("Save writes the map, reads the rows again and tells Sync", async () => {
+  const { calls, onSaved, onClose } = mount();
+  await loaded();
+  typeFolder("Folder for Definition Wizard", "sl/self/pm/wizard");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "pw_export_preview")).toHaveLength(2));
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("a refused Save tells Sync nothing", async () => {
+  const { onSaved } = mount({
+    pw_export_save_map: () => {
+      throw "That folder cannot be used.";
+    },
+  });
+  await loaded();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("That folder cannot be used.")).toBeInTheDocument();
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+test("Close and Escape close it, but not while it is saving", async () => {
+  let finish = () => {};
+  const { onClose } = mount({
+    pw_export_save_map: () => new Promise<null>((resolve) => (finish = () => resolve(null))),
+  });
+  await loaded();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(onClose).not.toHaveBeenCalled();
+  finish();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test("a clone that will not do says why", async () => {
+  mount({}, { ...PREVIEW, clone_ok: false, clone_problem: "that folder is not the repo" });
+  expect(await screen.findByText("that folder is not the repo")).toBeInTheDocument();
+});
+
+test("every placement control is closed while a Save is going", async () => {
+  let finish = () => {};
+  mount(
+    { pw_export_save_map: () => new Promise<null>((resolve) => (finish = () => resolve(null))) },
+    { ...WITH_COMPONENTS, map: { areas: {}, accounts: {}, cases: { 10: { path: "sl/x/own" } }, components: {} } },
+  );
+  await loaded();
+  const names = ["Folder for Definition Wizard", "User for hr.admin", "Common component for Employee search", "Folder for #10"];
+  for (const name of names) expect(screen.getByRole("combobox", { name })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  for (const name of names) expect(screen.getByRole("combobox", { name })).toBeDisabled();
+  finish();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
+  for (const name of names) expect(screen.getByRole("combobox", { name })).toBeEnabled();
+});
+
+/** Every read of the Modules: the ids each asked for. */
+const reads = (calls: Call[]) => calls.filter((c) => c.cmd === "test_cases_by_ids").map((c) => c.args.ids as number[]);
+
+test("one case that cannot be read costs only its own Module", async () => {
+  const { calls } = mount({
+    test_cases_by_ids: (args) => {
+      const ids = args.ids as number[];
+      if (ids.includes(12)) throw { kind: "NotFound" };
+      return ids.map((id) => ({ id, module_value: MODULES[id] }));
+    },
+  });
+  await loaded();
+  expect(screen.getByText(/The Module of 1 case could not be read/)).toBeInTheDocument();
+  expect(reads(calls)).toEqual([IDS, [10], [11], [12], [15]]);
+  expect(calls.find((c) => c.cmd === "pw_export_preview")?.args.modules).toEqual(
+    [10, 11, 15].map((id) => [id, MODULES[id]]),
+  );
+});
+
+test("when nothing can be read it stops after the first few, and says how many", async () => {
+  const many = Array.from({ length: 40 }, (_, i) => 100 + i);
+  const { calls } = mount(
+    {
+      test_cases_by_ids: () => {
+        throw { kind: "Network", detail: "Azure DevOps could not be reached." };
+      },
+    },
+    PREVIEW,
+    "Custom.Module",
+    many,
+  );
+  await loaded();
+  expect(screen.getByText(/The Module of 40 cases could not be read.*could not be reached/)).toBeInTheDocument();
+  // The batch, then four at once and no more.
+  expect(reads(calls)).toHaveLength(5);
+});
+
+test("cases that are gone do not stop the reading of the rest", async () => {
+  const many = Array.from({ length: 12 }, (_, i) => 100 + i);
+  const { calls } = mount(
+    {
+      test_cases_by_ids: (args) => {
+        const ids = args.ids as number[];
+        if (ids.length > 1 || ids[0] < 108) throw { kind: "NotFound" };
+        return ids.map((id) => ({ id, module_value: "Late" }));
+      },
+    },
+    PREVIEW,
+    "Custom.Module",
+    many,
+  );
+  await loaded();
+  expect(reads(calls)).toHaveLength(13);
+  expect(screen.getByText(/The Module of 8 cases could not be read/)).toBeInTheDocument();
+});
+
+test("it can be closed while it is still reading", async () => {
+  const { onClose } = mount({ pw_export_preview: () => new Promise(() => {}) });
+  await screen.findByText("Reading the cases…");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).toBeEnabled());
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+test("a first read that fails is said, and it closes", async () => {
+  const { onClose } = mount({
+    pw_export_preview: () => {
+      throw "The clone could not be read.";
+    },
+  });
+  expect(await screen.findByText("The clone could not be read.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("a Save whose re-read fails says it was saved", async () => {
+  let previews = 0;
+  const { onSaved } = mount({
+    pw_export_preview: () => {
+      if (++previews > 1) throw "preview broke";
+      return PREVIEW;
+    },
+  });
+  await loaded();
+  typeFolder("Folder for Definition Wizard", "sl/self/pm/wizard");
+  expect(screen.getByText("Not saved yet")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(/Your settings were saved, but the list could not be read again.*preview broke/)).toBeInTheDocument();
+  expect(screen.queryByText("Not saved yet")).not.toBeInTheDocument();
+  expect(unsavedWorkHeld()).toBe(false);
+  expect(onSaved).toHaveBeenCalled();
+  // The rows are from before the save: saving over it from them is not offered.
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+});
+
+test("a saved placement of a case that is not listed survives a save", async () => {
+  const { calls } = mount({}, { ...PREVIEW, map: { ...PREVIEW.map, cases: { 999: { path: "sl/x/other" } } } });
+  await loaded();
+  typeFolder("Folder for Definition Wizard", "sl/self/pm/wizard");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pw_export_save_map")).toBeTruthy());
+  expect((calls.find((c) => c.cmd === "pw_export_save_map")!.args.map as { cases: unknown }).cases).toEqual({
+    999: { path: "sl/x/other" },
+  });
 });

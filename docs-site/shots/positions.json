@@ -3717,31 +3717,31 @@
     "controls": {
       "allow-machine-wide": {
         "x": 695,
-        "y": 602,
+        "y": 675,
         "w": 32,
         "h": 18
       },
       "open-modules": {
         "x": 634,
-        "y": 487,
+        "y": 560,
         "w": 94,
         "h": 29
       },
       "request-rate": {
         "x": 536,
-        "y": 304,
+        "y": 345,
         "w": 72,
         "h": 24
       },
       "start-minimized": {
         "x": 695,
-        "y": 238,
+        "y": 280,
         "w": 32,
         "h": 18
       },
       "start-with-windows": {
         "x": 695,
-        "y": 178,
+        "y": 219,
         "w": 32,
         "h": 18
       }

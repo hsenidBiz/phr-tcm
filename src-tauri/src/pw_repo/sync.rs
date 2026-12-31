@@ -10,8 +10,7 @@
 //!   of it now, and the clone now (`states`).
 //!
 //! Update itself is the export: the same all-or-nothing write, for the
-//! cases asked for only. Add new is the export of every case with a script
-//! the repo has in none of its places (`pw_repo::presence`, `add_new`).
+//! cases asked for only.
 
 use crate::autorun::{recipe, store, CaseScript};
 use crate::browser::viewport::DEFAULT_PAGE;
@@ -219,9 +218,14 @@ fn name_of(p: &Path) -> String {
 /// and read as empty: Sync starts again from scratch, and the next export
 /// records as usual.
 pub fn load(path: &Path) -> Result<ExportRecord, String> {
+    load_json(path)
+}
+
+/// `load`, for any of the records kept in this folder (the new repo's too).
+pub(crate) fn load_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ExportRecord::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
         Err(e) => return Err(format!("the Sync record could not be read: {e}")),
     };
     let e = match serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text)) {
@@ -245,13 +249,13 @@ pub fn load(path: &Path) -> Result<ExportRecord, String> {
             name_of(path)
         )),
     }
-    Ok(ExportRecord::default())
+    Ok(T::default())
 }
 
 /// `save` with the writer passed in: the seam a test drives.
-pub fn save_with(
+pub fn save_with<T: Serialize>(
     path: &Path,
-    record: &ExportRecord,
+    record: &T,
     write: impl FnOnce(&Path, &str) -> Result<(), String>,
 ) -> Result<(), String> {
     if let Some(parent) = path.parent() {
@@ -263,13 +267,13 @@ pub fn save_with(
 
 /// Replaces the record at `path` atomically: the old one stays whole until
 /// the new one is complete.
-pub fn save(path: &Path, record: &ExportRecord) -> Result<(), String> {
+pub fn save<T: Serialize>(path: &Path, record: &T) -> Result<(), String> {
     save_with(path, record, crate::ai_tools::atomic_write)
 }
 
 /// Held across a record's load, extend and save, so two exports at once
 /// cannot each keep only their own cases.
-static RECORDING: Mutex<()> = Mutex::new(());
+pub(crate) static RECORDING: Mutex<()> = Mutex::new(());
 
 /// Records `cases` as just exported, keeping every other case's entry.
 pub fn record(path: &Path, cases: Vec<(i32, Exported)>) -> Result<(), String> {
@@ -297,7 +301,7 @@ pub enum SyncState {
     NeverExported,
     /// The repo has it, but this app has no export of it on record: someone
     /// wrote it by hand, or exported it from another machine. Update out of
-    /// date and Add new never touch it; Update ticked replaces it only when
+    /// date never touches it; Update ticked replaces it only when
     /// it is ticked.
     InRepoNotFromApp,
     /// The repo has it under `## Excluded <id>`: the team left it out on
@@ -426,17 +430,20 @@ pub fn states(dir: &Path, root: &Path, clone_path: &str, org: &str, project: &st
     Ok(rows)
 }
 
-/// The cases Add new exports: every one with a script that the repo has in
-/// none of its places. That is each never-exported case, and each NotInRepo
-/// case whose section, index entry and spec marker are all gone: it is not in
-/// the repo, so adding it back is adding a new case. A NotInRepo case the
-/// repo still has somewhere (its section, say) is left alone, as is every
-/// InRepoNotFromApp, Current and OutOfDate case.
-pub fn add_new(rows: &[SyncRow]) -> Vec<i32> {
-    rows.iter()
-        .filter(|r| r.has_script && !r.in_repo && !matches!(r.state, SyncState::NotExportable { .. }))
-        .map(|r| r.case_id)
-        .collect()
+/// Refuses an Update of a case the old repo no longer has anywhere, naming
+/// each: adding it back would be a new test, and new tests go to the new repo.
+pub fn refuse_gone(found: &presence::Presence, cases: &[i32]) -> Result<(), String> {
+    let gone: Vec<String> = cases.iter().filter(|id| !found.has(**id)).map(i32::to_string).collect();
+    match gone.split_last() {
+        None => Ok(()),
+        Some((one, [])) => Err(format!(
+            "Case {one} is no longer in the old Playwright repo, so it cannot be updated there. New tests go to the new repo."
+        )),
+        Some((last, rest)) => Err(format!(
+            "Cases {} and {last} are no longer in the old Playwright repo, so they cannot be updated there. New tests go to the new repo.",
+            rest.join(", ")
+        )),
+    }
 }
 
 /// The cases of an Update the write may replace although the repo has them
