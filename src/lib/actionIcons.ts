@@ -312,4 +312,15 @@ export {
   // open eye shows them again (a chevron there read as a dropdown).
   EyeOff as IconHideBranch,
   Eye as IconShowBranch,
+  // The Skill Finder: one picture per kit and pick, one for every plugin of
+  // Anthropic's list, and the mark saying which Claude Code is in use.
+  Building2 as IconKitOrgStandards,
+  CodeXml as IconKitDev,
+  ClipboardList as IconKitBa,
+  Database as IconKitDba,
+  Workflow as IconPickSuperpowers,
+  Palette as IconPickUiUx,
+  Paintbrush as IconPickUnslop,
+  Package as IconPlugin,
+  CircleCheck as IconSkillsReady,
 } from "lucide-react";

@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import type { InstallOutcome } from "../../../src/bindings";
 import { summarize } from "../../../src/screens/SkillFinder/outcomes";
+import { ok } from "./fixtures";
 
-const ok = (plugin: string): InstallOutcome => ({ plugin, marketplace: "m", ok: true, message: "Added.", terminal_command: null });
+const failed = (plugin: string, message: string, over: Partial<InstallOutcome> = {}): InstallOutcome => ({ ...ok(plugin, "m"), ok: false, message, ...over });
 
 test("summarize_splits_success_errors_and_terminal", () => {
   expect(summarize([ok("a")]).success).toBe("Added a.");
@@ -11,11 +12,15 @@ test("summarize_splits_success_errors_and_terminal", () => {
     ok("a"),
     ok("b"),
     ok("c"),
-    { plugin: "d", marketplace: "m", ok: false, message: "d failed.", terminal_command: null },
-    { plugin: "e", marketplace: "m", ok: false, message: "e runs its own install command, so add it from a terminal:", terminal_command: "claude plugin install e@m --scope user" },
+    failed("d", "d failed."),
+    failed("e", "e needs a terminal:", { needs_terminal: true, terminal_command: "claude plugin install e@m --scope user" }),
+    failed("f", "f needs Claude Code.", { needs_terminal: true }),
   ]);
   expect(r.success).toBe("Added a, b and c.");
   expect(r.errors).toEqual(["d failed."]);
-  expect(r.terminal).toEqual([{ plugin: "e", message: "e runs its own install command, so add it from a terminal:", command: "claude plugin install e@m --scope user" }]);
-  expect(summarize([{ plugin: "d", marketplace: "m", ok: false, message: "x", terminal_command: null }]).success).toBeNull();
+  expect(r.terminal).toEqual([
+    { key: "e@m", message: "e needs a terminal:", command: "claude plugin install e@m --scope user" },
+    { key: "f@m", message: "f needs Claude Code.", command: null },
+  ]);
+  expect(summarize([failed("d", "x")]).success).toBeNull();
 });

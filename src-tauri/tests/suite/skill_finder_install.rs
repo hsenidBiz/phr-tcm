@@ -168,7 +168,7 @@ async fn known_marketplace_is_not_added_again() {
     fake.answer("install", "{\"outcome\":\"ok\"}", 0);
     let cli = fake.cli();
     let out = install_in(Some(&cli), "phr-foundry", "ba-kit", &[], false, true).await.unwrap();
-    assert!(out.ok);
+    assert!(out.ok && !out.needs_terminal);
     assert_eq!(writes(&fake), ["plugin install ba-kit@phr-foundry --scope user --json"]);
 }
 
@@ -264,6 +264,7 @@ async fn a_command_source_plugin_comes_back_with_its_terminal_command() {
         Some("claude plugin install dev-kit@phr-foundry --scope user")
     );
     assert_eq!(out.message, needs_terminal("dev-kit"));
+    assert!(out.needs_terminal);
 }
 
 #[cfg(windows)]
@@ -293,6 +294,7 @@ async fn desktops_copy_gives_no_command_to_copy() {
     let out = install_in(Some(&cli), "phr-foundry", "dev-kit", &[], false, true).await.unwrap();
     assert!(!out.ok);
     assert_eq!(out.terminal_command, None);
+    assert!(out.needs_terminal, "the screen still opens its details");
     assert_eq!(out.message, needs_terminal_desktop("dev-kit"));
     assert_eq!(
         out.message,

@@ -6432,7 +6432,9 @@ export type InputKind = "text" | "target";
 
 /**
  *  How one plugin's add or remove ended. `message` is the sentence the
- *  screen shows; `terminal_command` is set when the person has to run it.
+ *  screen shows. `needs_terminal` says the plugin can only be added from a
+ *  terminal; `terminal_command` is what to type there, when there is a
+ *  `claude` to type (not with only Claude Desktop).
  */
 export type InstallOutcome = {
 	plugin: string,
@@ -6440,6 +6442,7 @@ export type InstallOutcome = {
 	ok: boolean,
 	message: string,
 	terminal_command: string | null,
+	needs_terminal: boolean,
 };
 
 /**

@@ -36,7 +36,9 @@ pub enum ClaudeState {
 }
 
 /// How one plugin's add or remove ended. `message` is the sentence the
-/// screen shows; `terminal_command` is set when the person has to run it.
+/// screen shows. `needs_terminal` says the plugin can only be added from a
+/// terminal; `terminal_command` is what to type there, when there is a
+/// `claude` to type (not with only Claude Desktop).
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
 pub struct InstallOutcome {
     pub plugin: String,
@@ -44,6 +46,7 @@ pub struct InstallOutcome {
     pub ok: bool,
     pub message: String,
     pub terminal_command: Option<String>,
+    pub needs_terminal: bool,
 }
 
 pub const CLAUDE_MISSING: &str =

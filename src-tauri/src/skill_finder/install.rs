@@ -93,6 +93,11 @@ impl Drop for Claim {
     }
 }
 
+/// A failed add that only a terminal can do.
+fn terminal_only(t: &Target, message: String, command: Option<String>) -> InstallOutcome {
+    InstallOutcome { needs_terminal: true, ..outcome(t, false, message, command) }
+}
+
 fn outcome(t: &Target, ok: bool, message: String, terminal: Option<String>) -> InstallOutcome {
     InstallOutcome {
         plugin: t.plugin.to_string(),
@@ -100,6 +105,7 @@ fn outcome(t: &Target, ok: bool, message: String, terminal: Option<String>) -> I
         ok,
         message,
         terminal_command: terminal,
+        needs_terminal: false,
     }
 }
 
@@ -127,10 +133,10 @@ pub async fn run_plan(cli: &ClaudeCli, plan: &Plan) -> Vec<InstallOutcome> {
             Action::Failed => outcome(t, false, add_failed(&t.plugin), None),
             Action::TimedOut => outcome(t, false, timed_out(&t.plugin), None),
             Action::NeedsTerminal if cli.is_desktop() => {
-                outcome(t, false, needs_terminal_desktop(&t.plugin), None)
+                terminal_only(t, needs_terminal_desktop(&t.plugin), None)
             }
             Action::NeedsTerminal => {
-                outcome(t, false, needs_terminal(&t.plugin), Some(terminal_command(t)))
+                terminal_only(t, needs_terminal(&t.plugin), Some(terminal_command(t)))
             }
         });
     }

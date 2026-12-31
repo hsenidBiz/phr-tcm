@@ -48,6 +48,7 @@ import {
 import { describeAction, sentenceText } from "../screens/AutoRun/describeAction";
 import { isCaptureMode } from "./capture";
 import { playwrightPatches } from "./demoPlaywright";
+import { skillFinderPatches } from "./demoSkillFinder";
 import { ALL_MODULES, UNLOCK_ONLY_MODULES } from "../lib/modules";
 
 const DEMO_KEY = "tcm-v2-dev-demo";
@@ -1162,6 +1163,8 @@ function applyPatches() {
   const patches = {
     // The Playwright tab: a made-up clone of the team's repo (dev/demoPlaywright).
     ...playwrightPatches({ getAppSettings: realGetAppSettings }),
+    // The Skill Finder: invented kits and plugins (dev/demoSkillFinder).
+    ...skillFinderPatches,
     // Auto Test's Basic/Advanced mode lives in memory here, never in the
     // settings file: every shot starts in Advanced (a reload resets it), and
     // the one that documents the switch clicks Basic.
