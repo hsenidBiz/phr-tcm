@@ -635,7 +635,6 @@ export function playwrightPatches(real: { getAppSettings: () => Promise<AppSetti
     pwSyncStates: (_clone: string, _org: string, _project: string) => ok(SYNC),
     pwHandoff: (_clone: string, _org: string, _project: string, cases: number[]) => ok(handoff(cases)),
     pwSyncUpdate: (_clone: string, _org: string, _project: string, cases: number[]) => ok(written(cases)),
-    pwSyncAddNew: () => ok(written(SYNC.filter((r) => r.has_script && !r.in_repo).map((r) => r.case_id))),
     pwExportPreview: (_org: string, _project: string, caseIds: number[]) => ok(exportPreview(caseIds)),
     pwExportSaveMap: (_org: string, _project: string, map: ExportMap) => {
       exportMap = map;
