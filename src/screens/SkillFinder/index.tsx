@@ -36,8 +36,8 @@ export default function SkillFinder() {
   const [terminals, setTerminals] = useState<Record<string, TerminalNote>>({});
   const [openKey, setOpenKey] = useState<string | null>(null);
 
-  if (listing.isError) return <p className="p-4 text-sm text-danger">{listing.error.message}</p>;
-  if (!listing.data) return <p className="p-4 text-sm text-muted">Loading</p>;
+  if (listing.isError) return <p className="text-sm text-danger">{listing.error.message}</p>;
+  if (!listing.data) return <p className="text-sm text-muted">Loading</p>;
   const l = listing.data;
 
   const busy = install.isPending || installProfile.isPending || uninstall.isPending || refresh.isPending;
@@ -116,7 +116,7 @@ export default function SkillFinder() {
   const doRefresh = () => refresh.mutate(undefined, { onError: (e) => toast.error(e.message) });
 
   return (
-    <div className="flex flex-col gap-5 p-4">
+    <div className="flex flex-col gap-5 pb-4">
       <StatusLine
         claude={l.claude}
         writesRefused={l.writes_refused}

@@ -36,6 +36,7 @@ export default function BrowseSection({
   const found = browse(rows, view);
   const shown = found.slice(0, limit);
   const options = categories(rows);
+  const nothingAdded = view.filter === "added" && !view.search.trim();
 
   // A new search or filter starts again at the first page.
   const change = (next: Partial<View>) => {
@@ -86,7 +87,9 @@ export default function BrowseSection({
           </Select>
         )}
       </div>
-      {found.length === 0 ? (
+      {found.length === 0 && nothingAdded ? (
+        <p className="text-sm text-muted">Nothing added yet.</p>
+      ) : found.length === 0 ? (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-muted">No skills match.</p>
           <Button size="sm" variant="outline" onClick={() => change(START)}>

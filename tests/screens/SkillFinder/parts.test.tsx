@@ -92,7 +92,7 @@ test("details_show_the_skills_in_full_and_the_facts", () => {
 test("an_added_one_offers_remove_and_says_turned_off", () => {
   const onRemove = vi.fn();
   details({ row: row({ installed: true, enabled: false }), onRemove });
-  expect(screen.getByText("Turned off in Claude Code")).toBeTruthy();
+  expect(screen.getByText("Turned off in Claude")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Remove dev-kit" }));
   expect(onRemove).toHaveBeenCalled();
 });
@@ -154,7 +154,7 @@ test("the_add_dialog_names_plugin_repo_and_new_marketplace", () => {
 test("the_remove_dialog_names_the_plugin", () => {
   const onConfirm = vi.fn();
   render(<RemoveConfirm plugin="dev-kit" busy={false} onConfirm={onConfirm} onClose={() => {}} />);
-  expect(screen.getByText("Remove dev-kit from Claude Code?")).toBeTruthy();
+  expect(screen.getByText("Remove dev-kit from Claude?")).toBeTruthy();
   expect(screen.getByText("It's removed for your user. You can add it again here.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Remove" }));
   expect(onConfirm).toHaveBeenCalled();

@@ -73,7 +73,7 @@ export default function SkillDetails({
             ))}
           </ul>
         )}
-        {row.installed && !row.enabled && <p className="text-xs text-muted">Turned off in Claude Code</p>}
+        {row.installed && !row.enabled && <p className="text-xs text-muted">Turned off in Claude</p>}
         {note && !row.installed && (
           <div className="flex flex-col gap-1">
             <p className="break-words text-xs text-text">{note.message}</p>

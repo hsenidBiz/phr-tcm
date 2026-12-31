@@ -164,7 +164,7 @@ test("remove_is_only_in_the_details_and_confirms_first", async () => {
   expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   const details = openDetails("superpowers");
   fireEvent.click(within(details).getByRole("button", { name: "Remove superpowers" }));
-  const confirm = screen.getByRole("dialog", { name: "Remove superpowers from Claude Code?" });
+  const confirm = screen.getByRole("dialog", { name: "Remove superpowers from Claude?" });
   expect(writes()).toHaveLength(0);
   fireEvent.click(within(confirm).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(sent("skill_finder_uninstall")).toHaveLength(1));
@@ -250,6 +250,38 @@ test("nothing_found_offers_to_clear", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Clear search and filters" }));
   expect(count()).toBe("8 of 8");
   expect(screen.getByRole("textbox", { name: "Search skills" })).toHaveValue("");
+});
+
+test("added_with_nothing_added_says_so_and_offers_nothing_to_clear", async () => {
+  mock(listing());
+  mount();
+  await screen.findByRole("region", { name: "Browse skills" });
+  filter("Added");
+  expect(screen.getByText("Nothing added yet.")).toBeInTheDocument();
+  expect(screen.queryByText("No skills match.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Clear search and filters" })).toBeNull();
+  search("zzz");
+  expect(screen.getByText("No skills match.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Clear search and filters" })).toBeInTheDocument();
+});
+
+test("a_search_that_misses_something_added_still_offers_to_clear", async () => {
+  mock(listing({}, ["ba-kit"]));
+  mount();
+  await screen.findByRole("region", { name: "Browse skills" });
+  filter("Added");
+  search("zzz");
+  expect(screen.getByText("No skills match.")).toBeInTheDocument();
+  expect(screen.queryByText("Nothing added yet.")).toBeNull();
+});
+
+test("the_screen_lines_up_with_the_page_title", async () => {
+  mock(listing());
+  const { container } = mount();
+  const padded = /(^|\s)(p|px|pl|pt|py)-\d/;
+  expect((container.firstElementChild as HTMLElement).className).not.toMatch(padded);
+  await screen.findByRole("region", { name: "Browse skills" });
+  expect((container.firstElementChild as HTMLElement).className).not.toMatch(padded);
 });
 
 test("the_status_line_says_which_claude_code_is_in_use", async () => {
