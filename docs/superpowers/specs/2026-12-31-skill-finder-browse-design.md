@@ -37,9 +37,11 @@ last step, `at_desktop_app(appdata, localappdata)`:
 - Roots: `%APPDATA%\Claude\claude-code`, then for each
   `%LOCALAPPDATA%\Packages\Claude_*`: `LocalCache\Roaming\Claude\claude-code`
   (a packaged app's private copy of the same folder).
-- Under a root, folders named as a version (`semver`), newest first. In each,
-  `claude.exe` directly, else in a subfolder one level down (the real layout is
-  `2.1.358\30b9c0b19dc4\claude.exe`). First file found wins. Folders that are
+- Folders named as a version (`semver`) are taken newest first across every
+  root, not root by root; on the same version the `%APPDATA%` one comes first.
+  In each, `claude.exe` directly, else in a subfolder one level down (the real
+  layout is `2.1.358\30b9c0b19dc4\claude.exe`). A version folder without one
+  gives way to the next newest. Folders that are
   not versions are skipped; no depth beyond that; links are not followed.
 - This is undocumented by Anthropic, so it is only ever the last choice, and a
   miss is an ordinary "not found".

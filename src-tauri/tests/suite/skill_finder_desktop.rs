@@ -77,8 +77,41 @@ fn a_packaged_app_keeps_its_own_copy() {
     assert_eq!(find(&a, &l), None, "only Claude_ packages");
     let inside = exe(&packaged("Claude_pzs8sxrjxfjjc").join("2.1.358").join("30b9c0b19dc4"));
     assert_eq!(find(&a, &l), Some(inside));
-    let plain = exe(&a.join("Claude").join("claude-code").join("2.0.0"));
-    assert_eq!(find(&a, &l), Some(plain), "the unpackaged folder is looked in first");
+}
+
+#[test]
+fn the_newest_version_wins_across_every_folder() {
+    let (_t, a, l) = roots();
+    let plain = a.join("Claude").join("claude-code");
+    let packaged = |name: &str| {
+        l.join("Packages").join(name).join("LocalCache").join("Roaming").join("Claude").join("claude-code")
+    };
+    exe(&plain.join("2.0.0"));
+    let newer = exe(&packaged("Claude_a").join("2.1.358").join("30b9c0b19dc4"));
+    assert_eq!(find(&a, &l), Some(newer), "an old copy in APPDATA does not beat a newer packaged one");
+    let newest = exe(&packaged("Claude_b").join("2.2.0"));
+    assert_eq!(find(&a, &l), Some(newest), "nor does an earlier package");
+    let ahead = exe(&plain.join("3.0.0"));
+    assert_eq!(find(&a, &l), Some(ahead));
+}
+
+#[test]
+fn equal_versions_keep_the_appdata_copy() {
+    let (_t, a, l) = roots();
+    let plain = exe(&a.join("Claude").join("claude-code").join("2.1.0").join("zzzz"));
+    exe(&l.join("Packages/Claude_a/LocalCache/Roaming/Claude/claude-code/2.1.0"));
+    assert_eq!(find(&a, &l), Some(plain));
+}
+
+#[test]
+fn a_version_without_claude_falls_back_to_the_next_newest_anywhere() {
+    let (_t, a, l) = roots();
+    let plain = a.join("Claude").join("claude-code");
+    fs::create_dir_all(plain.join("3.0.0").join("empty")).unwrap();
+    let older = exe(&plain.join("1.0.0"));
+    assert_eq!(find(&a, &l), Some(older));
+    let between = exe(&l.join("Packages/Claude_a/LocalCache/Roaming/Claude/claude-code/2.0.0"));
+    assert_eq!(find(&a, &l), Some(between));
 }
 
 #[cfg(windows)]

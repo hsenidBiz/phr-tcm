@@ -75,21 +75,21 @@ fn folders_in(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// The newest `claude.exe` under one `claude-code` folder: each version
-/// folder holds it directly or one folder further down.
-fn newest_in(root: &Path) -> Option<PathBuf> {
-    let mut versions: Vec<(semver::Version, PathBuf)> = folders_in(root)
+/// The folders of one `claude-code` folder that are named as a version.
+fn versions_in(root: &Path) -> Vec<(semver::Version, PathBuf)> {
+    folders_in(root)
         .into_iter()
         .filter_map(|p| Some((semver::Version::parse(p.file_name()?.to_str()?).ok()?, p)))
-        .collect();
-    versions.sort_by(|a, b| b.0.cmp(&a.0));
-    versions.into_iter().find_map(|(_, dir)| {
-        let direct = dir.join("claude.exe");
-        if is_real_file(&direct) {
-            return Some(direct);
-        }
-        folders_in(&dir).into_iter().map(|sub| sub.join("claude.exe")).find(|p| is_real_file(p))
-    })
+        .collect()
+}
+
+/// A version folder's `claude.exe`, held directly or one folder further down.
+fn claude_in(dir: &Path) -> Option<PathBuf> {
+    let direct = dir.join("claude.exe");
+    if is_real_file(&direct) {
+        return Some(direct);
+    }
+    folders_in(dir).into_iter().map(|sub| sub.join("claude.exe")).find(|p| is_real_file(p))
 }
 
 /// The copy of Claude Code that Claude Desktop keeps for itself: under
@@ -109,7 +109,11 @@ pub fn at_desktop_app(appdata: &str, localappdata: &str) -> Option<PathBuf> {
             }
         }
     }
-    roots.iter().find_map(|root| newest_in(root))
+    // Newest first across every folder. The sort keeps the order of equals,
+    // so on the same version the `%APPDATA%` copy stays ahead.
+    let mut versions: Vec<_> = roots.iter().flat_map(|root| versions_in(root)).collect();
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    versions.iter().find_map(|(_, dir)| claude_in(dir))
 }
 
 /// Claude Code as found, and whether it is Claude Desktop's copy.
