@@ -15,6 +15,10 @@ pub struct HandedOver {
     pub fingerprint: Fingerprint,
     /// UTC "YYYY-MM-DDTHH:MM:SSZ".
     pub prepared_at: String,
+    /// The line of the Prepare before this script's, when there was one: what
+    /// a test still holds until it is updated.
+    #[serde(default)]
+    pub previous: Option<String>,
 }
 
 impl HandedOver {

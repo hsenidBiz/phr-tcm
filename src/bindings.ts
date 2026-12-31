@@ -7963,6 +7963,8 @@ export type Prepared = {
 	/**  The repo already has a test of it, so the prompt asks for a change. */
 	update: boolean,
 	prompt: string,
+	/**  What to know of this case, as its file says it too. */
+	notes: string[],
 };
 
 export type Preview = {

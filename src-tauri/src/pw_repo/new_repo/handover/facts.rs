@@ -62,6 +62,8 @@ pub struct Facts {
     pub quirks: Vec<String>,
     pub defect: Vec<String>,
     pub fingerprint: String,
+    /// What to know of the case that its script cannot say.
+    pub notes: Vec<String>,
 }
 
 /// The facts of case `doc`, whose new repo is at `clone`. `databases` is the
@@ -185,6 +187,7 @@ pub fn gather(
         quirks: quirk_lines,
         defect,
         fingerprint: fingerprint::short(&print),
+        notes: Vec::new(),
     })
 }
 

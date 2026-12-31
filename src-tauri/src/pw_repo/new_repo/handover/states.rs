@@ -1,26 +1,25 @@
 //! Where each case stands in the new repo: its script here, the tests the
-//! repo has for it (`lines`, and its own coverage record) and what was handed
-//! over (`record`).
+//! repo has for it (`found`) and what was handed over (`record`).
 
 use super::record::{self, HandedOver, Record};
-use super::{fingerprint, lines, prepare, prompts};
-use crate::autorun::nav::{self, NavFile};
+use super::fingerprint::{self, Loaded};
+use super::found::{self, CaseTests};
+use super::{prepare, prompts, write};
+use crate::autorun::nav;
 use crate::autorun::recipe::{self, SignInRecipe};
 use crate::autorun::{accounts, store, CaseScript};
-use crate::pw_export::export::load_expanded_named;
 use crate::pw_export::handover::{step_effects, EffectKind};
 use crate::pw_export::translate::{checks_not_in_code, RawSpecInput};
-use crate::pw_repo::new_repo::coverage;
 use crate::pw_repo::sync::Parts;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Arc;
 
 pub const BAD_SCRIPT: &str = "Its script could not be read. Open it in Auto Test.";
 pub const BAD_COMPONENT: &str = "Its script uses a component that cannot be expanded. Open it in Auto Test.";
 pub const GONE_AREA: &str = "Its area is no longer recorded in Auto Test, so the file gets no menu path.";
 pub const GONE_ACCOUNT: &str = "Its account is not saved in Auto Test, so the file only has the account's key.";
+pub const UNREADABLE: &str = "The project's Auto Test files could not be read.";
 pub const NO_LINE: &str = "one of its tests has no TCM script line";
 pub const CHANGED: &str = "the script changed";
 
@@ -61,46 +60,6 @@ pub struct NewSyncRow {
     pub files: Vec<String>,
 }
 
-/// The tests the repo has for one case.
-#[derive(Debug, Clone, Default)]
-pub struct CaseTests {
-    /// The `TCM script:` line of each tagged test.
-    pub lines: Vec<Option<String>>,
-    /// Test files, from the repo's root; a coverage record alone names them
-    /// too, for a tag built when the test runs.
-    pub files: BTreeSet<String>,
-    pub title: String,
-}
-
-/// Every case that has a test: the tags of `tests/specs`, and the repo's
-/// coverage record. A record that cannot be read is logged and left out.
-pub fn tests_of(clone: &Path) -> BTreeMap<i32, CaseTests> {
-    let mut out: BTreeMap<i32, CaseTests> = BTreeMap::new();
-    for (file, tests) in lines::read(clone) {
-        for test in tests.iter() {
-            for id in &test.ids {
-                let case = out.entry(*id).or_default();
-                case.lines.push(test.line.clone());
-                case.files.insert(file.clone());
-            }
-        }
-    }
-    let never = |_: &[String], _| Err(String::new());
-    // Its own failure is logged; the tags stand without it.
-    let sink: crate::pw_repo::process::Sink = Arc::new(|_| {});
-    if let Ok(found) = coverage::read(clone, None, false, None, &sink, &never) {
-        for case in found.cases.into_iter().chain(found.unrecorded) {
-            if case.tests.is_empty() {
-                continue;
-            }
-            let entry = out.entry(case.id).or_default();
-            entry.files.extend(case.tests.iter().map(|t| format!("tests/{}", t.file)));
-            entry.title = case.title;
-        }
-    }
-    out
-}
-
 /// Whether the script is this organisation's and project's.
 pub fn ours(script: &CaseScript, org: &str, project: &str) -> bool {
     let same = |a: &Option<String>, b: &str| a.as_deref().is_some_and(|a| a.trim().eq_ignore_ascii_case(b.trim()));
@@ -109,25 +68,31 @@ pub fn ours(script: &CaseScript, org: &str, project: &str) -> bool {
 
 /// What the rows are judged against, read once.
 struct Project {
-    nav: NavFile,
+    loaded: Loaded,
     recipe: Option<SignInRecipe>,
     accounts: BTreeSet<String>,
 }
 
+/// The project's files every fingerprint and row reads. One that cannot be
+/// read is said of the project, not of whichever case is asked about.
+pub(super) fn load_project(root: &Path, org: &str, project: &str) -> Result<Loaded, String> {
+    fingerprint::load(root, org, project).map_err(unreadable)
+}
+
+fn unreadable(_: String) -> String {
+    crate::applog::warn("pw-repo: Auto Test's project files could not be read for the new repo");
+    UNREADABLE.to_string()
+}
+
 fn project_of(root: &Path, org: &str, project: &str) -> Result<Project, String> {
-    const UNREADABLE: &str = "The project's Auto Test files could not be read.";
-    let failed = |_| {
-        crate::applog::warn("pw-repo: Auto Test's project files could not be read for Sync");
-        UNREADABLE.to_string()
-    };
     let mut keys = BTreeSet::new();
-    for env in crate::environments::load_or_init(root, None).map_err(failed)?.environments {
-        let saved = accounts::load_accounts_for(root, &env.id).map_err(failed)?;
+    for env in crate::environments::load_or_init(root, None).map_err(unreadable)?.environments {
+        let saved = accounts::load_accounts_for(root, &env.id).map_err(unreadable)?;
         keys.extend(saved.into_iter().map(|a| a.key.trim().to_lowercase()));
     }
     Ok(Project {
-        nav: nav::load_nav(root, org, project).map_err(failed)?,
-        recipe: recipe::load_effective_recipe_if_any(root, org, project).map_err(failed)?,
+        loaded: load_project(root, org, project)?,
+        recipe: recipe::load_effective_recipe_if_any(root, org, project).map_err(unreadable)?,
         accounts: keys,
     })
 }
@@ -146,18 +111,17 @@ fn unusable(title: String, problem: &str) -> Scripted {
     Scripted { title, now: None, can_prepare: false, problem: Some(problem.to_string()), notes: Vec::new() }
 }
 
-fn scripted(root: &Path, org: &str, project: &str, id: i32, saved: &CaseScript, known: &Project) -> Scripted {
+fn scripted(saved: &CaseScript, known: &Project) -> Scripted {
     let title = saved.title.clone();
-    let now = match fingerprint::of(root, org, project, id) {
-        Ok(Some(p)) => Some((fingerprint::short(&p), p.parts)),
-        _ => return unusable(title, BAD_SCRIPT),
-    };
-    let Ok(Some((script, _))) = load_expanded_named(root, org, project, id, &[]) else {
+    let expanded = known.loaded.expand(saved);
+    let print = known.loaded.fingerprint(saved, &expanded);
+    let now = Some((fingerprint::short(&print), print.parts));
+    let Ok(script) = expanded else {
         return Scripted { now, ..unusable(title, BAD_COMPONENT) };
     };
     let named = saved.area.as_deref().map(str::trim).filter(|a| !a.is_empty());
     let account = saved.account.as_deref().map(str::trim).filter(|a| !a.is_empty());
-    let problem = if named.is_some_and(|a| nav::find_area(&known.nav, a).is_none()) {
+    let problem = if named.is_some_and(|a| nav::find_area(&known.loaded.nav, a).is_none()) {
         Some(GONE_AREA)
     } else if account.is_some_and(|a| !known.accounts.contains(&a.to_lowercase())) {
         Some(GONE_ACCOUNT)
@@ -218,6 +182,16 @@ fn changed_parts(was: &Parts, now: &Parts) -> String {
     }
 }
 
+/// Why the script is behind, `held` saying of each stale test whether it
+/// holds the line that was handed over.
+fn behind(handed: Option<&HandedOver>, parts: &Parts, held: bool) -> NewSyncState {
+    let why = match handed {
+        Some(h) if held => changed_parts(&h.fingerprint.parts, parts),
+        _ => CHANGED.to_string(),
+    };
+    NewSyncState::ScriptChanged { why }
+}
+
 /// The first state that fits.
 fn state_of(
     tests: Option<&CaseTests>,
@@ -235,7 +209,19 @@ fn state_of(
     if script.is_none() && handed.is_some() {
         return NewSyncState::NoScript;
     }
-    if tests.lines.iter().all(Option::is_none) {
+    let now = script.and_then(|s| s.now.as_ref());
+    if tests.tagged.is_empty() {
+        // Named by the coverage record alone: only a line that is this case's says anything.
+        let recorded = handed.map(|h| (h.short(), h.previous.as_ref()));
+        return match now {
+            Some((now, _)) if tests.named.contains(now) => NewSyncState::UpToDate,
+            Some((_, parts)) if recorded.as_ref().is_some_and(|(s, p)| {
+                tests.named.contains(s) || p.is_some_and(|p| tests.named.contains(p))
+            }) => behind(handed, parts, recorded.is_some_and(|(s, _)| tests.named.contains(&s))),
+            _ => NewSyncState::NotLinked,
+        };
+    }
+    if tests.tagged.iter().all(Vec::is_empty) {
         return NewSyncState::NotLinked;
     }
     let Some(script) = script else {
@@ -244,18 +230,16 @@ fn state_of(
     let Some((now, parts)) = &script.now else {
         return NewSyncState::ScriptChanged { why: CHANGED.to_string() };
     };
-    if tests.lines.iter().all(|l| l.as_ref() == Some(now)) {
+    // A test of several cases is current for this one when any line is its own.
+    let stale: Vec<&Vec<String>> = tests.tagged.iter().filter(|lines| !lines.contains(now)).collect();
+    if stale.is_empty() {
         return NewSyncState::UpToDate;
     }
-    if tests.lines.iter().any(Option::is_none) {
+    if stale.iter().any(|lines| lines.is_empty()) {
         return NewSyncState::ScriptChanged { why: NO_LINE.to_string() };
     }
-    let stale: BTreeSet<&String> = tests.lines.iter().flatten().filter(|l| *l != now).collect();
-    let why = match handed {
-        Some(h) if stale.iter().all(|l| **l == h.short()) => changed_parts(&h.fingerprint.parts, parts),
-        _ => CHANGED.to_string(),
-    };
-    NewSyncState::ScriptChanged { why }
+    let held = handed.is_some_and(|h| stale.iter().all(|lines| lines.contains(&h.short())));
+    behind(handed, parts, held)
 }
 
 /// The rows of `case_ids`, or without them of every case that has a script of
@@ -297,23 +281,24 @@ pub fn states(
         }
     }
     let known = project_of(root, org, project)?;
-    let tests = tests_of(clone);
+    let tests = found::tests_of(clone);
     let mut rows = Vec::with_capacity(ids.len());
     for id in ids {
         let script = scripts
             .get(&id)
-            .map(|s| scripted(root, org, project, id, s, &known))
+            .map(|s| scripted(s, &known))
             .or_else(|| unreadable.contains(&id).then(|| unusable(String::new(), BAD_SCRIPT)));
         let rec = handed.cases.get(&id);
         let found = tests.get(&id);
-        let file_there = prepare::own_file_there(clone, id);
+        let file_there = write::own_file_there(clone, id);
         let state = state_of(found, script.as_ref(), rec, file_there);
         let now = script.as_ref().and_then(|s| s.now.as_ref()).map(|(short, _)| short.as_str());
-        let current = file_there && rec.zip(now).is_some_and(|(r, now)| r.short() == now);
+        // The file on disk must itself hold the line of now.
+        let current = rec.zip(now).is_some_and(|(r, now)| r.short() == now && write::file_holds(clone, id, now));
         let prompt = match (&state, now) {
             (NewSyncState::HandedOver, Some(now)) if current => Some(prompts::new_test(id, now)),
             (NewSyncState::ScriptChanged { .. } | NewSyncState::NotLinked, Some(now)) if current => {
-                Some(prompts::update(id, now))
+                Some(prompts::update_from(id, now, rec.and_then(|r| r.previous.as_deref())))
             }
             _ => None,
         };

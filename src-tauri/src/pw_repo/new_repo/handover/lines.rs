@@ -11,6 +11,7 @@ use crate::skills::workspace::{is_link, join_no_links};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -25,14 +26,14 @@ const MAX_DEPTH: usize = 32;
 pub struct SpecTest {
     /// Its own tags and those of the `test.describe` blocks around it.
     pub ids: BTreeSet<i32>,
-    /// The fingerprint of the `TCM script:` line in the comment block right
-    /// above the test, lowercase.
-    pub line: Option<String>,
+    /// The fingerprints of the `TCM script:` lines in the comments above the
+    /// test, lowercase: a test of several cases has one for each.
+    pub lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind<'a> {
-    Comment { text: &'a str, end_line: u32 },
+    Comment { text: &'a str },
     Str(&'a str),
     Word(&'a str),
     Punct(u8),
@@ -118,7 +119,7 @@ fn tokens(source: &str) -> Vec<Token<'_>> {
                     i += 1;
                 }
                 let text = source.get(start..i).unwrap_or_default();
-                out.push(Token { kind: Kind::Comment { text, end_line: line }, line });
+                out.push(Token { kind: Kind::Comment { text }, line });
             }
             b'/' if next == Some(b'*') => {
                 let (start, at_line) = (i + 2, line);
@@ -130,7 +131,7 @@ fn tokens(source: &str) -> Vec<Token<'_>> {
                     i += 1;
                 }
                 let text = source.get(start..i).unwrap_or_default();
-                out.push(Token { kind: Kind::Comment { text, end_line: line }, line: at_line });
+                out.push(Token { kind: Kind::Comment { text }, line: at_line });
                 i = (i + 2).min(b.len());
             }
             b'\'' | b'"' => {
@@ -355,19 +356,26 @@ fn tags_in(s: &str, ids: &mut BTreeSet<i32>) {
     }
 }
 
-/// The fingerprint a comment names: exactly sixteen hex digits after the label.
-fn line_of(comment: &str) -> Option<String> {
-    let after = comment[comment.rfind(LINE_LABEL)? + LINE_LABEL.len()..].trim_start();
-    let hex: String = after.chars().take_while(char::is_ascii_alphanumeric).take(17).collect();
-    (hex.len() == 16 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
+/// The fingerprints a comment names: exactly sixteen hex digits after each label.
+fn lines_of(comment: &str) -> impl Iterator<Item = String> + '_ {
+    comment.split(LINE_LABEL).skip(1).filter_map(|after| {
+        let hex: String = after.trim_start().chars().take_while(char::is_ascii_alphanumeric).take(17).collect();
+        (hex.len() == 16 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
+    })
 }
 
 const MODIFIERS: [&str; 5] = ["skip", "fixme", "only", "fail", "slow"];
 
-/// The comment block just read: what it names and the line it ends on.
-struct Block {
-    line: Option<String>,
-    end_line: u32,
+/// Every fingerprint any comment of `source` names, wherever it stands.
+pub fn fingerprints_in(source: &str) -> BTreeSet<String> {
+    tokens(source)
+        .into_iter()
+        .filter_map(|t| match t.kind {
+            Kind::Comment { text, .. } => Some(lines_of(text)),
+            _ => None,
+        })
+        .flatten()
+        .collect()
 }
 
 /// The tagged tests of one spec, in the file's order.
@@ -376,38 +384,37 @@ pub fn scan(source: &str) -> Vec<SpecTest> {
     let close = closers(&tokens);
     let src = Source { tokens, close };
     let mut found = Vec::new();
-    let mut above: Option<Block> = None;
+    // What the comments since the last code name.
+    let mut above: Vec<String> = Vec::new();
     let mut last_code_line = 0u32;
     // The tagged `test.describe` calls still open: where each ends, and its tags.
-    let mut around: Vec<(usize, BTreeSet<i32>)> = Vec::new();
+    // Each holds its own tags and those of the blocks around it.
+    let mut around: Vec<(usize, Rc<BTreeSet<i32>>)> = Vec::new();
     let mut before: Option<Kind> = None;
     let mut i = 0;
     while i < src.tokens.len() {
         let Token { kind, line } = src.tokens[i];
-        if let Kind::Comment { text, end_line } = kind {
-            // A comment after code on its line is that code's, not a block.
+        if let Kind::Comment { text, .. } = kind {
+            // A comment after code on its line is that code's, not the next test's.
             if line > last_code_line {
-                let joins = above.as_ref().is_some_and(|b| line <= b.end_line + 1);
-                let kept = above.take().filter(|_| joins).and_then(|b| b.line);
-                above = Some(Block { line: line_of(text).or(kept), end_line });
+                above.extend(lines_of(text));
             }
             i += 1;
             continue;
         }
-        around.retain(|(end, _)| *end > i);
+        while around.last().is_some_and(|(end, _)| *end <= i) {
+            around.pop();
+        }
         // A loop's first line between a comment and its test leaves the comment above.
         if line > last_code_line {
             if let Some(end) = src.loop_header(i) {
                 last_code_line = src.tokens[end].line;
-                if let Some(b) = &mut above {
-                    b.end_line = last_code_line;
-                }
                 before = src.kind(end);
                 i = end + 1;
                 continue;
             }
         }
-        let block = above.take();
+        let lines = std::mem::take(&mut above);
         last_code_line = line;
         if kind == Kind::Word("test") && before != Some(Kind::Punct(b'.')) {
             let mut chain = Vec::new();
@@ -422,15 +429,22 @@ pub fn scan(source: &str) -> Vec<SpecTest> {
                 if chain.first() == Some(&"describe") {
                     let ids = src.call_tags(open);
                     if !ids.is_empty() {
+                        let ids = match around.last() {
+                            Some((_, outer)) if ids.is_subset(outer) => outer.clone(),
+                            Some((_, outer)) => Rc::new(ids.union(outer).copied().collect()),
+                            None => Rc::new(ids),
+                        };
                         around.push((src.close[open], ids));
                     }
                 } else if chain.iter().all(|w| MODIFIERS.contains(w)) {
                     let mut ids = src.call_tags(open);
                     if is_declaration(&src, open) {
-                        around.iter().for_each(|(_, outer)| ids.extend(outer));
+                        if let Some((_, outer)) = around.last() {
+                            ids.extend(outer.iter());
+                        }
                     }
                     if !ids.is_empty() {
-                        found.push(SpecTest { ids, line: block.and_then(|b| b.line) });
+                        found.push(SpecTest { ids, lines });
                     }
                 }
             }

@@ -35,7 +35,22 @@ Then run /qa-test-gen {id} yourself, in this session.
 /// For a case whose test has fallen behind its script. `/qa-test-gen` stops
 /// when a case already has a test, so the change is asked for directly.
 pub fn update(id: i32, fp: &str) -> String {
+    update_from(id, fp, None)
+}
+
+/// `update`, naming the line this case's test was given before, when TCM
+/// knows it: a test of several cases keeps one line for each.
+pub fn update_from(id: i32, fp: &str, old: Option<&str>) -> String {
     let fp = checked(fp);
+    let old = old.map(checked).filter(|o| o.len() == 16 && *o != fp);
+    let line = match old {
+        Some(old) => format!(
+            "- In the comment above the test, this case's line is `{LINE_LABEL} {old}`: replace it with the one below, or add the one below if it is not there. Leave the {LINE_LABEL} lines of the test's other cases as they are."
+        ),
+        None => format!(
+            "- In the comment above the test, replace the `{LINE_LABEL}` line with the one below, or add it if there is none. If the test has several @tc- tags, leave the {LINE_LABEL} lines of the other cases as they are and add this one."
+        ),
+    };
     format!(
         "Update the Playwright test of case {id} to match .qa-runs/tcm/{id}.md, which Test Case Manager wrote for this case. /qa-test-gen stops when a case already has a test, so do not author it again.
 
@@ -43,7 +58,7 @@ pub fn update(id: i32, fp: &str) -> String {
 - Change only the test tagged @tc-{id} and the page object methods only it uses, by the qa-spec-authoring rules. Leave every other test, and anything another test uses, as it is.
 {RULES}
 - Data: compare the file's data list with the test's data calls, and run data-discovery for anything new before editing.
-- In the comment above the test, replace the `{LINE_LABEL}` line with this one, or add it if there is none:
+{line}
   {LINE_LABEL} {fp}
 - Then run /qa-test-gen {id} --mode verify
 "

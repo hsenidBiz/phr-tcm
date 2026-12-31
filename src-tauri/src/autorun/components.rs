@@ -532,6 +532,21 @@ pub fn expand_step_placed(
     Ok((out, uses, places))
 }
 
+/// `expand_step`'s actions against a components file already read, for a
+/// caller that expands many scripts.
+pub fn expand_step_from(file: &ComponentFile, actions: &[Action]) -> Result<Vec<Action>, String> {
+    let (mut uses, mut out) = (Vec::new(), Vec::with_capacity(actions.len()));
+    for a in actions {
+        out.extend(expand_one(file, a, &mut uses)?.into_iter().map(|(a, _)| a));
+    }
+    Ok(out)
+}
+
+/// Whether any of `actions` is, or holds, a `use_component`.
+pub fn uses_a_component(actions: &[Action]) -> bool {
+    uses_any(actions)
+}
+
 /// What one recorded outcome of a step ran, read back after the run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ran {

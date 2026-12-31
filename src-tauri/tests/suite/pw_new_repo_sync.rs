@@ -11,7 +11,8 @@ use v2_lib::autorun::store;
 use v2_lib::pw_repo::new_repo::handover::lines::{self, SpecTest};
 use v2_lib::pw_repo::new_repo::handover::prepare::{self, PrepareResult, Request};
 use v2_lib::pw_repo::new_repo::handover::states::{self, NewSyncRow, NewSyncState};
-use v2_lib::pw_repo::new_repo::handover::{record, OWN_MARKER};
+use v2_lib::pw_repo::new_repo::handover::{prompts, record, write, OWN_MARKER};
+use v2_lib::commands::pw_new_handover::{case_changes, missing_case};
 use v2_lib::pw_repo::{presence, sync};
 
 use crate::pw_new_repo_handover::{click, fill, plain_doc, script, steps, Fx, ORG, PROJECT};
@@ -22,7 +23,8 @@ const OLD_LINE: &str = "0123456789abcdef";
 // ---- The scanner --------------------------------------------------------------
 
 fn found(source: &str) -> Vec<(Vec<i32>, Option<String>)> {
-    lines::scan(source).into_iter().map(|t| (t.ids.into_iter().collect(), t.line)).collect()
+    let one = |lines: Vec<String>| (!lines.is_empty()).then(|| lines.join(" "));
+    lines::scan(source).into_iter().map(|t| (t.ids.into_iter().collect(), one(t.lines))).collect()
 }
 
 fn some(line: &str) -> Option<String> {
@@ -170,10 +172,11 @@ impl Repo {
 
     fn prepare_with(&self, ids: &[i32], data: &Path, preconditions: Option<&str>) -> Result<PrepareResult, String> {
         let docs = ids.iter().map(|&id| (id, v2_lib::pw_export::test_case::CaseDoc { id, ..plain_doc() })).collect();
-        let now: BTreeMap<i32, CaseNow> = ids
+        let now: Vec<CaseNow> = ids
             .iter()
-            .map(|&id| (id, CaseNow { id, steps: vec![], preconditions: preconditions.map(str::to_string) }))
+            .map(|&id| CaseNow { id, steps: vec![], preconditions: preconditions.map(str::to_string) })
             .collect();
+        let changes = tauri::async_runtime::block_on(case_changes(None, self.fx.root.path(), ORG, PROJECT, &now, None));
         prepare::prepare(&Request {
             root: self.fx.root.path(),
             dir: data,
@@ -182,8 +185,9 @@ impl Repo {
             project: PROJECT,
             case_ids: ids,
             docs: &docs,
-            now: &now,
+            changes: &changes,
             databases: &[],
+            still_chosen: &|| Ok(()),
         })
     }
 
@@ -313,19 +317,19 @@ fn a_write_failing_on_the_second_of_three_files_leaves_the_first_as_it_was() {
     let first = format!("{OWN_MARKER}\nthe first as it was\n");
     put(repo.clone(), ".qa-runs/tcm/41.md", &first);
     let files: Vec<(i32, String)> = [41, 42, 43].map(|id| (id, format!("{OWN_MARKER}\nnew {id}\n"))).into();
-    let failed = prepare::write_files(repo.clone(), &files, &mut |from, to| {
+    let failed = write::write_files(repo.clone(), &files, &mut |from, to| {
         if to.ends_with("42.md") && from.to_string_lossy().contains("tcm-tmp") {
             return Err(std::io::Error::other("no room"));
         }
         fs::rename(from, to)
     });
-    assert_eq!(failed, Err(prepare::NOT_WRITTEN.to_string()));
+    assert_eq!(failed, Err(write::NOT_WRITTEN.to_string()));
     assert_eq!(repo.handover_folder(), vec!["41.md"]);
     assert_eq!(fs::read_to_string(repo.file(41)).unwrap(), first);
 
     // Nothing was there before: the folder made for it goes too.
     let empty = Repo::new(json!({}));
-    let failed = prepare::write_files(empty.clone(), &files, &mut |_, _| Err(std::io::Error::other("no")));
+    let failed = write::write_files(empty.clone(), &files, &mut |_, _| Err(std::io::Error::other("no")));
     assert!(failed.is_err());
     assert!(!empty.clone().join(".qa-runs").exists());
 }
@@ -342,7 +346,7 @@ fn a_junction_on_the_way_is_refused_and_specs_behind_one_are_not_read() {
     let repo = Repo::new(json!({}));
     let elsewhere = tempfile::tempdir().unwrap();
     junction(&repo.clone().join(".qa-runs"), elsewhere.path());
-    assert_eq!(repo.prepare(&[41]).unwrap_err(), prepare::LINKED);
+    assert_eq!(repo.prepare(&[41]).unwrap_err(), write::LINKED);
     assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
 
     put(elsewhere.path(), "a.spec.ts", "test('a @tc-41', async () => {});\n");
@@ -456,6 +460,7 @@ fn a_test_that_does_not_say_it_came_from_tcm_is_not_linked() {
     let map = json!({ "schemaVersion": 1, "cases": { "41": { "moduleFile": "sl/a/b.json", "title": "Add a lamp",
         "status": "Automated", "tests": [{ "file": "tests/specs/sl/a/b.spec.ts", "title": "t" }] } } });
     put(built.clone(), "test-cases/coverage-map.json", &map.to_string());
+    put(built.clone(), "tests/specs/sl/a/b.spec.ts", "test(`t ${id}`, async () => {});\n");
     let row = built.row();
     assert_eq!((row.state, row.files), (NewSyncState::NotLinked, vec!["tests/specs/sl/a/b.spec.ts".to_string()]));
     // A record that cannot be read is left out, and the tags still count.
@@ -539,4 +544,244 @@ fn the_old_repo_takes_no_update_of_a_case_it_no_longer_has() {
         "Case 2 is no longer in the old Playwright repo, so it cannot be updated there. New tests go to the new repo."
     );
     assert!(sync::refuse_gone(&found, &[2, 3]).unwrap_err().starts_with("Cases 2 and 3 are no longer"));
+}
+
+// ---- Fix round 1 --------------------------------------------------------------
+
+/// A coverage record that names `file` for case 41.
+fn coverage_naming(repo: &Repo, file: &str) {
+    let map = json!({ "schemaVersion": 1, "cases": { "41": { "moduleFile": "sl/a/b.json", "title": "Add a lamp",
+        "status": "Automated", "tests": [{ "file": file, "title": "t" }] } } });
+    put(repo.clone(), "test-cases/coverage-map.json", &map.to_string());
+}
+
+#[test]
+fn a_test_of_several_cases_is_current_for_each_line_of_its_comment() {
+    let repo = Repo::new(json!({}));
+    repo.add_script(42, json!({}));
+    let mine = repo.print();
+    let other = v2_lib::pw_repo::new_repo::handover::fingerprint::short(
+        &v2_lib::pw_repo::new_repo::handover::fingerprint::of(repo.fx.root.path(), ORG, PROJECT, 42).unwrap().unwrap(),
+    );
+    assert_ne!(mine, other);
+    for block in [
+        format!("// TCM script: {mine}\n// TCM script: {other}\n"),
+        format!("/**\n * TCM script: {other}\n * TCM script: {mine}\n */\n"),
+    ] {
+        put(repo.clone(), SPEC, &format!("{block}test('two', {{ tag: ['@tc-41', '@tc-42'] }}, async () => {{}});\n{}", "\n".repeat(block.len())));
+        let rows = repo.states(Some(&[41, 42]));
+        assert_eq!(rows[0].state, NewSyncState::UpToDate, "{block}");
+        assert_eq!(rows[1].state, NewSyncState::UpToDate, "{block}");
+    }
+}
+
+#[test]
+fn a_comment_set_apart_by_blank_lines_still_belongs_to_the_test() {
+    let repo = Repo::new(json!({}));
+    let mine = repo.print();
+    put(repo.clone(), SPEC, &format!("// TCM script: {mine}\n\n// What it does.\n\n\ntest('a @tc-41', async () => {{}});\n"));
+    assert_eq!(repo.row().state, NewSyncState::UpToDate);
+}
+
+#[test]
+fn a_coverage_record_counts_only_for_a_spec_that_is_there() {
+    let repo = Repo::new(json!({}));
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    let absolute = outside.path().to_string_lossy().replace('\\', "/");
+    put(repo.clone(), "secret.spec.ts", "x\n");
+    for file in ["tests/specs/sl/a/gone.spec.ts", "tests/specs/../../secret.spec.ts", absolute.as_str(), "tests/specs"] {
+        coverage_naming(&repo, file);
+        assert_eq!(repo.row().state, NewSyncState::NotInRepo, "{file}");
+    }
+    coverage_naming(&repo, "tests/specs/sl/a/gone.spec.ts");
+    repo.prepare(&[41]).unwrap();
+    assert_eq!(repo.row().state, NewSyncState::HandedOver);
+}
+
+#[test]
+fn a_case_known_only_by_the_record_is_read_by_the_lines_of_the_named_spec() {
+    let repo = Repo::new(json!({}));
+    repo.prepare(&[41]).unwrap();
+    let first = repo.print();
+    coverage_naming(&repo, "tests/specs/sl/a/b.spec.ts");
+    let spec = |line: &str| format!("// TCM script: {line}\ntest(`t ${{id}}`, async () => {{}});\n{}", "\n".repeat(line.len() % 7));
+    put(repo.clone(), "tests/specs/sl/a/b.spec.ts", &spec(&first));
+    assert_eq!(repo.row().state, NewSyncState::UpToDate);
+    store::save_script(repo.fx.root.path(), &script(json!([{ "step_number": 1, "actions": [click("Other")] }]), json!({}))).unwrap();
+    assert!(matches!(repo.row().state, NewSyncState::ScriptChanged { .. }));
+    put(repo.clone(), "tests/specs/sl/a/b.spec.ts", &spec(OLD_LINE));
+    assert_eq!(repo.row().state, NewSyncState::NotLinked);
+}
+
+#[test]
+fn a_prompt_is_offered_only_for_a_file_that_holds_the_line_of_now() {
+    let repo = Repo::new(json!({}));
+    repo.prepare(&[41]).unwrap();
+    put(repo.clone(), ".qa-runs/tcm/41.md", &format!("{OWN_MARKER}\nTCM script: {OLD_LINE}\n"));
+    let row = repo.row();
+    assert_eq!((row.state, row.prompt), (NewSyncState::HandedOver, None));
+}
+
+#[test]
+fn unreadable_quirks_are_said_of_the_project_not_of_a_script() {
+    let repo = Repo::new(json!({}));
+    v2_lib::autorun::quirks::save_quirks(repo.fx.root.path(), ORG, PROJECT, &[]).unwrap();
+    let file = fs::read_dir(repo.fx.root.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .chain(walk(repo.fx.root.path()))
+        .find(|p| p.is_file() && p.to_string_lossy().contains("quirks"))
+        .expect("a quirks file");
+    fs::write(file, "{ broken").unwrap();
+    let read = states::states(repo.fx.root.path(), repo.data.path(), repo.clone(), ORG, PROJECT, None);
+    assert_eq!(read.unwrap_err(), states::UNREADABLE);
+    assert_eq!(repo.prepare(&[41]).unwrap_err(), states::UNREADABLE);
+}
+
+fn walk(folder: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(folder).unwrap().flatten() {
+        if e.path().is_dir() {
+            out.extend(walk(&e.path()));
+        } else {
+            out.push(e.path());
+        }
+    }
+    out
+}
+
+fn two_files(repo: &Repo) -> Vec<(i32, String)> {
+    put(repo.clone(), ".qa-runs/tcm/41.md", &format!("{OWN_MARKER}\nold 41\n"));
+    [41, 42, 43].map(|id| (id, format!("{OWN_MARKER}\nnew {id}\n"))).into()
+}
+
+#[test]
+fn a_put_back_that_fails_names_the_cases_that_may_have_changed() {
+    let repo = Repo::new(json!({}));
+    let files = two_files(&repo);
+    let failed = write::write_files(repo.clone(), &files, &mut |from, to| {
+        let from_name = from.to_string_lossy();
+        if (to.ends_with("43.md") && from_name.contains("tcm-tmp")) || from_name.contains("41.md.tcm-old") {
+            return Err(std::io::Error::other("no"));
+        }
+        fs::rename(from, to)
+    })
+    .unwrap_err();
+    assert_eq!(
+        failed,
+        "The hand-over files could not be written, and what was there before could not be put back for case 41. Check .qa-runs/tcm, then prepare again."
+    );
+}
+
+#[test]
+fn a_file_another_program_holds_for_a_moment_is_waited_for() {
+    let repo = Repo::new(json!({}));
+    let files = two_files(&repo);
+    let mut held = true;
+    write::write_files(repo.clone(), &files, &mut |from, to| {
+        if held && to.ends_with("42.md") {
+            held = false;
+            return Err(std::io::Error::from_raw_os_error(32));
+        }
+        fs::rename(from, to)
+    })
+    .unwrap();
+    assert!(fs::read_to_string(repo.file(42)).unwrap().contains("new 42"));
+    assert_eq!(repo.handover_folder(), vec!["41.md", "42.md", "43.md"]);
+}
+
+#[test]
+fn what_a_stopped_prepare_left_is_put_back_and_cleared() {
+    let repo = Repo::new(json!({}));
+    repo.add_script(42, json!({}));
+    put(repo.clone(), ".qa-runs/tcm/42.md.tcm-old-9-1", &format!("{OWN_MARKER}\nthe old 42\n"));
+    put(repo.clone(), ".qa-runs/tcm/41.md.tcm-tmp-9-2", "half\n");
+    put(repo.clone(), ".qa-runs/tcm/41.md.tcm-old-9-3", "older\n");
+    put(repo.clone(), ".qa-runs/tcm/43.md.tcm-old-9-4", &format!("{OWN_MARKER}\nthe old 43\n"));
+    put(repo.clone(), ".qa-runs/tcm/notes.tcm-tmp", "mine\n");
+    put(repo.clone(), ".qa-runs/tcm/41.md.tcm-tmp-mine", "mine\n");
+    repo.prepare(&[41]).unwrap();
+    assert_eq!(repo.handover_folder(), vec!["41.md", "41.md.tcm-tmp-mine", "42.md", "43.md", "notes.tcm-tmp"]);
+    assert!(fs::read_to_string(repo.file(43)).unwrap().contains("the old 43"));
+}
+
+#[test]
+fn describes_left_open_one_inside_another_are_read_in_one_pass() {
+    let source = "test.describe('@tc-1', () => {\n".repeat(30_000) + &"test('a', async () => {});\n".repeat(30_000);
+    let started = std::time::Instant::now();
+    assert_eq!(lines::scan(&source).len(), 30_000);
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_case_whose_change_cannot_be_told_is_prepared_and_says_so() {
+    let repo = Repo::new(json!({}));
+    // No hashes of what it was written for, and nothing to read them with.
+    let done = repo.prepare(&[41]).unwrap();
+    assert_eq!(done.cases[0].notes, vec![prepare::UNCHECKED.to_string()]);
+    assert!(fs::read_to_string(repo.file(41)).unwrap().contains(prepare::UNCHECKED));
+
+    let written = WrittenFor::of(&CaseNow { id: 41, steps: vec![], preconditions: None }, "2026-12-01T00:00:00Z".into());
+    store::save_script(repo.fx.root.path(), &script(steps(), json!({ "written_for": serde_json::to_value(written).unwrap() }))).unwrap();
+    let done = repo.prepare(&[41]).unwrap();
+    assert!(done.cases[0].notes.is_empty());
+    assert!(!fs::read_to_string(repo.file(41)).unwrap().contains(prepare::UNCHECKED));
+}
+
+#[test]
+fn a_folder_no_longer_chosen_when_its_turn_comes_is_not_written() {
+    let repo = Repo::new(json!({}));
+    let changes = Default::default();
+    let refused = prepare::prepare(&Request {
+        root: repo.fx.root.path(),
+        dir: repo.data.path(),
+        clone: repo.clone(),
+        org: ORG,
+        project: PROJECT,
+        case_ids: &[41],
+        docs: &BTreeMap::new(),
+        changes: &changes,
+        databases: &[],
+        still_chosen: &|| Err("another folder is chosen".to_string()),
+    });
+    assert_eq!(refused.unwrap_err(), "another folder is chosen");
+    assert!(!repo.clone().join(".qa-runs").exists());
+}
+
+#[test]
+fn the_update_prompt_leaves_the_other_cases_lines() {
+    let named = prompts::update_from(41, "1111111111111111", Some("2222222222222222"));
+    assert!(named.contains("this case's line is `TCM script: 2222222222222222`"), "{named}");
+    for old in [None, Some("not hex at all"), Some("1111111111111111")] {
+        let plain = prompts::update_from(41, "1111111111111111", old);
+        assert!(
+            plain.contains("If the test has several @tc- tags, leave the TCM script: lines of the other cases as they are and add this one."),
+            "{plain}"
+        );
+        assert!(!plain.contains("not hex"), "{plain}");
+    }
+
+    // The line it was given before is named once the script has moved on.
+    let repo = Repo::new(json!({}));
+    repo.prepare(&[41]).unwrap();
+    let first = repo.print();
+    repo.spec(&[Some(&first)]);
+    store::save_script(repo.fx.root.path(), &script(json!([{ "step_number": 1, "actions": [click("Other")] }]), json!({}))).unwrap();
+    let done = repo.prepare(&[41]).unwrap();
+    assert!(done.cases[0].prompt.contains(&format!("this case's line is `TCM script: {first}`")));
+    assert!(repo.row().prompt.unwrap().contains(&first));
+}
+
+#[tokio::test]
+async fn one_deleted_case_is_named() {
+    use wiremock::matchers::{method, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    let there = json!({ "value": [{ "id": 1, "fields": { "System.Title": "a" } }] });
+    Mock::given(method("GET")).and(query_param("ids", "1")).respond_with(ResponseTemplate::new(200).set_body_json(there)).mount(&server).await;
+    Mock::given(method("GET")).and(query_param("ids", "2")).respond_with(ResponseTemplate::new(404)).mount(&server).await;
+    let client = v2_lib::ado::AdoClient::with_base_url("t".into(), server.uri());
+    assert_eq!(missing_case(&client, ORG, &[1, 2]).await, Some(2));
+    assert_eq!(missing_case(&client, ORG, &[1]).await, None);
 }

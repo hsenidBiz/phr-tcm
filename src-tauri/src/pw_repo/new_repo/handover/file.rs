@@ -87,6 +87,7 @@ pub fn render(f: &Facts) -> String {
         },
         None => "The script has not passed in Test Case Manager yet".to_string(),
     });
+    case.extend(f.notes.iter().cloned());
     section(&mut o, "Case", &case);
 
     if let Some(m) = &f.menu {

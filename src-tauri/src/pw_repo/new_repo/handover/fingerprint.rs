@@ -4,12 +4,12 @@
 //! stay as their `{{...}}` names, the account is the script's own, and this
 //! computer's page size and repo mappings are left out.
 
-use crate::autorun::nav;
+use crate::autorun::components::{self, ComponentFile};
+use crate::autorun::nav::{self, NavFile};
 use crate::autorun::quirks::{self, Quirk};
 use crate::autorun::{store, CaseScript};
 use crate::browser::viewport::DEFAULT_PAGE;
 use crate::pw_export::app_quirks::quirk_entries;
-use crate::pw_export::export::load_expanded_named;
 use crate::pw_export::handover::{handover_for, order_note, HandoverInput, ORDER_PROPOSAL};
 use crate::pw_repo::sync::{self, Fingerprint};
 use serde_json::Value;
@@ -22,36 +22,74 @@ pub fn short(fp: &Fingerprint) -> String {
     fp.hash.chars().take(SHORT).collect()
 }
 
-/// The fingerprint of case `id`'s saved script; `None` when it has none. A
-/// script whose components cannot be expanded is fingerprinted with that
-/// reason in place of its steps.
+/// What every fingerprint of a project reads beside the script, read once.
+pub struct Loaded {
+    pub nav: NavFile,
+    quirks: Vec<Quirk>,
+    /// Its own failure counts only for a script that uses a component.
+    components: Result<ComponentFile, String>,
+}
+
+pub fn load(root: &Path, org: &str, project: &str) -> Result<Loaded, String> {
+    Ok(Loaded {
+        nav: nav::load_nav(root, org, project)?,
+        quirks: quirks::load_quirks(root, org, project)?,
+        components: components::load_components(root, org, project),
+    })
+}
+
+impl Loaded {
+    /// `saved` with every component written out, or why one cannot be.
+    pub fn expand(&self, saved: &CaseScript) -> Result<CaseScript, String> {
+        let mut script = saved.clone();
+        for step in &mut script.steps {
+            if !components::uses_a_component(&step.actions) {
+                continue;
+            }
+            step.actions = self
+                .components
+                .as_ref()
+                .map_err(String::clone)
+                .and_then(|file| components::expand_step_from(file, &step.actions))
+                .map_err(|why| format!("step {}: {why}", step.step_number))?;
+        }
+        Ok(script)
+    }
+
+    /// The fingerprint of `saved`, `expanded` being `expand`'s answer for it.
+    /// One that cannot be expanded is fingerprinted with that reason in place
+    /// of its steps.
+    pub fn fingerprint(&self, saved: &CaseScript, expanded: &Result<CaseScript, String>) -> Fingerprint {
+        let (steps, notes) = match expanded {
+            Ok(s) => (serde_json::to_value(&s.steps).unwrap_or_default(), notes(saved.case_id, s, &self.quirks)),
+            Err(why) => (Value::String(format!("not expandable: {why}")), String::new()),
+        };
+        let area = saved.area.as_deref().map(str::trim).unwrap_or("");
+        let clicks = match nav::find_area(&self.nav, area) {
+            Some(a) => serde_json::to_value(&a.clicks).unwrap_or_default(),
+            None => Value::Null,
+        };
+        sync::fingerprint(&sync::FingerprintInput {
+            title: saved.title.clone(),
+            steps,
+            area: area.to_string(),
+            area_clicks: clicks,
+            // The script's own Runs as: a run's account is not the script's.
+            account: saved.account.as_deref().map(str::trim).unwrap_or("").to_string(),
+            user_key: None,
+            handover: notes,
+            page: DEFAULT_PAGE,
+        })
+    }
+}
+
+/// The fingerprint of case `id`'s saved script; `None` when it has none.
 pub fn of(root: &Path, org: &str, project: &str, id: i32) -> Result<Option<Fingerprint>, String> {
     let Some(saved) = store::load_script(root, id)? else {
         return Ok(None);
     };
-    let nav_file = nav::load_nav(root, org, project)?;
-    let quirks = quirks::load_quirks(root, org, project)?;
-    // No runs: a script with no Runs as stays without an account.
-    let (steps, notes) = match load_expanded_named(root, org, project, id, &[]) {
-        Ok(Some((s, _))) => (serde_json::to_value(&s.steps).unwrap_or_default(), notes(id, &s, &quirks)),
-        Ok(None) => return Ok(None),
-        Err(why) => (Value::String(format!("not expandable: {why}")), String::new()),
-    };
-    let area = saved.area.as_deref().map(str::trim).unwrap_or("");
-    let clicks = match nav::find_area(&nav_file, area) {
-        Some(a) => serde_json::to_value(&a.clicks).unwrap_or_default(),
-        None => Value::Null,
-    };
-    Ok(Some(sync::fingerprint(&sync::FingerprintInput {
-        title: saved.title.clone(),
-        steps,
-        area: area.to_string(),
-        area_clicks: clicks,
-        account: saved.account.as_deref().map(str::trim).unwrap_or("").to_string(),
-        user_key: None,
-        handover: notes,
-        page: DEFAULT_PAGE,
-    })))
+    let loaded = load(root, org, project)?;
+    Ok(Some(loaded.fingerprint(&saved, &loaded.expand(&saved))))
 }
 
 /// What the hand-over says of the script beyond its steps, one line each.
