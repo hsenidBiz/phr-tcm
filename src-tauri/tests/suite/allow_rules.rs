@@ -57,6 +57,7 @@ fn machine(settings: Option<&str>) -> Machine {
     let tools = ToolHome {
         home: home.path().to_string_lossy().to_string(),
         appdata: home.path().join("appdata").to_string_lossy().to_string(),
+        local: home.path().join("localappdata").to_string_lossy().to_string(),
         on_path: |_| false,
     };
     Machine { home, repo, data: tempfile::tempdir().unwrap(), tools }

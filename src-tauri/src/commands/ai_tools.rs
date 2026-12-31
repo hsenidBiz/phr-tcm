@@ -33,7 +33,7 @@ use crate::db::credentials::{self, DbCredentialsForm, DbDatabase, DbSecrets};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub(crate) use crate::claude_cli::home_dir;
-use crate::claude_cli::appdata_dir;
+use crate::claude_cli::{appdata_dir, local_appdata_dir};
 
 /// `where <cmd>` on Windows - exits 0 with a match on stdout, non-zero
 /// when nothing is found. Runs with no console window flash.
@@ -62,7 +62,7 @@ pub(crate) fn root_of(working_dir: Option<&str>) -> Option<&str> {
 #[tauri::command(async)]
 #[specta::specta]
 pub fn detect_ai_tools(working_dir: Option<String>) -> Vec<DetectedTool> {
-    detect_in(&home_dir(), &appdata_dir(), &is_on_path, root_of(working_dir.as_deref()))
+    detect_in(&home_dir(), &appdata_dir(), &local_appdata_dir(), &is_on_path, root_of(working_dir.as_deref()))
 }
 
 /// `disabled_tools` is the AI Bridge tab's current on/off set: registering
@@ -532,6 +532,7 @@ pub fn carry_over_rules_in(
 pub struct ToolHome {
     pub home: String,
     pub appdata: String,
+    pub local: String,
     pub on_path: fn(&str) -> bool,
 }
 
@@ -546,9 +547,9 @@ impl ToolHome {
     pub fn for_build(dev: bool) -> ToolHome {
         if dev {
             let nowhere = crate::dev_identity::no_ai_tools_home();
-            ToolHome { home: nowhere.clone(), appdata: nowhere, on_path: |_| false }
+            ToolHome { home: nowhere.clone(), appdata: nowhere.clone(), local: nowhere, on_path: |_| false }
         } else {
-            ToolHome { home: home_dir(), appdata: appdata_dir(), on_path: is_on_path }
+            ToolHome { home: home_dir(), appdata: appdata_dir(), local: local_appdata_dir(), on_path: is_on_path }
         }
     }
 }
@@ -682,7 +683,7 @@ fn apply_allow_pass(
     let legacy_now = record.legacy_db && !state.db;
     let mut all_applied = true;
     let mut out = Vec::new();
-    for t in detect_in(&tools.home, &tools.appdata, &tools.on_path, root) {
+    for t in detect_in(&tools.home, &tools.appdata, &tools.local, &tools.on_path, root) {
         let here = t.registered_servers.iter().any(|s| s == TCM_SERVER);
         let global_too = t.global_registered_servers.iter().any(|s| s == TCM_SERVER);
         let Some(file) = allow_file(&t.id) else {
@@ -1046,7 +1047,7 @@ fn register_server(
         .find(|s| s.id == id)
         .ok_or_else(|| format!("unknown AI tool id: {id}"))?;
 
-    if !is_installed(spec, &home_dir(), &appdata_dir(), &is_on_path) {
+    if !is_installed(spec, &home_dir(), &appdata_dir(), &local_appdata_dir(), &is_on_path) {
         return Err(format!("{} is not installed", spec.name));
     }
     let root = project_root(spec, working_dir, global)?;
@@ -1093,7 +1094,7 @@ fn register_server(
 
     // `merge_entry` also takes any name this one supersedes out of the
     // same config.
-    let (config_path, key, _scope) = config_for(spec, &home_dir(), &appdata_dir(), root);
+    let (config_path, key, _scope) = config_for(spec, &home_dir(), &appdata_dir(), &local_appdata_dir(), root);
     merge_into_file(&config_path, key, server)?;
     if server.name == TCM_SERVER {
         if let Some(file) = allow_file(spec.id) {
@@ -1112,7 +1113,7 @@ fn register_server(
 /// current one. Checked first so no CLI runs for a name that is not there.
 fn retire_global_with_superseded(spec: &ToolSpec, server_name: &str, root: &str) {
     retire_global(spec, server_name, Some(root));
-    let (global_path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), None);
+    let (global_path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), &local_appdata_dir(), None);
     for old in superseded_by(server_name) {
         if config_carries(&global_path, key, old) {
             retire_global(spec, old, Some(root));
@@ -1139,7 +1140,7 @@ fn retire_global(spec: &ToolSpec, server_name: &str, root: Option<&str>) {
         }
         unregister_claude_code(server_name)
     } else {
-        let (path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), None);
+        let (path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), &local_appdata_dir(), None);
         remove_from_file(&path, key, server_name)
     };
     if let Err(e) = result {
@@ -1164,7 +1165,7 @@ pub fn unregister_ai_tool(
     // Best-effort: what was asked for, the current entry, is gone.
     if let Some(spec) = TOOL_SPECS.iter().find(|s| s.id == id) {
         let root = unregister_root(spec, working_dir.as_deref(), global);
-        let (path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), root);
+        let (path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), &local_appdata_dir(), root);
         for old in superseded_by(TCM_SERVER) {
             let local = spec.id == "claude-code"
                 && root.is_some_and(|r| local_carries(&claude_json_path(), r, old));
@@ -1250,7 +1251,7 @@ fn unregister_server(
         };
     }
 
-    let (config_path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), root);
+    let (config_path, key, _) = config_for(spec, &home_dir(), &appdata_dir(), &local_appdata_dir(), root);
     remove_from_file(&config_path, key, server_name)
 }
 
@@ -1497,7 +1498,7 @@ pub fn register_tools_in_skill_folder(root: &str) -> Result<bool, String> {
         .iter()
         .find(|s| s.id == "claude-code")
         .ok_or_else(|| "unknown AI tool id: claude-code".to_string())?;
-    if !is_installed(spec, &home_dir(), &appdata_dir(), &is_on_path) {
+    if !is_installed(spec, &home_dir(), &appdata_dir(), &local_appdata_dir(), &is_on_path) {
         crate::applog::info("Claude Code is not installed; a skill folder's tools were not registered".to_string());
         return Ok(false);
     }
