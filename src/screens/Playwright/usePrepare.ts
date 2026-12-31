@@ -1,0 +1,41 @@
+// Prepare: writes the hand-over file of each case into the new repo, then has
+// the states read again, whether it worked or not.
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { commands, type PrepareResult } from "../../bindings";
+import { useFieldRefs } from "../../hooks/useFieldRefs";
+import { unwrapStr } from "../../lib/ipc";
+import { NEW_SYNC_KEY } from "./newSyncRules";
+
+export function usePrepare(clone: string, org: string, project: string) {
+  const qc = useQueryClient();
+  const { prefs, fields } = useFieldRefs(org, project);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<PrepareResult | null>(null);
+
+  /** True when the files were written. */
+  const prepare = async (caseIds: number[]) => {
+    setBusy(true);
+    setError("");
+    setResult(null);
+    try {
+      setResult(
+        await unwrapStr(
+          commands.pwNewPrepare(clone, org, project, caseIds, prefs.moduleRef ?? null, prefs.preconditionsRef ?? null),
+        ),
+      );
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setBusy(false);
+      void qc.invalidateQueries({ queryKey: [NEW_SYNC_KEY] });
+    }
+  };
+
+  /** `waiting`: the field preferences the files are written with are not in yet. */
+  return { prepare, busy, waiting: fields.isLoading, error, result };
+}

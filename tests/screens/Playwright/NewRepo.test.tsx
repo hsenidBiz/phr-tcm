@@ -227,7 +227,7 @@ test("only the new folder: its screens, without Accounts, Sync or the export env
   expect(await screen.findByRole("combobox", { name: "Environment" })).toBeInTheDocument();
   expect(screen.getByText(NEW_CLONE)).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Repository" })).not.toBeInTheDocument();
-  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Runner", "Coverage"]);
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Runner", "Coverage", "Sync"]);
   expect(t.of("pw_repo_structure")).toHaveLength(0);
   expect(t.of("pw_repo_specs_status")).toHaveLength(0);
   expect(t.of("pw_export_env")).toHaveLength(0);

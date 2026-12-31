@@ -22,7 +22,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { commands, events, type ExportResult, type SyncRow, type SyncState } from "../../bindings";
+import { commands, type ExportResult, type SyncRow, type SyncState } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { useFieldRefs } from "../../hooks/useFieldRefs";
@@ -31,41 +31,13 @@ import { unwrapStr } from "../../lib/ipc";
 import AreasAndAccounts from "./AreasAndAccounts";
 import FinishInRepo from "./FinishInRepo";
 import { Card, Hint, StatusBadge, type Tone } from "./parts";
+import { ExportClosed, EXPORT_REFUSAL, localTime } from "./syncParts";
+import { useReadAgainOnScripts } from "./useReadAgainOnScripts";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The query key of the states; the clone, org and project are part of it. */
 export const SYNC_KEY = "pw-sync";
-
-/** How many Sync screens are open, and whether a script changed while none
- * was: the states are kept (`staleTime: Infinity`), so the next Sync to open
- * reads them again. Watched from the first Sync on, which is when there is
- * first anything kept. */
-let syncMounted = 0;
-let staleWhileAway = false;
-let awayWatch: Promise<unknown> | null = null;
-function watchWhileAway() {
-  if (awayWatch) return;
-  awayWatch = events.autorunScriptsChanged
-    .listen(() => {
-      if (syncMounted === 0) staleWhileAway = true;
-    })
-    .catch(() => {
-      awayWatch = null;
-    });
-}
-
-/** How Rust's refusal to export or sync outside the export environment
- * begins (`environments::not_export_env`). It is the reason Sync is closed,
- * not something that failed. */
-const EXPORT_REFUSAL = "Export and Sync run only in ";
-
-/** A UTC stamp as a local date and time; anything unreadable as it is. */
-function localTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-}
 
 /** What each updated case still needs in the repo: said here only. */
 export const NEEDS_REPO = "needs /gen-test steps 4, 5, 6 and 7 in the repo (Finish in the repo, below)";
@@ -150,22 +122,7 @@ export default function Sync({
   }, [result]);
 
   // A script saved, repaired or removed anywhere: its state may have changed.
-  // One changed while no Sync was open makes the kept states stale too.
-  useEffect(() => {
-    syncMounted += 1;
-    watchWhileAway();
-    if (staleWhileAway) {
-      staleWhileAway = false;
-      void qc.invalidateQueries({ queryKey: [SYNC_KEY] });
-    }
-    const un = events.autorunScriptsChanged.listen(() => {
-      void qc.invalidateQueries({ queryKey: [SYNC_KEY] });
-    });
-    return () => {
-      syncMounted -= 1;
-      un.then((f) => f()).catch(() => {});
-    };
-  }, [qc]);
+  useReadAgainOnScripts(SYNC_KEY);
 
   const rows: SyncRow[] = states.data ?? [];
   const outOfDate = rows.filter((r) => r.state.kind === "OutOfDate" && r.has_script).map((r) => r.case_id);
@@ -217,16 +174,7 @@ export default function Sync({
   if (refusal) {
     return (
       <section className="space-y-3" aria-label="Sync">
-        <div
-          role="note"
-          aria-label="Why Sync is closed"
-          className="rounded-lg border border-dashed border-border bg-surface px-4 py-6 text-center"
-        >
-          <p className="text-sm text-text">{refusal}</p>
-          <Hint className="mt-1">
-            Use the export environment line above to change which environment exports; that change is made only here.
-          </Hint>
-        </div>
+        <ExportClosed why={refusal} />
       </section>
     );
   }
