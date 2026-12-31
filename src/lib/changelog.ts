@@ -35,6 +35,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Playwright, new repo: a Sync tab shows which cases have no test yet, and which tests fell behind their script or their test case",
       "Playwright, current repo: Sync now only updates the tests already there, because new tests go to the new repo. Folder and account choices moved to Areas and accounts on the Sync tab",
       "Skill Finder: each plugin's icon now shows what the plugin is for",
+      "AI Bridge and Skill Finder find newer installs of Claude Desktop, which keep their files in a different folder",
     ],
   },
   {
