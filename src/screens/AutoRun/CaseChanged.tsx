@@ -32,7 +32,9 @@ export function caseNow(
  * until the answer is in: the first one can take a while on older scripts,
  * and the list never waits for it. `compared` says whether the answer is in
  * for this case as it is loaded now: only then may a save send it as what the
- * script was written for, or a change the person never saw would be lost. */
+ * script was written for, or a change the person never saw would be lost.
+ * `unread` are the cases the answer could not compare, `failed` that there is
+ * no answer to be had. */
 export function useCaseChanges({
   org,
   project,
@@ -52,7 +54,12 @@ export function useCaseChanges({
   /** Preferences loaded, every script read, and the cases not being read
    * again (nor their last reading failed). */
   ready: boolean;
-}): { changes: ReadonlyMap<number, CaseChange>; compared: (caseId: number) => boolean } {
+}): {
+  changes: ReadonlyMap<number, CaseChange>;
+  compared: (caseId: number) => boolean;
+  unread: readonly number[];
+  failed: boolean;
+} {
   // The environment is not in the key: a switch resets every "autorun-" query
   // (lib/environments), which drops the old answer and the cases it came from.
   const changes = useQuery({
@@ -92,7 +99,12 @@ export function useCaseChanges({
     return new Map((changes.data?.changes ?? []).filter((c) => ids.has(c.case_id)).map((c) => [c.case_id, c]));
   }, [changes.data, scripted]);
   const answered = ready && settled ? changes.data : undefined;
-  return { changes: found, compared: (id) => !!answered && !answered.unread.includes(id) };
+  return {
+    changes: found,
+    compared: (id) => !!answered && !answered.unread.includes(id),
+    unread: answered?.unread ?? [],
+    failed: changes.isError,
+  };
 }
 
 /** Takes one case's mark down at once, then asks again. */

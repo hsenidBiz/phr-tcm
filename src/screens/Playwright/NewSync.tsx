@@ -2,27 +2,38 @@
 // its test stands (Rust works that out), and Prepare for the ticked ones.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { Button } from "../../components/ui/button";
 import { IconExport, IconRefresh } from "../../lib/actionIcons";
 import NewCaseTable from "./NewCaseTable";
-import { NEW_CASES_KEY } from "./newSyncRules";
+import { NEW_CASES_KEY, preparedCount } from "./newSyncRules";
 import { Hint } from "./parts";
 import PreparedCards from "./PreparedCards";
 import { ExportClosed } from "./syncParts";
 import { useNewSync } from "./useNewSync";
 import { usePrepare } from "./usePrepare";
 
-export default function NewSync({ clone, org, project }: { clone: string; org: string; project: string }) {
+export default function NewSync({
+  clone,
+  org,
+  project,
+  onBusy,
+}: {
+  clone: string;
+  org: string;
+  project: string;
+  /** Preparing: the repo and environment choice wait. */
+  onBusy?: (busy: boolean) => void;
+}) {
   const qc = useQueryClient();
   const sync = useNewSync({ clone, org, project, caseIds: null, tickedByDefault: false });
   const { states, rows, picked } = sync;
   const { prepare, busy, waiting, error, result } = usePrepare(clone, org, project);
-  /** The cards show under the list: brought into view when they come. */
-  const resultRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (result) resultRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-  }, [result]);
+    if (!busy) return;
+    onBusy?.(true);
+    return () => onBusy?.(false);
+  }, [busy, onBusy]);
 
   const run = async () => {
     if (await prepare(picked)) sync.clearTicks();
@@ -46,7 +57,7 @@ export default function NewSync({ clone, org, project }: { clone: string; org: s
             </Button>
             <span className="flex-1" />
             <span role="status" className="text-xs text-accent">
-              {busy ? "Preparing…" : ""}
+              {busy ? "Preparing…" : result && !error ? preparedCount(result.cases.length) : ""}
             </span>
             <Button size="sm" variant="ghost" disabled={busy || states.isFetching} onClick={refresh}>
               <IconRefresh aria-hidden />
@@ -56,14 +67,23 @@ export default function NewSync({ clone, org, project }: { clone: string; org: s
           <Hint>
             Prepare writes a hand-over file for each ticked case under .qa-runs in the new repo, and a prompt for Claude Code.
           </Hint>
-          {error && <p className="whitespace-pre-wrap text-xs text-danger">{error}</p>}
+          {error && (
+            <p role="alert" className="whitespace-pre-wrap text-xs text-danger">
+              {error}
+            </p>
+          )}
           {states.isLoading && <Hint>Reading where each case stands…</Hint>}
-          {states.isError && <p className="whitespace-pre-wrap text-xs text-danger">{states.error.message}</p>}
+          {states.isError && (
+            <p role="alert" className="whitespace-pre-wrap text-xs text-danger">
+              {states.error.message}
+            </p>
+          )}
           {states.isSuccess && rows.length === 0 && <Hint>No scripts or hand-overs in this project yet.</Hint>}
           {rows.length > 0 && (
             <NewCaseTable
               rows={rows}
               changed={sync.changed}
+              unchecked={sync.unchecked}
               isTicked={sync.isTicked}
               tick={sync.tick}
               clearTicks={sync.clearTicks}
@@ -71,7 +91,7 @@ export default function NewSync({ clone, org, project }: { clone: string; org: s
               prompts
             />
           )}
-          <div ref={resultRef}>{result && <PreparedCards clone={clone} result={result} />}</div>
+          {result && <PreparedCards clone={clone} result={result} />}
         </>
       )}
     </section>

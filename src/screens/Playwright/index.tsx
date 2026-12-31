@@ -379,6 +379,8 @@ export default function Playwright({ org, project }: { org: string; project: str
 
       {exportRequest && (
         <PrepareDialog
+          // Its ticks and cards are one project's and one request's.
+          key={JSON.stringify([org, project, exportRequest.caseIds])}
           org={org}
           project={project}
           pbiId={exportRequest.pbiId}

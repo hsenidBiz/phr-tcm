@@ -45,7 +45,12 @@ export type Opts = {
   /** The cases Auto Test would mark Case changed. */
   changed?: number[];
   changesFail?: boolean;
-  casesFail?: boolean;
+  casesFail?: boolean | (() => boolean);
+  /** Deleted in Azure DevOps: a read that names one fails as a whole. */
+  gone?: number[];
+  settingsFail?: boolean;
+  running?: unknown;
+  fields?: unknown[];
   prepare?: (ids: number[]) => PrepareResult;
   prepareError?: string;
   openError?: string;
@@ -63,7 +68,11 @@ export function mount(ui: ReactNode, opts: Opts = {}) {
     (cmd, raw) => {
       const args = (raw ?? {}) as Record<string, unknown>;
       calls.push({ cmd, args });
-      if (cmd === "get_app_settings") return settings;
+      if (cmd === "get_app_settings") {
+        if (opts.settingsFail) throw "no settings";
+        return settings;
+      }
+      if (cmd === "pw_repo_running") return opts.running ?? null;
       if (cmd === "choose_playwright_folder") {
         settings = { ...settings, ...(opts.chosen?.(args.path as string) ?? { playwright_new_clone: args.path as string }) };
         return settings;
@@ -75,9 +84,10 @@ export function mount(ui: ReactNode, opts: Opts = {}) {
         const ids = args.caseIds as number[] | null;
         return ids ? rows.filter((r) => ids.includes(r.case_id)) : rows;
       }
-      if (cmd === "list_test_case_fields") return [];
+      if (cmd === "list_test_case_fields") return opts.fields ?? [];
       if (cmd === "test_cases_by_ids") {
-        if (opts.casesFail) throw { kind: "Network", message: "offline" };
+        if (typeof opts.casesFail === "function" ? opts.casesFail() : opts.casesFail) throw { kind: "Network", message: "offline" };
+        if ((args.ids as number[]).some((id) => opts.gone?.includes(id))) throw { kind: "NotFound" };
         return (args.ids as number[]).map((id) => ({ id, title: `Case ${id}`, steps: [], module_value: "", preconditions: "" }));
       }
       if (cmd === "auto_run_case_changes") {
@@ -115,6 +125,7 @@ export function mount(ui: ReactNode, opts: Opts = {}) {
     { shouldMockEvents: true },
   );
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
-  return { calls, copied, qc, unmount: view.unmount, of: (cmd: string) => calls.filter((c) => c.cmd === cmd) };
+  const wrap = (node: ReactNode) => <QueryClientProvider client={qc}>{node}</QueryClientProvider>;
+  const view = render(wrap(ui));
+  return { calls, copied, qc, unmount: view.unmount, rerender: (node: ReactNode) => view.rerender(wrap(node)), show: (node: ReactNode) => render(wrap(node)), of: (cmd: string) => calls.filter((c) => c.cmd === cmd) };
 }

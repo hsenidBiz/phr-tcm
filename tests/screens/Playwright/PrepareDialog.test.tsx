@@ -101,7 +101,7 @@ test("with no new repo folder it says so and offers the picker; the old repo kee
 
 test("outside the export environment it says why, as Sync does", async () => {
   show({ statesError: () => "Export and Sync run only in Automation. Switch to it first." });
-  expect((await screen.findByRole("note", { name: "Why Sync is closed" })).textContent).toContain("run only in Automation");
+  expect((await screen.findByRole("note", { name: "Why Export is closed" })).textContent).toContain("run only in Automation");
   expect(screen.queryByRole("button", { name: /Prepare/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 });

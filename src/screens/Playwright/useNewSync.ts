@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { commands, type NewSyncRow } from "../../bindings";
 import { unwrapStr } from "../../lib/ipc";
-import { inAll, NEW_CASES_KEY, NEW_SYNC_KEY, tickable } from "./newSyncRules";
+import { inAll, NEW_SYNC_KEY, tickable } from "./newSyncRules";
 import { EXPORT_REFUSAL } from "./syncParts";
 import { useCaseChangedIds } from "./useCaseChangedIds";
 import { useReadAgainOnScripts } from "./useReadAgainOnScripts";
@@ -30,7 +30,6 @@ export function useNewSync({
   tickedByDefault: boolean;
 }) {
   useReadAgainOnScripts(NEW_SYNC_KEY);
-  useReadAgainOnScripts(NEW_CASES_KEY);
   const states = useQuery({
     queryKey: [NEW_SYNC_KEY, clone, org, project, caseIds],
     queryFn: () => unwrapStr(commands.pwNewSyncStates(clone, org, project, caseIds)),
@@ -42,17 +41,19 @@ export function useNewSync({
     retry: false,
   });
   const rows = states.data ?? NO_ROWS;
-  const changed = useCaseChangedIds(org, project, rows);
+  const { changed, unchecked } = useCaseChangedIds(org, project, rows);
 
   /** Only the rows a person has ticked or unticked. */
   const [chosen, setChosen] = useState<ReadonlyMap<number, boolean>>(new Map());
   const isTicked = (r: NewSyncRow) =>
     tickable(r, changed) && (chosen.get(r.case_id) ?? (tickedByDefault && inAll(r, changed)));
-  // A choice for a row that is gone, or can no longer be ticked, is dropped.
+  // A tick on a row that is gone, or can no longer be ticked, is dropped. An
+  // untick stays: a row may stop being tickable only for a moment.
   useEffect(() => {
     if (!states.data) return;
     const can = new Set(states.data.filter((r) => tickable(r, changed)).map((r) => r.case_id));
-    setChosen((cur) => ([...cur.keys()].every((id) => can.has(id)) ? cur : new Map([...cur].filter(([id]) => can.has(id)))));
+    const stays = ([id, on]: [number, boolean]) => !on || can.has(id);
+    setChosen((cur) => ([...cur].every(stays) ? cur : new Map([...cur].filter(stays))));
   }, [states.data, changed]);
 
   const tick = useCallback((ids: number[], on: boolean) => {
@@ -65,6 +66,7 @@ export function useNewSync({
     states,
     rows,
     changed,
+    unchecked,
     refusal,
     isTicked,
     picked: rows.filter(isTicked).map((r) => r.case_id),

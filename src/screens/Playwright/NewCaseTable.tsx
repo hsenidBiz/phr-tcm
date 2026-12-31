@@ -15,6 +15,7 @@ const th = "px-3 py-2 text-left text-xs font-medium text-muted";
 export default function NewCaseTable({
   rows,
   changed,
+  unchecked,
   isTicked,
   tick,
   clearTicks,
@@ -23,6 +24,8 @@ export default function NewCaseTable({
 }: {
   rows: NewSyncRow[];
   changed: ReadonlySet<number>;
+  /** Cases nothing could say about: not held back, but said. */
+  unchecked: ReadonlySet<number>;
   isTicked: (r: NewSyncRow) => boolean;
   tick: (ids: number[], on: boolean) => void;
   clearTicks: () => void;
@@ -92,6 +95,9 @@ export default function NewCaseTable({
                 </div>
                 {r.state.kind === "ScriptChanged" && <div className="mt-0.5 text-xs text-muted">{r.state.why}</div>}
                 {changed.has(r.case_id) && <div className="mt-0.5 text-xs text-warning">Update its script in Auto Test first</div>}
+                {unchecked.has(r.case_id) && (
+                  <div className="mt-0.5 text-xs text-muted">Could not check whether the case changed</div>
+                )}
                 {r.prepared_at && <div className="mt-0.5 text-xs text-muted">{`prepared ${localTime(r.prepared_at)}`}</div>}
               </td>
               {prompts && (

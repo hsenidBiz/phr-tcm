@@ -2,7 +2,7 @@
 // Coverage and Sync, as the current repo's sections are in ./index. Accounts
 // are the current repo's only.
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Coverage from "./Coverage";
 import ExportEnvironment from "./ExportEnvironment";
 import NewSync from "./NewSync";
@@ -53,6 +53,17 @@ export default function NewRepo({
     lastTab = t;
     setTabState(t);
   };
+  // The Runner and Sync each say when they are busy; either one is enough.
+  const going = useRef({ runner: false, sync: false });
+  const report = useCallback(
+    (who: "runner" | "sync", busy: boolean) => {
+      going.current[who] = busy;
+      onBusy(going.current.runner || going.current.sync);
+    },
+    [onBusy],
+  );
+  const onRunner = useCallback((busy: boolean) => report("runner", busy), [report]);
+  const onSync = useCallback((busy: boolean) => report("sync", busy), [report]);
   return (
     <SubTabs
       label="Playwright sections"
@@ -62,12 +73,12 @@ export default function NewRepo({
       panels={{
         overview: <NewOverview key={clone} clone={clone} env={env} shown={tab === "overview"} />,
         // One Runner per folder and environment: nothing carries over.
-        runner: <Runner key={JSON.stringify([clone, env])} kind="New" clone={clone} env={env} locked={locked} onBusy={onBusy} onNewRun={onNewRun} onLasting={onLasting} />,
+        runner: <Runner key={JSON.stringify([clone, env])} kind="New" clone={clone} env={env} locked={locked} onBusy={onRunner} onNewRun={onNewRun} onLasting={onLasting} />,
         coverage: <Coverage key={clone} clone={clone} env={env} shown={tab === "coverage"} org={org} project={project} />,
         sync: (
           <div className="space-y-3">
             <ExportEnvironment newRepo />
-            <NewSync key={clone} clone={clone} org={org} project={project} />
+            <NewSync key={JSON.stringify([clone, org, project])} clone={clone} org={org} project={project} onBusy={onSync} />
           </div>
         ),
       }}

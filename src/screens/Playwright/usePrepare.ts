@@ -15,11 +15,11 @@ export function usePrepare(clone: string, org: string, project: string) {
   const [error, setError] = useState("");
   const [result, setResult] = useState<PrepareResult | null>(null);
 
-  /** True when the files were written. */
+  /** True when the files were written. The cards of an earlier Prepare stay
+   * until a later one writes. */
   const prepare = async (caseIds: number[]) => {
     setBusy(true);
     setError("");
-    setResult(null);
     try {
       setResult(
         await unwrapStr(
@@ -36,6 +36,12 @@ export function usePrepare(clone: string, org: string, project: string) {
     }
   };
 
+  /** Another folder: what was said and written is not about it. */
+  const reset = () => {
+    setError("");
+    setResult(null);
+  };
+
   /** `waiting`: the field preferences the files are written with are not in yet. */
-  return { prepare, busy, waiting: fields.isLoading, error, result };
+  return { prepare, reset, busy, waiting: fields.isLoading, error, result };
 }

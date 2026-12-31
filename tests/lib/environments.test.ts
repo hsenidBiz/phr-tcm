@@ -143,6 +143,7 @@ test("treats Auto Test, API template and Playwright export queries as per-enviro
     ["api-templates"],
     ["env-proposals"],
     ["pw-sync", "c", "o", "p"],
+    ["pw-new-sync", "c", "o", "p", null],
     ["pw-export", "o"],
     ["pw-export-env"],
   ])

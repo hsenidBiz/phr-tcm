@@ -36,6 +36,9 @@ export default function CopyPrompt({ caseId, prompt }: { caseId: number; prompt:
         {state === "copied" ? <IconConfirm aria-hidden /> : <IconCopy aria-hidden />}
         {state === "copied" ? "Copied" : "Copy prompt"}
       </Button>
+      <span role="status" className="sr-only">
+        {state === "copied" ? `Copied the prompt for #${caseId}` : ""}
+      </span>
       {state === "failed" && (
         <>
           <p role="alert" className="text-xs text-danger">

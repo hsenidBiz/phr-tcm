@@ -8,11 +8,11 @@ import { Hint } from "./parts";
  * not something that failed. */
 export const EXPORT_REFUSAL = "Export and Sync run only in ";
 
-export function ExportClosed({ why }: { why: string }) {
+export function ExportClosed({ why, label = "Why Sync is closed" }: { why: string; label?: string }) {
   return (
     <div
       role="note"
-      aria-label="Why Sync is closed"
+      aria-label={label}
       className="rounded-lg border border-dashed border-border bg-surface px-4 py-6 text-center"
     >
       <p className="text-sm text-text">{why}</p>

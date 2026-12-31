@@ -23,6 +23,8 @@ export const stateTone = (s: NewSyncState): Tone => STATES[s.kind][1];
 /** `changed`: the cases Auto Test marks Case changed. */
 export const tickable = (r: NewSyncRow, changed: ReadonlySet<number>): boolean => r.can_prepare && !changed.has(r.case_id);
 
+export const preparedCount = (n: number): string => `Prepared ${n} ${n === 1 ? "case" : "cases"}`;
+
 /** What "all" ticks: a test that is current, or that TCM did not write, is
  * only prepared when a person ticks it. */
 export const inAll = (r: NewSyncRow, changed: ReadonlySet<number>): boolean =>
