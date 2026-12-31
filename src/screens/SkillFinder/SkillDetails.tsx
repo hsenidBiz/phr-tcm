@@ -50,7 +50,7 @@ export default function SkillDetails({
   return (
     <Modal onClose={onClose} labelledBy={titleId} className="flex max-h-full w-full max-w-lg flex-col gap-4 p-5">
       <div className="flex min-w-0 items-center gap-2">
-        <SkillIcon row={row.key} />
+        <SkillIcon row={row} />
         <h2 id={titleId} className="min-w-0 break-words text-sm font-semibold text-text">
           {row.name}
         </h2>
