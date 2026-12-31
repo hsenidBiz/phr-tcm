@@ -6057,6 +6057,9 @@ export type FinderListing = {
 	kits: KitRow[],
 	pending: PendingKit[],
 	picks: PickRow[],
+	official: OfficialRow[],
+	/**  Set when Anthropic's list could not be read. */
+	official_note: string | null,
 	claude: ClaudeState,
 	writes_refused: string | null,
 	text_note: string | null,
@@ -7184,6 +7187,21 @@ export type NotRunnable =
 "SettingsTest" | 
 /**  It signs in by itself. */
 "SignInTest";
+
+/**  A plugin of Anthropic's list. All its text is cleaned but untrusted. */
+export type OfficialRow = {
+	plugin: string,
+	title: string,
+	description: string,
+	author: string | null,
+	category: string | null,
+	homepage: string | null,
+	marketplace: string,
+	repo: string,
+	installed: boolean,
+	enabled: boolean,
+	marketplace_known: boolean,
+};
 
 /**  A tag this app issued that nothing has cleaned up yet. */
 export type OpenTagView = {

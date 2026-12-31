@@ -1,6 +1,6 @@
 //! Skill Finder: picks the Claude Code plugins that suit a person's role.
-//! The catalogue is built in; later modules read the marketplaces and run
-//! the `claude` CLI.
+//! phr-foundry's kits and the owner's picks are built in; Anthropic's list is
+//! read from GitHub to browse; adding and removing is the `claude` CLI's.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +9,7 @@ pub mod claude_plugins;
 pub mod describe;
 pub mod install;
 pub mod listing;
+pub mod official;
 
 /// The roles the Skill Finder asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]

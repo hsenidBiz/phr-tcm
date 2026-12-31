@@ -25,7 +25,7 @@ fn every_profile_names_only_catalogue_kits() {
 fn picks_name_their_marketplace_and_repo() {
     let ids: Vec<String> = PICKS
         .iter()
-        .map(|p| Target { plugin: p.plugin, marketplace: p.marketplace }.id())
+        .map(|p| Target { plugin: p.plugin.into(), marketplace: p.marketplace }.id())
         .collect();
     assert_eq!(
         ids,
@@ -47,7 +47,7 @@ fn target_returns_catalogue_strings_only() {
     assert!(target("hsenidBiz/phr-foundry", "dev-kit").is_none(), "names, not repos");
     assert!(target("phr-foundry", "superpowers").is_none());
     assert_eq!(
-        terminal_command(target("heydamir", "unslop").unwrap()),
+        terminal_command(&target("heydamir", "unslop").unwrap()),
         "claude plugin install unslop@heydamir --scope user"
     );
 }

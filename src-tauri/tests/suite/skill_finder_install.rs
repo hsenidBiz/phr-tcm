@@ -40,7 +40,7 @@ async fn a_development_build_refuses_every_write() {
     let fake = FakeClaude::new();
     let cli = fake.cli();
     assert_eq!(
-        install_in(Some(&cli), "phr-foundry", "dev-kit", true, true).await,
+        install_in(Some(&cli), "phr-foundry", "dev-kit", &[], true, true).await,
         Err(AI_TOOLS_REFUSED.to_string())
     );
     assert_eq!(
@@ -61,7 +61,7 @@ async fn experimental_off_refuses_every_command() {
     let fake = FakeClaude::new();
     let cli = fake.cli();
     assert_eq!(
-        install_in(Some(&cli), "phr-foundry", "dev-kit", false, false).await,
+        install_in(Some(&cli), "phr-foundry", "dev-kit", &[], false, false).await,
         Err(NOT_ON.to_string())
     );
     assert_eq!(
@@ -82,11 +82,11 @@ async fn unknown_targets_are_refused() {
     let fake = FakeClaude::new();
     let cli = fake.cli();
     assert_eq!(
-        install_in(Some(&cli), "evil/repo", "dev-kit", false, true).await,
+        install_in(Some(&cli), "evil/repo", "dev-kit", &[], false, true).await,
         Err(UNKNOWN_TARGET.to_string())
     );
     assert_eq!(
-        install_in(Some(&cli), "phr-foundry", "x; y", false, true).await,
+        install_in(Some(&cli), "phr-foundry", "x; y", &[], false, true).await,
         Err(UNKNOWN_TARGET.to_string())
     );
     assert_eq!(
@@ -104,7 +104,7 @@ async fn busy_while_claimed() {
     let cli = fake.cli();
     let c = try_claim().unwrap();
     assert_eq!(
-        install_in(Some(&cli), "phr-foundry", "dev-kit", false, true).await,
+        install_in(Some(&cli), "phr-foundry", "dev-kit", &[], false, true).await,
         Err(BUSY.to_string())
     );
     assert!(try_claim().is_none());
@@ -117,7 +117,7 @@ async fn busy_while_claimed() {
 async fn no_cli_refuses_without_running_anything() {
     let _g = serial::skill_finder();
     assert_eq!(
-        install_in(None, "phr-foundry", "dev-kit", false, true).await,
+        install_in(None, "phr-foundry", "dev-kit", &[], false, true).await,
         Err(CLAUDE_MISSING.to_string())
     );
     assert!(try_claim().is_some(), "the claim was released");
@@ -132,7 +132,7 @@ async fn too_old_runs_no_write() {
     fake.answer("--version", "2.1.220 (Claude Code)", 0);
     let cli = fake.cli();
     assert_eq!(
-        install_in(Some(&cli), "phr-foundry", "dev-kit", false, true).await,
+        install_in(Some(&cli), "phr-foundry", "dev-kit", &[], false, true).await,
         Err(TOO_OLD.to_string())
     );
     assert_eq!(
@@ -148,7 +148,7 @@ fn plan_profile_skips_installed_absent_and_known() {
     let dev_kit = kit_target("dev-kit").unwrap();
     let plan = plan_profile(Profile::Developer, &installed, &[], &["dba-kit".to_string()]);
     assert_eq!(plan.add, vec![PHR_FOUNDRY]);
-    assert_eq!(plan.install, vec![dev_kit]);
+    assert_eq!(plan.install, vec![dev_kit.clone()]);
 
     let known = vec!["phr-foundry".to_string()];
     let plan = plan_profile(Profile::Developer, &installed, &known, &["dba-kit".to_string()]);
@@ -167,7 +167,7 @@ async fn known_marketplace_is_not_added_again() {
     ready(&fake, "[]", FOUNDRY_KNOWN);
     fake.answer("install", "{\"outcome\":\"ok\"}", 0);
     let cli = fake.cli();
-    let out = install_in(Some(&cli), "phr-foundry", "ba-kit", false, true).await.unwrap();
+    let out = install_in(Some(&cli), "phr-foundry", "ba-kit", &[], false, true).await.unwrap();
     assert!(out.ok);
     assert_eq!(writes(&fake), ["plugin install ba-kit@phr-foundry --scope user --json"]);
 }
@@ -183,7 +183,7 @@ async fn an_installed_target_runs_no_install() {
         FOUNDRY_KNOWN,
     );
     let cli = fake.cli();
-    let out = install_in(Some(&cli), "phr-foundry", "ba-kit", false, true).await.unwrap();
+    let out = install_in(Some(&cli), "phr-foundry", "ba-kit", &[], false, true).await.unwrap();
     assert!(out.ok);
     assert_eq!(out.message, v2_lib::skill_finder::added("ba-kit"));
     assert!(writes(&fake).is_empty(), "{:?}", fake.calls());
@@ -198,7 +198,7 @@ async fn the_official_marketplace_is_added_when_missing() {
     fake.answer("install", "{\"outcome\":\"ok\"}", 0);
     fake.answer("marketplace-add", "{\"outcome\":\"ok\"}", 0);
     let cli = fake.cli();
-    let out = install_in(Some(&cli), "claude-plugins-official", "superpowers", false, true)
+    let out = install_in(Some(&cli), "claude-plugins-official", "superpowers", &[], false, true)
         .await
         .unwrap();
     assert!(out.ok);
@@ -257,7 +257,7 @@ async fn a_command_source_plugin_comes_back_with_its_terminal_command() {
     ready(&fake, "[]", FOUNDRY_KNOWN);
     fake.answer("install-dev-kit@phr-foundry", "Run this command now? [y/N]", 1);
     let cli = fake.cli();
-    let out = install_in(Some(&cli), "phr-foundry", "dev-kit", false, true).await.unwrap();
+    let out = install_in(Some(&cli), "phr-foundry", "dev-kit", &[], false, true).await.unwrap();
     assert!(!out.ok);
     assert_eq!(
         out.terminal_command.as_deref(),
@@ -275,7 +275,7 @@ async fn a_too_old_desktop_copy_says_to_update_claude_desktop() {
     fake.answer("--version", "2.1.220 (Claude Code)", 0);
     let cli = fake.cli().from_desktop();
     assert_eq!(
-        install_in(Some(&cli), "phr-foundry", "dev-kit", false, true).await,
+        install_in(Some(&cli), "phr-foundry", "dev-kit", &[], false, true).await,
         Err(TOO_OLD_DESKTOP.to_string())
     );
     assert_eq!(TOO_OLD_DESKTOP, "Update Claude Desktop to add skills from here.");
@@ -290,7 +290,7 @@ async fn desktops_copy_gives_no_command_to_copy() {
     ready(&fake, "[]", FOUNDRY_KNOWN);
     fake.answer("install-dev-kit@phr-foundry", "Run this command now? [y/N]", 1);
     let cli = fake.cli().from_desktop();
-    let out = install_in(Some(&cli), "phr-foundry", "dev-kit", false, true).await.unwrap();
+    let out = install_in(Some(&cli), "phr-foundry", "dev-kit", &[], false, true).await.unwrap();
     assert!(!out.ok);
     assert_eq!(out.terminal_command, None);
     assert_eq!(out.message, needs_terminal_desktop("dev-kit"));

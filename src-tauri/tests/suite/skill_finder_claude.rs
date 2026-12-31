@@ -113,7 +113,7 @@ async fn install_passes_catalogue_arguments_and_never_auto_accepts() {
     fake.answer("install", "{\"outcome\":\"ok\"}", 0);
     fake.answer("marketplace-add", "{\"outcome\":\"ok\"}", 0);
     let cli = fake.cli();
-    assert_eq!(cli.install(kit_target("dev-kit").unwrap()).await, Action::Done);
+    assert_eq!(cli.install(&kit_target("dev-kit").unwrap()).await, Action::Done);
     assert_eq!(cli.add_marketplace(PHR_FOUNDRY).await, Action::Done);
     let calls = fake.calls();
     assert_eq!(
@@ -139,7 +139,7 @@ async fn a_failed_exit_is_failed() {
         r#"{"outcome":"failed","failureCode":"settings_still_on","message":"x"}"#,
         1,
     );
-    assert_eq!(fake.cli().uninstall(kit_target("dev-kit").unwrap()).await, Action::Failed);
+    assert_eq!(fake.cli().uninstall(&kit_target("dev-kit").unwrap()).await, Action::Failed);
 }
 
 #[cfg(windows)]
@@ -148,7 +148,7 @@ async fn a_hung_claude_times_out() {
     let fake = FakeClaude::new();
     fake.hang("install");
     let cli = fake.cli().with_timeouts(Duration::from_secs(1), Duration::from_secs(1));
-    assert_eq!(cli.install(kit_target("dev-kit").unwrap()).await, Action::TimedOut);
+    assert_eq!(cli.install(&kit_target("dev-kit").unwrap()).await, Action::TimedOut);
 }
 
 #[cfg(windows)]

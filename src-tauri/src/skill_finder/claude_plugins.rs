@@ -1,6 +1,8 @@
 //! Runs `claude plugin ...` for the Skill Finder and reads what it prints.
-//! Every argument comes from the catalogue, each passed as its own string:
-//! there is no shell command line and nothing is ever auto-accepted.
+//! Every argument comes from the catalogue or, for one of Anthropic's plugins,
+//! is a name that passed `official::valid_plugin_name`. Each is passed as its
+//! own string: there is no shell command line and nothing is ever
+//! auto-accepted.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -210,11 +212,11 @@ impl ClaudeCli {
         self.act(&["plugin", "marketplace", "add", m.repo, "--scope", "user", "--json"]).await
     }
 
-    pub async fn install(&self, t: Target) -> Action {
+    pub async fn install(&self, t: &Target) -> Action {
         self.act(&["plugin", "install", &t.id(), "--scope", "user", "--json"]).await
     }
 
-    pub async fn uninstall(&self, t: Target) -> Action {
+    pub async fn uninstall(&self, t: &Target) -> Action {
         self.act(&["plugin", "uninstall", &t.id(), "--scope", "user", "--json"]).await
     }
 }

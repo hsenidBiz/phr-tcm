@@ -97,8 +97,30 @@ impl GithubFoundry {
     }
 
     pub fn file_url(&self, commit: &str, path: &str) -> String {
+        self.raw_url(REPO, commit, path)
+    }
+
+    fn raw_url(&self, repo: &str, commit: &str, path: &str) -> String {
         let encoded: Vec<String> = path.split('/').map(|seg| urlencoding::encode(seg).into_owned()).collect();
-        format!("{}/{REPO}/{commit}/{}", self.raw, encoded.join("/"))
+        format!("{}/{repo}/{commit}/{}", self.raw, encoded.join("/"))
+    }
+
+    /// One file of a public repository at a commit or branch; stops reading
+    /// past `cap` bytes.
+    pub async fn raw_file(&self, repo: &str, commit: &str, path: &str, cap: u64) -> Result<Vec<u8>, SourceError> {
+        let mut resp = self.get(&self.raw_url(repo, commit, path), false).await?;
+        let too_big = || SourceError::Failed(format!("{path} is larger than {cap} bytes"));
+        if resp.content_length().is_some_and(|n| n > cap) {
+            return Err(too_big());
+        }
+        let mut out = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| SourceError::Failed(format!("{e}")))? {
+            if out.len() as u64 + chunk.len() as u64 > cap {
+                return Err(too_big());
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(out)
     }
 
     fn client(&self) -> reqwest::Client {
@@ -157,19 +179,7 @@ impl FoundrySource for GithubFoundry {
     }
 
     async fn file(&self, commit: &str, path: &str, cap: u64) -> Result<Vec<u8>, SourceError> {
-        let mut resp = self.get(&self.file_url(commit, path), false).await?;
-        let too_big = || SourceError::Failed(format!("{path} is larger than {cap} bytes"));
-        if resp.content_length().is_some_and(|n| n > cap) {
-            return Err(too_big());
-        }
-        let mut out = Vec::new();
-        while let Some(chunk) = resp.chunk().await.map_err(|e| SourceError::Failed(format!("{e}")))? {
-            if out.len() as u64 + chunk.len() as u64 > cap {
-                return Err(too_big());
-            }
-            out.extend_from_slice(&chunk);
-        }
-        Ok(out)
+        self.raw_file(REPO, commit, path, cap).await
     }
 }
 

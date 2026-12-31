@@ -1,6 +1,10 @@
 //! The built-in catalogue: the phr-foundry kits, the profiles that
-//! recommend them, and the owner's picks. Every string handed to the
-//! `claude` CLI comes from here, never from the caller or fetched text.
+//! recommend them, and the owner's picks. Every marketplace handed to the
+//! `claude` CLI comes from here, and so does every plugin name but one kind:
+//! a plugin of Anthropic's list, whose name Rust itself read and checked
+//! (`official`). Nothing is ever taken on the caller's word.
+
+use std::borrow::Cow;
 
 use super::Profile;
 
@@ -22,9 +26,9 @@ pub const UI_UX_PRO_MAX_SKILL: Marketplace = Marketplace {
 pub const HEYDAMIR: Marketplace = Marketplace { name: "heydamir", repo: "heydamir/unslop" };
 
 /// One plugin in one marketplace.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
-    pub plugin: &'static str,
+    pub plugin: Cow<'static, str>,
     pub marketplace: Marketplace,
 }
 
@@ -98,7 +102,7 @@ pub fn profile_label(p: Profile) -> &'static str {
 pub fn kit_target(kit: &str) -> Option<Target> {
     KITS.iter()
         .find(|k| **k == kit)
-        .map(|k| Target { plugin: k, marketplace: PHR_FOUNDRY })
+        .map(|k| Target { plugin: Cow::Borrowed(*k), marketplace: PHR_FOUNDRY })
 }
 
 /// A catalogue kit or pick by marketplace name and plugin name. The result
@@ -110,10 +114,10 @@ pub fn target(marketplace: &str, plugin: &str) -> Option<Target> {
     PICKS
         .iter()
         .find(|p| p.marketplace.name == marketplace && p.plugin == plugin)
-        .map(|p| Target { plugin: p.plugin, marketplace: p.marketplace })
+        .map(|p| Target { plugin: p.plugin.into(), marketplace: p.marketplace })
 }
 
 /// What to type in a terminal for a plugin that installs itself.
-pub fn terminal_command(t: Target) -> String {
+pub fn terminal_command(t: &Target) -> String {
     format!("claude plugin install {} --scope user", t.id())
 }

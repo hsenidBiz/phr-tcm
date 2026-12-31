@@ -1,16 +1,23 @@
 //! Plans and runs the Skill Finder's changes to Claude Code. Every write is
 //! refused in a development build and when Experimental is off, runs one at
-//! a time, and only ever touches a plugin the catalogue names.
+//! a time, and only ever touches a plugin the catalogue names, or one of
+//! Anthropic's list: from `claude-plugins-official` and no other marketplace,
+//! added only when Rust's own copy of the list holds its name, removed only
+//! when Claude Code says it is installed for the user.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::catalogue::{kit_target, recommended, target, terminal_command, Marketplace, Target};
+use super::catalogue::{
+    kit_target, recommended, target, terminal_command, Marketplace, Target, OFFICIAL,
+};
 use super::claude_plugins::{probe, Action, ClaudeCli, Installed, Probe};
+use super::official::{official_list, valid_plugin_name, OfficialPlugin};
 use super::{
     add_failed, added, marketplace_failed, needs_terminal, needs_terminal_desktop, remove_failed,
     removed, timed_out, ClaudeState, InstallOutcome, Profile, BUSY, CLAUDE_MISSING, TOO_OLD,
     TOO_OLD_DESKTOP, UNKNOWN_TARGET, UNREADABLE,
 };
+use crate::skills::source::GithubFoundry;
 
 /// What a change needs: the marketplaces to add first, then the plugins.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +38,29 @@ pub fn plan_profile(p: Profile, installed: &[Installed], known: &[String], absen
         push_target(&mut plan, t, known);
     }
     plan
+}
+
+/// A name that could be in Anthropic's list and is not already a pick.
+fn could_be_official(marketplace: &str, plugin: &str) -> bool {
+    marketplace == OFFICIAL.name && valid_plugin_name(plugin) && target(marketplace, plugin).is_none()
+}
+
+/// What `install_in` needs of Anthropic's list for this request: Rust's own
+/// copy (read again when there is none), or nothing when the request is not
+/// about the list, so no other request reads it.
+pub async fn listed_for(
+    source: &GithubFoundry,
+    marketplace: &str,
+    plugin: &str,
+) -> Result<Vec<OfficialPlugin>, String> {
+    if !could_be_official(marketplace, plugin) {
+        return Ok(vec![]);
+    }
+    official_list(source, false).await
+}
+
+fn official_target(plugin: &str) -> Target {
+    Target { plugin: plugin.to_string().into(), marketplace: OFFICIAL }
 }
 
 pub fn plan_one(t: Target, known: &[String]) -> Plan {
@@ -63,7 +93,7 @@ impl Drop for Claim {
     }
 }
 
-fn outcome(t: Target, ok: bool, message: String, terminal: Option<String>) -> InstallOutcome {
+fn outcome(t: &Target, ok: bool, message: String, terminal: Option<String>) -> InstallOutcome {
     InstallOutcome {
         plugin: t.plugin.to_string(),
         marketplace: t.marketplace.name.to_string(),
@@ -79,7 +109,7 @@ pub async fn run_plan(cli: &ClaudeCli, plan: &Plan) -> Vec<InstallOutcome> {
     let mut tried: Vec<&'static str> = vec![];
     let mut failed: Vec<&'static str> = vec![];
     let mut out = vec![];
-    for &t in &plan.install {
+    for t in &plan.install {
         let m = t.marketplace;
         let needs_add = plan.add.iter().any(|a| a.name == m.name);
         if needs_add && !tried.contains(&m.name) {
@@ -89,18 +119,18 @@ pub async fn run_plan(cli: &ClaudeCli, plan: &Plan) -> Vec<InstallOutcome> {
             }
         }
         if failed.contains(&m.name) {
-            out.push(outcome(t, false, marketplace_failed(m.repo, t.plugin), None));
+            out.push(outcome(t, false, marketplace_failed(m.repo, &t.plugin), None));
             continue;
         }
         out.push(match cli.install(t).await {
-            Action::Done => outcome(t, true, added(t.plugin), None),
-            Action::Failed => outcome(t, false, add_failed(t.plugin), None),
-            Action::TimedOut => outcome(t, false, timed_out(t.plugin), None),
+            Action::Done => outcome(t, true, added(&t.plugin), None),
+            Action::Failed => outcome(t, false, add_failed(&t.plugin), None),
+            Action::TimedOut => outcome(t, false, timed_out(&t.plugin), None),
             Action::NeedsTerminal if cli.is_desktop() => {
-                outcome(t, false, needs_terminal_desktop(t.plugin), None)
+                outcome(t, false, needs_terminal_desktop(&t.plugin), None)
             }
             Action::NeedsTerminal => {
-                outcome(t, false, needs_terminal(t.plugin), Some(terminal_command(t)))
+                outcome(t, false, needs_terminal(&t.plugin), Some(terminal_command(t)))
             }
         });
     }
@@ -134,15 +164,21 @@ pub async fn install_in(
     cli: Option<&ClaudeCli>,
     marketplace: &str,
     plugin: &str,
+    listed: &[OfficialPlugin],
     dev: bool,
     experimental: bool,
 ) -> Result<InstallOutcome, String> {
     guard(dev, experimental)?;
-    let t = target(marketplace, plugin).ok_or_else(|| UNKNOWN_TARGET.to_string())?;
+    let t = target(marketplace, plugin)
+        .or_else(|| {
+            let held = could_be_official(marketplace, plugin) && listed.iter().any(|p| p.name == plugin);
+            held.then(|| official_target(plugin))
+        })
+        .ok_or_else(|| UNKNOWN_TARGET.to_string())?;
     let _claim = try_claim().ok_or_else(|| BUSY.to_string())?;
     let (cli, p) = ready(cli).await?;
     if p.installed.iter().any(|i| i.id == t.id()) {
-        return Ok(outcome(t, true, added(t.plugin), None));
+        return Ok(outcome(&t, true, added(&t.plugin), None));
     }
     let plan = plan_one(t, &p.marketplaces);
     let mut outcomes = run_plan(cli, &plan).await;
@@ -171,12 +207,25 @@ pub async fn uninstall_in(
     experimental: bool,
 ) -> Result<InstallOutcome, String> {
     guard(dev, experimental)?;
-    let t = target(marketplace, plugin).ok_or_else(|| UNKNOWN_TARGET.to_string())?;
+    let known = target(marketplace, plugin);
+    if known.is_none() && !could_be_official(marketplace, plugin) {
+        return Err(UNKNOWN_TARGET.to_string());
+    }
     let _claim = try_claim().ok_or_else(|| BUSY.to_string())?;
-    let (cli, _) = ready(cli).await?;
-    Ok(match cli.uninstall(t).await {
-        Action::Done => outcome(t, true, removed(t.plugin), None),
-        Action::TimedOut => outcome(t, false, timed_out(t.plugin), None),
-        Action::Failed | Action::NeedsTerminal => outcome(t, false, remove_failed(t.plugin), None),
+    let (cli, p) = ready(cli).await?;
+    let t = match known {
+        Some(t) => t,
+        None => {
+            let t = official_target(plugin);
+            if !p.installed.iter().any(|i| i.id == t.id()) {
+                return Err(UNKNOWN_TARGET.to_string());
+            }
+            t
+        }
+    };
+    Ok(match cli.uninstall(&t).await {
+        Action::Done => outcome(&t, true, removed(&t.plugin), None),
+        Action::TimedOut => outcome(&t, false, timed_out(&t.plugin), None),
+        Action::Failed | Action::NeedsTerminal => outcome(&t, false, remove_failed(&t.plugin), None),
     })
 }

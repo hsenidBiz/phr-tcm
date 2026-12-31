@@ -423,3 +423,12 @@ pub const SKILL_FINDER_LISTING_TTL: Duration = Duration::from_secs(60 * 60);
 pub fn skill_finder_listing() -> String {
     "skill-finder-listing:phr-foundry".to_string()
 }
+
+/// How long the Skill Finder's copy of Anthropic's plugin list is served from
+/// the session.
+pub const SKILL_FINDER_OFFICIAL_TTL: Duration = Duration::from_secs(60 * 60);
+
+/// Anthropic's plugin list, cleaned (session tier only).
+pub fn skill_finder_official() -> String {
+    "skill-finder-listing:claude-plugins-official".to_string()
+}

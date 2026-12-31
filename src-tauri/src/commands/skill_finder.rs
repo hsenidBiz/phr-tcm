@@ -3,8 +3,9 @@
 
 use crate::skill_finder::claude_plugins::{probe, ClaudeCli};
 use crate::skill_finder::describe::foundry_text;
-use crate::skill_finder::install::{install_in, install_profile_in, uninstall_in};
+use crate::skill_finder::install::{install_in, install_profile_in, listed_for, uninstall_in};
 use crate::skill_finder::listing::{absent_kits, assemble, FinderListing};
+use crate::skill_finder::official::official_list;
 use crate::skill_finder::{InstallOutcome, Profile};
 use crate::skills::source::GithubFoundry;
 
@@ -17,10 +18,17 @@ async fn find_cli() -> Option<ClaudeCli> {
 #[specta::specta]
 pub async fn skill_finder_list(refresh: bool) -> Result<FinderListing, String> {
     crate::experimental::require()?;
-    let text = foundry_text(&GithubFoundry::live(), refresh).await;
+    let source = GithubFoundry::live();
+    let (text, official) =
+        tokio::join!(foundry_text(&source, refresh), official_list(&source, refresh));
     let cli = find_cli().await;
     let found = probe(cli.as_ref()).await;
-    Ok(assemble(text.as_deref().map_err(String::as_str), &found, crate::ai_tools::dev_build()))
+    Ok(assemble(
+        text.as_deref().map_err(String::as_str),
+        official.as_deref().map_err(String::as_str),
+        &found,
+        crate::ai_tools::dev_build(),
+    ))
 }
 
 #[tauri::command]
@@ -28,9 +36,17 @@ pub async fn skill_finder_list(refresh: bool) -> Result<FinderListing, String> {
 pub async fn skill_finder_install(marketplace: String, plugin: String) -> Result<InstallOutcome, String> {
     crate::experimental::require()?;
     super::ai_tools::not_in_dev()?;
+    let listed = listed_for(&GithubFoundry::live(), &marketplace, &plugin).await?;
     let cli = find_cli().await;
-    install_in(cli.as_ref(), &marketplace, &plugin, crate::ai_tools::dev_build(), crate::experimental::on())
-        .await
+    install_in(
+        cli.as_ref(),
+        &marketplace,
+        &plugin,
+        &listed,
+        crate::ai_tools::dev_build(),
+        crate::experimental::on(),
+    )
+    .await
 }
 
 #[tauri::command]

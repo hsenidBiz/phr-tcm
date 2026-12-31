@@ -1,11 +1,12 @@
-//! The rows the Skill Finder screen draws: the catalogue's kits and picks,
-//! joined with the foundry text and what `claude` says is installed.
+//! The rows the Skill Finder screen draws: the catalogue's kits and picks and
+//! Anthropic's list, joined with what `claude` says is installed.
 
 use serde::Serialize;
 
-use super::catalogue::{pending, profile_label, recommended, KITS, PHR_FOUNDRY, PICKS};
+use super::catalogue::{pending, profile_label, recommended, KITS, OFFICIAL, PHR_FOUNDRY, PICKS};
 use super::claude_plugins::Probe;
 use super::describe::{KitText, SkillLine};
+use super::official::OfficialPlugin;
 use super::{ClaudeState, Profile, ALL_PROFILES};
 
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
@@ -47,12 +48,31 @@ pub struct PickRow {
     pub marketplace_known: bool,
 }
 
+/// A plugin of Anthropic's list. All its text is cleaned but untrusted.
+#[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
+pub struct OfficialRow {
+    pub plugin: String,
+    pub title: String,
+    pub description: String,
+    pub author: Option<String>,
+    pub category: Option<String>,
+    pub homepage: Option<String>,
+    pub marketplace: String,
+    pub repo: String,
+    pub installed: bool,
+    pub enabled: bool,
+    pub marketplace_known: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, specta::Type)]
 pub struct FinderListing {
     pub profiles: Vec<ProfileInfo>,
     pub kits: Vec<KitRow>,
     pub pending: Vec<PendingKit>,
     pub picks: Vec<PickRow>,
+    pub official: Vec<OfficialRow>,
+    /// Set when Anthropic's list could not be read.
+    pub official_note: Option<String>,
     pub claude: ClaudeState,
     pub writes_refused: Option<String>,
     pub text_note: Option<String>,
@@ -70,7 +90,12 @@ fn profiles_where(f: impl Fn(Profile) -> bool) -> Vec<Profile> {
     ALL_PROFILES.iter().copied().filter(|p| f(*p)).collect()
 }
 
-pub fn assemble(text: Result<&[KitText], &str>, probe: &Probe, dev: bool) -> FinderListing {
+pub fn assemble(
+    text: Result<&[KitText], &str>,
+    official: Result<&[OfficialPlugin], &str>,
+    probe: &Probe,
+    dev: bool,
+) -> FinderListing {
     let known = |m: &str| probe.marketplaces.iter().any(|k| k == m);
     let profiles = ALL_PROFILES
         .iter()
@@ -126,11 +151,33 @@ pub fn assemble(text: Result<&[KitText], &str>, probe: &Probe, dev: bool) -> Fin
             }
         })
         .collect();
+    let official_rows = official
+        .unwrap_or_default()
+        .iter()
+        .map(|p| {
+            let (installed, enabled) = state_of(probe, &format!("{}@{}", p.name, OFFICIAL.name));
+            OfficialRow {
+                plugin: p.name.clone(),
+                title: p.title.clone(),
+                description: p.description.clone(),
+                author: p.author.clone(),
+                category: p.category.clone(),
+                homepage: p.homepage.clone(),
+                marketplace: OFFICIAL.name.to_string(),
+                repo: OFFICIAL.repo.to_string(),
+                installed,
+                enabled,
+                marketplace_known: known(OFFICIAL.name),
+            }
+        })
+        .collect();
     FinderListing {
         profiles,
         kits,
         pending: pending_kits,
         picks,
+        official: official_rows,
+        official_note: official.err().map(str::to_string),
         claude: probe.state.clone(),
         writes_refused: crate::dev_identity::ai_tools_refusal(dev).map(str::to_string),
         text_note: text.err().map(str::to_string),
