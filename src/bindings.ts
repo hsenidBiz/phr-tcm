@@ -4987,8 +4987,11 @@ export type ClaimedFiles = {
 	attached: AttachedFile[],
 };
 
-/**  What the Skill Finder knows about the `claude` CLI. */
-export type ClaudeState = { kind: "Missing" } | { kind: "TooOld"; version: string } | { kind: "Unreadable" } | { kind: "Ready"; version: string };
+/**
+ *  What the Skill Finder knows about the `claude` CLI. `desktop` says the copy
+ *  in use is the one Claude Desktop carries.
+ */
+export type ClaudeState = { kind: "Missing" } | { kind: "TooOld"; version: string; desktop: boolean } | { kind: "Unreadable" } | { kind: "Ready"; version: string; desktop: boolean };
 
 /**
  *  One kind of clean-up a script can opt in to (`CaseScript::cleanup`). Not to
@@ -6054,6 +6057,9 @@ export type FinderListing = {
 	kits: KitRow[],
 	pending: PendingKit[],
 	picks: PickRow[],
+	official: OfficialRow[],
+	/**  Set when Anthropic's list could not be read. */
+	official_note: string | null,
 	claude: ClaudeState,
 	writes_refused: string | null,
 	text_note: string | null,
@@ -6426,7 +6432,9 @@ export type InputKind = "text" | "target";
 
 /**
  *  How one plugin's add or remove ended. `message` is the sentence the
- *  screen shows; `terminal_command` is set when the person has to run it.
+ *  screen shows. `needs_terminal` says the plugin can only be added from a
+ *  terminal; `terminal_command` is what to type there, when there is a
+ *  `claude` to type (not with only Claude Desktop).
  */
 export type InstallOutcome = {
 	plugin: string,
@@ -6434,6 +6442,7 @@ export type InstallOutcome = {
 	ok: boolean,
 	message: string,
 	terminal_command: string | null,
+	needs_terminal: boolean,
 };
 
 /**
@@ -7181,6 +7190,21 @@ export type NotRunnable =
 "SettingsTest" | 
 /**  It signs in by itself. */
 "SignInTest";
+
+/**  A plugin of Anthropic's list. All its text is cleaned but untrusted. */
+export type OfficialRow = {
+	plugin: string,
+	title: string,
+	description: string,
+	author: string | null,
+	category: string | null,
+	homepage: string | null,
+	marketplace: string,
+	repo: string,
+	installed: boolean,
+	enabled: boolean,
+	marketplace_known: boolean,
+};
 
 /**  A tag this app issued that nothing has cleaned up yet. */
 export type OpenTagView = {

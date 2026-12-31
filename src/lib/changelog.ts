@@ -27,6 +27,17 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.5.4-beta.3",
+    date: "2026-12-31",
+    items: [
+      "Skill Finder (Experimental) has a new look: choose your role at the top for its recommended skills, then search and filter everything else below",
+      "Skill Finder also lists the plugins in Anthropic's official list, with a category filter and who publishes each one. Select a card's name for its details, or to remove it",
+      "Skill Finder works on a computer that has Claude Desktop but not Claude Code",
+      "AI Bridge: API templates and Network tools now share one box, API and network access",
+      "Test Case Generator: the pulse on a journey runs round the outline of each shape before it carries on along the line",
+    ],
+  },
+  {
     version: "2.5.4-beta.2",
     date: "2026-12-31",
     items: [

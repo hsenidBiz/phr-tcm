@@ -1,6 +1,6 @@
-// The AI Bridge tab's API templates card: whether the assistant may PROVE
-// and RUN a template, which writes test data through the application's
-// own endpoints.
+// The AI Bridge tab's "Change data with API templates" switch (the API and
+// network access card): whether the assistant may PROVE and RUN a
+// template, which writes test data through the application's own endpoints.
 //
 // A separate decision from whether the API template tools are reachable at
 // all (they are, while the API Templates module is on) - the same shape as the Database Access card's create/update/delete

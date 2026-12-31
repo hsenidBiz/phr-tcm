@@ -446,7 +446,7 @@ export const apiTemplates: Screen = {
   ],
   tips: [
     "This screen only shows templates and removes them. Building, proving and running them is your assistant's work, through the app's AI tools on the AI Bridge tab.",
-    "Proving or running a template writes real test data to your site, so it is allowed only while **API templates** is switched on, on the AI Bridge tab.",
+    "Proving or running a template writes real test data to your site, so it is allowed only while **Change data with API templates** is switched on, on the AI Bridge tab.",
     "Templates, fixtures and flows are kept on this computer, per project, and shared by every environment. Each one is confirmed separately on each environment: **Unconfirmed here** means it has not worked on the active environment yet, **Failed here** that it failed there. Use **Export** and **Import** to share them with your team.",
     "With **Treat all projects as one** on, API Templates works in your home project (Settings, under General), and its templates and flows belong to that project.",
   ],
@@ -456,7 +456,7 @@ export const apiTemplates: Screen = {
       steps: [
         "Switch on **API Templates** in Settings, under General, on the **Modules** page. It needs Auto Test, which needs Database Access.",
         "Set up the site address and your accounts in the Setup panel on the Auto Test tab.",
-        "On the AI Bridge tab, connect your assistant, then switch **API templates (create, edit and delete)** on so it may prove and run templates. Its other template tools need no switch: they are on while the module is.",
+        "On the AI Bridge tab, connect your assistant, then switch **Change data with API templates** on so it may prove and run templates. Its other template tools need no switch: they are on while the module is.",
         "Ask the assistant to build a template for the data you need. It proves the template on your site, and it appears here once it worked.",
       ],
     },

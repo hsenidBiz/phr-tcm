@@ -115,6 +115,26 @@
 
   <h2>Decisions waiting on you</h2>
   <div class="item">
+    <div class="head"><span class="title">New Playwright repo: Export and Sync, step 2</span><span class="status todo">Design waiting for your approval</span></div>
+    <ul>
+      <li>Design: docs/superpowers/specs/2026-12-31-new-repo-export-sync-design.md. TCM writes a hand-over file per case and a prompt; Claude Code writes the test in the new repo.</li>
+      <li>To decide: may each test made from TCM carry a <code>TCM script:</code> comment line, and does Update stay for the old repo?</li>
+      <li>Step 3, Accounts for the new repo, is not designed yet.</li>
+    </ul>
+  </div>
+  <div class="item">
+    <div class="head"><span class="title">Skill Finder browse, one API and network box, journey pulse (2.5.4-beta.3)</span><span class="status todo">Built, hand checks owed</span></div>
+    <ul>
+      <li>On the computer with only Claude Desktop: Skill Finder says &quot;Using Claude Desktop&#39;s Claude Code&quot;. Add one plugin and see it in a new session of Claude Desktop&#39;s Code tab, then remove it.</li>
+      <li>On a computer with Claude Code: it says &quot;Using Claude Code&quot;. Add one plugin from Anthropic&#39;s list and remove it.</li>
+      <li>AI Bridge: turn each switch in API and network access on and off, and see an assistant refused and then allowed.</li>
+      <li>Test Case Generator: watch the pulse on a real journey with decisions.</li>
+      <li>Known limits: where Claude Desktop keeps its copy is not documented by Anthropic, so an update of theirs could move it. A plugin that was added but has left Anthropic&#39;s list is not shown. Chat and Cowork use plugins from the claude.ai account, which TCM cannot add.</li>
+      <li>Known limits, pulse: a line that loops back to an earlier step ends there without going round it; cards dimmed by a criterion may be passed over.</li>
+      <li>Open: in Basic mode the API templates switch is hidden, but one refusal and the assistants&#39; tool descriptions still name it.</li>
+    </ul>
+  </div>
+  <div class="item">
     <div class="head"><span class="title">New Playwright repo: Runner and coverage, step 1, for 2.5.4-beta.2</span><span class="status todo">Built, hand checks owed</span></div>
     <ul>
       <li>The Playwright tab opens the new repo beside the current one: run its tests in a chosen environment, and see which test cases have a test. Nothing has been run against the new repo&#39;s own tests yet.</li>

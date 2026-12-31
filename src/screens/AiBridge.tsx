@@ -7,6 +7,7 @@ import { toast } from "../lib/toast";
 import { commands, type AutoApproveOutcome, type EnvListView } from "../bindings";
 import { copyText } from "../lib/clipboard";
 import { ManageDatabasesDialog } from "../components/ManageDatabasesDialog";
+import ApiNetworkCard from "../components/ApiNetworkCard";
 import AssistantEnvSwitch from "../components/AssistantEnvSwitch";
 import EnvironmentsDialog, { RECIPE_ADDRESS } from "../components/EnvironmentsDialog";
 import { Button } from "../components/ui/button";
@@ -25,8 +26,6 @@ import {
   subscribeDbSettings,
 } from "../lib/dbServer";
 import { CHECK_FAILED, reasonFor, useDbCheckProgress, useDbWriteVerdicts, verdictOf } from "../lib/dbWriteCheck";
-import { apiWritesSnapshot, saveApiWrites, subscribeApiWrites } from "../lib/apiTemplates";
-import { networkToolsSnapshot, saveNetworkTools, subscribeNetworkTools } from "../lib/networkTools";
 import { isCaptureMode } from "../dev/capture";
 import {
   activeDbMissing,
@@ -99,7 +98,7 @@ export default function AiBridge() {
   const qc = useQueryClient();
   // Each card follows its module (lib/modules). Environments exist for Auto
   // Run - its site, accounts and sign-ins - so that card needs Auto Test; the
-  // API templates switch needs API Templates. Subscribing here also makes
+  // API templates row needs API Templates. Subscribing here also makes
   // the cards and the breakdown below follow a module switched while this
   // screen is open. A module's tools have no row or switch of their own in
   // the tool list: the module being on offers them.
@@ -303,16 +302,6 @@ export default function AiBridge() {
         : dbChecking || !verdict
           ? "Checking whether this login can write…"
           : null;
-  // Whether the assistant may prove and run API templates - a separate
-  // decision from whether the four tools are reachable at all (the "API
-  // templates" row above), the same shape as the database's own
-  // create/update/delete switch. Offered only where Auto Test is.
-  const apiWrites = useSyncExternalStore(subscribeApiWrites, apiWritesSnapshot);
-  const setApiWrites = (on: boolean) => saveApiWrites(on);
-  // Whether an assistant gets the network tools at all - the Auto Test
-  // browser's captured requests, HAR files, test headers and cookies. Off
-  // until switched on, per environment, like the API templates switch.
-  const networkTools = useSyncExternalStore(subscribeNetworkTools, networkToolsSnapshot);
   // "Run database changes without asking": kept by Rust on the environment
   // (it writes each registered tool's own "always allow" for db_query while
   // that environment is active, and re-applies it on a switch and to a tool
@@ -561,6 +550,9 @@ export default function AiBridge() {
   // module cards: two columns at 2xl, not three, and with no module card
   // showing there is no right column at all. Off: the classes of old.
   const showRight = !simple || autoRunOn;
+  // The two rows of the API and network access card.
+  const showTemplatesRow = apiTemplatesOn && !simple;
+  const showNetworkRow = autoRunOn && !isCaptureMode() && !simple;
   const gridClass = !simple
     ? "grid max-w-lg gap-6 lg:max-w-6xl lg:grid-cols-2 lg:items-start 2xl:max-w-none 2xl:grid-cols-3"
     : showRight
@@ -1127,56 +1119,13 @@ export default function AiBridge() {
 
       {!simple && dbCard}
 
-      {/* Proving and running a template writes test data through the
-          application's own endpoints - a decision separate from whether
-          the four tools are reachable at all (the "API templates" row
-          above), the same shape as the database card's write switch.
-          Shown while the API Templates module is on (capture mode reports
-          every module on, since the help site documents it). It names no
-          tool, so unlike the tool rows it needs no capture gate. */}
-      {apiTemplatesOn && !simple && (
-        <section data-tour="ai-api-templates" className="space-y-3 rounded-md border border-border bg-surface p-4">
-          <h2 className="text-sm font-semibold text-text">API templates</h2>
-          <div className="space-y-1 rounded-md border border-border/60 p-2">
-            {envScope}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted">
-                API templates (create, edit and delete)
-              </span>
-              <Switch
-                ariaLabel="API templates (create, edit and delete)"
-                checked={apiWrites}
-                onCheckedChange={setApiWrites}
-              />
-            </div>
-            <p className="text-[11px] text-faint">
-              Off by default. Templates run as your Auto Test accounts, against the
-              environment&apos;s site address.
-            </p>
-          </div>
-        </section>
-      )}
-
-      {/* Whether an assistant gets the network tools at all: until this is
-          on, Rust neither lists them nor answers their routes. They are
-          Auto Test's tools, so Auto Test off takes them too. Shown while Auto Test is on, but not in capture mode, which hides
-          the Auto Test tools from the help site's shots (toolShown). */}
-      {autoRunOn && !isCaptureMode() && !simple && (
-        <section className="space-y-3 rounded-md border border-border bg-surface p-4">
-          <h2 className="text-sm font-semibold text-text">Network tools</h2>
-          <div className="space-y-1 rounded-md border border-border/60 p-2">
-            {envScope}
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted">Network tools</span>
-              <Switch ariaLabel="Network tools" checked={networkTools} onCheckedChange={saveNetworkTools} />
-            </div>
-            <p className="text-[11px] text-faint">
-              Off by default. Lets an assistant read the requests the Auto Test browser&apos;s
-              page made, with secrets hidden, save and load them as HAR files, and set test
-              headers and cookies in a browser it opened.
-            </p>
-          </div>
-        </section>
+      {/* The API templates row shows while the API Templates module is on
+          (capture mode reports every module on, since the help site documents
+          it; it names no tool, so needs no capture gate). The Network tools
+          are Auto Test's: Auto Test off takes their row, and capture mode
+          hides it from the help site's shots (toolShown). */}
+      {(showTemplatesRow || showNetworkRow) && (
+        <ApiNetworkCard envName={activeEnv?.name ?? null} showTemplates={showTemplatesRow} showNetwork={showNetworkRow} />
       )}
 
       </div>
@@ -1235,7 +1184,7 @@ export default function AiBridge() {
           )}
           {toolShown("list_api_templates") && (
             <li>
-              <span className="font-medium text-text">API templates</span> — build, test and run templates that create test data through the application itself. It can also map a module&apos;s steps as a flow of stages and check which stages are done before each run, so templates go in the order the application allows. Those checks read the company database, so they need the Database Access module on. Testing and running also need the API templates switch above, which is off by default. Off: you do template work by hand.
+              <span className="font-medium text-text">API templates</span> — build, test and run templates that create test data through the application itself. It can also map a module&apos;s steps as a flow of stages and check which stages are done before each run, so templates go in the order the application allows. Those checks read the company database, so they need the Database Access module on. Testing and running also need the Change data with API templates switch above, which is off by default. Off: you do template work by hand.
             </li>
           )}
           {toolShown("open_report") && (

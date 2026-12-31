@@ -917,7 +917,7 @@ fn the_setup_command_is_an_auto_run_routine_offered_only_with_auto_run() {
         "Add selected",
         "Record an area",
         "Test files, Manage, Add files",
-        "API templates (create, edit and delete)",
+        "Change data with API templates switch on the AI Bridge tab",
     ] {
         assert!(flat.contains(control), "the routine does not name {control:?}: {flat}");
     }

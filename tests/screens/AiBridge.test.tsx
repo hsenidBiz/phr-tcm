@@ -197,10 +197,10 @@ test("the AI Tools Breakdown states the recommended way to write test cases once
 // mcpTools.test.ts). This is a documented, captured screen; off, the tests
 // above and below pin that this build's ordinary behaviour is unchanged.
 //
-// The API templates card names no tool, and the help site documents it, so
-// capture mode shows it - with the Environment card - as every module on
-// does. Only the breakdown entries stay hidden.
-test("capture mode hides every mention of the Auto Test tools on the AI Tools tab, but shows the Environment and API templates cards", async () => {
+// The API templates row names no tool, and the help site documents it, so
+// capture mode shows its card - with the Environment card - as every module
+// on does. Only the breakdown entries stay hidden.
+test("capture mode hides every mention of the Auto Test tools on the AI Tools tab, but shows the Environment card and the API templates row", async () => {
   localStorage.setItem("tcm-v2-dev-capture", "on");
   mockIPC((cmd) => {
     if (cmd === "bridge_status") return { port: 51234, mcp_exe: "C:\\apps\\tcm\\v2.exe" };
@@ -217,9 +217,9 @@ test("capture mode hides every mention of the Auto Test tools on the AI Tools ta
   // The tool row's switch is named "API templates"; the card's is not.
   expect(screen.queryByLabelText("API templates")).not.toBeInTheDocument();
   expect(screen.queryByText(/^API templates:/)).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "API templates" })).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "API templates (create, edit and delete)" })).toBeInTheDocument();
-  // The Network tools card is about Auto Test's tools: hidden with them.
+  expect(screen.getByRole("heading", { name: "API and network access" })).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Change data with API templates" })).toBeInTheDocument();
+  // The Network tools row is about Auto Test's tools: hidden with them.
   expect(screen.queryByRole("switch", { name: "Network tools" })).not.toBeInTheDocument();
   // Capture mode reports every module on, so the writing style card shows;
   // the old trial switch is gone.
@@ -245,8 +245,9 @@ test("with every module off, only the always-there cards and tools remain", asyn
   expect(screen.queryByRole("heading", { name: "Database Access" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Writing style" })).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Environment" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "API templates" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("switch", { name: "API templates (create, edit and delete)" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "API and network access" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Change data with API templates" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Network tools" })).not.toBeInTheDocument();
   // No tool row of any module, and no breakdown entry for one.
   expect(screen.queryByLabelText("Auto Test scripts")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("API templates")).not.toBeInTheDocument();
@@ -282,11 +283,11 @@ test("each card appears with its own module and no other, and no module adds a t
   act(() => setModulesForTest(["db_access", "writing_style", "auto_run"]));
   expect(screen.getByRole("heading", { name: "Environment" })).toBeInTheDocument();
   expect(screen.queryByRole("switch", { name: "Auto Test scripts" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "API templates" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Change data with API templates" })).not.toBeInTheDocument();
   expect(screen.queryByRole("switch", { name: "API templates" })).not.toBeInTheDocument();
 
   act(() => setModulesForTest(["db_access", "writing_style", "auto_run", "api_templates"]));
-  expect(screen.getByRole("heading", { name: "API templates" })).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Change data with API templates" })).toBeInTheDocument();
   expect(screen.queryByRole("switch", { name: "API templates" })).not.toBeInTheDocument();
   expect(screen.queryByRole("switch", { name: "Auto Test scripts" })).not.toBeInTheDocument();
 });
@@ -1538,14 +1539,14 @@ test("the API templates switch is off, and stored when turned on", async () => {
   dbMocks();
   renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
 
-  const writes = await screen.findByRole("switch", { name: "API templates (create, edit and delete)" });
+  const writes = await screen.findByRole("switch", { name: "Change data with API templates" });
   expect(writes).toHaveAttribute("aria-checked", "false");
   expect(localStorage.getItem("tcm-v2-api-writes")).toBeNull();
 
   fireEvent.click(writes);
   expect(localStorage.getItem("tcm-v2-api-writes")).toBe("1");
   expect(
-    await screen.findByRole("switch", { name: "API templates (create, edit and delete)" }),
+    await screen.findByRole("switch", { name: "Change data with API templates" }),
   ).toHaveAttribute("aria-checked", "true");
 });
 
@@ -1563,6 +1564,85 @@ test("the Network tools switch is off, and stored when turned on", async () => {
   fireEvent.click(network);
   expect(localStorage.getItem("tcm-v2-network-tools")).toBe("1");
   expect(await screen.findByRole("switch", { name: "Network tools" })).toHaveAttribute("aria-checked", "true");
+});
+
+function accessCard(): HTMLElement {
+  return screen.getByRole("heading", { name: "API and network access" }).closest("section")!;
+}
+
+/// One card holds both switches, under one heading that names the
+/// environment once, with each full explanation behind its info button.
+test("API templates and Network tools share one card naming the environment once", async () => {
+  localStorage.setItem("tcm-v2-db-selected", "dev-read");
+  envMocks();
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  await screen.findByRole("switch", { name: "Network tools" });
+  // The header says "on <name>", as the tools list's does - no sentence.
+  const heading = screen.getByRole("heading", { name: "API and network access" });
+  await waitFor(() => expect(heading.parentElement).toHaveTextContent("on Default"));
+  expect(accessCard().textContent).not.toMatch(/For Default|each environment keeps its own\./);
+
+  const card = within(accessCard());
+  expect(screen.getAllByRole("heading", { name: "API and network access" })).toHaveLength(1);
+  expect(card.getByRole("switch", { name: "Change data with API templates" })).toBeInTheDocument();
+  expect(card.getByRole("switch", { name: "Network tools" })).toBeInTheDocument();
+  expect(accessCard().textContent!.match(/Default/g)).toHaveLength(1);
+  expect(card.getByText("Creates, edits and deletes as your Auto Test accounts.")).toBeInTheDocument();
+  expect(
+    card.getByText("Reads page requests with secrets hidden, uses HAR files, and sets test headers and cookies."),
+  ).toBeInTheDocument();
+  expect(accessCard().textContent).not.toMatch(/Off by default/);
+
+  for (const [label, full] of [
+    [
+      "Change data with API templates",
+      "Lets an assistant prove and run templates, which creates, edits and deletes test data. Templates run as your Auto Test accounts, against the environment's site address. Each environment keeps its own.",
+    ],
+    [
+      "Network tools",
+      "Lets an assistant read the requests the Auto Test browser's page made, with secrets hidden, save and load them as HAR files, and set test headers and cookies in a browser it opened. Each environment keeps its own.",
+    ],
+  ]) {
+    expect(card.getByRole("button", { name: `About ${label}` })).toHaveAttribute("title", full);
+    expect(card.getByRole("switch", { name: label })).toHaveAccessibleDescription(full);
+  }
+});
+
+test("each switch in the shared card saves only its own setting", async () => {
+  dbMocks();
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  const writes = await screen.findByRole("switch", { name: "Change data with API templates" });
+  const network = screen.getByRole("switch", { name: "Network tools" });
+
+  fireEvent.click(writes);
+  expect(localStorage.getItem("tcm-v2-api-writes")).toBe("1");
+  expect(localStorage.getItem("tcm-v2-network-tools")).toBeNull();
+  expect(network).toHaveAttribute("aria-checked", "false");
+
+  fireEvent.click(network);
+  fireEvent.click(writes);
+  expect(localStorage.getItem("tcm-v2-api-writes")).toBeNull();
+  expect(localStorage.getItem("tcm-v2-network-tools")).toBe("1");
+  expect(network).toHaveAttribute("aria-checked", "true");
+  expect(writes).toHaveAttribute("aria-checked", "false");
+});
+
+test("with Auto Test off the shared card has only the API templates row", async () => {
+  setModulesForTest(["api_templates"]);
+  dbMocks();
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  await screen.findByRole("switch", { name: "Change data with API templates" });
+  expect(within(accessCard()).getAllByRole("switch")).toHaveLength(1);
+  expect(within(accessCard()).queryByRole("separator")).not.toBeInTheDocument();
+});
+
+test("with API Templates off the shared card has only the Network tools row", async () => {
+  setModulesForTest(["auto_run"]);
+  dbMocks();
+  renderBridge(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  await screen.findByRole("switch", { name: "Network tools" });
+  expect(within(accessCard()).getAllByRole("switch")).toHaveLength(1);
+  expect(within(accessCard()).queryByRole("separator")).not.toBeInTheDocument();
 });
 
 /// "Run changes without asking" means something only while writes can
@@ -2132,7 +2212,7 @@ test("the switches shown are the active environment's, and a switch shows the ot
 
   await waitFor(() => expect(within(toolsCard()).getByText("Default")).toBeInTheDocument());
   expect(within(toolsCard()).getByRole("switch", { name: "Project tags" })).toHaveAttribute("aria-checked", "true");
-  const api = () => screen.getByRole("switch", { name: "API templates (create, edit and delete)" });
+  const api = () => screen.getByRole("switch", { name: "Change data with API templates" });
   expect(api()).toHaveAttribute("aria-checked", "false");
 
   fireEvent.click(await screen.findByRole("combobox", { name: "Environment" }));
@@ -2327,13 +2407,12 @@ function renderSimpleBridge(simple: boolean) {
   return renderBridge(qc);
 }
 
-test("Basic mode hides the API templates, Network tools, tool list and breakdown cards and leaves the saved switches alone", async () => {
+test("Basic mode hides the API and network access, tool list and breakdown cards and leaves the saved switches alone", async () => {
   saveDisabledTools(["search_pbis", "get_run_results"]);
   renderSimpleBridge(true);
   await screen.findByText("Connect your AI tools");
-  expect(screen.queryByRole("heading", { name: "API templates" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("switch", { name: "API templates (create, edit and delete)" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Network tools" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "API and network access" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: "Change data with API templates" })).not.toBeInTheDocument();
   expect(screen.queryByRole("switch", { name: "Network tools" })).not.toBeInTheDocument();
   // Changed by "Basic mode hides the tool list": its card and the breakdown are gone,
   // so no row, and no sentence that points at a hidden switch, is on screen.
@@ -2349,7 +2428,7 @@ test("Basic mode hides the API templates, Network tools, tool list and breakdown
 test("out of Basic mode the cards, rows and writing intro are all there", async () => {
   renderSimpleBridge(false);
   await screen.findByText("Tools an assistant may use");
-  expect(screen.getByRole("heading", { name: "API templates" })).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Change data with API templates" })).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Network tools" })).toBeInTheDocument();
   for (const label of ["Find a PBI", "Project wiki", "Project tags"]) {
     expect(screen.getByRole("switch", { name: label }), label).toBeInTheDocument();
@@ -2358,7 +2437,7 @@ test("out of Basic mode the cards, rows and writing intro are all there", async 
   expect(card.textContent).toMatch(/The best way to write test cases/);
   expect(within(card).getByText("Crystal Reports")).toBeInTheDocument();
   expect(card.textContent).toMatch(/Network tools switch, which is off by default/);
-  expect(card.textContent).toMatch(/API templates switch above, which is off by default/);
+  expect(card.textContent).toMatch(/Change data with API templates switch above, which is off by default/);
 });
 
 test("Basic mode has no Turn all on button (the tool list is hidden) and saves nothing", async () => {

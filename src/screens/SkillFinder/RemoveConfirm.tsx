@@ -8,7 +8,7 @@ export default function RemoveConfirm({ plugin, busy, onConfirm, onClose }: { pl
   return (
     <Modal onClose={onClose} labelledBy={titleId} className="flex w-full max-w-md flex-col gap-4 p-5">
       <div>
-        <h2 id={titleId} className="text-sm font-semibold text-text">{`Remove ${plugin} from Claude Code?`}</h2>
+        <h2 id={titleId} className="text-sm font-semibold text-text">{`Remove ${plugin} from Claude?`}</h2>
         <p className="mt-1 text-xs text-muted">It's removed for your user. You can add it again here.</p>
       </div>
       <div className="flex justify-end gap-2">

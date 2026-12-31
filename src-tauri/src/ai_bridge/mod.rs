@@ -237,7 +237,7 @@ pub struct SwitchGate {
 /// with the switch on, and by the time it held the run slot that was no
 /// longer so. Nothing ran.
 pub const API_WRITES_MOVED: &str =
-    "the environment or the API templates switch changed while this call waited - nothing was run; call it again";
+    "the environment or the Change data with API templates switch changed while this call waited - nothing was run; call it again";
 
 /// Whether a template call allowed on `snapshot` - the context it arrived
 /// with - may still run now that it holds the run slot (which a switch also
@@ -1478,7 +1478,7 @@ pub fn network_guard(path: &str, on: bool) -> Option<(u16, String)> {
 
 /// Said when a prove or a run arrives while the person's API templates
 /// switch is off - before anything else about the call is looked at.
-pub const API_WRITES_OFF: &str = "API templates are switched off, and that switch also covers POSTs from send_api_request (even ones that only read) - turn it on under API templates on the AI Bridge tab";
+pub const API_WRITES_OFF: &str = "the Change data with API templates switch on the AI Bridge tab is off, and that switch also covers POSTs from send_api_request (even ones that only read) - turn it on there";
 
 // Said when a prove, a run or a fixture run arrives while another one
 // holds the process-wide slot (`runner::claim`).

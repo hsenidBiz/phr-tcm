@@ -150,7 +150,7 @@ pub fn saved_on_this_machine() -> bool {
 }
 
 /// What an API template call answers while its switch is not on (see
-/// `API_WRITES_OFF`). Under Basic mode the API templates card is hidden, so
+/// `API_WRITES_OFF`). Under Basic mode the API and network access card is hidden, so
 /// the plain sentence would point at a control nobody can see: say why
 /// instead. `ctx` is the context a handler was given (Basic's view of it).
 pub fn api_writes_off_text(simple: bool, ctx: &crate::ai_bridge::BridgeContext) -> String {
