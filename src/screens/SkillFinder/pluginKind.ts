@@ -48,6 +48,7 @@ const SECURITY = kind(IconKindSecurity, "Security");
 const DESIGN = kind(IconKindDesign, "Design");
 const DEPLOYMENT = kind(IconKindDeployment, "Deployment");
 const TESTING = kind(IconKindTesting, "Testing");
+const WEB = kind(IconKindWeb, "Web and browser");
 const DEVELOPMENT = kind(IconKitDev, "Developer tools");
 const UNKNOWN = kind(IconPlugin, "Plugin");
 
@@ -111,7 +112,7 @@ const WORDS: [PluginKind, RegExp][] = [
     words("aws|azure|google cloud|cloud platform|serverless|netlify|cloudflare|terraform|infrastructure-as-code"),
   ],
   [kind(IconKindMobile, "Mobile and games"), words("react native|mobile|xcode|android|unity|unreal|game development")],
-  [kind(IconKindWeb, "Web and browser"), words("browser|web search|web data|web scraping|crawl(?:ing)?|wordpress")],
+  [WEB, words("browser|web search|web data|web scraping|crawl(?:ing)?|wordpress")],
   [DESIGN, words("figma|canva|ui theme|frontend interfaces|frontend ui|backdrops")],
   [kind(IconKindDocuments, "Documents and files"), words("(?<=-)docs|documents?|documentation (?:sites?|lookup)|pdf|docx|folders?|dropbox")],
   [kind(IconKindAi, "AI models and agents"), words("ai agents?(?! skills)|ai models?|ai applications?|agent sdk|llms?|inference|model training|evaluations")],
@@ -121,6 +122,15 @@ const WORDS: [PluginKind, RegExp][] = [
 function words(alternatives: string): RegExp {
   return new RegExp(`\\b(?:${alternatives})\\b`, "i");
 }
+
+/** Plugins whose own words lead to the wrong kind. */
+const CORRECTED: Record<string, PluginKind> = {
+  lovable: DEVELOPMENT,
+  "mattpocock-skills": DEVELOPMENT,
+  playground: DEVELOPMENT,
+  "qt-development-skills": DEVELOPMENT,
+  tavily: WEB,
+};
 
 /** The kind the name says, else the one the description says first. */
 function fromWords(name: string, description: string): PluginKind | undefined {
@@ -141,6 +151,7 @@ export function pluginKind(row: Pick<SkillRow, "plugin" | "name" | "description"
   return (
     KNOWN[row.plugin] ??
     CATEGORIES[category] ??
+    CORRECTED[row.plugin] ??
     fromWords(`${row.plugin} ${row.name}`, row.description) ??
     GENERAL[category] ??
     UNKNOWN

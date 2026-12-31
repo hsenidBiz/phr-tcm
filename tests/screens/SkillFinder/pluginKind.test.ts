@@ -81,3 +81,8 @@ test("a_side_mention_does_not_decide", () => {
   expect(of("pr-review-toolkit", "Comments, tests and type design.", "Productivity")).toBe("Code review and source control");
   expect(of("acme-docs", "Guides for Azure.", dev)).toBe("Documents and files");
 });
+
+test("a_plugin_its_own_words_describe_wrongly_is_put_right", () => {
+  expect(of("lovable", "Works with database workflows.", "Development")).toBe("Developer tools");
+  expect(of("tavily", "For AI applications.", "Development")).toBe("Web and browser");
+});
