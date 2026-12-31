@@ -59,7 +59,7 @@ export const aiBridge: Screen = {
       id: API,
       route: [
         NAV,
-        { scrollTo: { role: "switch", name: "API templates (create, edit and delete)" } },
+        { scrollTo: { role: "switch", name: "Change data with API templates" } },
         { scrollTo: { role: "heading", name: "AI Tools Breakdown" } },
       ],
       alt: "Further down the AI Bridge tab, down to the AI Tools Breakdown",
@@ -84,8 +84,8 @@ export const aiBridge: Screen = {
       title: "Environment",
       summary:
         "The site and database Auto Test and API Templates work against. Shown while the Auto Test module is on, in Settings, under General, on the **Modules** page. " +
-        "So is the **Network tools** card: its switch, off until you turn it on, lets a connected assistant read the requests the Auto Test browser's page made, with secrets hidden, save and load them as HAR files, and set test headers and cookies in a browser it opened. " +
-        "With **Basic mode** on in Settings, the Network tools and API templates cards are hidden and both are on for assistants once an environment is chosen; assistants can read test cases and write Auto Test scripts, and the test-case writing tools, Find a PBI and the wiki are hidden from them. The **Tools an assistant may use** and **AI Tools Breakdown** cards are not shown either, and every tool Basic mode leaves them is on there, whatever those switches said (turn Basic mode off and each switch is as you left it).",
+        "So is the **Network tools** switch, on the **API and network access** card: off until you turn it on, it lets a connected assistant read the requests the Auto Test browser's page made, with secrets hidden, save and load them as HAR files, and set test headers and cookies in a browser it opened. " +
+        "With **Basic mode** on in Settings, the **API and network access** card is hidden and both its switches are on for assistants once an environment is chosen; assistants can read test cases and write Auto Test scripts, and the test-case writing tools, Find a PBI and the wiki are hidden from them. The **Tools an assistant may use** and **AI Tools Breakdown** cards are not shown either, and every tool Basic mode leaves them is on there, whatever those switches said (turn Basic mode off and each switch is as you left it).",
     },
     {
       id: "api-templates",
@@ -226,7 +226,7 @@ export const aiBridge: Screen = {
       does:
         "The environment Auto Test and API Templates work in: a site address, the company database below, and its own accounts and saved sign-ins. " +
         "Switching moves the **Database** below with it, and the environment's name shows in the title bar. " +
-        "Each environment also keeps its own **Tools an assistant may use**, **Create, update and delete**, **Run changes without asking**, **API templates** and **Network tools** switches. Switching shows the new environment's, and they apply to every call an assistant makes from then on; an assistant's own list of tools refreshes when it next asks for it, or when it is restarted. " +
+        "Each environment also keeps its own **Tools an assistant may use**, **Create, update and delete**, **Run changes without asking**, **Change data with API templates** and **Network tools** switches. Switching shows the new environment's, and they apply to every call an assistant makes from then on; an assistant's own list of tools refreshes when it next asks for it, or when it is restarted. " +
         "Each environment also keeps its own Auto Test scripts, areas and components, so switching shows that environment's; API templates, flows and fixtures are shared by every environment. " +
         "The working repositories, their AI tools switches and the list of databases are the same in every environment.",
     },
@@ -258,12 +258,12 @@ export const aiBridge: Screen = {
       id: "api-templates-switch",
       shot: API,
       group: "api-templates",
-      locate: { role: "switch", name: "API templates (create, edit and delete)" },
-      name: "API templates (create, edit and delete)",
+      locate: { role: "switch", name: "Change data with API templates" },
+      name: "Change data with API templates",
       does:
         "Lets a connected assistant prove and run API templates: build a template for the test data a case needs, prove it end to end on your site, and run a saved one for the records it creates. " +
         "Proving and running write real test data through the site's own requests, as your Auto Test accounts, against the active environment's site address, so this is off until you turn it on. " +
-        "The card is shown while the **API Templates** module is on, in Settings, under General, on the **Modules** page. The templates themselves are listed on the API Templates tab. " +
+        "It is on the **API and network access** card, shown while the **API Templates** module is on, in Settings, under General, on the **Modules** page. The templates themselves are listed on the API Templates tab. " +
         "The switch is the active environment's own, named on the card; in a new environment it starts off. Hidden while Basic mode is on (Settings), which keeps it on.",
     },
     {
