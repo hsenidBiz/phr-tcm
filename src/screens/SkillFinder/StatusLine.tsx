@@ -1,6 +1,6 @@
 import type { ClaudeState } from "../../bindings";
+import { SpinHolder } from "../../components/ui/spin-holder";
 import { IconRefresh, IconSkillsReady } from "../../lib/actionIcons";
-import { cn } from "../../lib/cn";
 
 const MISSING = "Neither Claude Code nor Claude Desktop was found on this computer. Install either one, then choose Refresh.";
 const UNREADABLE = "Claude Code didn't answer, so TCM can't tell which skills are added. Settings → Logs has the details.";
@@ -67,7 +67,9 @@ export default function StatusLine({
         onClick={onRefresh}
         className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
       >
-        <IconRefresh aria-hidden className={cn("size-3.5", refreshing && "animate-spin")} />
+        <SpinHolder spinning={refreshing} className="-m-px">
+          <IconRefresh aria-hidden className="size-3.5" />
+        </SpinHolder>
       </button>
     </div>
   );
