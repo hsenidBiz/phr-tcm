@@ -53,7 +53,7 @@ const MAX_NESTING: u8 = 3;
 /// The words of a name, lower case, split on anything that is not a letter
 /// or digit and on camelCase boundaries: `isAuthorized` -> is, authorized;
 /// `x-api-key` -> x, api, key; `APIKey` -> api, key.
-fn segments(name: &str) -> Vec<String> {
+pub(crate) fn segments(name: &str) -> Vec<String> {
     let chars: Vec<char> = name.chars().collect();
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -397,7 +397,7 @@ fn hide_cookie_values(text: &str) -> String {
         .into_owned()
 }
 
-fn hide_bearer(text: &str) -> String {
+pub(crate) fn hide_bearer(text: &str) -> String {
     BEARER_VALUE.replace_all(text, format!("Bearer {REDACTED}").as_str()).into_owned()
 }
 
@@ -708,7 +708,7 @@ fn page_text(body: &str) -> String {
 /// Assignments (`name = value`) whose name is a secret's have the value
 /// hidden. A quoted value of any other name is looked into: an attribute
 /// `href="/cb#id_token=x"` holds one.
-fn hide_assignments(text: &str, depth: u8) -> String {
+pub(crate) fn hide_assignments(text: &str, depth: u8) -> String {
     ASSIGN
         .replace_all(text, |c: &Captures| {
             let value = &c[3];

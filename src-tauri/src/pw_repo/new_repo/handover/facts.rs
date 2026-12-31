@@ -10,6 +10,8 @@ use crate::autorun::nav::{self, NavFile};
 use crate::autorun::quirks::{self, day_of};
 use crate::autorun::setups::{self, SavedSetup, SetupFile};
 use crate::autorun::{accounts, divergences, recipe, store, CaseScript, LocalRun};
+use crate::browser::actions::Action;
+use crate::db::credentials::DbDatabase;
 use crate::pw_export::app_quirks::quirk_entries;
 use crate::pw_export::export::load_expanded_named;
 use crate::pw_export::handover::{handover_for, script_warnings, step_effects, EffectKind, HandoverInput};
@@ -40,14 +42,15 @@ pub struct FactStep {
     pub note: Option<String>,
 }
 
-/// What one file says. Every text is already redacted; `secrets` is kept for
-/// the last sweep over the rendered file.
+/// What one file says. Every text in it is already redacted.
 #[derive(Debug, Default)]
 pub struct Facts {
     pub case_id: i32,
     pub title: String,
     pub passed: Option<Passed>,
     pub menu: Option<Menu>,
+    /// The area the script names, when it is no longer recorded.
+    pub gone_area: Option<String>,
     pub account: Option<String>,
     /// Data needed before step 1.
     pub data: Vec<String>,
@@ -59,12 +62,19 @@ pub struct Facts {
     pub quirks: Vec<String>,
     pub defect: Vec<String>,
     pub fingerprint: String,
-    pub secrets: Secrets,
 }
 
-/// The facts of case `doc`, whose new repo is at `clone`. Reads local files
-/// only, and logs nothing of them.
-pub fn gather(root: &Path, org: &str, project: &str, doc: &CaseDoc, clone: &Path) -> Result<Facts, String> {
+/// The facts of case `doc`, whose new repo is at `clone`. `databases` is the
+/// public view of the saved databases, whose servers and logins are kept out.
+/// Reads local files only, and logs nothing of them.
+pub fn gather(
+    root: &Path,
+    org: &str,
+    project: &str,
+    doc: &CaseDoc,
+    clone: &Path,
+    databases: &[DbDatabase],
+) -> Result<Facts, String> {
     let id = doc.id;
     const NO_SCRIPT: &str = "This case has no script. Record or write one in Auto Test.";
     let runs = store::list_runs(root);
@@ -75,29 +85,44 @@ pub fn gather(root: &Path, org: &str, project: &str, doc: &CaseDoc, clone: &Path
     let quirks = quirks::load_quirks(root, org, project)?;
     let env_id = crate::environments::active_id(root)?;
     let origins = recipe.as_ref().map(|r| r.origins()).unwrap_or_default();
-    // Every environment's sites are host names the file must not hold.
-    let mut hosts = origins.clone();
-    for e in crate::environments::load_or_init(root, None)?.environments {
+    // Every environment's accounts and sites, the active one's accounts first.
+    let mut environments = crate::environments::load_or_init(root, None)?.environments;
+    environments.sort_by_key(|e| e.id != env_id);
+    let mut saved = Vec::new();
+    let mut hosts = Vec::new();
+    for e in environments {
+        saved.extend(accounts::load_accounts_for(root, &e.id)?);
         hosts.push(e.start_url);
         hosts.extend(e.allowed_origins);
     }
-    let mut secrets = Secrets::new(&accounts::load_accounts_for(root, &env_id)?, &hosts);
+    let mut secrets = Secrets::new(&saved, &origins);
+    secrets.also_hosts(&hosts);
+    secrets.also_databases(databases);
+    if let Some(key) = script.account.as_deref() {
+        secrets.running_as(key.trim());
+    }
 
     // Redacted before any code is made from it.
     let safe = secrets.script(&script)?;
-    let after_sign_in = recipe.as_ref().map(|r| secrets.value(&r.after_sign_in)).unwrap_or_default();
+    let after_sign_in = match &recipe {
+        Some(r) => secrets.value(&r.after_sign_in)?,
+        None => Vec::new(),
+    };
 
     // The area the case starts in, as an unattended run picks it.
     let area = match script.area.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
         Some(named) => nav::find_area(&nav_file, named),
         None => nav::find_path(&nav_file, doc.module.trim()),
     };
-    let area_clicks = area.map(|a| secrets.value(&a.clicks)).unwrap_or_default();
+    let area_clicks = match area {
+        Some(a) => secrets.value(&a.clicks)?,
+        None => Vec::new(),
+    };
     let mut by_name = BTreeMap::new();
     for a in safe.steps.iter().flat_map(|s| s.actions.iter().flat_map(|a| a.each())) {
         if let Some(n) = a.area_named() {
             if let Some(m) = nav::find_area(&nav_file, n) {
-                by_name.insert(n.to_string(), secrets.value(&m.clicks));
+                by_name.insert(n.to_string(), secrets.value(&m.clicks)?);
             }
         }
     }
@@ -115,10 +140,9 @@ pub fn gather(root: &Path, org: &str, project: &str, doc: &CaseDoc, clone: &Path
 
     let menu = area.map(|a| {
         let mut m = menu::of(clone, a);
-        m.links = m.links.iter().map(|l| secrets.text(l)).collect();
+        m.links = m.links.iter().map(|l| secrets.exact(l)).collect();
         m
     });
-    // Every value is redacted, so `secrets` knows all it left out from here on.
     let account = script
         .account
         .as_deref()
@@ -127,34 +151,40 @@ pub fn gather(root: &Path, org: &str, project: &str, doc: &CaseDoc, clone: &Path
         .map(|a| secrets.account_line(a));
 
     let setups = setups::load_setups(root, org, project)?;
-    let data = data_lines(root, org, project, doc, &safe, &setups);
-    let (changes, cleanup, mut defect) = effects(&safe, &nav_file);
+    // What the script says is redacted already; what comes from elsewhere is
+    // swept where it is read, so the file's own words stay as written.
+    let data = data_lines(root, org, project, doc, &safe, &setups, &secrets);
+    let (changes, cleanup, mut defect) = effects(&safe, &nav_file, &secrets);
     if let Some(why) = divergences::needs_ruling(root, org, project, id) {
-        defect.push(format!("Waiting for a person's ruling in Test Case Manager: {why}"));
+        defect.push(format!("Waiting for a person's ruling in Test Case Manager: {}", secrets.text(&why)));
     }
     let quirk_lines = quirk_entries(&quirks, &[id], recipe.as_ref())
         .into_iter()
         // The project's own notes say what they know; a pop-up or a loading
         // indicator is its name and what closes it.
-        .map(|q| if q.tag.matches(':').count() > 1 { format!("{}: {}", q.title, q.fix) } else { q.cause })
+        .map(|q| secrets.text(&if q.tag.matches(':').count() > 1 { format!("{}: {}", q.title, q.fix) } else { q.cause }))
         .collect::<Vec<_>>();
 
-    let each = |lines: Vec<String>| lines.iter().map(|l| secrets.text(l)).collect::<Vec<_>>();
     Ok(Facts {
         case_id: id,
         title: secrets.text(&doc.title),
         passed: passed(&runs, id).map(|p| Passed { environment: p.environment.map(|e| secrets.text(&e)), ..p }),
+        gone_area: script
+            .area
+            .as_deref()
+            .map(str::trim)
+            .filter(|a| !a.is_empty() && area.is_none())
+            .map(|a| secrets.text(a)),
         menu,
         account,
-        data: each(data),
+        data,
         steps: steps(doc, &safe, &codes.steps, &secrets),
-        helpers: codes.helpers,
-        changes: each(changes),
-        cleanup: each(cleanup),
-        quirks: each(quirk_lines),
-        defect: each(defect),
+        helpers: secrets.code(&codes.helpers),
+        changes,
+        cleanup,
+        quirks: quirk_lines,
+        defect,
         fingerprint: fingerprint::short(&print),
-        secrets,
     })
 }
 
@@ -184,46 +214,47 @@ fn steps(doc: &CaseDoc, script: &CaseScript, codes: &[StepCode], secrets: &Secre
                 number: Some(n),
                 action: secrets.text(&action),
                 expected: secrets.text(&expected),
-                code: code.map(|c| c.code.clone()).unwrap_or_default(),
-                not_in_code: code.map(|c| c.not_in_code.iter().map(|w| secrets.text(w)).collect()).unwrap_or_default(),
+                code: code.map(|c| secrets.code(&c.code)).unwrap_or_default(),
+                not_in_code: code.map(|c| c.not_in_code.iter().map(|w| secrets.code(w)).collect()).unwrap_or_default(),
                 note,
             }
         })
         .collect();
     out.extend(codes.iter().filter(|c| c.cleanup).map(|c| FactStep {
         number: None,
-        code: c.code.clone(),
-        not_in_code: c.not_in_code.iter().map(|w| secrets.text(w)).collect(),
+        code: secrets.code(&c.code),
+        not_in_code: c.not_in_code.iter().map(|w| secrets.code(w)).collect(),
         ..FactStep::default()
     }));
     out
 }
 
 /// What a setup makes, as its own description and saved records say it.
-fn made_by(setups: &SetupFile, name: &str) -> String {
+fn made_by(setups: &SetupFile, name: &str, secrets: &Secrets) -> String {
     let Some(s) = setups::find_setup(setups, name) else { return String::new() };
     let SavedSetup { description, creates, .. } = s;
     let mut out = String::new();
     if !description.trim().is_empty() {
-        out.push_str(&format!(" ({})", description.trim()));
+        out.push_str(&format!(" ({})", secrets.text(description.trim())));
     }
     let kinds: BTreeSet<&str> = creates.iter().map(|c| c.kind.as_str()).collect();
     if !kinds.is_empty() {
-        out.push_str(&format!(", which makes: {}", kinds.into_iter().collect::<Vec<_>>().join(", ")));
+        out.push_str(&format!(", which makes: {}", secrets.text(&kinds.into_iter().collect::<Vec<_>>().join(", "))));
     }
     out
 }
 
 /// A shared draft (an API Templates fixture) by name, and what it makes.
-fn draft(root: &Path, org: &str, project: &str, id: &str) -> String {
+fn draft(root: &Path, org: &str, project: &str, id: &str, secrets: &Secrets) -> String {
     let Some(f) = fixture_store::load(root, org, project, id).ok().flatten() else {
         return format!("\"{id}\"");
     };
     let kinds: BTreeSet<&str> = f.creates.iter().map(|c| c.kind.as_str()).collect();
     if kinds.is_empty() {
-        format!("\"{}\"", f.name)
+        format!("\"{}\"", secrets.text(&f.name))
     } else {
-        format!("\"{}\", which makes: {}", f.name, kinds.into_iter().collect::<Vec<_>>().join(", "))
+        let kinds = secrets.text(&kinds.into_iter().collect::<Vec<_>>().join(", "));
+        format!("\"{}\", which makes: {kinds}", secrets.text(&f.name))
     }
 }
 
@@ -235,13 +266,14 @@ fn data_lines(
     doc: &CaseDoc,
     script: &CaseScript,
     setups: &SetupFile,
+    secrets: &Secrets,
 ) -> Vec<String> {
     let mut out: Vec<String> = doc
         .preconditions
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
-        .map(|l| format!("From the test case: {l}"))
+        .map(|l| format!("From the test case: {}", secrets.text(l)))
         .collect();
     for p in &script.preconditions {
         let value = match &p.value {
@@ -257,14 +289,14 @@ fn data_lines(
             "A record must exist before step 1: {}. Test Case Manager looks for it with its setup \"{}\"{}",
             n.why.trim(),
             n.setup.trim(),
-            made_by(setups, &n.setup)
+            made_by(setups, &n.setup, secrets)
         ));
     }
     if let Some(s) = &script.setup {
         out.push(format!(
             "Test Case Manager builds a draft of its own for this case before it signs in, with {}. \
              The test has to make that record itself.",
-            draft(root, org, project, &s.fixture)
+            draft(root, org, project, &s.fixture, secrets)
         ));
     }
     // The placeholders the steps still hold: values only a run fills in.
@@ -281,23 +313,31 @@ fn data_lines(
     for id in drafts {
         out.push(format!(
             "Values written {{{{fixture.{id}.…}}}} below come from Test Case Manager's shared record {}",
-            draft(root, org, project, &id)
+            draft(root, org, project, &id, secrets)
         ));
     }
     for name in records {
         out.push(format!(
             "Values written {{{{record.{name}.…}}}} below are those of the record its setup \"{name}\" looks for{}",
-            made_by(setups, &name)
+            made_by(setups, &name, secrets)
         ));
     }
+    let mut files = BTreeSet::new();
+    for a in script.steps.iter().flat_map(|s| s.actions.iter().flat_map(|a| a.each())) {
+        if let Action::Upload { file, .. } = a {
+            if files.insert(file.clone()) {
+                out.push(format!("The file \"{file}\" is one of Test Case Manager's Test files: ask me for it"));
+            }
+        }
+    }
     out.extend(script.needs_unchanged.iter().map(|m| format!("Still as it was, not changed by an earlier case: {m}")));
-    out.extend(script.needs_state.iter().map(|(k, v)| format!("Setting \"{k}\" must be \"{v}\"")));
+    out.extend(script.needs_state.iter().map(|(k, v)| format!("Setting \"{}\" must be \"{v}\"", secrets.text(k))));
     out
 }
 
 /// What it changes or must not touch, what it cleans up, and any known
 /// defect.
-fn effects(script: &CaseScript, nav_file: &NavFile) -> (Vec<String>, Vec<String>, Vec<String>) {
+fn effects(script: &CaseScript, nav_file: &NavFile, secrets: &Secrets) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut changes = Vec::new();
     if script.no_save {
         changes.push("Look-only: it must not save anything.".to_string());
@@ -323,7 +363,10 @@ fn effects(script: &CaseScript, nav_file: &NavFile) -> (Vec<String>, Vec<String>
     );
     changes.extend(script.changes.iter().map(|c| format!("Leaves changed for later cases: {c}")));
     changes.extend(
-        nav_file.protected.iter().map(|r| format!("Never edit or delete the {} \"{}\"", r.kind.label(), r.name)),
+        nav_file
+            .protected
+            .iter()
+            .map(|r| format!("Never edit or delete the {} \"{}\"", r.kind.label(), secrets.text(&r.name))),
     );
     let cleanup = handover_for(&HandoverInput { script, shared_drafts: &[], protected: &[], needs_ruling: None }).cleanup;
     let defect = script

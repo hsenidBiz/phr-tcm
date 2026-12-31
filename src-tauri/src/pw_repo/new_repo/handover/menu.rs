@@ -21,6 +21,8 @@ pub struct Menu {
     pub links: Vec<String>,
     /// The repo's key for this path.
     pub key: Option<String>,
+    /// That entry's `menuModuleId`, when it has one.
+    pub module_id: Option<i64>,
 }
 
 /// The repo's word for the application's mode an area was recorded in.
@@ -44,9 +46,9 @@ fn label(t: &Target) -> Option<String> {
 pub fn of(clone: &Path, area: &ModulePath) -> Menu {
     let side = area.mode.as_deref().and_then(side_of);
     let labels: Vec<Option<String>> = area.clicks.iter().map(label).collect();
-    let key = key_of(clone, side, &labels);
+    let (key, module_id) = key_of(clone, side, &labels).map_or((None, None), |(k, id)| (Some(k), id));
     let links = area.clicks.iter().zip(&labels).map(|(t, l)| l.clone().unwrap_or_else(|| t.describe())).collect();
-    Menu { side: side.map(str::to_string), links, key }
+    Menu { side: side.map(str::to_string), links, key, module_id }
 }
 
 /// The file's text, only when neither it nor its folder is a link and it is
@@ -69,7 +71,7 @@ fn labels_of(entry: &Value, field: &str) -> Vec<String> {
     entry[field].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
 }
 
-fn key_of(clone: &Path, side: Option<&str>, clicked: &[Option<String>]) -> Option<String> {
+fn key_of(clone: &Path, side: Option<&str>, clicked: &[Option<String>]) -> Option<(String, Option<i64>)> {
     let file = read(clone)?;
     let mut matching = file["entries"].as_object()?.iter().filter(|(_, entry)| {
         let theirs = entry["side"].as_str().and_then(side_of);
@@ -85,7 +87,7 @@ fn key_of(clone: &Path, side: Option<&str>, clicked: &[Option<String>]) -> Optio
             got.as_deref().is_some_and(|got| got.trim().to_lowercase() == want.trim().to_lowercase())
         })
     });
-    let (key, _) = matching.next()?;
+    let (key, entry) = matching.next()?;
     let plain = key.len() <= MAX_KEY && key.chars().all(|c| c.is_ascii_alphanumeric() || "-_/.".contains(c));
-    (matching.next().is_none() && plain).then(|| key.clone())
+    (matching.next().is_none() && plain).then(|| (key.clone(), entry["menuModuleId"].as_i64()))
 }

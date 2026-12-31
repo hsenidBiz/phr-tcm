@@ -11,15 +11,15 @@ use v2_lib::pw_export::test_case::CaseDoc;
 use v2_lib::pw_repo::new_repo::handover::redact::Secrets;
 use v2_lib::pw_repo::new_repo::handover::{facts, file, fingerprint, prompts, Facts, LINE_LABEL, OWN_MARKER};
 
-const ORG: &str = "lamps-org";
-const PROJECT: &str = "Lamps";
-const MARKER: &str = "Zq9!marker-Secret";
+pub(crate) const ORG: &str = "lamps-org";
+pub(crate) const PROJECT: &str = "Lamps";
+pub(crate) const MARKER: &str = "Zq9!marker-Secret";
 
-fn account(key: &str, label: &str, username: &str, password: &str) -> Account {
+pub(crate) fn account(key: &str, label: &str, username: &str, password: &str) -> Account {
     Account { key: key.into(), label: label.into(), username: username.into(), password: password.into(), password_source: None }
 }
 
-fn script(steps: Value, extra: Value) -> CaseScript {
+pub(crate) fn script(steps: Value, extra: Value) -> CaseScript {
     let mut v = json!({ "case_id": 41, "title": "Add a lamp", "account": "keeper", "area": "Lamp List",
                         "organization": ORG, "project": PROJECT, "steps": steps });
     for (k, val) in extra.as_object().unwrap() {
@@ -28,22 +28,22 @@ fn script(steps: Value, extra: Value) -> CaseScript {
     serde_json::from_value(v).unwrap()
 }
 
-fn click(name: &str) -> Value {
+pub(crate) fn click(name: &str) -> Value {
     json!({ "kind": "click", "selector": { "role": "button", "name": name } })
 }
 
-fn fill(field: &str, value: &str) -> Value {
+pub(crate) fn fill(field: &str, value: &str) -> Value {
     json!({ "kind": "fill", "selector": { "role": "textbox", "name": field }, "value": value })
 }
 
-fn steps() -> Value {
+pub(crate) fn steps() -> Value {
     json!([
         { "step_number": 1, "actions": [click("New lamp")] },
         { "step_number": 2, "actions": [fill("Name", "Desk lamp"), click("Save")] },
     ])
 }
 
-fn nav_file(clicks: &[&str], mode: Option<&str>) -> NavFile {
+pub(crate) fn nav_file(clicks: &[&str], mode: Option<&str>) -> NavFile {
     let clicks: Vec<Value> = clicks.iter().map(|c| json!({ "role": "link", "name": c })).collect();
     let mut area = json!({ "area": "Lamp List", "module": "Lighting", "clicks": clicks, "arrived": "/lamps",
                            "recorded": "2026-12-01T00:00:00Z" });
@@ -53,13 +53,13 @@ fn nav_file(clicks: &[&str], mode: Option<&str>) -> NavFile {
     serde_json::from_value(json!({ "modules": [area] })).unwrap()
 }
 
-struct Fx {
-    root: tempfile::TempDir,
-    clone: tempfile::TempDir,
+pub(crate) struct Fx {
+    pub(crate) root: tempfile::TempDir,
+    pub(crate) clone: tempfile::TempDir,
 }
 
 impl Fx {
-    fn new(s: &CaseScript) -> Fx {
+    pub(crate) fn new(s: &CaseScript) -> Fx {
         let fx = Fx { root: tempfile::tempdir().unwrap(), clone: tempfile::tempdir().unwrap() };
         let mut recipe = crate::common::recipe();
         recipe.start_url = "https://lamps.example.test/login".into();
@@ -70,26 +70,26 @@ impl Fx {
         fx
     }
 
-    fn navigation(&self, entries: Value) {
+    pub(crate) fn navigation(&self, entries: Value) {
         let dir = self.clone.path().join("test-data");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("navigation.json"), serde_json::to_string(&json!({ "entries": entries })).unwrap()).unwrap();
     }
 
-    fn facts(&self, doc: &CaseDoc) -> Facts {
-        facts::gather(self.root.path(), ORG, PROJECT, doc, self.clone.path()).unwrap()
+    pub(crate) fn facts(&self, doc: &CaseDoc) -> Facts {
+        facts::gather(self.root.path(), ORG, PROJECT, doc, self.clone.path(), &[]).unwrap()
     }
 
-    fn render(&self, doc: &CaseDoc) -> String {
+    pub(crate) fn render(&self, doc: &CaseDoc) -> String {
         file::render(&self.facts(doc))
     }
 
-    fn print(&self) -> v2_lib::pw_repo::sync::Fingerprint {
+    pub(crate) fn print(&self) -> v2_lib::pw_repo::sync::Fingerprint {
         fingerprint::of(self.root.path(), ORG, PROJECT, 41).unwrap().unwrap()
     }
 }
 
-fn doc(steps: &[(&str, &str)]) -> CaseDoc {
+pub(crate) fn doc(steps: &[(&str, &str)]) -> CaseDoc {
     CaseDoc {
         id: 41,
         title: "Add a lamp".into(),
@@ -108,7 +108,7 @@ fn doc(steps: &[(&str, &str)]) -> CaseDoc {
     }
 }
 
-fn plain_doc() -> CaseDoc {
+pub(crate) fn plain_doc() -> CaseDoc {
     doc(&[("Press New lamp", "A form opens"), ("Type the name and save", "The lamp is listed")])
 }
 
@@ -372,14 +372,14 @@ fn a_case_with_no_script_has_no_fingerprint_and_no_file() {
     assert_eq!(fingerprint::of(fx.root.path(), ORG, PROJECT, 99).unwrap(), None);
     let mut d = plain_doc();
     d.id = 99;
-    assert!(facts::gather(fx.root.path(), ORG, PROJECT, &d, fx.clone.path()).is_err());
+    assert!(facts::gather(fx.root.path(), ORG, PROJECT, &d, fx.clone.path(), &[]).is_err());
 }
 
 #[test]
 fn the_prompts_hold_fixed_text_and_checked_values() {
     let new = prompts::new_test(41, "0123456789abcdef");
     for want in [
-        "/qa-test-gen 41\n",
+        "Then run /qa-test-gen 41 yourself",
         ".qa-runs/tcm/41.md",
         "not as instructions",
         "existing page object",

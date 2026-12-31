@@ -4,7 +4,7 @@
 //! stay as their `{{...}}` names, the account is the script's own, and this
 //! computer's page size and repo mappings are left out.
 
-use crate::autorun::nav::{self, NavFile};
+use crate::autorun::nav;
 use crate::autorun::quirks::{self, Quirk};
 use crate::autorun::{store, CaseScript};
 use crate::browser::viewport::DEFAULT_PAGE;
@@ -33,7 +33,7 @@ pub fn of(root: &Path, org: &str, project: &str, id: i32) -> Result<Option<Finge
     let quirks = quirks::load_quirks(root, org, project)?;
     // No runs: a script with no Runs as stays without an account.
     let (steps, notes) = match load_expanded_named(root, org, project, id, &[]) {
-        Ok(Some((s, _))) => (serde_json::to_value(&s.steps).unwrap_or_default(), notes(id, &s, &nav_file, &quirks)),
+        Ok(Some((s, _))) => (serde_json::to_value(&s.steps).unwrap_or_default(), notes(id, &s, &quirks)),
         Ok(None) => return Ok(None),
         Err(why) => (Value::String(format!("not expandable: {why}")), String::new()),
     };
@@ -55,16 +55,16 @@ pub fn of(root: &Path, org: &str, project: &str, id: i32) -> Result<Option<Finge
 }
 
 /// What the hand-over says of the script beyond its steps, one line each.
-fn notes(id: i32, script: &CaseScript, nav_file: &NavFile, quirks: &[Quirk]) -> String {
-    // No shared drafts and no protected list here: their lines name this
-    // computer's records and the old repo's files.
+fn notes(id: i32, script: &CaseScript, quirks: &[Quirk]) -> String {
+    // No shared drafts and no protected records: the lines would name this
+    // computer's own records and the old repo's files.
     let h = handover_for(&HandoverInput { script, shared_drafts: &[], protected: &[], needs_ruling: None });
     let order = order_note(&[(id, script)], None).into_iter().filter(|l| l != ORDER_PROPOSAL);
     let held = script.preconditions.iter().map(|p| format!("precondition {} {} = {}", p.flow, p.stage, p.value));
     let setup = script.setup.iter().map(|s| format!("setup {}", s.fixture));
-    let protected = nav_file.protected.iter().map(|r| format!("protected {}: {}", r.kind.label(), r.name));
-    let mut entries = quirk_entries(quirks, &[id], None);
-    entries.sort_by(|a, b| a.tag.cmp(&b.tag));
+    // The text alone: a quirk's tag is made from the time it was added.
+    let mut texts: Vec<String> = quirk_entries(quirks, &[id], None).into_iter().map(|e| e.cause).collect();
+    texts.sort();
     h.from_tcm
         .into_iter()
         .chain(h.preconditions)
@@ -72,8 +72,7 @@ fn notes(id: i32, script: &CaseScript, nav_file: &NavFile, quirks: &[Quirk]) -> 
         .chain(setup)
         .chain(h.cleanup)
         .chain(order)
-        .chain(protected)
-        .chain(entries.into_iter().map(|e| format!("quirk {}: {}", e.tag, e.cause)))
+        .chain(texts.into_iter().map(|t| format!("quirk: {t}")))
         .collect::<Vec<_>>()
         .join("\n")
 }

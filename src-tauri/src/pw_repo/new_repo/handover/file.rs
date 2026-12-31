@@ -99,14 +99,27 @@ pub fn render(f: &Facts) -> String {
         }
         if let Some(key) = &m.key {
             lines.push(format!("Key in test-data/navigation.json: {key}"));
+            if let Some(n) = m.module_id {
+                lines.push(format!("That entry has menuModuleId {n}: it needs confirming for this screen"));
+            }
         }
         section(&mut o, "Menu path", &lines);
+    } else if let Some(area) = &f.gone_area {
+        section(&mut o, "Menu path", &[format!("The script's area \"{area}\" is no longer recorded in Test Case Manager")]);
     }
-    section(&mut o, "Account", &f.account.iter().cloned().collect::<Vec<_>>());
+    let account: Vec<String> = f
+        .account
+        .iter()
+        .flat_map(|a| [a.clone(), "This is Test Case Manager's own name for the account, not the repo's account key".into()])
+        .collect();
+    section(&mut o, "Account", &account);
     section(&mut o, "Data needed before step 1", &f.data);
 
     if !f.steps.is_empty() {
-        o.push_str("## Steps\n\n`cur` is the page the step is on.\n\n");
+        o.push_str(
+            "## Steps\n\n`cur` is the page the step is on. Each selector ends in `.filter({ visible: true }).first()`: \
+             that is how Auto Test picks an element, so judge a selector without it.\n\n",
+        );
         if f.steps.iter().any(|s| s.code.contains("// Not in code") || !s.not_in_code.is_empty()) {
             o.push_str("Where the code says `// Not in code (N): see below`, entry N under that step belongs there.\n\n");
         }
@@ -124,10 +137,8 @@ pub fn render(f: &Facts) -> String {
     section(&mut o, "Quirks", &f.quirks);
     section(&mut o, "Known defect", &f.defect);
 
-    // The last sweep. The marker and the fingerprint are the file's own.
-    let body = f.secrets.finished(&o);
     format!(
-        "{OWN_MARKER}\n{body}## Script fingerprint\n\nThe line for the comment above the test:\n\n`{LINE_LABEL} {}`\n",
+        "{OWN_MARKER}\n{o}## Script fingerprint\n\nThe line for the comment above the test:\n\n`{LINE_LABEL} {}`\n",
         f.fingerprint
     )
 }
