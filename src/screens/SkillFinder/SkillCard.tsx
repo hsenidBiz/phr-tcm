@@ -25,7 +25,7 @@ export default function SkillCard({
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-surface p-3">
       <div className="flex min-w-0 items-center gap-2">
-        <SkillIcon row={row.key} />
+        <SkillIcon row={row} />
         <h3 className="min-w-0 flex-1">
           <button
             type="button"

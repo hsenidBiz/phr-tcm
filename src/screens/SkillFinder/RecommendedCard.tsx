@@ -65,7 +65,7 @@ export default function RecommendedCard({
         <ul className="flex flex-col divide-y divide-border">
           {kits.map((k) => (
             <li key={k.key} className="flex items-center gap-3 py-2">
-              <SkillIcon row={k.key} />
+              <SkillIcon row={k} />
               <span className="shrink-0 text-sm font-medium text-text">{k.name}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-muted" title={k.description || undefined}>
                 {k.description}
