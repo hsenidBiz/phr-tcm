@@ -65,7 +65,7 @@ export default function NewOverview({ clone, env, shown }: { clone: string; env:
           </Card>
         </>
       )}
-      <Hint>Accounts and Sync for this repo come later. Both still work for the current repo.</Hint>
+      <Hint>Accounts for this repo comes later. It still works for the current repo.</Hint>
     </section>
   );
 }

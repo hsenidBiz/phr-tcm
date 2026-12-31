@@ -54,9 +54,10 @@ test("opening the Export dialog reads its cases afresh, once", async () => {
   expect(m.of("test_cases_by_ids")).toHaveLength(2);
 });
 
-test("with the project's fields unread, every case says it could not be checked", async () => {
+test("with the project's fields unread, the list says once that no case could be checked", async () => {
   const m = mount(sync, { rows: [row(1), row(2)], fieldsFail: true });
-  await waitFor(() => expect(screen.getAllByText(NOT_CHECKED)).toHaveLength(2));
+  expect(await screen.findAllByText(/^Could not check whether these cases changed/)).toHaveLength(1);
+  expect(screen.queryByText(NOT_CHECKED)).toBeNull();
   expect(m.of("test_cases_by_ids")).toHaveLength(0);
 });
 

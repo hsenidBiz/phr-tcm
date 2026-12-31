@@ -497,7 +497,7 @@ test("the Overview lists the modules with their specs, and says what comes later
   const list = await screen.findByRole("list", { name: "Modules and their specs" });
   expect(list).toHaveTextContent("sl / admin / kites3 specs");
   expect(list).toHaveTextContent("sl / self / gates1 spec");
-  expect(screen.getByText(/Accounts and Sync for this repo come later/)).toBeInTheDocument();
+  expect(screen.getByText(/Accounts for this repo comes later/)).toBeInTheDocument();
   expect(await screen.findByText("All good")).toBeInTheDocument();
   expect(t.of("pw_new_coverage")).toHaveLength(0);
 });
