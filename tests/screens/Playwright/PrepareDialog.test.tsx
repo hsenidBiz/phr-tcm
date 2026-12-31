@@ -75,7 +75,7 @@ test("an unticked case stays out, and Prepare shows a card per case with one Ope
 test("a record that could not be kept is a warning on the cards, and a folder that will not open says so", async () => {
   show({
     openError: "The folder could not be opened.",
-    prepare: () => ({ cases: [{ case_id: 10, title: "Add a shift", update: false, prompt: "p" }], record_error: "The files are written, but not noted." }),
+    prepare: () => ({ cases: [{ case_id: 10, title: "Add a shift", update: false, prompt: "p", notes: [] }], record_error: "The files are written, but not noted." }),
   });
   await screen.findByText("Add a shift");
   fireEvent.click(await ready(4));

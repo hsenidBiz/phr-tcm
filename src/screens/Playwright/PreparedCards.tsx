@@ -2,7 +2,7 @@
 // files, and how the prompts are used.
 
 import { useEffect, useRef, useState } from "react";
-import { commands, type Prepared, type PrepareResult } from "../../bindings";
+import { commands, type PrepareResult } from "../../bindings";
 import { Button } from "../../components/ui/button";
 import { IconBrowse, IconWarning } from "../../lib/actionIcons";
 import { unwrapStr } from "../../lib/ipc";
@@ -15,7 +15,7 @@ export default function PreparedCards({
 }: {
   clone: string;
   /** `notes`: what a person should know before using a case's prompt. */
-  result: Omit<PrepareResult, "cases"> & { cases: (Prepared & { notes?: string[] })[] };
+  result: PrepareResult;
 }) {
   const [error, setError] = useState("");
   // What Prepare made takes the focus: the button that made it may be gone.
@@ -52,7 +52,7 @@ export default function PreparedCards({
                 {c.title}
               </span>
               <span className="block text-xs text-muted">{c.update ? "Changes the test already in the repo" : "Writes a new test"}</span>
-              {c.notes?.map((note) => (
+              {c.notes.map((note) => (
                 <span key={note} className="flex items-start gap-1.5 text-xs text-warning">
                   <IconWarning aria-hidden className="mt-0.5 size-3.5 shrink-0" />
                   {note}

@@ -113,7 +113,7 @@ export function mount(ui: ReactNode, opts: Opts = {}) {
         const ids = args.caseIds as number[];
         return (
           opts.prepare?.(ids) ?? {
-            cases: ids.map((id) => ({ case_id: id, title: `Case ${id}`, update: id === 13, prompt: `/qa-test-gen ${id}` })),
+            cases: ids.map((id) => ({ case_id: id, title: `Case ${id}`, update: id === 13, prompt: `/qa-test-gen ${id}`, notes: [] })),
             record_error: null,
           }
         );

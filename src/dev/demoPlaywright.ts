@@ -548,6 +548,8 @@ function demoPrepare(caseIds: number[]): PrepareResult {
     title: r.title,
     update: r.state.kind !== "NotInRepo" && r.state.kind !== "HandedOver",
     prompt: demoPrompt(r.case_id),
+    // The first says what an older script's hand-over says.
+    notes: r.case_id === caseIds[0] ? ["It could not be checked whether this case changed since its script was written."] : [],
   }));
   demoSync = demoSync.map((r) =>
     caseIds.includes(r.case_id)

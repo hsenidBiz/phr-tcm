@@ -49,7 +49,7 @@ test("a project switch during a Prepare leaves the new project's ticks and cards
   await screen.findByText("Add a shift");
   expect(busy[busy.length - 1]).toBe(false);
   fireEvent.click(box("Tick #13 Rename a shift"));
-  await act(async () => finish({ cases: [{ case_id: 10, title: "Ten", update: false, prompt: "p" }], record_error: null }));
+  await act(async () => finish({ cases: [{ case_id: 10, title: "Ten", update: false, prompt: "p", notes: [] }], record_error: null }));
   expect(screen.queryByRole("list", { name: "Prepared cases" })).toBeNull();
   expect(on(box("Tick #13 Rename a shift"))).toBe(true);
   expect(screen.getByRole("button", { name: "Prepare (1)" })).toBeTruthy();

@@ -151,7 +151,7 @@ test("a card shows its case's notes as warnings", async () => {
   mount(
     <PreparedCards
       clone={CLONE}
-      result={{ cases: [{ case_id: 10, title: "Ten", update: false, prompt: "p", notes: ["Could not check the case."] } as never], record_error: null }}
+      result={{ cases: [{ case_id: 10, title: "Ten", update: false, prompt: "p", notes: ["Could not check the case."] }], record_error: null }}
     />,
   );
   const cards = screen.getByRole("list", { name: "Prepared cases" });
