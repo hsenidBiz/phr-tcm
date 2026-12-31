@@ -18,6 +18,24 @@ pub fn appdata_dir() -> String {
     std::env::var("APPDATA").unwrap_or_default()
 }
 
+pub fn local_appdata_dir() -> String {
+    std::env::var("LOCALAPPDATA").unwrap_or_default()
+}
+
+/// Claude Desktop's data folders where newer packaged builds keep them:
+/// `<localappdata>\Claude-Data\claude_<suffix>`, sorted by name. Empty when
+/// there is none.
+pub fn desktop_data_dirs(localappdata: &str) -> Vec<PathBuf> {
+    if localappdata.is_empty() {
+        return vec![];
+    }
+    let mut dirs = folders_in(&Path::new(localappdata).join("Claude-Data"));
+    dirs.retain(|p| {
+        p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("claude"))
+    });
+    dirs
+}
+
 /// The Claude Code CLI's absolute path, or None when it is not where the
 /// installers put it. See `ai_tools::claude_cli_candidates` for why this
 /// does not simply trust PATH.
@@ -93,14 +111,16 @@ fn claude_in(dir: &Path) -> Option<PathBuf> {
 }
 
 /// The copy of Claude Code that Claude Desktop keeps for itself: under
-/// `%APPDATA%`, or in a packaged app's private copy of that folder. Anthropic
-/// does not document this layout, so it is only ever the last place looked.
+/// `%APPDATA%`, in its moved data folder under `%LOCALAPPDATA%\Claude-Data`, or
+/// in a packaged app's private copy of `%APPDATA%`. Anthropic does not
+/// document this layout, so it is only ever the last place looked.
 pub fn at_desktop_app(appdata: &str, localappdata: &str) -> Option<PathBuf> {
     let code = |roaming: &Path| roaming.join("Claude").join("claude-code");
     let mut roots = vec![];
     if !appdata.is_empty() {
         roots.push(code(Path::new(appdata)));
     }
+    roots.extend(desktop_data_dirs(localappdata).into_iter().map(|dir| dir.join("claude-code")));
     if !localappdata.is_empty() {
         for package in folders_in(&Path::new(localappdata).join("Packages")) {
             let claude = package.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Claude_"));
@@ -147,6 +167,5 @@ pub fn first_of(
 /// The install paths first, then PATH, then Claude Desktop's copy. Only the
 /// Skill Finder uses this: registering AI tools stays with the first two.
 pub fn find() -> Option<Found> {
-    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
-    first_of(at_install_paths, on_path, || at_desktop_app(&appdata_dir(), &local))
+    first_of(at_install_paths, on_path, || at_desktop_app(&appdata_dir(), &local_appdata_dir()))
 }

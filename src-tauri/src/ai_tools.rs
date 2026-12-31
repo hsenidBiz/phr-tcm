@@ -5,6 +5,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use crate::claude_cli::desktop_data_dirs;
+
 pub use crate::slash_commands::*;
 
 pub const TOOL_SPECS: &[ToolSpec] = &[
@@ -16,7 +18,8 @@ pub const TOOL_SPECS: &[ToolSpec] = &[
         install_appdata_dir: None,
         // claude-code registers via its own CLI, but detection still reads
         // ~/.claude.json to see whether our server is already there.
-        config_path: |home, _appdata| PathBuf::from(home).join(".claude.json"),
+        installed_in_local: None,
+        config_path: |home, _appdata, _local| PathBuf::from(home).join(".claude.json"),
         entry_key: "mcpServers",
         project_config: Some(|root| PathBuf::from(root).join(".mcp.json")),
     },
@@ -26,9 +29,8 @@ pub const TOOL_SPECS: &[ToolSpec] = &[
         path_cmd: None,
         install_dir: None,
         install_appdata_dir: Some("Claude"),
-        config_path: |_home, appdata| {
-            PathBuf::from(appdata).join("Claude").join("claude_desktop_config.json")
-        },
+        installed_in_local: Some(|local| !desktop_data_dirs(local).is_empty()),
+        config_path: |_home, appdata, local| claude_desktop_config(appdata, local),
         entry_key: "mcpServers",
         project_config: None,
     },
@@ -38,7 +40,8 @@ pub const TOOL_SPECS: &[ToolSpec] = &[
         path_cmd: Some("code"),
         install_dir: None,
         install_appdata_dir: None,
-        config_path: |_home, appdata| {
+        installed_in_local: None,
+        config_path: |_home, appdata, _local| {
             PathBuf::from(appdata).join("Code").join("User").join("mcp.json")
         },
         entry_key: "servers",
@@ -50,7 +53,8 @@ pub const TOOL_SPECS: &[ToolSpec] = &[
         path_cmd: None,
         install_dir: Some(".cursor"),
         install_appdata_dir: None,
-        config_path: |home, _appdata| PathBuf::from(home).join(".cursor").join("mcp.json"),
+        installed_in_local: None,
+        config_path: |home, _appdata, _local| PathBuf::from(home).join(".cursor").join("mcp.json"),
         entry_key: "mcpServers",
         project_config: Some(|root| PathBuf::from(root).join(".cursor").join("mcp.json")),
     },
@@ -60,7 +64,8 @@ pub const TOOL_SPECS: &[ToolSpec] = &[
         path_cmd: None,
         install_dir: Some(".codeium/windsurf"),
         install_appdata_dir: None,
-        config_path: |home, _appdata| {
+        installed_in_local: None,
+        config_path: |home, _appdata, _local| {
             PathBuf::from(home).join(".codeium").join("windsurf").join("mcp_config.json")
         },
         entry_key: "mcpServers",
@@ -358,6 +363,20 @@ pub fn with_experimental_asking(mut off: Vec<String>, offered: bool, asking: boo
     off
 }
 
+/// The config file Claude Desktop reads. Newer packaged builds moved it from
+/// `%APPDATA%\Claude` to a folder under `%LOCALAPPDATA%\Claude-Data`; where
+/// that folder exists it wins even before the file does, so a Register writes
+/// where Desktop reads.
+pub fn claude_desktop_config(appdata: &str, local: &str) -> PathBuf {
+    const FILE: &str = "claude_desktop_config.json";
+    let dirs = desktop_data_dirs(local);
+    dirs.iter()
+        .map(|dir| dir.join(FILE))
+        .find(|p| p.is_file())
+        .or_else(|| dirs.first().map(|dir| dir.join(FILE)))
+        .unwrap_or_else(|| PathBuf::from(appdata).join("Claude").join(FILE))
+}
+
 /// Static description of one AI tool: where its MCP config lives, how to
 /// tell it's installed, and which JSON key holds its server map.
 pub struct ToolSpec {
@@ -371,8 +390,11 @@ pub struct ToolSpec {
     /// Directory under `appdata` whose presence marks the tool installed
     /// (for tools with no `~`-rooted marker, e.g. Claude Desktop).
     pub install_appdata_dir: Option<&'static str>,
-    /// Builds the absolute config-file path from `home` / `appdata`.
-    pub config_path: fn(home: &str, appdata: &str) -> PathBuf,
+    /// A further installed check against `%LOCALAPPDATA%`, for a tool that
+    /// keeps its data there under a folder name that varies.
+    pub installed_in_local: Option<fn(local: &str) -> bool>,
+    /// Builds the absolute config-file path from `home` / `appdata` / `local`.
+    pub config_path: fn(home: &str, appdata: &str, local: &str) -> PathBuf,
     /// JSON key the server entry lives under (e.g. "mcpServers", "servers").
     pub entry_key: &'static str,
     /// Where a REPOSITORY's own copy of the config lives, for tools that
@@ -421,12 +443,13 @@ pub struct DetectedTool {
 /// Shared installed-check used by both `detect` (for every tool) and
 /// `register_ai_tool` (to refuse registering a tool that isn't there):
 /// PATH probe first, then the home/appdata marker directories.
-pub fn is_installed(spec: &ToolSpec, home: &str, appdata: &str, on_path: &dyn Fn(&str) -> bool) -> bool {
+pub fn is_installed(spec: &ToolSpec, home: &str, appdata: &str, local: &str, on_path: &dyn Fn(&str) -> bool) -> bool {
     spec.path_cmd.is_some_and(on_path)
         || spec.install_dir.is_some_and(|dir| PathBuf::from(home).join(dir).is_dir())
         || spec
             .install_appdata_dir
             .is_some_and(|dir| PathBuf::from(appdata).join(dir).is_dir())
+        || spec.installed_in_local.is_some_and(|f| f(local))
 }
 
 /// The config a registration for `spec` goes into, and which scope that
@@ -436,18 +459,19 @@ pub fn config_for(
     spec: &ToolSpec,
     home: &str,
     appdata: &str,
+    local: &str,
     root: Option<&str>,
 ) -> (PathBuf, &'static str, &'static str) {
     match (root, spec.project_config) {
         (Some(r), Some(f)) => (f(r), spec.entry_key, "project"),
-        _ => ((spec.config_path)(home, appdata), spec.entry_key, "global"),
+        _ => ((spec.config_path)(home, appdata, local), spec.entry_key, "global"),
     }
 }
 
 /// Detects installed/registered state for every known tool, given injected
 /// base dirs and a PATH probe (so tests never touch the real filesystem).
-pub fn detect(home: &str, appdata: &str, on_path: &dyn Fn(&str) -> bool) -> Vec<DetectedTool> {
-    detect_in(home, appdata, on_path, None)
+pub fn detect(home: &str, appdata: &str, local: &str, on_path: &dyn Fn(&str) -> bool) -> Vec<DetectedTool> {
+    detect_in(home, appdata, local, on_path, None)
 }
 
 /// Detects installed/registered state for every known tool, reading each
@@ -455,14 +479,15 @@ pub fn detect(home: &str, appdata: &str, on_path: &dyn Fn(&str) -> bool) -> Vec<
 pub fn detect_in(
     home: &str,
     appdata: &str,
+    local: &str,
     on_path: &dyn Fn(&str) -> bool,
     root: Option<&str>,
 ) -> Vec<DetectedTool> {
     TOOL_SPECS
         .iter()
         .map(|spec| {
-            let installed = is_installed(spec, home, appdata, on_path);
-            let (config_path, key, scope) = config_for(spec, home, appdata, root);
+            let installed = is_installed(spec, home, appdata, local, on_path);
+            let (config_path, key, scope) = config_for(spec, home, appdata, local, root);
             let mut registered_servers = managed_servers_in(&config_path, key);
             // Claude Code keeps a repository's registration in the person's
             // own `~/.claude.json` (local scope); the repository's `.mcp.json`
@@ -471,7 +496,7 @@ pub fn detect_in(
             let mut project_scope_servers = vec![];
             if spec.id == "claude-code" && scope == "project" {
                 if let Some(r) = root {
-                    let claude_json = (spec.config_path)(home, appdata);
+                    let claude_json = (spec.config_path)(home, appdata, local);
                     project_scope_servers = registered_servers.clone();
                     for name in managed_local_servers_in(&claude_json, r) {
                         if !registered_servers.contains(&name) {
@@ -489,7 +514,7 @@ pub fn detect_in(
             // Only for a repository row: on a global row this is the very
             // config already read above.
             let global_registered_servers = if scope == "project" {
-                let (global_path, global_key, _) = config_for(spec, home, appdata, None);
+                let (global_path, global_key, _) = config_for(spec, home, appdata, local, None);
                 managed_servers_in(&global_path, global_key)
             } else {
                 vec![]

@@ -572,6 +572,7 @@ fn tool_home(settings: &str) -> (tempfile::TempDir, ToolHome) {
     let tools = ToolHome {
         home: home.path().to_string_lossy().to_string(),
         appdata: home.path().join("appdata").to_string_lossy().to_string(),
+        local: home.path().join("localappdata").to_string_lossy().to_string(),
         on_path: |_| false,
     };
     (home, tools)
